@@ -28,14 +28,14 @@ def backend():
     fake.finish_all()
 
 
-def make_manager(backend, tmp_path, clock=None, **kwargs):
+def make_manager(backend, tmp_path, clock=None, environ=None, **kwargs):
     return SessionManager(
         backend,
         FakeKiller(backend),
         tmp_path,
         clock=clock or FakeClock(),
         find_claude=lambda: "C:\\bin\\claude.exe",
-        environ={"PATH": "x"},
+        environ=environ or {"PATH": "x"},
         python="C:\\venv\\python.exe",
         **kwargs,
     )
@@ -65,6 +65,28 @@ def test_start_runs_claude_with_session_id_settings_and_guard_root(backend, tmp_
         assert hook["matcher"] == "Read|Edit|Write|MultiEdit|NotebookEdit|Glob|Grep|Bash|PowerShell"
         command = hook["hooks"][0]["command"]
         assert command.startswith('"C:\\venv\\python.exe" -I "') and command.endswith('terminal_guard.py"')
+
+    asyncio.run(scenario())
+
+
+def test_start_drops_the_markers_of_a_parent_claude_session_but_keeps_user_settings(backend, tmp_path):
+    async def scenario():
+        environ = {
+            "PATH": "x",
+            "CLAUDECODE": "1",
+            "CLAUDE_CODE_CHILD_SESSION": "1",
+            "CLAUDE_CODE_SESSION_ID": "parent",
+            "CLAUDE_CODE_SUBAGENT_MODEL": "sonnet",
+        }
+        manager = make_manager(backend, tmp_path, environ=environ)
+        manager.start(TARGET, "local")
+
+        env = backend.spawned[0].env
+        assert "CLAUDECODE" not in env
+        assert "CLAUDE_CODE_CHILD_SESSION" not in env
+        assert "CLAUDE_CODE_SESSION_ID" not in env
+        assert env["CLAUDE_CODE_SUBAGENT_MODEL"] == "sonnet"
+        assert env["PATH"] == "x"
 
     asyncio.run(scenario())
 

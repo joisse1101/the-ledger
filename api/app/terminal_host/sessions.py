@@ -36,6 +36,22 @@ GUARD_SCRIPT = Path(__file__).resolve().parents[1] / "terminal_guard.py"
 GUARD_MATCHER = "Read|Edit|Write|MultiEdit|NotebookEdit|Glob|Grep|Bash|PowerShell"
 GUARD_ROOT_ENV = "LEDGER_TERMINAL_ROOT"
 SHELL_SCRIPT_SUFFIXES = {".cmd", ".bat"}
+PARENT_SESSION_MARKERS = frozenset(
+    {
+        "AI_AGENT",
+        "CLAUDECODE",
+        "CLAUDE_CODE_CHILD_NOTES_DIR",
+        "CLAUDE_CODE_CHILD_SESSION",
+        "CLAUDE_CODE_ENTRYPOINT",
+        "CLAUDE_CODE_EXECPATH",
+        "CLAUDE_CODE_MESSAGING_SOCKET",
+        "CLAUDE_CODE_MESSAGING_TOKEN",
+        "CLAUDE_CODE_SESSION_ATTENDED",
+        "CLAUDE_CODE_SESSION_ID",
+        "CLAUDE_EFFORT",
+        "CLAUDE_PID",
+    }
+)
 STATUS_RUNNING = "running"
 STATUS_EXITED = "exited"
 
@@ -181,6 +197,16 @@ def _find_claude() -> Optional[str]:
     return shutil.which("claude")
 
 
+def _session_env(environ: Mapping[str, str]) -> dict[str, str]:
+    """The environment for a portal session, without the markers a running Claude Code session sets.
+
+    When the app was started from inside a Claude Code session, those markers make every portal
+    session a child of it, which turns transcript saving off and keeps it out of the Live list.
+    User settings such as `CLAUDE_CODE_SUBAGENT_MODEL` are kept.
+    """
+    return {name: value for name, value in environ.items() if name.upper() not in PARENT_SESSION_MARKERS}
+
+
 class SessionManager:
     def __init__(
         self,
@@ -244,7 +270,7 @@ class SessionManager:
         session_id = str(uuid.uuid4())
         settings_file = self._write_settings(session_id)
         argv = self._argv(claude, session_id, settings_file)
-        env = dict(os.environ if self._environ is None else self._environ)
+        env = _session_env(os.environ if self._environ is None else self._environ)
         env[GUARD_ROOT_ENV] = target.guard_root
         try:
             handle = self._backend.spawn(argv, target.path, env, cols, rows)
