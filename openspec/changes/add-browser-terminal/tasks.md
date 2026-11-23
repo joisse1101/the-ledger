@@ -24,9 +24,10 @@
 
 ## 4. Device pairing (backend)
 
-- [ ] 4.1 Add the device store (`api/.ledger/devices.json` via `write_json_atomic`) and memory-only pending requests, challenges and device credentials, with the short code derived from the public key (design, "Device pairing and proofs"). Verify with tests: a request expires after ten minutes, a challenge is single-use and expires after 60 seconds, a credential expires after one hour and is cleared when Remote mode turns off, and pairings reload after a restart.
-- [ ] 4.2 Add `api/app/routers/devices.py` with the pairing, list, revoke, challenge and proof routes. Approve and reject are local only; revoke is local, or by the device itself. Verify with route tests using a key pair generated in the test: a remote approval is refused, a device revoking another device is refused, a valid signature returns a credential, a replayed nonce is refused, and a request with a proof updates last seen.
-- [ ] 4.3 Document the pairing flow and its routes in `wiki/Backend/Security.md` and `wiki/Backend/API-Routes.md`. Verify `python scripts/check_docs.py` passes.
+- [x] 4.1 Add the device store (`api/.ledger/devices.json` via `write_json_atomic`) and memory-only pending requests, challenges and device credentials, with the short code derived from the public key (design, "Device pairing and proofs"). Verify with tests: a request expires after ten minutes, a challenge is single-use and expires after 60 seconds, a credential expires after one hour and is cleared when Remote mode turns off, and pairings reload after a restart.
+- [x] 4.2 Add `api/app/routers/devices.py` with the pairing, list, revoke, challenge and proof routes. Approve and reject are local only; revoke is local, or by the device itself. Verify with route tests using a key pair generated in the test: a remote approval is refused, a device revoking another device is refused, a valid signature returns a credential, a replayed nonce is refused, and a request with a proof updates last seen.
+  - Notes: the short code hashes the raw public point `0x04 || x || y`, matching WebCrypto's `exportKey("raw")`; signatures are raw `r||s` as WebCrypto makes them. Every proof failure answers 403, and a request with a credential rewrites `devices.json` to update last seen. The device list's open-sessions field stays empty until group 5.
+- [x] 4.3 Document the pairing flow and its routes in `wiki/Backend/Security.md` and `wiki/Backend/API-Routes.md`. Verify `python scripts/check_docs.py` passes.
 
 ## 5. Terminal routes and WebSocket (backend)
 

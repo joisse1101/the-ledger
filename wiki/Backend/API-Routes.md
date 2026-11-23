@@ -194,6 +194,38 @@ The folder is `api/.ledger/transfer/` (gitignored), or `LEDGER_TRANSFER_DIR` if 
 
 The routes never accept a path, only a bare file name. They log `file_drop op=... name=...` lines without contents or tickets.
 
+### Devices (pairing)
+
+How pairing works is in [Security](Security.md). Times are POSIX seconds.
+
+#### `POST /api/devices/pair-requests`
+
+Body `{name, public_key_jwk}`. Needs the token when not local. Returns `{id, name, short_code, status, device_id}` with `status: "pending"`. 422 for a bad name or a key that is not a public P-256 JWK.
+
+#### `GET /api/devices/pair-requests/{id}`
+
+The waiting device polls this. Same shape; `device_id` is set once `approved`. 404 after the ten minute lifetime.
+
+#### `POST /api/devices/pair-requests/{id}/approve` and `/reject`
+
+Local requests only: 403 otherwise, even with a valid token and credential. Approve returns the new device; reject returns `{rejected}`. 404 for an unknown, expired or already decided request.
+
+#### `GET /api/devices`
+
+Returns `{devices: [{id, name, paired_at, last_seen, sessions}], pending: [...]}`. `sessions` is the portal sessions the device has open (an empty list until terminals fill it). A local request also gets `pending`; another device needs a valid `x-ledger-device` credential (403 without) and gets `pending: []`.
+
+#### `DELETE /api/devices/{id}`
+
+Local requests may revoke any device; another device only itself, proven by its credential (403 otherwise). 404 for an unknown device.
+
+#### `GET /api/devices/challenge`
+
+Returns `{nonce, expires_at}`: single use, 60 seconds.
+
+#### `POST /api/devices/proof`
+
+Body `{device_id, nonce, signature}`. Returns `{credential, expires_at}` (one hour), or 403 for any failure.
+
 ### Settings
 
 Every settings route is local requests only: 403 otherwise, token or not. The desktop widget reads settings over loopback.
