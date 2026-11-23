@@ -1,0 +1,143 @@
+.tabs {
+  display: flex;
+  gap: 1rem;
+  margin: 0 0 1rem;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.tab {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+  color: var(--text-muted);
+  font-weight: 600;
+  text-decoration: none;
+  border-bottom: 2px solid transparent;
+}
+
+.tab:global(.active) {
+  color: var(--brand-text);
+  border-bottom-color: var(--brand-accent);
+}
+
+.hint {
+  color: var(--text-muted);
+  font-size: 0.9rem;
+}
+
+.starter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 1rem 0;
+}
+
+.picker {
+  flex: 1 1 14rem;
+  min-width: 0;
+  min-height: var(--tap);
+  padding: 0 0.5rem;
+  border: 1px solid var(--input-border);
+  border-radius: var(--radius);
+  background: var(--input-bg);
+}
+
+.list {
+  margin: 1rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius);
+  background: var(--bg-surface);
+}
+
+.row + .row {
+  margin-top: 0.5rem;
+}
+
+.meta {
+  display: flex;
+  min-width: 0; /* let a long label wrap instead of widening the row */
+  flex-direction: column;
+}
+
+.name {
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+
+.detail {
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+
+.actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.running {
+  color: var(--color-success);
+}
+
+.exited {
+  color: var(--text-muted);
+}
+
+.empty {
+  margin-top: 1rem;
+  color: var(--text-muted);
+}
+
+.error {
+  color: var(--color-danger);
+}
+
+.code {
+  font-family: var(--font-family-mono);
+  font-size: 1.5rem;
+  letter-spacing: 0.15em;
+}
+
+.form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 1rem 0;
+}
+
+.field {
+  flex: 1 1 14rem;
+  min-width: 0;
+  min-height: var(--tap);
+  padding: 0 0.5rem;
+  border: 1px solid var(--input-border);
+  border-radius: var(--radius);
+  background: var(--input-bg);
+}
+
+.codeInline {
+  font-family: var(--font-family-mono);
+  letter-spacing: 0.1em;
+  color: var(--text-main);
+}
+
+.formBlock {
+  margin: 0;
+}
+
+.sectionTitle {
+  margin: 1.5rem 0 0;
+  font-size: 1.1rem;
+}

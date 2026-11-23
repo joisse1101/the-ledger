@@ -1,0 +1,268 @@
+import { QueryClientProvider } from "@tanstack/react-query";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createQueryClient } from "../api/queryClient";
+import { TerminalViewPage } from "./TerminalViewPage";
+
+// jsdom has no IndexedDB: an in-memory stand-in for the device key store (nothing paired).
+vi.mock("../api/deviceStorage", () => ({
+  indexedDbDeviceStorage: { load: async () => null, save: async () => {}, clear: async () => {} },
+}));
+
+// jsdom draws no canvas, so xterm and its fit add-on are replaced by recorders.
+const terminals = vi.hoisted(() => {
+  class FakeTerminal {
+    static all: FakeTerminal[] = [];
+    cols = 100;
+    rows = 30;
+    write = vi.fn();
+    open = vi.fn();
+    focus = vi.fn();
+    dispose = vi.fn();
+    loadAddon = vi.fn();
+    typed: ((data: string) => void) | null = null;
+    constructor() {
+      FakeTerminal.all.push(this);
+    }
+    onData(callback: (data: string) => void) {
+      this.typed = callback;
+      return { dispose: vi.fn() };
+    }
+  }
+  class FakeFit {
+    static all: FakeFit[] = [];
+    fit = vi.fn();
+    constructor() {
+      FakeFit.all.push(this);
+    }
+  }
+  return { FakeTerminal, FakeFit };
+});
+vi.mock("@xterm/xterm", () => ({ Terminal: terminals.FakeTerminal }));
+vi.mock("@xterm/addon-fit", () => ({ FitAddon: terminals.FakeFit }));
+vi.mock("@xterm/xterm/css/xterm.css", () => ({}));
+
+class FakeSocket {
+  static OPEN = 1;
+  static all: FakeSocket[] = [];
+  readyState = 0;
+  binaryType = "";
+  onopen: (() => void) | null = null;
+  onmessage: ((event: { data: string | ArrayBuffer }) => void) | null = null;
+  onclose: (() => void) | null = null;
+  send = vi.fn();
+  close = vi.fn();
+  constructor(readonly url: string) {
+    FakeSocket.all.push(this);
+  }
+  open() {
+    this.readyState = FakeSocket.OPEN;
+    this.onopen?.();
+  }
+  receive(data: string | ArrayBuffer) {
+    this.onmessage?.({ data });
+  }
+}
+
+const REMOTE_OFF = { enabled: false, expires_at: null, state: "off", step: null, reason: null };
+
+let ticketStatus = 200;
+let resize: (() => void) | null = null;
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+}
+
+function stubEnvironment(narrow: boolean) {
+  vi.stubGlobal("WebSocket", FakeSocket);
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: !narrow,
+    media: query,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }));
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(callback: () => void) {
+        resize = callback;
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: string) => {
+      if (input === "/api/meta") return json({ refreshed_at: null, is_local: true, remote_mode: REMOTE_OFF });
+      if (input === "/api/terminals") return json({ sessions: [{ id: "s1", label: "ledger" }] });
+      if (input === "/api/terminals/s1/ticket") {
+        return ticketStatus === 200 ? json({ ticket: "tick", expires_at: 1 }) : json({ detail: "no such terminal session" }, 404);
+      }
+      return json({ detail: "unexpected" }, 500);
+    }),
+  );
+}
+
+function renderView(narrow = false) {
+  stubEnvironment(narrow);
+  return render(
+    <QueryClientProvider client={createQueryClient()}>
+      <MemoryRouter initialEntries={["/terminals/s1"]}>
+        <Routes>
+          <Route path="/terminals/:id" element={<TerminalViewPage />} />
+          <Route path="/" element={<div>home page</div>} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+async function openSocket(): Promise<FakeSocket> {
+  await waitFor(() => expect(FakeSocket.all).toHaveLength(1));
+  const socket = FakeSocket.all[0];
+  act(() => socket.open());
+  return socket;
+}
+
+const sentFrames = (socket: FakeSocket) => socket.send.mock.calls.map(([text]) => JSON.parse(text as string));
+
+beforeEach(() => {
+  ticketStatus = 200;
+  resize = null;
+  FakeSocket.all = [];
+  terminals.FakeTerminal.all = [];
+  terminals.FakeFit.all = [];
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.clearAllMocks();
+});
+
+describe("TerminalViewPage", () => {
+  it("opens the socket on the page's origin with a fresh ticket and sends the size once open", async () => {
+    renderView();
+
+    const socket = await openSocket();
+
+    expect(socket.url).toBe(`ws://${window.location.host}/api/terminals/s1/ws?ticket=tick`);
+    expect(socket.binaryType).toBe("arraybuffer");
+    expect(sentFrames(socket)).toEqual([{ type: "resize", cols: 100, rows: 30 }]);
+    expect(await screen.findByRole("status")).toHaveTextContent("Connected");
+  });
+
+  it("writes binary output frames to the terminal as bytes", async () => {
+    renderView();
+    const socket = await openSocket();
+
+    act(() => socket.receive(new Uint8Array([104, 105]).buffer));
+
+    const written = terminals.FakeTerminal.all[0].write.mock.calls[0][0] as Uint8Array;
+    expect(Array.from(written)).toEqual([104, 105]);
+  });
+
+  it("sends what the user types as an input frame", async () => {
+    renderView();
+    const socket = await openSocket();
+
+    act(() => terminals.FakeTerminal.all[0].typed?.("ls\r"));
+
+    expect(sentFrames(socket)).toContainEqual({ type: "input", data: "ls\r" });
+  });
+
+  it("fits the terminal and sends the new size when its container resizes", async () => {
+    renderView();
+    const socket = await openSocket();
+    const term = terminals.FakeTerminal.all[0];
+    term.cols = 60;
+    term.rows = 20;
+
+    act(() => resize?.());
+
+    expect(terminals.FakeFit.all[0].fit.mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(sentFrames(socket).at(-1)).toEqual({ type: "resize", cols: 60, rows: 20 });
+  });
+
+  it("shows the exit code and stops sending keystrokes after an exit frame", async () => {
+    renderView();
+    const socket = await openSocket();
+
+    act(() => socket.receive(JSON.stringify({ type: "exit", code: 3, ended_at: "2026-11-23T10:30:00" })));
+    act(() => terminals.FakeTerminal.all[0].typed?.("x"));
+
+    expect(await screen.findByText(/The session ended \(exit code 3\)/)).toBeInTheDocument();
+    expect(sentFrames(socket).some((frame) => frame.type === "input")).toBe(false);
+  });
+
+  it("shows the server's reason on a closed frame and reconnects with a new ticket", async () => {
+    renderView();
+    const socket = await openSocket();
+
+    act(() => socket.receive(JSON.stringify({ type: "closed", reason: "Remote mode turned off" })));
+    act(() => socket.onclose?.());
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Disconnected: Remote mode turned off");
+
+    fireEvent.click(screen.getByRole("button", { name: "Reconnect" }));
+
+    await waitFor(() => expect(FakeSocket.all).toHaveLength(2));
+    expect(terminals.FakeTerminal.all).toHaveLength(2);
+  });
+
+  it("says the connection was lost when the socket drops without a status frame", async () => {
+    renderView();
+    const socket = await openSocket();
+
+    act(() => socket.onclose?.());
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("The connection was lost.");
+  });
+
+  it("shows why no ticket could be had", async () => {
+    ticketStatus = 404;
+    renderView();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("no such terminal session");
+    expect(FakeSocket.all).toHaveLength(0);
+  });
+
+  it("closes the socket and disposes the terminal on unmount", async () => {
+    const { unmount } = renderView();
+    const socket = await openSocket();
+
+    unmount();
+
+    expect(socket.close).toHaveBeenCalled();
+    expect(terminals.FakeTerminal.all[0].dispose).toHaveBeenCalled();
+  });
+
+  it("offers the extra keys on a phone and sends their bytes", async () => {
+    renderView(true);
+    const socket = await openSocket();
+
+    const keys: [string, string][] = [
+      ["Esc", "\x1b"],
+      ["Tab", "\t"],
+      ["Shift-Tab", "\x1b[Z"],
+      ["Ctrl-C", "\x03"],
+      ["Up", "\x1b[A"],
+      ["Down", "\x1b[B"],
+      ["Right", "\x1b[C"],
+      ["Left", "\x1b[D"],
+    ];
+    for (const [name] of keys) fireEvent.click(screen.getByRole("button", { name }));
+
+    const inputs = sentFrames(socket).filter((frame) => frame.type === "input");
+    expect(inputs).toEqual(keys.map(([, data]) => ({ type: "input", data })));
+  });
+
+  it("has no extra keys row on a wide screen", async () => {
+    renderView(false);
+    await openSocket();
+
+    expect(screen.queryByRole("group", { name: "Extra keys" })).not.toBeInTheDocument();
+  });
+});

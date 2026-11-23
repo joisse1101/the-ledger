@@ -1,5 +1,6 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createQueryClient } from "../../api/queryClient";
 import type { LiveSession } from "../../api/types";
@@ -40,7 +41,9 @@ function renderControl(live: LiveSession) {
   );
   render(
     <QueryClientProvider client={createQueryClient()}>
-      <LiveControl sessionId="abc" session={live} liveLoaded />
+      <MemoryRouter>
+        <LiveControl sessionId="abc" session={live} liveLoaded />
+      </MemoryRouter>
     </QueryClientProvider>,
   );
 }
@@ -59,5 +62,20 @@ describe("LiveControl auto-approve line", () => {
     renderControl(session(null));
     await screen.findByText(/Nothing is waiting on you/);
     expect(screen.queryByText(/Last auto-approved/)).not.toBeInTheDocument();
+  });
+});
+
+describe("LiveControl open-terminal button", () => {
+  it("links to the terminal when a portal session runs this session", async () => {
+    renderControl({ ...session(null), terminal_id: "abc" });
+
+    expect(await screen.findByRole("link", { name: "Open terminal" })).toHaveAttribute("href", "/terminals/abc");
+  });
+
+  it("has no button for a session started in the user's own terminal", async () => {
+    renderControl(session(null));
+    await screen.findByText(/Nothing is waiting on you/);
+
+    expect(screen.queryByRole("link", { name: "Open terminal" })).not.toBeInTheDocument();
   });
 });

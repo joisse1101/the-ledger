@@ -32,7 +32,7 @@ Selecting a row renders `LiveSessionPanel` under the list, not in a dialog. The 
 
 `usePendingDecision` polls while it is mounted. If a prompt vanishes without this view having answered it, the view says the session already moved on instead of going blank, and a 409 says the same. It shows nothing on a non-local device while Remote mode is off.
 
-`LiveControl` also has an "Open repo window" button (`useOpenRepo`) and a "Last auto-approved: tool at time" line.
+`LiveControl` also has an "Open repo window" button (`useOpenRepo`) and a "Last auto-approved: tool at time" line. When the live item has `terminal_id`, a portal terminal runs the session and an "Open terminal" link to `/terminals/<id>` appears (see [Frontend: terminals pages](Terminals-Page.md)).
 
 ### Auto-approve
 

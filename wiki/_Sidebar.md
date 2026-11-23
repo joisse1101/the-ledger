@@ -9,6 +9,7 @@
 - [All sessions](User-Guide/All-Sessions.md)
 - [Projects](User-Guide/Projects.md)
 - [Files](User-Guide/Files.md)
+- [Terminals](User-Guide/Terminals.md)
 - [Settings](User-Guide/Settings.md)
 - [Remote access](User-Guide/Remote-Access.md)
 - [Desktop widget](User-Guide/Widget.md)
@@ -36,6 +37,7 @@
   - [Sessions page](Frontend/Sessions-Page.md)
   - [Projects page](Frontend/Projects-Page.md)
   - [Files page](Frontend/Files-Page.md)
+  - [Terminals pages](Frontend/Terminals-Page.md)
 - Services
   - [Gateway](Services/Gateway.md)
   - [Hooks](Services/Hooks.md)

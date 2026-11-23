@@ -22,6 +22,8 @@ The page area (`main.content`) is capped at 87.5rem and centred. On the table pa
 
 `AppShell` renders `Nav` as a top bar at medium and wide, or as a fixed bottom tab bar at narrow. At narrow, `viewport !== "narrow"` puts the nav in the header instead.
 
+The Terminals entry (`remoteOrLocal`) shows to the machine running the app always, and to another device only while Remote mode is on. See [Frontend: terminals pages](Terminals-Page.md).
+
 ### Server banner
 
 `ServerBanner` shows a dismissible-by-retry notice above the page when a query is failing, and keeps the page's last data visible underneath. When the problem is `unauthorized`, `AppShell` instead swaps the whole `<Outlet/>` for `SignInNeeded`, which points back at the printed URL or QR.
