@@ -38,7 +38,7 @@
 
 ## 6. Gateway
 
-- [ ] 6.1 Add a `location /api/terminals/` block to `gateway/nginx.conf.template` with the WebSocket upgrade headers, the forwarded-for headers and a one-hour read timeout. Document it in `wiki/Services/Gateway.md`. Verify with a test in `api/tests/` that reads the template and checks the block keeps `X-Forwarded-For` and sets `Upgrade` and `Connection`, and with `python scripts/check_docs.py`.
+- [x] 6.1 Add a `location /api/terminals/` block to `gateway/nginx.conf.template` with the WebSocket upgrade headers, the forwarded-for headers and a one-hour read timeout. Document it in `wiki/Services/Gateway.md`. Verify with a test in `api/tests/` that reads the template and checks the block keeps `X-Forwarded-For` and sets `Upgrade` and `Connection`, and with `python scripts/check_docs.py`.
 
 ## 7. Frontend
 

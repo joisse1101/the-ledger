@@ -96,6 +96,12 @@ CORS is gone entirely, since the frontend never calls the backend cross-origin a
 
 `location /api/files` is more specific than `/api/`. It turns off the 1 MB body limit and turns off request and response buffering. It allows hour-long transfers. A large file therefore streams straight to the backend. It does not fail with a 413 or spool to the container's disk. See [API routes](../Backend/API-Routes.md) for the file-drop routes.
 
+## Terminal connections
+
+`location /api/terminals/` carries the browser terminal's WebSocket (a long-lived two-way connection). It is more specific than `/api/`, so Nginx picks it for terminal routes. It uses HTTP/1.1 and sets `Upgrade` and `Connection: upgrade` so the connection switches to a WebSocket. It turns off buffering and allows a one-hour read and send timeout, so an idle terminal stays open.
+
+It keeps `X-Real-IP` and `X-Forwarded-For`, so the backend still sees the request as remote. It sets `Host` from `$http_host` rather than `$host`. `$host` drops the port, but the browser's `Origin` keeps a non-default port, and the backend compares the two (`origin_matches_host`). With `$host` the check would fail behind the gateway.
+
 ## How the container is built
 
 ### TLS

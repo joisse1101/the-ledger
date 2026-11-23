@@ -20,6 +20,22 @@ server {
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     }
 
+    # Browser terminal: a long-lived WebSocket. It needs HTTP/1.1 and the upgrade headers, no
+    # buffering and an hour-long timeout. Host uses $http_host (keeps the port) instead of $host
+    # (drops it) because the backend compares the browser's Origin host:port with Host.
+    location /api/terminals/ {
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_buffering off;
+        proxy_read_timeout 3600s;
+        proxy_send_timeout 3600s;
+        proxy_pass http://host.docker.internal:${BACKEND_PORT};
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    }
+
     location /api/ {
         proxy_pass http://host.docker.internal:${BACKEND_PORT};
         proxy_set_header Host $host;
