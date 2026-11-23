@@ -51,7 +51,8 @@
 
 ## 8. Integration checks
 
-- [ ] 8.1 Run the full suites: `cd api; pytest`, `cd api; pytest ../scripts/tests`, `cd web; npm test`, `cd web; npm run build`, and `python scripts/check_docs.py`. Verify each exits 0.
+- [x] 8.1 Run the full suites: `cd api; pytest`, `cd api; pytest ../scripts/tests`, `cd web; npm test`, `cd web; npm run build`, and `python scripts/check_docs.py`. Verify each exits 0.
+  - Notes: api 1270 passed; scripts/tests 29 passed; web 385 passed; build passed with Vite's over-500 kB chunk warning (`index` 743 kB, `embed` 850 kB); docs check passed.
 - [ ] 8.2 Hand check on the PC with a real `claude` in a throwaway project under `.scratch/` that is added to the projects list: start a session from `localhost`, type `/` and see the menu, reload and see the screen come back, restart the backend and reopen the session, ask Claude to read a file outside the project and see it refused, then end the session. Record the results in the task notes.
 - [ ] 8.3 Hand check from a second device with Remote mode on: an unpaired device is refused, pairing and approving on the PC works, the terminal opens and follows the PC's view, revoking on the PC closes it at once, and turning Remote mode off closes it while the session keeps running. Record the results in the task notes.
 
