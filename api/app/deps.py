@@ -10,6 +10,7 @@ import pathlib
 from typing import Optional
 
 from app.core import security
+from app.domain.device_pairing import Challenges, DeviceCredentials, PairRequests
 from app.domain.live_snapshot import LiveSnapshot
 from app.domain.pending_decisions import PendingDecisions
 from app.infra import file_drop, remote_system
@@ -34,6 +35,12 @@ access_token: Optional[str] = None
 
 # Single-use links for downloading drop-folder files; see file_drop.DownloadTickets.
 download_tickets = file_drop.DownloadTickets()
+
+# Device pairing, memory only: requests waiting for the PC, single-use challenges and the credentials a
+# proof earns. The paired devices themselves are on disk; see device_service.
+pair_requests = PairRequests()
+challenges = Challenges()
+device_credentials = DeviceCredentials()
 
 
 def make_remote(backend_port: int, frontend_port: int) -> RemoteGateway:
@@ -61,4 +68,5 @@ def issue_token() -> None:
 def end_remote_session() -> None:
     global access_token
     access_token = None
+    device_credentials.clear()
     decisions.set_remote_mode(False)
