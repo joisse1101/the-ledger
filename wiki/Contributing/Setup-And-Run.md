@@ -81,7 +81,7 @@ It then checks each piece, prints a summary with the addresses, and exits non-ze
 
 Two things are left alone. A backend already answering on the chosen port is reused, and a widget that is already running is left alone.
 
-`Stop-Ledger.ps1` stops exactly what the start launched. The backend, frontend and widget PIDs are recorded to the root `.ledger-run.json` (gitignored). A reused backend or already-running widget has no recorded PID, so it is left running. It also stops any gateway container, however it was started.
+`Stop-Ledger.ps1` stops exactly what the start launched. The backend, frontend and widget PIDs are recorded to the root `.ledger-run.json` (gitignored). A reused backend or already-running widget has no recorded PID, so it is left running. It also stops the terminal session host (below) and any gateway container, however they were started.
 
 The gateway is not part of the default start. It comes up through **Remote mode** (the switch in the Ledger or the widget; see [Gateway](../Services/Gateway.md)), or with `-Remote` here:
 
@@ -109,6 +109,14 @@ With `--reload`, uvicorn restarts the process on any saved change under `api/`.
 `python -m app --reload` is also usable directly, outside `Start-Ledger.ps1`. It only works because uvicorn is given `"app.main:app"` as an import string rather than the already-constructed `app` object. That lets it re-import the module fresh in a new subprocess on every change.
 
 For the same reason, the backend's startup banner in the terminal is printed only for the very first start of a `--reload` session. The freshly re-imported module never runs `main()` again.
+
+## The terminal session host
+
+Browser terminals run `claude` inside a separate process, the session host (`python -m app.terminal_host`, code in `api/app/terminal_host/`). It is separate so a backend restart, or `--reload` in dev mode, doesn't kill running sessions.
+
+Nothing starts it ahead of time. The backend starts it, detached and with no console window, when the first terminal request arrives and no host is running. The host binds a free port on `127.0.0.1` only and writes `api/.ledger/terminal-host.json` with its `{port, secret, pid}`. The backend reads that file to find the host and sends the secret on every connection, so a restarted backend reconnects to the same host and its sessions. A file whose pid is dead is replaced by a fresh start.
+
+The host keeps up to four running sessions and exits ten minutes after its last session is gone (an ended session is kept ten minutes first, so its output can still be read). Each session's hook settings live in `api/.ledger/terminals/<id>.settings.json` and are deleted with the session. `Stop-Ledger.ps1` stops the host from the pid in `terminal-host.json`, with every `claude` process under it. To stop only the host by hand, end its process tree (`taskkill /T /F /PID <pid>`) and delete the file.
 
 ## Ports
 

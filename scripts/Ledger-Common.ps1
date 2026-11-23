@@ -302,6 +302,29 @@ function Wait-Until {
     return $false
 }
 
+function Stop-TerminalHost {
+    # Stops the terminal session host named in <LedgerDir>\terminal-host.json, with the claude
+    # processes under it, then removes the file. No file, a dead pid or a pid that now belongs to
+    # another program (pids get reused) is not an error: nothing is stopped and the file goes.
+    param([string]$LedgerDir)
+    $file = Join-Path $LedgerDir 'terminal-host.json'
+    if (-not (Test-Path -LiteralPath $file)) { return }
+    $hostPid = $null
+    try {
+        $hostPid = [int](Get-Content -LiteralPath $file -Raw | ConvertFrom-Json).pid
+    } catch {
+        Write-Warning "Could not read the terminal host's pid from ${file}: $_"
+    }
+    $process = if ($hostPid) { Get-Process -Id $hostPid -ErrorAction SilentlyContinue } else { $null }
+    if ($process -and $process.ProcessName -like 'python*') {
+        Write-Host "Stopping the terminal host (PID $hostPid) and its sessions..."
+        & taskkill.exe /PID $hostPid /T /F | Out-Null
+    } else {
+        Write-Host "The terminal host isn't running - nothing to stop."
+    }
+    Remove-Item -LiteralPath $file -Force
+}
+
 function Test-HttpUp {
     # True when the URL answers 200.
     param([string]$Url)
