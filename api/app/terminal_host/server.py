@@ -1,0 +1,235 @@
+"""The host's loopback WebSocket server: a control channel and one attach channel per session.
+
+Every connection must carry the secret from `terminal-host.json`; anything else gets a 403 before the
+WebSocket handshake finishes.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hmac
+import json
+import logging
+import os
+import secrets
+from http import HTTPStatus
+from pathlib import Path
+from typing import Optional
+
+from websockets.asyncio.server import Server, ServerConnection, serve
+from websockets.exceptions import ConnectionClosed
+from websockets.http11 import Request, Response
+
+from app.core.terminal_host import (
+    ATTACH_PATH_PREFIX,
+    ATTACH_PATH_SUFFIX,
+    CONTROL_PATH,
+    DEFAULT_COLS,
+    DEFAULT_ROWS,
+    ERROR_BAD_REQUEST,
+    ERROR_LIMIT,
+    ERROR_NOT_FOUND,
+    ERROR_SPAWN_FAILED,
+    HOST_FILE_NAME,
+    LOOPBACK,
+    SECRET_HEADER,
+)
+from app.repositories.json_file import write_json_atomic
+from app.terminal_host.sessions import (
+    ExitEvent,
+    SessionLimitError,
+    SessionManager,
+    SessionNotFoundError,
+    SessionTarget,
+    SpawnFailedError,
+)
+
+log = logging.getLogger(__name__)
+
+TICK_SECONDS = 5.0
+MAX_DIMENSION = 1000
+
+
+class BadRequestError(Exception):
+    """A control message the host cannot act on."""
+
+
+def _dimension(value: object, default: int) -> int:
+    if isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= MAX_DIMENSION:
+        return value
+    return default
+
+
+def _text(payload: dict, key: str) -> str:
+    value = payload.get(key)
+    if not isinstance(value, str) or not value:
+        raise BadRequestError(f"`{key}` must be a non-empty string")
+    return value
+
+
+def _parse_target(raw: object) -> SessionTarget:
+    if not isinstance(raw, dict):
+        raise BadRequestError("`target` must be an object")
+    return SessionTarget(
+        target_id=_text(raw, "target_id"),
+        path=_text(raw, "path"),
+        guard_root=_text(raw, "guard_root"),
+        label=_text(raw, "label"),
+    )
+
+
+def _attach_session_id(path: str) -> Optional[str]:
+    if path.startswith(ATTACH_PATH_PREFIX) and path.endswith(ATTACH_PATH_SUFFIX):
+        return path[len(ATTACH_PATH_PREFIX) : -len(ATTACH_PATH_SUFFIX)] or None
+    return None
+
+
+class HostServer:
+    def __init__(self, manager: SessionManager, ledger_dir: Path, tick_seconds: float = TICK_SECONDS) -> None:
+        self._manager = manager
+        self._host_file = ledger_dir / HOST_FILE_NAME
+        self._tick_seconds = tick_seconds
+        self._secret = secrets.token_urlsafe(32)
+        self._server: Optional[Server] = None
+        self._stopped = asyncio.Event()
+        self._ticker: Optional[asyncio.Task] = None
+
+    async def start(self) -> int:
+        """Bind a free loopback port and publish `{port, secret, pid}`. Returns the port."""
+        self._server = await serve(
+            self._handle, LOOPBACK, 0, process_request=self._check_request, max_size=2**20
+        )
+        port = self._server.sockets[0].getsockname()[1]
+        self._host_file.parent.mkdir(parents=True, exist_ok=True)
+        write_json_atomic(self._host_file, {"port": port, "secret": self._secret, "pid": os.getpid()})
+        self._ticker = asyncio.create_task(self._watch_idle())
+        return port
+
+    async def wait_stopped(self) -> None:
+        await self._stopped.wait()
+
+    async def stop(self) -> None:
+        if self._ticker is not None:
+            self._ticker.cancel()
+        if self._server is not None:
+            self._server.close()
+            await self._server.wait_closed()
+        self._remove_host_file()
+        self._stopped.set()
+
+    def _remove_host_file(self) -> None:
+        try:
+            published = json.loads(self._host_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        if isinstance(published, dict) and published.get("pid") == os.getpid():
+            self._host_file.unlink(missing_ok=True)
+
+    async def _watch_idle(self) -> None:
+        while True:
+            await asyncio.sleep(self._tick_seconds)
+            if self._manager.idle_expired():
+                log.info("terminal_host.idle_exit")
+                self._stopped.set()
+                return
+
+    def _check_request(self, connection: ServerConnection, request: Request) -> Optional[Response]:
+        offered = request.headers.get(SECRET_HEADER, "")
+        if not hmac.compare_digest(offered.encode("utf-8"), self._secret.encode("utf-8")):
+            return connection.respond(HTTPStatus.FORBIDDEN, "forbidden\n")
+        if request.path == CONTROL_PATH:
+            return None
+        session_id = _attach_session_id(request.path)
+        if session_id is None:
+            return connection.respond(HTTPStatus.NOT_FOUND, "not found\n")
+        if not self._manager.has(session_id):
+            return connection.respond(HTTPStatus.NOT_FOUND, "no such session\n")
+        return None
+
+    async def _handle(self, connection: ServerConnection) -> None:
+        path = connection.request.path if connection.request else ""
+        try:
+            if path == CONTROL_PATH:
+                await self._serve_control(connection)
+            else:
+                session_id = _attach_session_id(path)
+                if session_id is not None:
+                    await self._serve_attach(connection, session_id)
+        except ConnectionClosed:
+            return
+
+    async def _serve_control(self, connection: ServerConnection) -> None:
+        async for message in connection:
+            await connection.send(json.dumps(self._run_control(message)))
+
+    def _run_control(self, message: str | bytes) -> dict:
+        try:
+            payload = json.loads(message)
+            if not isinstance(payload, dict):
+                raise BadRequestError("a control message is a JSON object")
+            return {"ok": True, **self._dispatch(payload)}
+        except ValueError:
+            return {"ok": False, "error": ERROR_BAD_REQUEST, "message": "not valid JSON"}
+        except BadRequestError as err:
+            return {"ok": False, "error": ERROR_BAD_REQUEST, "message": str(err)}
+        except SessionLimitError as err:
+            return {"ok": False, "error": ERROR_LIMIT, "message": str(err)}
+        except SessionNotFoundError as err:
+            return {"ok": False, "error": ERROR_NOT_FOUND, "message": f"no session {err}"}
+        except SpawnFailedError as err:
+            return {"ok": False, "error": ERROR_SPAWN_FAILED, "message": str(err)}
+
+    def _dispatch(self, payload: dict) -> dict:
+        op = payload.get("op")
+        if op == "list":
+            return {"sessions": self._manager.list_sessions()}
+        if op == "start":
+            session = self._manager.start(
+                _parse_target(payload.get("target")),
+                _text(payload, "started_by"),
+                _dimension(payload.get("cols"), DEFAULT_COLS),
+                _dimension(payload.get("rows"), DEFAULT_ROWS),
+            )
+            return {"session": session}
+        if op == "end":
+            return {"session": self._manager.end(_text(payload, "id"))}
+        raise BadRequestError(f"unknown op {op!r}")
+
+    async def _serve_attach(self, connection: ServerConnection, session_id: str) -> None:
+        try:
+            viewer = self._manager.attach(session_id)
+        except SessionNotFoundError:
+            await connection.close(code=1008, reason="no such session")
+            return
+        sender = asyncio.create_task(self._pump_output(connection, viewer))
+        try:
+            if viewer.replay:
+                await connection.send(viewer.replay)
+            await self._pump_input(connection, viewer)
+        finally:
+            sender.cancel()
+            viewer.close()
+
+    async def _pump_output(self, connection: ServerConnection, viewer) -> None:
+        while True:
+            item = await viewer.queue.get()
+            if isinstance(item, ExitEvent):
+                await connection.send(json.dumps({"type": "exit", "code": item.code, "ended_at": item.ended_at}))
+                return
+            await connection.send(item)
+
+    async def _pump_input(self, connection: ServerConnection, viewer) -> None:
+        session = viewer.session
+        async for message in connection:
+            if isinstance(message, bytes):
+                continue
+            try:
+                frame = json.loads(message)
+            except ValueError:
+                continue
+            if not isinstance(frame, dict):
+                continue
+            if frame.get("type") == "input" and isinstance(frame.get("data"), str):
+                session.write(frame["data"])
+            elif frame.get("type") == "resize":
+                session.resize(_dimension(frame.get("cols"), DEFAULT_COLS), _dimension(frame.get("rows"), DEFAULT_ROWS))

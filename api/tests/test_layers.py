@@ -67,7 +67,7 @@ def test_layers_only_import_downward():
 
 
 def test_every_layer_is_covered():
-    """A new top-level package has to be given a place in ALLOWED (or be an entry point; `terminal_guard` is a standalone script the hook runs)."""
-    entry_points = {"main", "cli", "__main__", "__init__", "terminal_guard"}
+    """A new top-level package has to be given a place in ALLOWED (or be an entry point; `terminal_guard` is a standalone script the hook runs, and `terminal_host` is the session host process)."""
+    entry_points = {"main", "cli", "__main__", "__init__", "terminal_guard", "terminal_host"}
     names = {_layer(p) for p in APP_DIR.rglob("*.py")}
     assert names - set(ALLOWED) - entry_points == set()
