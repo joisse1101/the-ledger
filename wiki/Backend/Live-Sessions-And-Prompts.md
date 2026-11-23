@@ -115,6 +115,30 @@ It knows nothing about HTTP. Everything touching the machine goes through a `Sys
 
 `GET /api/remote-mode/qr` returns the sign-in code as an SVG, plus the token-free address and the expiry. Local requests only. 409 unless `ready`.
 
+## Portal terminals
+
+> The [browser-terminal](../../openspec/changes/add-browser-terminal/design.md) change is in progress. This section covers what exists now, the start targets and the guard hook. The session host and device pairing come in later parts of that change.
+
+A [portal session](../Glossary.md#portal-session) is an interactive Claude Code started from the dashboard instead of from your own terminal. Two pieces already exist: the list of places it may start, and the hook that keeps it inside its project.
+
+### Start targets
+
+`api/app/domain/start_targets.py` decides, and `api/app/services/terminal_target_service.py` reads the disk. `list_targets()` returns every listed project whose folder exists, plus each worktree inside it. `resolve_target(target_id)` returns one of those or `None`.
+
+A worktree is any direct child of a recognised worktree folder (the built-in `.claude/worktrees` plus the user's configured ones) that holds a `.git` file. No git command runs. A listed project whose own path is a worktree is shown under its parent repo, not on its own.
+
+The list is recomputed on every call, so a deleted project drops out at once. A start request names a target by id, never by path. The id is the first 16 hex characters of the SHA-256 of the normalised path (backslashes, no `..`, lower case). A stale or made-up id finds nothing.
+
+Each target carries a guard root: the project folder, or for a worktree, the project that holds it. A worktree session can therefore reach the main checkout and its sibling worktrees.
+
+### The guard hook
+
+`api/app/terminal_guard.py` is a `PreToolUse` hook that the [session host](../Glossary.md#session-host) will add to each portal session's settings. It runs as `python -I terminal_guard.py`, uses only the standard library and imports nothing from `app`.
+
+It reads the root from `LEDGER_TERMINAL_ROOT`, and allows everything when that is unset. Claude Code sends the tool call as JSON on stdin. For file tools it resolves `file_path`, `notebook_path` or `path` against the session's working directory. For `Bash` and `PowerShell` it splits the command into words and checks each word that looks like a path: a drive letter, a UNC path, a leading `~` or `/`, or a `..` part. Paths are compared case-insensitively.
+
+A call outside the root is denied with a reason that names the root, so Claude sees why. Input it cannot read is allowed. This is a [guard hook](../Glossary.md#guard-hook) against mistakes, not a security boundary: a script file can still open other folders. The boundary for a stolen token is device pairing.
+
 ## Open repo
 
 `POST /api/sessions/{id}/open-repo` shells out to `hooks/scripts/Open-ClaudeRepoWindow.ps1`. It uses `OPEN_REPO_SCRIPT` in `api/app/routers/sessions.py`, with `subprocess.run`, and the script unmodified. It passes a `claudecode://open?path=<url-encoded cwd>` URI.

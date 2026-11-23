@@ -9,9 +9,10 @@
 
 ## 2. Start targets and the guard hook
 
-- [ ] 2.1 Add a start-target resolver in `api/app/domain/` (pure) with its service in `api/app/services/`. It lists the existing project folders and their worktrees (direct children of recognised worktree folders that hold a `.git` file), folds worktree-path projects under their parent, and gives each target an id (16 hex characters of SHA-256 of the normalised path) and a guard root (design, "Start targets"). Verify with tests under `api/tests/domain/` and `api/tests/services/` using mock folders under `.scratch/`: a worktree is listed, a missing folder is skipped, an unknown id resolves to nothing, and a worktree's guard root is its project.
-- [ ] 2.2 Add `api/app/terminal_guard.py`, the standard-library `PreToolUse` guard (design, "The guard hook"). Verify with tests feeding hook JSON on stdin: a read outside the root is denied with a reason, `cd ../..` in Bash is denied, an edit in a sibling worktree is allowed, and unreadable input is allowed.
-- [ ] 2.3 Document the targets and the guard in `wiki/Backend/Live-Sessions-And-Prompts.md` (new "Portal terminals" section) and add "portal session", "session host", "guard hook" and "paired device" to `wiki/Glossary.md`. Verify `python scripts/check_docs.py` passes.
+- [x] 2.1 Add a start-target resolver in `api/app/domain/` (pure) with its service in `api/app/services/`. It lists the existing project folders and their worktrees (direct children of recognised worktree folders that hold a `.git` file), folds worktree-path projects under their parent, and gives each target an id (16 hex characters of SHA-256 of the normalised path) and a guard root (design, "Start targets"). Verify with tests under `api/tests/domain/` and `api/tests/services/` using mock folders under `.scratch/`: a worktree is listed, a missing folder is skipped, an unknown id resolves to nothing, and a worktree's guard root is its project.
+- [x] 2.2 Add `api/app/terminal_guard.py`, the standard-library `PreToolUse` guard (design, "The guard hook"). Verify with tests feeding hook JSON on stdin: a read outside the root is denied with a reason, `cd ../..` in Bash is denied, an edit in a sibling worktree is allowed, and unreadable input is allowed.
+  - Notes: the guard also treats short or all-uppercase `/x` words as Windows switches, `/dev/null` and `NUL` as discard targets, and `/c/...` as a Git Bash drive path. Known gap: a bare `cd /c` reads as a switch and is not refused.
+- [x] 2.3 Document the targets and the guard in `wiki/Backend/Live-Sessions-And-Prompts.md` (new "Portal terminals" section) and add "portal session", "session host", "guard hook" and "paired device" to `wiki/Glossary.md`. Verify `python scripts/check_docs.py` passes.
 
 ## 3. Session host
 
