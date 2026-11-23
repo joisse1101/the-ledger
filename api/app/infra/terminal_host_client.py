@@ -134,6 +134,13 @@ class TerminalHostClient:
     async def list_sessions(self) -> list[dict[str, Any]]:
         return (await self._control({"op": "list"}))["sessions"]
 
+    async def list_sessions_if_running(self) -> list[dict[str, Any]]:
+        """The host's sessions, or none when no host file exists. Never starts a host: for polled reads."""
+        info = self._read_info()
+        if info is None:
+            return []
+        return (await self._control({"op": "list"}, info))["sessions"]
+
     async def start(
         self,
         target: Mapping[str, str],
@@ -163,8 +170,8 @@ class TerminalHostClient:
         except (OSError, WebSocketException) as err:
             raise TerminalHostUnavailableError(f"could not reach the terminal host: {err}") from err
 
-    async def _control(self, request: dict[str, Any]) -> dict[str, Any]:
-        info = await self.ensure_host()
+    async def _control(self, request: dict[str, Any], info: Optional[HostInfo] = None) -> dict[str, Any]:
+        info = info or await self.ensure_host()
         try:
             async with await self._connector(info.url(CONTROL_PATH), additional_headers=info.headers()) as ws:
                 await ws.send(json.dumps(request))

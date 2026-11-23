@@ -32,7 +32,8 @@ def _store() -> DeviceStore:
 
 def on_revoke(listener: Callable[[str], None]) -> None:
     """Call `listener(device_id)` after a device is revoked; the terminal feature closes its connections here."""
-    _revoke_listeners.append(listener)
+    if listener not in _revoke_listeners:
+        _revoke_listeners.append(listener)
 
 
 def set_open_sessions_provider(provider: Callable[[str], list[str]]) -> None:

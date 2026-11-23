@@ -20,7 +20,7 @@ import re
 import secrets
 from typing import Callable, Optional
 
-from starlette.requests import Request
+from starlette.requests import HTTPConnection, Request
 from starlette.responses import PlainTextResponse, Response
 from starlette.types import ASGIApp, Receive, Scope, Send
 
@@ -33,6 +33,9 @@ FORWARD_HEADERS = ("forwarded", "x-forwarded-for", "x-real-ip")
 # path is the credential (single-use, expires in a minute) and the route redeems it; this is only
 # the shape match that lets the request reach that route.
 _DOWNLOAD_LINK = re.compile(r"^/api/files/download/[A-Za-z0-9_-]{16,128}$")
+# The one WebSocket the app serves: a portal terminal. The ticket in the query string is the credential
+# (browsers cannot set headers on a WebSocket) and the route redeems it; this is only the shape match.
+_TERMINAL_SOCKET = re.compile(r"^/api/terminals/[A-Za-z0-9_-]{1,64}/ws$")
 _LOOPBACK_HOST = re.compile(r"^(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?$", re.IGNORECASE)
 
 UNAUTHORIZED_MESSAGE = (
@@ -47,7 +50,7 @@ def new_token() -> str:
     return secrets.token_urlsafe(32)
 
 
-def is_local(request: Request) -> bool:
+def is_local(request: HTTPConnection) -> bool:
     client = request.client
     if client is None or client.host not in LOOPBACK_CLIENTS:
         return False
@@ -77,8 +80,11 @@ class SecurityMiddleware:
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "websocket":
-            # The app has no websocket endpoints; refuse rather than leave one unguarded.
-            await send({"type": "websocket.close", "code": 1008})
+            if not self._allows_websocket(scope):
+                # Any other WebSocket is refused rather than left unguarded.
+                await send({"type": "websocket.close", "code": 1008})
+                return
+            await self.app(scope, receive, send)
             return
         if scope["type"] != "http":
             await self.app(scope, receive, send)
@@ -89,6 +95,15 @@ class SecurityMiddleware:
             await self.app(scope, receive, send)
         else:
             await refusal(scope, receive, send)
+
+    def _allows_websocket(self, scope: Scope) -> bool:
+        if _TERMINAL_SOCKET.match(scope.get("path", "")) is None:
+            return False
+        connection = HTTPConnection(scope)
+        if is_local(connection):
+            return _LOOPBACK_HOST.match(connection.headers.get("host", "")) is not None
+        # Another device only has a token while Remote mode is on; the ticket is checked by the route.
+        return self._token() is not None
 
     def _check(self, request: Request) -> Optional[Response]:
         token = self._token()

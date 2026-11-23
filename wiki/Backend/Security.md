@@ -64,13 +64,29 @@ A second "turn on" while starting or ready keeps the same token.
 
 While the token is `None` (Remote mode off, or the backend just started), every non-local request gets a 401. That holds even if the gateway container were left running.
 
-## The one request that needs no token
+## The requests that need no token
 
-A non-local device may make one request without the token: a **file-drop download link**, `GET /api/files/download/<ticket>`. `security.py` only matches that path shape (`_DOWNLOAD_LINK`, GET only).
+A non-local device may make two kinds of request without the bearer header. The first is a **file-drop download link**: a **file-drop download link**, `GET /api/files/download/<ticket>`. `security.py` only matches that path shape (`_DOWNLOAD_LINK`, GET only).
 
 The route redeems the ticket, which is single-use, 60 seconds and one file. The route still refuses while Remote mode is off. So the ticket, not the middleware, is the credential.
 
 A browser download cannot carry the bearer header, which is why this exists. See [API routes](API-Routes.md).
+
+### The terminal WebSocket
+
+The second is the one WebSocket the app serves, `/api/terminals/<id>/ws`. Every other WebSocket path is closed with code 1008 before it is accepted, as before. A browser cannot set headers on a WebSocket, so the middleware only matches the path shape (`_TERMINAL_SOCKET`) and the route checks the credential, a ticket in the `ticket` query parameter.
+
+The middleware still applies two rules. A local connection must name a loopback `Host`. A non-local connection is refused while there is no access token, that is while Remote mode is off. The route then does the rest:
+
+- It refuses unless the `Origin` header's host equals the `Host` header, so a page on another site cannot use a leaked ticket.
+- It redeems the ticket, which is single use, 30 seconds, and bound to the session id and to the device id or `local`. A reused, expired, missing or other-session ticket closes with 1008 before any output.
+- A ticket bound to `local` also needs the connection itself to be local, and a device ticket needs Remote mode ready.
+
+`POST /api/terminals/{id}/ticket` issues the ticket through the normal HTTP checks: the token, the CSRF header and, for another device, a device credential. See [API routes](API-Routes.md).
+
+### Closing connections
+
+`deps.terminal_connections` (a `ConnectionRegistry` in `domain/terminal_connections.py`) lists the open terminal connections with their device ids. `deps.end_remote_session` closes every non-local one, and a revoke closes that device's (`terminal_service.connect_device_events` hooks `device_service.on_revoke`). A closed viewer first gets a text frame `{"type": "closed", "reason": ...}`. Ending connections never ends the portal session, which keeps running in the session host.
 
 ## Device pairing
 
