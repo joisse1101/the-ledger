@@ -133,6 +133,8 @@ export interface LiveSession {
   pending_decision: PendingDecision | null;
   auto_approve: boolean;
   last_auto_approved: AutoApproved | null;
+  /** Present, and equal to `session_id`, only when a portal terminal runs this session. */
+  terminal_id?: string;
 }
 
 export interface LiveResponse {
@@ -454,3 +456,86 @@ export type OverviewResponse =
       group_order: string[];
       activity: ActivityBucket[];
     };
+
+/** A folder a portal session can start in: a listed project or a worktree inside one. The start
+ *  request names only `id`; the server resolves the folder from its own list. */
+export interface TerminalTarget {
+  id: string;
+  label: string;
+  kind: string;
+  path: string;
+  project_path: string;
+}
+
+export interface TerminalTargetsResponse {
+  targets: TerminalTarget[];
+}
+
+export type TerminalStatus = "running" | "exited";
+
+/** One portal session as the session host reports it. `started_by` is `local` or a device id;
+ *  `started_at` and `ended_at` are ISO timestamps. */
+export interface TerminalSession {
+  id: string;
+  target_id: string;
+  label: string;
+  cwd: string;
+  started_at: string;
+  started_by: string;
+  viewers: number;
+  status: TerminalStatus;
+  exit_code: number | null;
+  ended_at: string | null;
+}
+
+export interface TerminalsResponse {
+  sessions: TerminalSession[];
+}
+
+/** Single-use WebSocket ticket; `expires_at` is POSIX seconds. */
+export interface TerminalTicket {
+  ticket: string;
+  expires_at: number;
+}
+
+/** What the server sends over a terminal WebSocket as text frames (output is binary frames). */
+export type TerminalFrame =
+  | { type: "exit"; code: number | null; ended_at: string }
+  | { type: "closed"; reason: string };
+
+export type PairStatus = "pending" | "approved" | "rejected";
+
+export interface PairRequest {
+  id: string;
+  name: string;
+  short_code: string;
+  status: PairStatus;
+  /** Set once approved. */
+  device_id: string | null;
+}
+
+/** A paired device. `paired_at` and `last_seen` are POSIX seconds; `sessions` are the portal
+ *  sessions it has open now. */
+export interface Device {
+  id: string;
+  name: string;
+  paired_at: number;
+  last_seen: number;
+  sessions: string[];
+}
+
+export interface DevicesResponse {
+  devices: Device[];
+  /** Only a local request gets pending requests. */
+  pending: PairRequest[];
+}
+
+export interface DeviceChallenge {
+  nonce: string;
+  expires_at: number;
+}
+
+export interface DeviceProof {
+  credential: string;
+  expires_at: number;
+}

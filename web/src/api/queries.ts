@@ -7,9 +7,12 @@ import {
 } from "@tanstack/react-query";
 import { startDownload } from "../lib/download";
 import { apiFetch, withQuery } from "./client";
+import { deviceAuth } from "./deviceAuth";
 import { uploadFile } from "./upload";
 import type {
   DecisionAnswer,
+  Device,
+  DevicesResponse,
   FilesResponse,
   LiveResponse,
   Meta,
@@ -22,6 +25,10 @@ import type {
   RemoteQr,
   SessionResponse,
   Settings,
+  TerminalSession,
+  TerminalTargetsResponse,
+  TerminalTicket,
+  TerminalsResponse,
   TimeRange,
   TranscriptQuery,
   TranscriptsResponse,
@@ -34,6 +41,8 @@ const REMOTE_STARTING_POLL_MS = 1000; // Remote mode takes a while to start; wat
 // Matches the server's cache (project_repo_service.CACHE_TTL_SECONDS): asking sooner only hits it.
 export const PROJECT_REPOS_STALE_MS = 300_000;
 export const PAGE_SIZE = 50;
+const TERMINALS_POLL_MS = 3000;
+const DEVICES_POLL_MS = 5000;
 // Matches the server's own default (overview_stats.BUCKET_MINUTES), so an unscoped cache key
 // collides with one that named it explicitly.
 const DEFAULT_BUCKET_MINUTES = 30;
@@ -51,6 +60,10 @@ export const keys = {
   projectRepos: ["project-repos"] as const,
   files: ["files"] as const,
   settings: ["settings"] as const,
+  terminals: ["terminals"] as const,
+  terminalTargets: ["terminal-targets"] as const,
+  devices: ["devices"] as const,
+  deviceId: ["device-id"] as const,
 };
 
 export function useMeta() {
@@ -431,5 +444,129 @@ export function useSaveWidgetBreakMinutes() {
 export function useOpenWorkoutsFolder() {
   return useMutation({
     mutationFn: () => apiFetch<{ path: string }>("/api/widget/workouts/open", { method: "POST" }),
+  });
+}
+
+// ---- Terminals. Their routes need this device's proof when it isn't the PC, so they go through
+// `deviceAuth.terminalFetch` (which adds the credential header) instead of `apiFetch` directly.
+
+const JSON_HEADERS = { "Content-Type": "application/json" };
+
+/** The portal sessions, polled while the page is open. `enabled` stays false until this device may ask. */
+export function useTerminals(enabled: boolean) {
+  return useQuery({
+    queryKey: keys.terminals,
+    queryFn: () => deviceAuth.terminalFetch<TerminalsResponse>("/api/terminals"),
+    enabled,
+    retry: false,
+    refetchInterval: TERMINALS_POLL_MS,
+    refetchIntervalInBackground: false,
+  });
+}
+
+/** The folders a session can start in. Asked for only while the picker is open. */
+export function useTerminalTargets(enabled: boolean) {
+  return useQuery({
+    queryKey: keys.terminalTargets,
+    queryFn: () => deviceAuth.terminalFetch<TerminalTargetsResponse>("/api/terminals/targets"),
+    enabled,
+    retry: false,
+  });
+}
+
+/** Starts a session. The body is the target id and nothing else (the server turns it into a folder).
+ *  Rejects with an ApiError: 409 when the limit of four running sessions is reached. */
+export function useStartTerminal() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (targetId: string) =>
+      deviceAuth.terminalFetch<TerminalSession>("/api/terminals", {
+        method: "POST",
+        headers: JSON_HEADERS,
+        body: JSON.stringify({ target_id: targetId }),
+      }),
+    onSettled: () => void client.invalidateQueries({ queryKey: keys.terminals }),
+  });
+}
+
+/** Ends a session and every process it started. */
+export function useEndTerminal() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) =>
+      deviceAuth.terminalFetch<TerminalSession>(`/api/terminals/${encodeURIComponent(id)}`, { method: "DELETE" }),
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: keys.terminals });
+      void client.invalidateQueries({ queryKey: keys.live });
+    },
+  });
+}
+
+/** A single-use ticket for one WebSocket connection. Fetched at connect time, never kept. */
+export function fetchTerminalTicket(id: string): Promise<TerminalTicket> {
+  return deviceAuth.terminalFetch<TerminalTicket>(`/api/terminals/${encodeURIComponent(id)}/ticket`, {
+    method: "POST",
+  });
+}
+
+/** Whether this browser holds a paired device identity (the PC's browser never does). */
+export function useDeviceId() {
+  return useQuery({ queryKey: keys.deviceId, queryFn: () => deviceAuth.deviceId(), staleTime: Infinity });
+}
+
+/** Paired devices, and on the PC the pending requests. Another device needs its proof for this. */
+export function useDevices(enabled: boolean) {
+  return useQuery({
+    queryKey: keys.devices,
+    queryFn: () => deviceAuth.terminalFetch<DevicesResponse>("/api/devices"),
+    enabled,
+    retry: false,
+    refetchInterval: DEVICES_POLL_MS,
+    refetchIntervalInBackground: false,
+  });
+}
+
+function usePairingAction(action: "approve" | "reject") {
+  const client = useQueryClient();
+  return useMutation({
+    // Local requests only, so no device credential: a plain `apiFetch`.
+    mutationFn: (requestId: string) =>
+      apiFetch<Device | { rejected: string }>(
+        `/api/devices/pair-requests/${encodeURIComponent(requestId)}/${action}`,
+        { method: "POST" },
+      ),
+    onSettled: () => void client.invalidateQueries({ queryKey: keys.devices }),
+  });
+}
+
+/** The PC approves a pending pairing request. */
+export function useApprovePairing() {
+  return usePairingAction("approve");
+}
+
+/** The PC rejects a pending pairing request. */
+export function useRejectPairing() {
+  return usePairingAction("reject");
+}
+
+/** The PC revokes a device. Its terminal connections close at once; its sessions keep running. */
+export function useRevokeDevice() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) =>
+      apiFetch<{ revoked: string }>(`/api/devices/${encodeURIComponent(id)}`, { method: "DELETE" }),
+    onSettled: () => void client.invalidateQueries({ queryKey: keys.devices }),
+  });
+}
+
+/** This device removes its own pairing, then must pair again to use terminals. */
+export function useRemoveThisDevice() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () => deviceAuth.removeSelf(),
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: keys.deviceId });
+      void client.invalidateQueries({ queryKey: keys.devices });
+    },
   });
 }
