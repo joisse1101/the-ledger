@@ -2,7 +2,9 @@
 
 Lets a live Claude Code session's blocking prompts (tool-permission dialogs and questions) be
 answered from the dashboard, on the PC or from another device, and its repository opened in the
-user's editor from another device - without ever changing what the terminal shows or accepts.
+user's editor from another device. Answering a prompt or opening the repo never changes what the
+session's own terminal shows or accepts; typing into a session started from the portal is covered
+by the browser-terminal capability.
 
 ## Requirements
 

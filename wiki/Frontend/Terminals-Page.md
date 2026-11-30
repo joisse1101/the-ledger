@@ -2,7 +2,7 @@
 
 This page explains how the Terminals pages are built: the session list, the terminal view, the devices tab and the `deviceAuth` module they rely on. Read it before changing them. Remote mode is defined in the [Glossary](../Glossary.md#remote-mode).
 
-> Requirements live in the browser-terminal and device-pairing specs (in the `add-browser-terminal` change until it is archived, then in the specs folder). This page describes how the code meets them, not what they must do. The routes are in [API routes](../Backend/API-Routes.md#terminals-portal-sessions) and the proof rules in [Security](../Backend/Security.md#device-pairing).
+> Requirements live in the [browser-terminal](../../openspec/specs/browser-terminal/spec.md) and [device-pairing](../../openspec/specs/device-pairing/spec.md) specs. This page describes how the code meets them, not what they must do. The routes are in [API routes](../Backend/API-Routes.md#terminals-portal-sessions) and the proof rules in [Security](../Backend/Security.md#device-pairing).
 
 ## Where the code is
 

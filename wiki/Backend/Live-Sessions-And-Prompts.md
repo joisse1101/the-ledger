@@ -117,9 +117,9 @@ It knows nothing about HTTP. Everything touching the machine goes through a `Sys
 
 ## Portal terminals
 
-> The [browser-terminal](../../openspec/changes/add-browser-terminal/design.md) change is in progress. This section covers what exists now, the start targets and the guard hook. The session host and device pairing come in later parts of that change.
+> Requirements live in the [browser-terminal](../../openspec/specs/browser-terminal/spec.md) and [device-pairing](../../openspec/specs/device-pairing/spec.md) specs; the design is in the [archived change](../../openspec/changes/archive/2026-11-30-add-browser-terminal/design.md). This section covers the start targets and the guard hook. The routes are in [API routes](API-Routes.md#terminals-portal-sessions), the session host in [Setup and run](../Contributing/Setup-And-Run.md), and device pairing in [Security](Security.md#device-pairing).
 
-A [portal session](../Glossary.md#portal-session) is an interactive Claude Code started from the dashboard instead of from your own terminal. Two pieces already exist: the list of places it may start, and the hook that keeps it inside its project.
+A [portal session](../Glossary.md#portal-session) is an interactive Claude Code started from the dashboard instead of from your own terminal. This section covers two of its pieces: the list of places it may start, and the hook that keeps it inside its project.
 
 ### Start targets
 
