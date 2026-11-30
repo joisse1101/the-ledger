@@ -1,7 +1,7 @@
 import "@xterm/xterm/css/xterm.css";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type CSSProperties, useCallback, useEffect, useRef, useState } from "react";
 import { Link, Navigate, useParams } from "react-router-dom";
 import { fetchTerminalTicket, useTerminals } from "../api/queries";
 import { parseTerminalFrame, terminalSocketUrl } from "../api/terminalSocket";
@@ -52,6 +52,26 @@ function connectionText(connection: Connection): string {
   }
 }
 
+/** How much of the window the on-screen keyboard covers. Android Chrome shrinks the page for the
+ *  keyboard (`interactive-widget=resizes-content` in index.html), so this stays 0 there; Safari
+ *  only shrinks the visual viewport, and this is the part the page must leave free. */
+function useKeyboardInset(): number {
+  const [inset, setInset] = useState(0);
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    if (!viewport) return;
+    const update = () => setInset(Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop));
+    update();
+    viewport.addEventListener("resize", update);
+    viewport.addEventListener("scroll", update);
+    return () => {
+      viewport.removeEventListener("resize", update);
+      viewport.removeEventListener("scroll", update);
+    };
+  }, []);
+  return inset;
+}
+
 /** One portal session as a terminal. Fetches a single-use ticket, opens the WebSocket with it, writes
  *  the binary output frames to xterm.js and sends keystrokes and the size back as JSON frames. A
  *  viewer that reconnects first receives the session's recent output, so the screen comes back. */
@@ -68,6 +88,7 @@ export function TerminalViewPage() {
   const sendInput = useRef<(data: string) => void>(() => {});
   const [connection, setConnection] = useState<Connection>({ kind: "connecting" });
   const [attempt, setAttempt] = useState(0);
+  const keyboardInset = useKeyboardInset();
 
   useEffect(() => {
     const container = containerRef.current;
@@ -170,7 +191,11 @@ export function TerminalViewPage() {
   }
 
   return (
-    <section className={styles.view} aria-label="Terminal">
+    <section
+      className={styles.view}
+      aria-label="Terminal"
+      style={{ "--keyboard-inset": `${keyboardInset}px` } as CSSProperties}
+    >
       <header className={styles.header}>
         <Link to="/terminals">← Terminals</Link>
         <h1 className={styles.title}>{label}</h1>

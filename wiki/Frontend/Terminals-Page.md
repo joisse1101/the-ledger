@@ -56,6 +56,8 @@ A session has one size, so the device in use sets it. The view sends a resize fr
 
 Binary frames are written to xterm as `Uint8Array`. Text frames are parsed by `parseTerminalFrame`: `exit` shows the exit code and stops sending, and `closed` shows the server's reason with a Reconnect button. A bare socket drop shows "The connection was lost." A `ResizeObserver` on the container calls `fit()` and sends a resize frame. Unmounting closes the socket and disposes the terminal.
 
+The view stays above a phone's on-screen keyboard. `index.html` sets `interactive-widget=resizes-content`, so Android Chrome shrinks the page for the keyboard and the terminal refits. Safari ignores that, so `useKeyboardInset` measures how much of the window the keyboard covers from `visualViewport` and the view subtracts it (`--keyboard-inset`).
+
 On a narrow screen an extra-keys row sends Esc, Tab, Shift-Tab (it switches Claude's permission mode), Ctrl-C and the four arrows as the bytes a terminal sends. The buttons keep focus on the terminal so the phone keyboard stays up.
 
 ## Devices tab

@@ -1,9 +1,10 @@
-/* Fills the window under the top bar: the terminal takes whatever the header and notes leave. */
+/* Fills the window under the top bar: the terminal takes whatever the header and notes leave.
+   --keyboard-inset (set by the page) keeps the bottom rows above a phone keyboard that covers the page. */
 .view {
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
-  height: calc(100dvh - var(--header-h) - env(safe-area-inset-top) - 2 * var(--gutter));
+  height: calc(100dvh - var(--header-h) - env(safe-area-inset-top) - 2 * var(--gutter) - var(--keyboard-inset, 0px));
   min-height: 12rem;
 }
 
@@ -11,7 +12,7 @@
   .view {
     height: calc(
       100dvh - var(--header-h) - var(--tabbar-h) - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 2 *
-        var(--gutter)
+        var(--gutter) - var(--keyboard-inset, 0px)
     );
   }
 }
