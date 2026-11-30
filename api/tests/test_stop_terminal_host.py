@@ -55,6 +55,81 @@ def test_stops_the_host_from_its_pid_and_removes_the_file(tmp_path, fake_host):
     assert f"PID {fake_host.pid}" in output
 
 
+FAKE_LISTENING_HOST = '''
+import asyncio, json, sys
+from pathlib import Path
+from websockets.asyncio.server import serve
+
+marker, obeys = Path(sys.argv[1]), sys.argv[2] == "obeys"
+
+async def main():
+    asked = asyncio.Event()
+
+    async def handle(ws):
+        if ws.request.headers.get("x-ledger-host-secret") != "s3cret":
+            return
+        async for message in ws:
+            if json.loads(message).get("op") == "shutdown":
+                marker.write_text("asked", encoding="utf-8")
+                asked.set()
+
+    async with serve(handle, "127.0.0.1", 0) as server:
+        print(server.sockets[0].getsockname()[1], flush=True)
+        await asked.wait()
+        if not obeys:
+            await asyncio.sleep(120)
+
+asyncio.run(main())
+'''
+
+
+@pytest.fixture
+def listening_host(tmp_path):
+    """A stand-in host that answers the shutdown request: `obeys` exits cleanly, `ignores` keeps running."""
+    script = tmp_path / "fake_host.py"
+    script.write_text(FAKE_LISTENING_HOST, encoding="utf-8")
+    started = []
+
+    def start(mode: str):
+        marker = tmp_path / f"asked-{mode}"
+        process = subprocess.Popen(
+            [sys.executable, str(script), str(marker), mode], stdout=subprocess.PIPE, text=True
+        )
+        started.append(process)
+        port = int(process.stdout.readline())
+        ledger = tmp_path / f"ledger-{mode}"
+        ledger.mkdir()
+        (ledger / HOST_FILE).write_text(
+            json.dumps({"port": port, "secret": "s3cret", "pid": process.pid}), encoding="utf-8"
+        )
+        return process, ledger, marker
+
+    yield start
+    for process in started:
+        process.kill()
+        process.wait()
+
+
+def test_asks_the_host_to_shut_down_and_lets_it_exit_on_its_own(listening_host):
+    process, ledger, marker = listening_host("obeys")
+
+    _ps(f"Stop-TerminalHost -LedgerDir '{ledger}'")
+
+    assert marker.read_text(encoding="utf-8") == "asked"
+    assert process.wait(10) == 0, "the host was killed instead of exiting on its own"
+    assert not (ledger / HOST_FILE).exists()
+
+
+def test_kills_a_host_that_is_still_running_after_the_grace_period(listening_host):
+    process, ledger, marker = listening_host("ignores")
+
+    _ps(f"Stop-TerminalHost -LedgerDir '{ledger}' -GraceSeconds 1")
+
+    assert marker.exists()
+    assert process.wait(10) != 0, "a tree kill ends the process with a non-zero code"
+    assert not (ledger / HOST_FILE).exists()
+
+
 def test_a_dead_pid_is_tolerated_and_the_file_is_removed(tmp_path):
     ledger = tmp_path / ".ledger"
     host_file = write_host_file(ledger, 2_000_000_000)

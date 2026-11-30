@@ -10,7 +10,9 @@ same as gateway\Stop-Gateway.ps1) - all in one call. The gateway is stopped howe
 running there is no gateway, so that step is skipped quietly.
 
 Also stops the terminal session host (the process that keeps the browser terminals' claude sessions
-running) from the pid in api\.ledger\terminal-host.json, however it was started.
+running) from api\.ledger\terminal-host.json, however it was started. It asks the host to shut down
+first, so each browser-started session exits with its own /exit; a host still running after 20
+seconds is killed with its claude processes.
 
 Only ever touches processes Start-Ledger.ps1 itself launched - it won't find or stop a
 backend/frontend you started by hand in your own terminal (there's no .ledger-run.json for those),

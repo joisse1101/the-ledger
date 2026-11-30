@@ -170,6 +170,14 @@ def test_attach_sends_replay_then_live_and_two_viewers_both_see_output(tmp_path)
     asyncio.run(with_host(tmp_path, body))
 
 
+def test_shutdown_replies_then_stops_the_host(tmp_path):
+    async def body(host):
+        assert (await control(host, {"op": "shutdown"}))["ok"] is True
+        await asyncio.wait_for(host.server.wait_stopped(), 2)
+
+    asyncio.run(with_host(tmp_path, body))
+
+
 def test_a_viewers_first_resize_always_reaches_the_pty_but_an_unchanged_repeat_does_not(tmp_path):
     async def body(host):
         session_id = (await control(host, start_request()))["session"]["id"]

@@ -193,6 +193,12 @@ class HostServer:
             return {"session": session}
         if op == "end":
             return {"session": await self._manager.end(_text(payload, "id"))}
+        if op == "shutdown":
+            # Stop-Ledger asks for this. The host's main loop then ends every session the clean way
+            # (see `python -m app.terminal_host`) and exits; the reply goes out first.
+            log.info("terminal_host.shutdown_requested")
+            self._stopped.set()
+            return {}
         raise BadRequestError(f"unknown op {op!r}")
 
     async def _serve_attach(self, connection: ServerConnection, session_id: str) -> None:
