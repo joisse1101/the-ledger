@@ -1,5 +1,6 @@
 import { Navigate, Route, Routes } from "react-router-dom";
 import { AppShell } from "./components/AppShell";
+import { DesktopOnly } from "./components/DesktopOnly";
 import { DevicesPage } from "./pages/DevicesPage";
 import { FilesPage } from "./pages/FilesPage";
 import { OverviewPage } from "./pages/OverviewPage";
@@ -17,8 +18,22 @@ export function App() {
       <Route element={<AppShell />}>
         <Route index element={<LiveSessionsPage />} />
         <Route path="overview" element={<OverviewPage />} />
-        <Route path="projects" element={<ProjectsPage />} />
-        <Route path="sessions" element={<SessionsPage />} />
+        <Route
+          path="projects"
+          element={
+            <DesktopOnly title="Projects">
+              <ProjectsPage />
+            </DesktopOnly>
+          }
+        />
+        <Route
+          path="sessions"
+          element={
+            <DesktopOnly title="Sessions">
+              <SessionsPage />
+            </DesktopOnly>
+          }
+        />
         <Route path="files" element={<FilesPage />} />
         <Route path="terminals" element={<TerminalsLayout />}>
           <Route index element={<TerminalsPage />} />

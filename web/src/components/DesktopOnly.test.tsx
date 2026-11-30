@@ -1,0 +1,75 @@
+import { act, render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { DesktopOnly } from "./DesktopOnly";
+
+/** A matchMedia stub driven by a window width that a test can change. */
+function stubWidth(initial: number) {
+  let width = initial;
+  const listeners = new Set<() => void>();
+  vi.stubGlobal("matchMedia", (query: string) => {
+    const minWidth = Number(/min-width:\s*(\d+)px/.exec(query)?.[1]);
+    return {
+      get matches() {
+        return width >= minWidth;
+      },
+      addEventListener: (_: string, listener: () => void) => listeners.add(listener),
+      removeEventListener: (_: string, listener: () => void) => listeners.delete(listener),
+    };
+  });
+  return (next: number) => {
+    width = next;
+    act(() => listeners.forEach((listener) => listener()));
+  };
+}
+
+function renderGuarded() {
+  return render(
+    <MemoryRouter>
+      <DesktopOnly title="Projects">
+        <p>the page</p>
+      </DesktopOnly>
+    </MemoryRouter>,
+  );
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe("DesktopOnly", () => {
+  it("shows the notice instead of the page at narrow width", () => {
+    stubWidth(390);
+    renderGuarded();
+
+    expect(screen.getByRole("heading", { name: "Projects is desktop only" })).toBeInTheDocument();
+    expect(screen.getByText("Reopen this page on a desktop to view it.")).toBeInTheDocument();
+    expect(screen.queryByText("the page")).not.toBeInTheDocument();
+  });
+
+  it("links the notice back to Live sessions", () => {
+    stubWidth(390);
+    renderGuarded();
+
+    expect(screen.getByRole("link", { name: "Back to Live sessions" })).toHaveAttribute("href", "/");
+  });
+
+  it("shows the page at tablet width", () => {
+    stubWidth(700);
+    renderGuarded();
+
+    expect(screen.getByText("the page")).toBeInTheDocument();
+    expect(screen.queryByText(/desktop only/)).not.toBeInTheDocument();
+  });
+
+  it("switches between the notice and the page when the width crosses 640 px", () => {
+    const setWidth = stubWidth(390);
+    renderGuarded();
+    expect(screen.queryByText("the page")).not.toBeInTheDocument();
+
+    setWidth(1200);
+    expect(screen.getByText("the page")).toBeInTheDocument();
+    expect(screen.queryByText(/desktop only/)).not.toBeInTheDocument();
+
+    setWidth(500);
+    expect(screen.getByText(/desktop only/)).toBeInTheDocument();
+  });
+});

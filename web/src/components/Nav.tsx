@@ -14,8 +14,8 @@ import {
 const PAGES = [
   { to: "/", label: "Sessions", labelMobile: "Live", icon: <LiveIcon />, end: true },
   { to: "/overview", label: "Overview", icon: <OverviewIcon />, end: false },
-  { to: "/projects", label: "Manage Projects", labelMobile: "Projects", icon: <ProjectsIcon />, end: false },
-  { to: "/sessions", label: "Manage Sessions", labelMobile: "Sessions", icon: <SessionsIcon />, end: false },
+  { to: "/projects", label: "Manage Projects", labelMobile: "Projects", icon: <ProjectsIcon />, end: false, desktopOnly: true },
+  { to: "/sessions", label: "Manage Sessions", labelMobile: "Sessions", icon: <SessionsIcon />, end: false, desktopOnly: true },
   { to: "/files", label: "Files", icon: <FilesIcon />, end: false, remoteOnly: true },
   { to: "/terminals", label: "Terminals", icon: <TerminalIcon />, end: false, remoteOrLocal: true },
   { to: "/settings", label: "Settings", icon: <SettingsIcon />, end: false, localOnly: true },
@@ -33,6 +33,7 @@ export function Nav({ viewport }: { viewport: ViewportClass }) {
     (page) =>
       (!page.remoteOnly || remoteOn) &&
       (!page.localOnly || isLocal) &&
+      (!page.desktopOnly || !bottom) &&
       // Terminals: the PC always, another device only while Remote mode is on.
       (!page.remoteOrLocal || isLocal || remoteOn),
   );
