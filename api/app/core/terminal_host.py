@@ -1,0 +1,29 @@
+"""Names and limits the terminal session host and the backend's host client agree on."""
+
+from pathlib import Path
+
+DEFAULT_LEDGER_DIR = Path(__file__).resolve().parents[2] / ".ledger"
+HOST_FILE_NAME = "terminal-host.json"
+TERMINALS_DIR_NAME = "terminals"
+SECRET_HEADER = "x-ledger-host-secret"
+LOOPBACK = "127.0.0.1"
+
+CONTROL_PATH = "/control"
+ATTACH_PATH_PREFIX = "/sessions/"
+ATTACH_PATH_SUFFIX = "/attach"
+
+MAX_RUNNING_SESSIONS = 4
+REPLAY_BUFFER_BYTES = 256 * 1024
+EXITED_RETENTION_SECONDS = 600.0
+IDLE_EXIT_SECONDS = 600.0
+# Ending a session asks Claude to exit, then waits this long before killing its process tree.
+EXIT_GRACE_SECONDS = 10.0
+# Between the keys that ask Claude to exit, so it handles each before the next arrives.
+EXIT_KEY_PAUSE_SECONDS = 0.3
+DEFAULT_COLS = 80
+DEFAULT_ROWS = 24
+
+ERROR_LIMIT = "limit"
+ERROR_NOT_FOUND = "not_found"
+ERROR_SPAWN_FAILED = "spawn_failed"
+ERROR_BAD_REQUEST = "bad_request"

@@ -56,6 +56,8 @@ It turns every failure into one of three errors:
 - `useSettings`
 - `useSaveSettings`
 
+The terminal and device hooks (`useTerminals`, `useTerminalTargets`, `useStartTerminal`, `useEndTerminal`, `useDevices`, `useApprovePairing`, `useRejectPairing`, `useRevokeDevice`, `useRemoveThisDevice`, `useDeviceId`) are described in [Frontend: terminals pages](Terminals-Page.md). They call `deviceAuth.terminalFetch` from `deviceAuth.ts`, which wraps `apiFetch` and adds the `x-ledger-device` credential header.
+
 `useLive({auto})` sets `refetchInterval` to `2000` or `false`, and disables background polling so a hidden tab stops hitting the server.
 
 `useRefresh` also invalidates `keys.projectRepos` and returns that promise from `onSuccess`. The refresh therefore stays pending until a mounted repos query has refetched, because the server drops its repo cache on `POST /api/refresh` and `gh` is asked again. A failed count read still ends in success, and with no repos query mounted nothing waits on `gh`.

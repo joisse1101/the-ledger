@@ -13,9 +13,12 @@ from app import deps, refresh
 from app.core.config import parse_settings
 from app.core.security import SecurityMiddleware
 from app.routers.errors import register_error_handlers
-from app.routers import auto_approve, decisions, files, live, meta, overview, projects, remote_mode, sessions, settings, transcripts, widget
+from app.services import terminal_service
+from app.routers import auto_approve, decisions, devices, files, live, meta, overview, projects, remote_mode, sessions, settings, terminals, transcripts, widget
 
 log = logging.getLogger("ledger")
+
+terminal_service.connect_device_events()
 
 
 @asynccontextmanager
@@ -46,5 +49,5 @@ app.add_middleware(GZipMiddleware, minimum_size=1024)
 app.add_middleware(SecurityMiddleware, token=lambda: deps.access_token)
 
 register_error_handlers(app)
-for module in (meta, remote_mode, live, transcripts, sessions, decisions, auto_approve, files, projects, overview, settings, widget):
+for module in (meta, remote_mode, live, transcripts, sessions, decisions, auto_approve, devices, files, projects, overview, settings, terminals, widget):
     app.include_router(module.router)

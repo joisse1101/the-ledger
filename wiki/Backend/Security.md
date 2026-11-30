@@ -64,10 +64,54 @@ A second "turn on" while starting or ready keeps the same token.
 
 While the token is `None` (Remote mode off, or the backend just started), every non-local request gets a 401. That holds even if the gateway container were left running.
 
-## The one request that needs no token
+## The requests that need no token
 
-A non-local device may make one request without the token: a **file-drop download link**, `GET /api/files/download/<ticket>`. `security.py` only matches that path shape (`_DOWNLOAD_LINK`, GET only).
+A non-local device may make two kinds of request without the bearer header. The first is a **file-drop download link**: a **file-drop download link**, `GET /api/files/download/<ticket>`. `security.py` only matches that path shape (`_DOWNLOAD_LINK`, GET only).
 
 The route redeems the ticket, which is single-use, 60 seconds and one file. The route still refuses while Remote mode is off. So the ticket, not the middleware, is the credential.
 
 A browser download cannot carry the bearer header, which is why this exists. See [API routes](API-Routes.md).
+
+### The terminal WebSocket
+
+The second is the one WebSocket the app serves, `/api/terminals/<id>/ws`. Every other WebSocket path is closed with code 1008 before it is accepted, as before. A browser cannot set headers on a WebSocket, so the middleware only matches the path shape (`_TERMINAL_SOCKET`) and the route checks the credential, a ticket in the `ticket` query parameter.
+
+The middleware still applies two rules. A local connection must name a loopback `Host`. A non-local connection is refused while there is no access token, that is while Remote mode is off. The route then does the rest:
+
+- It refuses unless the `Origin` header's host equals the `Host` header, so a page on another site cannot use a leaked ticket.
+- It redeems the ticket, which is single use, 30 seconds, and bound to the session id and to the device id or `local`. A reused, expired, missing or other-session ticket closes with 1008 before any output.
+- A ticket bound to `local` also needs the connection itself to be local, and a device ticket needs Remote mode ready.
+
+`POST /api/terminals/{id}/ticket` issues the ticket through the normal HTTP checks: the token, the CSRF header and, for another device, a device credential. See [API routes](API-Routes.md).
+
+### Closing connections
+
+`deps.terminal_connections` (a `ConnectionRegistry` in `domain/terminal_connections.py`) lists the open terminal connections with their device ids. `deps.end_remote_session` closes every non-local one, and a revoke closes that device's (`terminal_service.connect_device_events` hooks `device_service.on_revoke`). A closed viewer first gets a text frame `{"type": "closed", "reason": ...}`. Ending connections never ends the portal session, which keeps running in the session host.
+
+## Device pairing
+
+The token alone is not enough for terminal access from another device. A device must also be paired, and must prove it holds its key. The code is `domain/device_pairing.py` (rules), `repositories/device_store.py` (the file), `services/device_service.py` and `routers/devices.py`.
+
+### The key and the short code
+
+The browser makes an ECDSA P-256 key pair and sends only the public key, as a JWK (`kty: "EC"`, `crv: "P-256"`, `x`, `y`). The server rejects any other type or curve, a point off the curve, and any JWK carrying a private `d` member.
+
+The short code is the first 6 characters of the unpadded, uppercase base32 (RFC 4648) of the SHA-256 of the uncompressed point bytes `0x04 || x || y`. The coordinates are the base64url-decoded `x` and `y`, 32 bytes each. That is the byte string `crypto.subtle.exportKey("raw", publicKey)` returns, so the phone computes the same code from its own key and the PC computes it from the request.
+
+### Pairing
+
+A device posts its name and public key to `POST /api/devices/pair-requests`. That needs the token like any non-local request. The request lives in memory for ten minutes and the device polls it until it is `approved` (it then gets its `device_id`) or `rejected`.
+
+Only a local request can approve or reject. A valid token or device credential does not change that: the route answers 403. An approval stores `{id, name, public_key_jwk, paired_at, last_seen}` in `api/.ledger/devices.json` (or `LEDGER_DEVICES_PATH`), written with `write_json_atomic`. Only public keys are stored, so pairings survive a restart and Remote mode turning off and on.
+
+### Proving a device
+
+`GET /api/devices/challenge` returns `{nonce, expires_at}`. The nonce is single use and lasts 60 seconds. The device signs the nonce string's UTF-8 bytes with ECDSA P-256 and SHA-256, and posts `{device_id, nonce, signature}` to `POST /api/devices/proof`. The signature is base64url of WebCrypto's raw 64-byte `r || s`, not DER; the server converts it before verifying with the `cryptography` package.
+
+The nonce is used up whether or not the signature verifies. Every failure (unknown device, expired or reused nonce, bad signature) is the same 403. Success returns `{credential, expires_at}`: a random value held in memory for one hour. It stops working when the device is revoked or Remote mode turns off (`deps.end_remote_session` clears every credential).
+
+A request carries the credential in the `x-ledger-device` header. `device_service.resolve_credential(header)` returns the device id, or `None`, and updates that device's `last_seen`. Local requests need no device.
+
+### Revoking
+
+The PC may revoke any device. A device may revoke only itself, proven by its credential; revoking another is 403. A revoke removes the stored device, drops its credentials and calls the listeners added with `device_service.on_revoke`, which is where terminal connections get closed.

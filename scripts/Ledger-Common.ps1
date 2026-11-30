@@ -302,6 +302,60 @@ function Wait-Until {
     return $false
 }
 
+function Send-TerminalHostShutdown {
+    # Asks the host to end its sessions the clean way (each claude gets /exit) and exit. True when
+    # the request was sent; false when the host can't be reached, so the caller falls back to a kill.
+    param([int]$Port, [string]$Secret)
+    $timeoutMs = 3000
+    $socket = New-Object System.Net.WebSockets.ClientWebSocket
+    try {
+        $socket.Options.SetRequestHeader('x-ledger-host-secret', $Secret)
+        $none = [System.Threading.CancellationToken]::None
+        if (-not $socket.ConnectAsync([Uri]"ws://127.0.0.1:$Port/control", $none).Wait($timeoutMs)) { return $false }
+        $bytes = [System.Text.Encoding]::UTF8.GetBytes('{"op":"shutdown"}')
+        $segment = New-Object 'System.ArraySegment[byte]' (, $bytes)
+        $text = [System.Net.WebSockets.WebSocketMessageType]::Text
+        return $socket.SendAsync($segment, $text, $true, $none).Wait($timeoutMs)
+    } catch {
+        return $false
+    } finally {
+        $socket.Dispose()
+    }
+}
+
+function Stop-TerminalHost {
+    # Stops the terminal session host named in <LedgerDir>\terminal-host.json, then removes the file.
+    # It first asks the host to shut down, which ends each browser-started claude session with its own
+    # /exit, so they close like any other session. A host that can't be asked, or is still running
+    # after the grace period, is killed with the claude processes under it. No file, a dead pid or a
+    # pid that now belongs to another program (pids get reused) is not an error: nothing is stopped
+    # and the file goes.
+    param([string]$LedgerDir, [int]$GraceSeconds = 20)
+    $file = Join-Path $LedgerDir 'terminal-host.json'
+    if (-not (Test-Path -LiteralPath $file)) { return }
+    $published = $null
+    try {
+        $published = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json
+    } catch {
+        Write-Warning "Could not read the terminal host's pid from ${file}: $_"
+    }
+    $hostPid = if ($published) { [int]$published.pid } else { $null }
+    $process = if ($hostPid) { Get-Process -Id $hostPid -ErrorAction SilentlyContinue } else { $null }
+    if ($process -and $process.ProcessName -like 'python*') {
+        Write-Host "Stopping the terminal host (PID $hostPid) and its sessions..."
+        if (Send-TerminalHostShutdown -Port ([int]$published.port) -Secret ([string]$published.secret)) {
+            # Wait-Process writes an error on a timeout; the check below decides what happens next.
+            $process | Wait-Process -Timeout $GraceSeconds -ErrorAction SilentlyContinue
+        }
+        if (-not $process.HasExited) {
+            & taskkill.exe /PID $hostPid /T /F | Out-Null
+        }
+    } else {
+        Write-Host "The terminal host isn't running - nothing to stop."
+    }
+    Remove-Item -LiteralPath $file -Force
+}
+
 function Test-HttpUp {
     # True when the URL answers 200.
     param([string]$Url)

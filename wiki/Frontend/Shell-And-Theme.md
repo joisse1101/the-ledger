@@ -24,6 +24,8 @@ Small text has a floor: `--font-xs` is 12px and `--font-sm` about 13px, raised i
 
 `AppShell` renders `Nav` as a top bar at medium and wide, or as a fixed bottom tab bar at narrow. At narrow, `viewport !== "narrow"` puts the nav in the header instead. Below wide, links use their short labels (`labelMobile`) and the refresh caption drops its label. The top links are plain tabs with no fill: the active one has a 2px accent underline and the hovered one a faint underline; the bottom bar is one row for any number of tabs. Manage Projects and Manage Sessions are `desktopOnly` entries, so the phone bar (narrow) leaves them out and shows only Live, Overview and, when allowed, Files and Settings; they stay in the top bar at medium and wide.
 
+The Terminals entry (`remoteOrLocal`) shows to the machine running the app always, and to another device only while Remote mode is on. See [Frontend: terminals pages](Terminals-Page.md).
+
 ### Server banner
 
 `ServerBanner` shows a dismissible-by-retry notice above the page when a query is failing, and keeps the page's last data visible underneath. When the problem is `unauthorized`, `AppShell` instead swaps the whole `<Outlet/>` for `SignInNeeded`, which points back at the printed URL or QR.

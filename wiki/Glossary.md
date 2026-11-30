@@ -24,6 +24,18 @@ A per-session switch that answers `allow` to pending decisions automatically. It
 
 Claude Code's compaction, which summarizes a long conversation to free context space. The dashboard grades each live session by time since its latest activity, the newest request that reached Claude (a tool result sent back counts): `ok`, `should` (after 45 minutes) or `needs` (after 55 minutes).
 
+### Portal session
+
+An interactive Claude Code started from the dashboard and shown in the browser as a terminal. It can start only in a listed project or one of its worktrees. See [Live sessions and prompts](Backend/Live-Sessions-And-Prompts.md#portal-terminals).
+
+### Session host
+
+A separate background process that owns every portal session, so they keep running when the backend restarts. It is planned in the browser-terminal change and does not exist yet.
+
+### Guard hook
+
+A `PreToolUse` hook that refuses a portal session's tool calls that reach outside its project folder. It catches mistakes and is not a security boundary. See [Live sessions and prompts](Backend/Live-Sessions-And-Prompts.md#the-guard-hook).
+
 ## Access
 
 ### Remote mode
@@ -37,6 +49,10 @@ The Nginx container that is the only way another device reaches the app. It serv
 ### Access token
 
 A secret that a remote device sends to prove it may use the API. It is made when Remote mode turns on, kept only in memory, and encoded in the sign-in QR code. See [Security](Backend/Security.md).
+
+### Paired device
+
+A phone or other browser that has been approved on the PC and proves itself with a key it holds, so a stolen access token alone is not enough to use portal terminals. It is planned in the browser-terminal change and does not exist yet.
 
 ## Data and hooks
 

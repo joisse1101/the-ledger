@@ -1,0 +1,94 @@
+"""Portal terminals: the start targets, the sessions, and the WebSocket that shows one."""
+
+from __future__ import annotations
+
+import asyncio
+from typing import Annotated, Optional
+
+from fastapi import APIRouter, Header, Query, Request, WebSocket
+
+from app.core.security import is_local
+from app.routers.terminal_relay import Viewer
+from app.schemas.terminals import StartBody, target_json, ticket_json
+from app.services import terminal_service
+from app.services.errors import NotFound, ServiceError
+
+router = APIRouter()
+
+DeviceHeader = Annotated[Optional[str], Header(alias="x-ledger-device")]
+POLICY_VIOLATION = 1008
+INTERNAL_ERROR = 1011
+MAX_CLOSE_REASON = 100
+
+
+def _caller(request: Request, device: Optional[str]) -> str:
+    """`local` or the paired device's id; 403 for anything else (see terminal_service.authorize)."""
+    return terminal_service.authorize(is_local(request), device)
+
+
+@router.get("/api/terminals/targets")
+def get_targets(request: Request, x_ledger_device: DeviceHeader = None) -> dict:
+    _caller(request, x_ledger_device)
+    return {"targets": [target_json(t) for t in terminal_service.list_targets()]}
+
+
+@router.get("/api/terminals")
+async def get_terminals(request: Request, x_ledger_device: DeviceHeader = None) -> dict:
+    _caller(request, x_ledger_device)
+    return {"sessions": await terminal_service.list_sessions()}
+
+
+@router.post("/api/terminals")
+async def post_terminal(body: StartBody, request: Request, x_ledger_device: DeviceHeader = None) -> dict:
+    caller = _caller(request, x_ledger_device)
+    return await terminal_service.start_session(body.target_id, caller, body.cols, body.rows)
+
+
+@router.delete("/api/terminals/{session_id}")
+async def delete_terminal(session_id: str, request: Request, x_ledger_device: DeviceHeader = None) -> dict:
+    caller = _caller(request, x_ledger_device)
+    return await terminal_service.end_session(session_id, caller)
+
+
+@router.post("/api/terminals/{session_id}/ticket")
+async def post_ticket(session_id: str, request: Request, x_ledger_device: DeviceHeader = None) -> dict:
+    caller = _caller(request, x_ledger_device)
+    ticket, expires_at = await terminal_service.issue_ticket(session_id, caller)
+    return ticket_json(ticket, expires_at)
+
+
+@router.websocket("/api/terminals/{session_id}/ws")
+async def terminal_socket(
+    websocket: WebSocket, session_id: str, ticket: Annotated[Optional[str], Query()] = None
+) -> None:
+    # Reachable without the bearer token (see security.py): the ticket is the credential.
+    if not terminal_service.origin_matches_host(
+        websocket.headers.get("origin"), websocket.headers.get("host")
+    ):
+        await websocket.close(POLICY_VIOLATION)
+        return
+    caller = terminal_service.redeem_ticket(ticket, session_id, is_local(websocket))
+    if caller is None:
+        await websocket.close(POLICY_VIOLATION)
+        return
+    try:
+        host = await terminal_service.attach(session_id)
+    except NotFound:
+        await websocket.close(POLICY_VIOLATION)
+        return
+    except ServiceError as err:
+        await websocket.close(INTERNAL_ERROR, reason=str(err)[:MAX_CLOSE_REASON])
+        return
+    await websocket.accept()
+    viewer = Viewer(websocket, host)
+    loop = asyncio.get_running_loop()
+
+    def close(reason: str) -> None:
+        # Called from any thread (a revoke, or Remote mode turning off); the socket lives on this loop.
+        asyncio.run_coroutine_threadsafe(viewer.close_with_reason(reason), loop)
+
+    connection = terminal_service.register_connection(session_id, caller, close)
+    try:
+        await viewer.run()
+    finally:
+        terminal_service.unregister_connection(connection)

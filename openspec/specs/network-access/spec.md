@@ -37,18 +37,24 @@ default to a fixed value and be changeable by the user.
 
 ### Requirement: Other devices must present an access token for data
 A request to any of the app's data endpoints (session, project, overview, and live data; refresh;
-answering a live session's pending prompt; opening a session's repo window) that comes from
-anywhere other than the machine the app runs on SHALL be refused, with no dashboard data returned and
-no action taken, unless it carries the app's access token. Requests from the same machine SHALL NOT
-need a token. A refused request SHALL receive an unauthorized response with a short message telling
-the user to open the address printed when the server started. Delete actions and switching Remote
-mode follow the stricter, local-only rules defined by "Delete actions require a local request" and
-"Switching Remote mode requires a local request" instead of this token rule. Whether another device
-may see or answer a pending prompt at all additionally depends on Remote mode, defined by the
-remote-session-control capability. The one exception to the token rule is a file-drop download
-link, defined by the file-drop capability: a single-use, short-lived link for one named file that
-is itself the credential and reaches nothing else. The app's page shell (the files that render the empty dashboard before any data loads) is not itself
-gated by the token — see the following requirement.
+answering a live session's pending prompt; opening a session's repo window; portal terminal
+sessions and the device list) that comes from anywhere other than the machine the app runs on SHALL
+be refused, with no dashboard data returned and no action taken, unless it carries the app's access
+token. Requests from the same machine SHALL NOT need a token. A refused request SHALL receive an
+unauthorized response with a short message telling the user to open the address printed when the
+server started. Delete actions and switching Remote mode follow the stricter, local-only rules
+defined by "Delete actions require a local request" and "Switching Remote mode requires a local
+request" instead of this token rule. Whether another device may see or answer a pending prompt at
+all additionally depends on Remote mode, defined by the remote-session-control capability. Portal
+terminal sessions additionally need a paired device's proof, defined by the device-pairing
+capability. The token rule has two exceptions, each a credential for one thing only. A file-drop
+download link, defined by the file-drop capability, is a single-use, short-lived link for one named
+file that reaches nothing else. A terminal connection ticket is a single-use ticket, valid for at
+most thirty seconds, that opens one portal session's live terminal connection and reaches nothing
+else; it is issued only to a request that itself passed the token and device-proof checks, because
+a browser can't send the token header when opening a live connection. The app's page shell (the
+files that render the empty dashboard before any data loads) is not itself gated by the token — see
+the following requirement.
 
 #### Scenario: No token from another device
 - **WHEN** a phone on the network requests any data address without the token
@@ -81,6 +87,16 @@ gated by the token — see the following requirement.
 - **WHEN** a phone without the token opens a valid file-drop download link, and then requests any
   other data address
 - **THEN** the link returns its one file, and every other request is refused as unauthorized
+
+#### Scenario: A terminal ticket opens one connection once
+- **WHEN** a paired phone uses a terminal connection ticket to open a session's live connection,
+  and then tries the same ticket again or after thirty seconds
+- **THEN** the first connection opens to that one session, and the reuse is refused
+
+#### Scenario: A live connection without a ticket is refused
+- **WHEN** a device opens a live connection to the app without a valid terminal ticket, from the
+  network or from the machine itself
+- **THEN** the connection is refused before any terminal output is sent
 
 ### Requirement: The page shell carries no data and needs no token
 The static files that render the app's empty page (before any data has loaded) SHALL be servable to any device that can reach them, on the same machine or over the network, without the token. This is safe only because that shell contains no session, project, or transcript data by itself — every scenario in the previous requirement still applies to the data that fills it in.
@@ -230,7 +246,11 @@ token requirement apply to every request the gateway relays without change. The 
 terminate HTTPS for every connection from another device, using a self-signed certificate generated
 for it, and SHALL NOT also listen for plain HTTP — HTTPS SHALL be its only listener. It SHALL
 continue to forward requests to the API and frontend over plain HTTP, since both stay bound to
-loopback on the same machine and are never reachable except through the gateway.
+loopback on the same machine and are never reachable except through the gateway. The gateway SHALL
+also forward a portal terminal's live connection to the API, with the same forwarded-for marker,
+and SHALL keep it open while it is in use rather than closing it after an ordinary request timeout.
+The session host that runs portal sessions SHALL bind only to the machine it runs on and SHALL be
+reached only by the API.
 
 #### Scenario: Gateway is the only network-reachable surface
 - **WHEN** the API and frontend are running (without the gateway) and a device on the network tries
@@ -252,6 +272,15 @@ loopback on the same machine and are never reachable except through the gateway.
 - **WHEN** a device on the network connects to the gateway's address
 - **THEN** the connection uses HTTPS with the gateway's self-signed certificate, even though the
   gateway's own requests to the API and frontend behind it are plain HTTP
+
+#### Scenario: Terminal connection stays open through the gateway
+- **WHEN** a paired phone has a portal terminal open through the gateway and no output is produced
+  for ten minutes
+- **THEN** the connection is still open and the next output reaches the phone
+
+#### Scenario: Session host is not reachable from the network
+- **WHEN** a device on the network tries to connect to the session host directly
+- **THEN** the connection is refused, because the session host binds only to the machine it runs on
 
 ### Requirement: Delete actions require a local request
 Deleting a session or project SHALL be refused unless the request comes from the machine the app

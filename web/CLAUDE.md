@@ -8,6 +8,7 @@
 | Overview page and charts | [Frontend: overview page](../wiki/Frontend/Overview-Page.md) |
 | Projects page | [Frontend: projects page](../wiki/Frontend/Projects-Page.md) |
 | Files page, `upload.ts` | [Frontend: files page](../wiki/Frontend/Files-Page.md) |
+| Terminals pages, `deviceAuth.ts` | [Frontend: terminals pages](../wiki/Frontend/Terminals-Page.md) |
 | `ButtonSelector`, `ConfirmDialog`, `lib/` | [Frontend: shared components](../wiki/Frontend/Shared-Components.md) |
 | Test list | [Testing](../wiki/Contributing/Testing.md) |
 

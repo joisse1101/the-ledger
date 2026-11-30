@@ -9,6 +9,11 @@ same as gateway\Stop-Gateway.ps1) - all in one call. The gateway is stopped howe
 (Remote mode from the dashboard or widget, -Remote, or gateway\Start-Gateway.ps1); when Docker isn't
 running there is no gateway, so that step is skipped quietly.
 
+Also stops the terminal session host (the process that keeps the browser terminals' claude sessions
+running) from api\.ledger\terminal-host.json, however it was started. It asks the host to shut down
+first, so each browser-started session exits with its own /exit; a host still running after 20
+seconds is killed with its claude processes.
+
 Only ever touches processes Start-Ledger.ps1 itself launched - it won't find or stop a
 backend/frontend you started by hand in your own terminal (there's no .ledger-run.json for those),
 and it leaves a widget that was already running when Start-Ledger.ps1 ran (no widget PID is recorded
@@ -58,6 +63,8 @@ if ($Help) {
     return
 }
 
+. (Join-Path $PSScriptRoot 'scripts\Ledger-Common.ps1')
+
 if ($UninstallBackupTask) {
     Write-Host "Removing the daily history-backup scheduled task..."
     try {
@@ -93,6 +100,9 @@ if (Test-Path $stateFile) {
 } else {
     Write-Warning "No .ledger-run.json found - nothing recorded to stop for the backend/frontend (were they started with Start-Ledger.ps1?)."
 }
+
+# The terminal session host outlives the backend, so it is stopped here whoever started it.
+Stop-TerminalHost -LedgerDir (Join-Path $PSScriptRoot 'api\.ledger')
 
 if ($NoGateway) {
     Write-Host "Leaving the gateway running (-NoGateway)."

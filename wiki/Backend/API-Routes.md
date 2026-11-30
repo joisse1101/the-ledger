@@ -87,8 +87,9 @@ Returns `{sessions: [...]}` from the shared `LiveSnapshot` (see `live_snapshot.p
   - It is always `null` for a non-local request while Remote mode is off.
 - `auto_approve: bool`.
 - `last_auto_approved: {tool_name, at} | null`.
+- `terminal_id`, only on a session a portal terminal runs. It equals `session_id`. The route asks the session host only when `api/.ledger/terminal-host.json` exists, so it never starts the host, and any host error just leaves the field out.
 
-The last two are visible to every client.
+The `auto_approve` and `last_auto_approved` fields are visible to every client.
 
 #### `POST /api/sessions/{id}/auto-approve`
 
@@ -193,6 +194,66 @@ Local requests only, like the other deletes.
 The folder is `api/.ledger/transfer/` (gitignored), or `LEDGER_TRANSFER_DIR` if set. Its logic lives in `api/app/infra/file_drop.py`, which has no web imports. That module also holds `DownloadTickets`.
 
 The routes never accept a path, only a bare file name. They log `file_drop op=... name=...` lines without contents or tickets.
+
+### Devices (pairing)
+
+How pairing works is in [Security](Security.md). Times are POSIX seconds.
+
+#### `POST /api/devices/pair-requests`
+
+Body `{name, public_key_jwk}`. Needs the token when not local. Returns `{id, name, short_code, status, device_id}` with `status: "pending"`. 422 for a bad name or a key that is not a public P-256 JWK.
+
+#### `GET /api/devices/pair-requests/{id}`
+
+The waiting device polls this. Same shape; `device_id` is set once `approved`. 404 after the ten minute lifetime.
+
+#### `POST /api/devices/pair-requests/{id}/approve` and `/reject`
+
+Local requests only: 403 otherwise, even with a valid token and credential. Approve returns the new device; reject returns `{rejected}`. 404 for an unknown, expired or already decided request.
+
+#### `GET /api/devices`
+
+Returns `{devices: [{id, name, paired_at, last_seen, sessions}], pending: [...]}`. `sessions` is the portal sessions the device has open (taken from the open terminal connections). A local request also gets `pending`; another device needs a valid `x-ledger-device` credential (403 without) and gets `pending: []`.
+
+#### `DELETE /api/devices/{id}`
+
+Local requests may revoke any device; another device only itself, proven by its credential (403 otherwise). 404 for an unknown device.
+
+#### `GET /api/devices/challenge`
+
+Returns `{nonce, expires_at}`: single use, 60 seconds.
+
+#### `POST /api/devices/proof`
+
+Body `{device_id, nonce, signature}`. Returns `{credential, expires_at}` (one hour), or 403 for any failure.
+
+### Terminals (portal sessions)
+
+How a portal session works is in [Live sessions and prompts](Live-Sessions-And-Prompts.md). The code is `routers/terminals.py`, `routers/terminal_relay.py` and `services/terminal_service.py`. Every route takes a local request as it is, even with Remote mode off. Another device must also send a valid `x-ledger-device` credential and Remote mode must be ready, else 403. `started_by` is `local` or the device id.
+
+#### `GET /api/terminals/targets`
+
+Returns `{targets: [{id, label, kind, path, project_path}]}`: the listed projects and their worktrees.
+
+#### `GET /api/terminals`
+
+Returns `{sessions: [...]}` as the session host reports them (`id`, `target_id`, `label`, `cwd`, `started_at`, `started_by`, `viewers`, `status`, `exit_code`, `ended_at`). This starts the host if it is not running.
+
+#### `POST /api/terminals`
+
+Body `{target_id, cols?, rows?}` and nothing else: a `path` or `cwd` field is 422. 404 for an unknown target id, 409 when four sessions already run, 500 with the host's message when `claude` fails to start, 503 when the host cannot be reached. Returns the new session.
+
+#### `DELETE /api/terminals/{id}`
+
+Ends the session and every process it started. The host first asks Claude to quit as a user would (Ctrl-C, then `/exit` and Enter), so Claude shuts down cleanly and its session leaves the Live list like any other. Only if Claude still runs after 10 seconds does the host kill its process tree. The request can therefore take up to about 11 seconds. 404 for an unknown id. Returns the session, now `exited`.
+
+#### `POST /api/terminals/{id}/ticket`
+
+Returns `{ticket, expires_at}` (POSIX seconds): single use, 30 seconds, bound to the session and the caller. 404 for an unknown session.
+
+#### `WS /api/terminals/{id}/ws?ticket=`
+
+Redeems the ticket, checks `Origin` against `Host`, then relays frames to the session host unchanged: binary output frames, and JSON text frames `{type: "input", data}` and `{type: "resize", cols, rows}` in, `{type: "exit", ...}` out. The route sends `{type: "closed", reason}` before closing a viewer on revoke or when Remote mode turns off. How access is decided is in [Security](Security.md#the-terminal-websocket).
 
 ### Settings
 

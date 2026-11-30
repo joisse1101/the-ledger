@@ -75,6 +75,15 @@ def no_real_remote_mode(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_real_terminal_host(monkeypatch):
+    """The terminal routes and /api/live talk to the session host through deps.terminal_host; no test may
+    reach a real one (or read api/.ledger/terminal-host.json)."""
+    from tests.fake_terminal_host_client import FakeHostClient
+
+    monkeypatch.setattr(deps, "terminal_host", FakeHostClient())
+
+
+@pytest.fixture(autouse=True)
 def isolated_settings(tmp_path, monkeypatch):
     """Point the settings file at tmp_path, so no test reads or writes the real api/.ledger/settings.json."""
     path = tmp_path / "settings.json"

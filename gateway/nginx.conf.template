@@ -1,3 +1,10 @@
+# `Connection: upgrade` only when the browser asks for a WebSocket. The terminal block also carries
+# plain requests (the session list, tickets), which keep an ordinary `Connection: close`.
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ''      close;
+}
+
 server {
     # HTTPS only - there is deliberately no plain-HTTP listener to be downgraded to.
     listen 443 ssl;
@@ -16,6 +23,24 @@ server {
         proxy_send_timeout 1h;
         proxy_pass http://host.docker.internal:${BACKEND_PORT};
         proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    }
+
+    # Browser terminal: a long-lived WebSocket. It needs HTTP/1.1 and the upgrade headers, no
+    # buffering and an hour-long timeout. Host uses $http_host (keeps the port) instead of $host
+    # (drops it) because the backend compares the browser's Origin host:port with Host.
+    # No trailing slash: with one, Nginx answers the session list `/api/terminals` with its own 301
+    # to `/api/terminals/`, which the browser's fetch can't follow, so the list never loads.
+    location /api/terminals {
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        proxy_buffering off;
+        proxy_read_timeout 3600s;
+        proxy_send_timeout 3600s;
+        proxy_pass http://host.docker.internal:${BACKEND_PORT};
+        proxy_set_header Host $http_host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     }

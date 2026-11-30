@@ -10,10 +10,14 @@ import pathlib
 from typing import Optional
 
 from app.core import security
+from app.domain.device_pairing import Challenges, DeviceCredentials, PairRequests
 from app.domain.live_snapshot import LiveSnapshot
 from app.domain.pending_decisions import PendingDecisions
+from app.domain.terminal_connections import ConnectionRegistry
+from app.domain.terminal_tickets import TerminalTickets
 from app.infra import file_drop, remote_system
 from app.infra.remote_gateway import RemoteGateway
+from app.infra.terminal_host_client import TerminalHostClient
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 
@@ -34,6 +38,18 @@ access_token: Optional[str] = None
 
 # Single-use links for downloading drop-folder files; see file_drop.DownloadTickets.
 download_tickets = file_drop.DownloadTickets()
+
+# Device pairing, memory only: requests waiting for the PC, single-use challenges and the credentials a
+# proof earns. The paired devices themselves are on disk; see device_service.
+pair_requests = PairRequests()
+challenges = Challenges()
+device_credentials = DeviceCredentials()
+
+# Portal terminals: the client for the session host process (tests replace it with a fake), the
+# single-use WebSocket tickets and the open connections; see terminal_service.
+terminal_host = TerminalHostClient()
+terminal_tickets = TerminalTickets()
+terminal_connections = ConnectionRegistry()
 
 
 def make_remote(backend_port: int, frontend_port: int) -> RemoteGateway:
@@ -61,4 +77,7 @@ def issue_token() -> None:
 def end_remote_session() -> None:
     global access_token
     access_token = None
+    device_credentials.clear()
     decisions.set_remote_mode(False)
+    # The portal sessions keep running; only the connections from other devices end.
+    terminal_connections.close_remote()

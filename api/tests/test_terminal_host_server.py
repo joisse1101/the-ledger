@@ -1,0 +1,339 @@
+"""The host's WebSocket server (real, on loopback, with a fake pty) and the backend's host client.
+
+No real `claude` starts: the host runs on `FakeBackend`, and the client's process spawner is a fake
+that copies a running in-process host's file into the client's ledger folder.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import shutil
+from pathlib import Path
+
+import pytest
+from websockets.asyncio.client import connect
+from websockets.exceptions import InvalidStatus
+
+from app.core.terminal_host import HOST_FILE_NAME, SECRET_HEADER
+from app.infra.terminal_host_client import (
+    TerminalHostClient,
+    TerminalSessionLimitError,
+    TerminalSessionNotFoundError,
+    TerminalSpawnFailedError,
+    pid_is_alive,
+)
+from app.terminal_host.server import HostServer
+from app.terminal_host.sessions import EXIT_KEYS, SessionManager
+from terminal_host_fakes import FakeBackend, FakeClock, FakeKiller
+
+TARGET = {"target_id": "t1", "path": "C:\\repo", "guard_root": "C:\\repo", "label": "repo"}
+
+
+class HostFixture:
+    def __init__(self, ledger: Path, backend: FakeBackend, server: HostServer, clock: FakeClock) -> None:
+        self.ledger, self.backend, self.server, self.clock = ledger, backend, server, clock
+
+    @property
+    def info(self) -> dict:
+        return json.loads((self.ledger / HOST_FILE_NAME).read_text(encoding="utf-8"))
+
+    def url(self, path: str) -> str:
+        return f"ws://127.0.0.1:{self.info['port']}{path}"
+
+    def headers(self) -> dict:
+        return {SECRET_HEADER: self.info["secret"]}
+
+
+async def with_host(tmp_path: Path, body, **manager_kwargs) -> None:
+    ledger = tmp_path / "host-ledger"
+    backend, clock = FakeBackend(), FakeClock()
+    manager = SessionManager(
+        backend,
+        FakeKiller(backend),
+        ledger,
+        clock=clock,
+        find_claude=lambda: "claude.exe",
+        environ={},
+        **{"exit_grace": 0.05, "exit_key_pause": 0, **manager_kwargs},
+    )
+    server = HostServer(manager, ledger, tick_seconds=0.02)
+    await server.start()
+    try:
+        await body(HostFixture(ledger, backend, server, clock))
+    finally:
+        backend.finish_all()
+        await server.stop()
+
+
+def client_for(ledger: Path, **kwargs) -> TerminalHostClient:
+    return TerminalHostClient(ledger, start_timeout=2.0, poll_seconds=0.02, **kwargs)
+
+
+async def control(host: HostFixture, request: dict) -> dict:
+    async with connect(host.url("/control"), additional_headers=host.headers()) as ws:
+        await ws.send(json.dumps(request))
+        return json.loads(await ws.recv())
+
+
+def start_request() -> dict:
+    return {"op": "start", "target": TARGET, "started_by": "local", "cols": 90, "rows": 20}
+
+
+def test_host_file_holds_port_secret_and_pid_and_goes_on_clean_exit(tmp_path):
+    async def body(host):
+        assert set(host.info) == {"port", "secret", "pid"}
+        assert host.info["pid"] == os.getpid()
+
+    asyncio.run(with_host(tmp_path, body))
+    assert not (tmp_path / "host-ledger" / HOST_FILE_NAME).exists()
+
+
+def test_connection_without_the_secret_is_refused(tmp_path):
+    async def body(host):
+        with pytest.raises(InvalidStatus) as missing:
+            async with connect(host.url("/control")):
+                pass
+        assert missing.value.response.status_code == 403
+        with pytest.raises(InvalidStatus) as wrong:
+            async with connect(host.url("/control"), additional_headers={SECRET_HEADER: "nope"}):
+                pass
+        assert wrong.value.response.status_code == 403
+
+    asyncio.run(with_host(tmp_path, body))
+
+
+def test_server_binds_loopback_only(tmp_path):
+    async def body(host):
+        bound = host.server._server.sockets[0].getsockname()[0]
+        assert bound == "127.0.0.1"
+
+    asyncio.run(with_host(tmp_path, body))
+
+
+def test_control_start_list_end_and_errors(tmp_path):
+    async def body(host):
+        started = await control(host, start_request())
+        assert started["ok"] and started["session"]["status"] == "running"
+        assert host.backend.spawned[0].size == (90, 20)
+
+        listed = await control(host, {"op": "list"})
+        assert [s["id"] for s in listed["sessions"]] == [started["session"]["id"]]
+
+        ended = await control(host, {"op": "end", "id": started["session"]["id"]})
+        assert ended["session"]["status"] == "exited"
+
+        missing = await control(host, {"op": "end", "id": "nope"})
+        assert (missing["ok"], missing["error"]) == (False, "not_found")
+        bad = await control(host, {"op": "start", "target": {"path": "x"}, "started_by": "local"})
+        assert (bad["ok"], bad["error"]) == (False, "bad_request")
+
+    asyncio.run(with_host(tmp_path, body))
+
+
+def test_fifth_start_over_the_wire_answers_limit(tmp_path):
+    async def body(host):
+        for _ in range(4):
+            assert (await control(host, start_request()))["ok"]
+        refused = await control(host, start_request())
+        assert (refused["ok"], refused["error"]) == (False, "limit")
+
+    asyncio.run(with_host(tmp_path, body))
+
+
+def test_attach_sends_replay_then_live_and_two_viewers_both_see_output(tmp_path):
+    async def body(host):
+        session_id = (await control(host, start_request()))["session"]["id"]
+        pty = host.backend.spawned[0]
+        pty.feed("before ")
+        await asyncio.sleep(0.1)
+
+        url = host.url(f"/sessions/{session_id}/attach")
+        async with connect(url, additional_headers=host.headers()) as first:
+            async with connect(url, additional_headers=host.headers()) as second:
+                assert await asyncio.wait_for(first.recv(), 2) == b"before "
+                assert await asyncio.wait_for(second.recv(), 2) == b"before "
+                pty.feed("live")
+                assert await asyncio.wait_for(first.recv(), 2) == b"live"
+                assert await asyncio.wait_for(second.recv(), 2) == b"live"
+                assert (await control(host, {"op": "list"}))["sessions"][0]["viewers"] == 2
+
+                await first.send(json.dumps({"type": "input", "data": "ls\r"}))
+                await second.send(json.dumps({"type": "resize", "cols": 120, "rows": 40}))
+                await asyncio.sleep(0.1)
+                assert pty.written == ["ls\r"]
+                assert pty.size == (120, 40)
+        await asyncio.sleep(0.1)
+        assert (await control(host, {"op": "list"}))["sessions"][0]["viewers"] == 0
+
+    asyncio.run(with_host(tmp_path, body))
+
+
+def test_shutdown_replies_then_stops_the_host(tmp_path):
+    async def body(host):
+        assert (await control(host, {"op": "shutdown"}))["ok"] is True
+        await asyncio.wait_for(host.server.wait_stopped(), 2)
+
+    asyncio.run(with_host(tmp_path, body))
+
+
+def test_a_viewers_first_resize_always_reaches_the_pty_but_an_unchanged_repeat_does_not(tmp_path):
+    async def body(host):
+        session_id = (await control(host, start_request()))["session"]["id"]
+        pty = host.backend.spawned[0]
+        resized = []
+        pty.resize = lambda cols, rows: resized.append((cols, rows))
+        same_size = json.dumps({"type": "resize", "cols": 90, "rows": 20})
+
+        url = host.url(f"/sessions/{session_id}/attach")
+        async with connect(url, additional_headers=host.headers()) as viewer:
+            await viewer.send(same_size)  # the first one makes Claude redraw after the replay
+            await viewer.send(same_size)
+            await asyncio.sleep(0.1)
+
+        assert resized == [(90, 20)]
+
+    asyncio.run(with_host(tmp_path, body))
+
+
+def test_attach_to_an_exited_session_gets_replay_then_exit_and_input_is_ignored(tmp_path):
+    async def body(host):
+        session_id = (await control(host, start_request()))["session"]["id"]
+        pty = host.backend.spawned[0]
+        pty.feed("done")
+        await asyncio.sleep(0.1)
+        await control(host, {"op": "end", "id": session_id})
+
+        async with connect(host.url(f"/sessions/{session_id}/attach"), additional_headers=host.headers()) as ws:
+            assert await asyncio.wait_for(ws.recv(), 2) == b"done"
+            frame = json.loads(await asyncio.wait_for(ws.recv(), 2))
+            assert frame["type"] == "exit" and frame["code"] == 1 and frame["ended_at"]
+            await ws.send(json.dumps({"type": "input", "data": "x"}))
+            await asyncio.sleep(0.05)
+        assert pty.written == list(EXIT_KEYS)  # only the ask to exit, not "x"
+
+    asyncio.run(with_host(tmp_path, body))
+
+
+def test_attach_to_an_unknown_session_is_a_404(tmp_path):
+    async def body(host):
+        with pytest.raises(InvalidStatus) as err:
+            async with connect(host.url("/sessions/nope/attach"), additional_headers=host.headers()):
+                pass
+        assert err.value.response.status_code == 404
+
+    asyncio.run(with_host(tmp_path, body))
+
+
+def test_host_stops_itself_when_idle(tmp_path):
+    async def body(host):
+        host.clock.advance(minutes=11)
+        await asyncio.wait_for(host.server.wait_stopped(), 2)
+
+    asyncio.run(with_host(tmp_path, body))
+
+
+# ------------------------------------------------------------------ the backend client
+
+
+def spawner_copying(host: HostFixture, dest_ledger: Path, calls: list):
+    """A fake process start: records the call and publishes the running host's file, as a new host would."""
+
+    def spawn(argv, **kwargs):
+        calls.append((argv, kwargs))
+        dest_ledger.mkdir(parents=True, exist_ok=True)
+        shutil.copy(host.ledger / HOST_FILE_NAME, dest_ledger / HOST_FILE_NAME)
+
+    return spawn
+
+
+def test_client_finds_the_running_host_from_the_file_without_starting_one(tmp_path):
+    async def body(host):
+        calls: list = []
+        client = client_for(host.ledger, spawn=spawner_copying(host, host.ledger, calls))
+        first = await client.ensure_host()
+        second = await client_for(host.ledger, spawn=spawner_copying(host, host.ledger, calls)).ensure_host()
+        assert first == second and first.port == host.info["port"]
+        assert calls == []
+
+    asyncio.run(with_host(tmp_path, body))
+
+
+def test_client_replaces_a_stale_file_with_a_fresh_start(tmp_path):
+    async def body(host):
+        client_ledger = tmp_path / "client-ledger"
+        client_ledger.mkdir()
+        (client_ledger / HOST_FILE_NAME).write_text(
+            json.dumps({"port": 1, "secret": "old", "pid": 2_000_000_000}), encoding="utf-8"
+        )
+        calls: list = []
+        client = client_for(client_ledger, spawn=spawner_copying(host, client_ledger, calls))
+
+        info = await client.ensure_host()
+
+        assert len(calls) == 1
+        argv, kwargs = calls[0]
+        assert argv[1:] == ["-m", "app.terminal_host"]
+        assert kwargs["cwd"].endswith("api")
+        assert kwargs["creationflags"] & 0x08000000  # CREATE_NO_WINDOW
+        assert kwargs["creationflags"] & 0x00000008  # DETACHED_PROCESS
+        assert info.port == host.info["port"] and info.secret == host.info["secret"]
+
+    asyncio.run(with_host(tmp_path, body))
+
+
+def test_client_starts_a_host_when_there_is_no_file(tmp_path):
+    async def body(host):
+        client_ledger = tmp_path / "client-ledger"
+        calls: list = []
+        client = client_for(client_ledger, spawn=spawner_copying(host, client_ledger, calls))
+        assert (await client.ensure_host()).pid == os.getpid()
+        assert len(calls) == 1
+
+    asyncio.run(with_host(tmp_path, body))
+
+
+def test_client_start_list_end_and_attach_through_the_host(tmp_path):
+    async def body(host):
+        client = client_for(host.ledger, spawn=spawner_copying(host, host.ledger, []))
+        session = await client.start(TARGET, "local", 100, 30)
+        assert [s["id"] for s in await client.list_sessions()] == [session["id"]]
+
+        host.backend.spawned[0].feed("hi")
+        await asyncio.sleep(0.1)
+        ws = await client.attach(session["id"])
+        assert await asyncio.wait_for(ws.recv(), 2) == b"hi"
+        await ws.close()
+
+        assert (await client.end(session["id"]))["status"] == "exited"
+        with pytest.raises(TerminalSessionNotFoundError):
+            await client.end("nope")
+        with pytest.raises(TerminalSessionNotFoundError):
+            await client.attach("nope")
+
+    asyncio.run(with_host(tmp_path, body))
+
+
+def test_client_maps_limit_and_spawn_failures(tmp_path):
+    async def body(host):
+        client = client_for(host.ledger, spawn=spawner_copying(host, host.ledger, []))
+        for _ in range(4):
+            await client.start(TARGET, "local")
+        with pytest.raises(TerminalSessionLimitError):
+            await client.start(TARGET, "local")
+
+    asyncio.run(with_host(tmp_path, body))
+
+    async def failing(host):
+        host.backend.fail_with = OSError("no conpty")
+        client = client_for(host.ledger, spawn=spawner_copying(host, host.ledger, []))
+        with pytest.raises(TerminalSpawnFailedError):
+            await client.start(TARGET, "local")
+
+    asyncio.run(with_host(tmp_path / "second", failing))
+
+
+def test_pid_is_alive_tells_this_process_from_a_dead_one():
+    assert pid_is_alive(os.getpid())
+    assert not pid_is_alive(2_000_000_000)
