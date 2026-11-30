@@ -261,16 +261,17 @@ Every settings route is local requests only: 403 otherwise, token or not. The de
 
 #### `GET /api/settings`
 
-Returns `{worktree_folders: [{path, built_in}], widget: {max_projects, afk_minutes, break_minutes}}`.
+Returns `{worktree_folders: [{path, built_in}], widget: {max_projects, afk_minutes, break_minutes}, remote: {duration_hours}}`.
 
 - `worktree_folders` lists `.claude/worktrees` first (`built_in: true`), then the user's folders. <!-- docs-check: ignore -->
 - `max_projects` is how many projects the desktop widget's Ledger-button tooltip lists. It is 5 until set.
 - `afk_minutes` is how many minutes the widget's AFK switch stays on. It is 30 until set.
 - `break_minutes` is how many minutes of work pass before the widget's break window opens. It is 60 until set.
+- `duration_hours` is how many hours Remote mode stays on once it is ready. It is 8 until set. A new number applies the next time Remote mode is turned on, never to a session already running.
 
 #### `PUT /api/settings`
 
-Body is `{worktree_folders?: [...], widget?: {max_projects?: n, afk_minutes?: n, break_minutes?: n}}`. A part left out stays as it was. Local requests only.
+Body is `{worktree_folders?: [...], widget?: {max_projects?: n, afk_minutes?: n, break_minutes?: n}, remote?: {duration_hours?: n}}`. A part left out stays as it was. Local requests only.
 
 Everything is validated before anything is saved, so one bad value saves nothing. Each folder is normalised (`normalize_folder` in `api/app/core/worktrees.py`). These are a 422 whose `detail` says why:
 
@@ -284,6 +285,7 @@ Each number has its own range check:
 - `max_projects` must be a whole number from 1 to 10 (`validate_max_projects` in `api/app/core/widget_settings.py`), else a 422 likewise.
 - `afk_minutes` must be a whole number from 1 to 240 (`validate_afk_minutes`), else a 422.
 - `break_minutes` must be a whole number from 1 to 240 (`validate_break_minutes`), else a 422.
+- `duration_hours` must be a whole number from 1 to 24 (`validate_remote_hours` in `api/app/core/remote_settings.py`), else a 422.
 
 When the settings file exists but cannot be read, nothing is saved and the route returns a 500 whose `detail` names the file, so the user can fix or delete it. Saving folders runs `history.correct_worktree_rows()` and then `refresh()`, under the refresh lock. Saving any of the numbers does neither. It returns the same shape as `GET`, so the next read already reflects it.
 

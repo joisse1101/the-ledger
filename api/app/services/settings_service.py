@@ -6,6 +6,7 @@ import logging
 from typing import Optional
 
 from app import refresh
+from app.core.remote_settings import validate_remote_hours
 from app.core.widget_settings import validate_afk_minutes, validate_break_minutes, validate_max_projects
 from app.core.worktrees import BUILT_IN_FOLDER, WorktreeFolder, normalize_folder
 from app.repositories import settings_store
@@ -13,6 +14,8 @@ from app.repositories.db import history, snapshot
 from app.services.errors import InvalidInput, OperationFailed
 
 logger = logging.getLogger(__name__)
+
+SECONDS_PER_HOUR = 3600
 
 
 def get_worktree_folders() -> list[WorktreeFolder]:
@@ -68,6 +71,22 @@ def _validated_break_minutes(raw: object) -> int:
         raise InvalidInput(str(err)) from err
 
 
+def get_remote_mode_hours() -> int:
+    return settings_store.load_remote_hours()
+
+
+def get_remote_mode_seconds() -> int:
+    """How long Remote mode stays on once it is ready, in seconds: the one place hours become seconds."""
+    return get_remote_mode_hours() * SECONDS_PER_HOUR
+
+
+def _validated_remote_hours(raw: object) -> int:
+    try:
+        return validate_remote_hours(raw)
+    except ValueError as err:
+        raise InvalidInput(str(err)) from err
+
+
 def _apply_worktree_folders(folders: list[str]) -> None:
     """Replace the user's folders, then bring history and the snapshot in line before returning.
 
@@ -85,6 +104,7 @@ def save_settings(
     raw_max_projects: Optional[object],
     raw_afk_minutes: Optional[object] = None,
     raw_break_minutes: Optional[object] = None,
+    raw_remote_hours: Optional[object] = None,
 ) -> None:
     """Save whichever settings were sent; the others stay as they are.
 
@@ -95,6 +115,7 @@ def save_settings(
     max_projects = None if raw_max_projects is None else _validated_max_projects(raw_max_projects)
     afk_minutes = None if raw_afk_minutes is None else _validated_afk_minutes(raw_afk_minutes)
     break_minutes = None if raw_break_minutes is None else _validated_break_minutes(raw_break_minutes)
+    remote_hours = None if raw_remote_hours is None else _validated_remote_hours(raw_remote_hours)
     try:
         if max_projects is not None:
             settings_store.save_max_projects(max_projects)
@@ -102,6 +123,8 @@ def save_settings(
             settings_store.save_afk_minutes(afk_minutes)
         if break_minutes is not None:
             settings_store.save_break_minutes(break_minutes)
+        if remote_hours is not None:
+            settings_store.save_remote_hours(remote_hours)
         if folders is not None:
             _apply_worktree_folders(folders)
     except settings_store.SettingsUnreadable as err:

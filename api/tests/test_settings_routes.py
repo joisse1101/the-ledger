@@ -35,6 +35,7 @@ def test_local_read_needs_no_token(api):
     assert response.json() == {
         "worktree_folders": [{"path": ".claude/worktrees", "built_in": True}],
         "widget": {"max_projects": 5, "afk_minutes": 30, "break_minutes": 60},
+        "remote": {"duration_hours": 8},
     }
 
 
@@ -53,6 +54,7 @@ def test_a_phone_with_the_token_is_refused_both_ways(api, isolated_settings):
     assert _phone().put("/api/settings", json={"worktree_folders": []}).status_code == 403
     assert _phone().put("/api/settings", json={"widget": {"max_projects": 2}}).status_code == 403
     assert _phone().put("/api/settings", json={"widget": {"afk_minutes": 5, "break_minutes": 60}}).status_code == 403
+    assert _phone().put("/api/settings", json={"remote": {"duration_hours": 2}}).status_code == 403
     assert isolated_settings.read_bytes() == saved
 
 
@@ -158,4 +160,38 @@ def test_bad_break_minutes_return_their_reason_and_change_nothing(api, isolated_
     response = _local().put("/api/settings", json={"widget": {"break_minutes": value}})
     assert response.status_code == 422
     assert "whole number" in response.json()["detail"]
+    assert not isolated_settings.exists()
+
+
+def test_remote_duration_defaults_to_eight_hours(api):
+    assert _local().get("/api/settings").json()["remote"] == {"duration_hours": 8}
+
+
+def test_remote_duration_saves_on_its_own_and_returns_the_new_number(api):
+    _local().put("/api/settings", json={"worktree_folders": [".trees"], "widget": {"max_projects": 3}})
+    response = _local().put("/api/settings", json={"remote": {"duration_hours": 12}})
+    assert response.status_code == 200
+    assert response.json()["remote"] == {"duration_hours": 12}
+    assert response.json()["widget"] == {"max_projects": 3, "afk_minutes": 30, "break_minutes": 60}
+    assert response.json()["worktree_folders"][1] == {"path": ".trees", "built_in": False}
+
+
+def test_other_settings_save_without_changing_the_remote_duration(api):
+    _local().put("/api/settings", json={"remote": {"duration_hours": 12}})
+    response = _local().put("/api/settings", json={"widget": {"max_projects": 7}})
+    assert response.json()["remote"] == {"duration_hours": 12}
+
+
+def test_remote_duration_persists_across_a_fresh_read(api):
+    _local().put("/api/settings", json={"remote": {"duration_hours": 12}})
+    assert _local().get("/api/settings").json()["remote"]["duration_hours"] == 12
+
+
+@pytest.mark.parametrize(("value", "reason"), [(0, "from 1 to 24"), (25, "from 1 to 24"), (1.5, "whole number"), (True, "whole number"), ("3", "whole number")])
+def test_a_bad_remote_duration_returns_its_reason_and_changes_nothing(api, isolated_settings, value, reason):
+    response = _local().put(
+        "/api/settings", json={"worktree_folders": [".trees"], "remote": {"duration_hours": value}}
+    )
+    assert response.status_code == 422
+    assert reason in response.json()["detail"]
     assert not isolated_settings.exists()
