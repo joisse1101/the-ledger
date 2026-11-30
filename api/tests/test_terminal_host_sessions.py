@@ -9,6 +9,7 @@ from datetime import timedelta
 import pytest
 
 from app.terminal_host.sessions import (
+    EXIT_KEYS,
     ExitEvent,
     SessionLimitError,
     SessionManager,
@@ -37,7 +38,7 @@ def make_manager(backend, tmp_path, clock=None, environ=None, **kwargs):
         find_claude=lambda: "C:\\bin\\claude.exe",
         environ=environ or {"PATH": "x"},
         python="C:\\venv\\python.exe",
-        **kwargs,
+        **{"exit_grace": 0.05, "exit_key_pause": 0, **kwargs},
     )
 
 
@@ -194,21 +195,37 @@ def test_fifth_start_is_refused_but_an_exited_session_frees_a_slot(backend, tmp_
         with pytest.raises(SessionLimitError):
             manager.start(TARGET, "local")
 
-        manager.end(ids[0])
+        await manager.end(ids[0])
         manager.start(TARGET, "local")
         assert len(backend.spawned) == 5
 
     asyncio.run(scenario())
 
 
-def test_end_kills_the_process_tree_and_marks_the_session_exited(backend, tmp_path):
+def test_end_asks_claude_to_exit_and_does_not_kill_when_it_does(backend, tmp_path):
+    async def scenario():
+        backend.obeys_exit = True
+        manager = make_manager(backend, tmp_path, exit_grace=2)
+        session_id = manager.start(TARGET, "local")["id"]
+
+        record = await manager.end(session_id)
+
+        assert backend.spawned[0].written == list(EXIT_KEYS)
+        assert (record["status"], record["exit_code"]) == ("exited", 0)
+        assert manager._killer.killed == []
+
+    asyncio.run(scenario())
+
+
+def test_end_kills_the_process_tree_when_claude_does_not_exit_in_time(backend, tmp_path):
     async def scenario():
         manager = make_manager(backend, tmp_path)
         session_id = manager.start(TARGET, "local")["id"]
         viewer = manager.attach(session_id)
 
-        record = manager.end(session_id)
+        record = await manager.end(session_id)
 
+        assert backend.spawned[0].written == list(EXIT_KEYS)
         assert record["status"] == "exited" and record["ended_at"] is not None
         assert manager._killer.killed == [backend.spawned[0].pid]
         assert await asyncio.wait_for(viewer.queue.get(), 2) == ExitEvent(1, record["ended_at"])
@@ -235,13 +252,13 @@ def test_attaching_to_an_exited_session_gives_the_replay_and_the_exit(backend, t
         session_id = manager.start(TARGET, "local")["id"]
         backend.spawned[0].feed("bye")
         await settle()
-        manager.end(session_id)
+        await manager.end(session_id)
 
         viewer = manager.attach(session_id)
         assert viewer.replay == b"bye"
         assert isinstance(await asyncio.wait_for(viewer.queue.get(), 2), ExitEvent)
         manager.get(session_id).write("ignored")
-        assert backend.spawned[0].written == []
+        assert backend.spawned[0].written == list(EXIT_KEYS)  # only the ask to exit, not "ignored"
 
     asyncio.run(scenario())
 
@@ -251,7 +268,7 @@ def test_exited_sessions_and_their_settings_are_purged_after_ten_minutes(backend
         clock = FakeClock()
         manager = make_manager(backend, tmp_path, clock=clock)
         session_id = manager.start(TARGET, "local")["id"]
-        manager.end(session_id)
+        await manager.end(session_id)
         settings = tmp_path / "terminals" / f"{session_id}.settings.json"
 
         clock.advance(minutes=9, seconds=59)
@@ -272,7 +289,7 @@ def test_host_is_idle_ten_minutes_after_its_last_session_is_gone(backend, tmp_pa
         clock.advance(minutes=30)
         assert not manager.idle_expired()  # a running session keeps the host alive
 
-        manager.end(session_id)
+        await manager.end(session_id)
         clock.advance(minutes=10, seconds=1)  # purged now
         assert not manager.idle_expired()  # the idle period starts at the purge
         clock.advance(minutes=10)

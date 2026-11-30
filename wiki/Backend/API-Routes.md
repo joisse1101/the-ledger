@@ -245,7 +245,7 @@ Body `{target_id, cols?, rows?}` and nothing else: a `path` or `cwd` field is 42
 
 #### `DELETE /api/terminals/{id}`
 
-Ends the session and every process it started. 404 for an unknown id. Returns the session, now `exited`.
+Ends the session and every process it started. The host first asks Claude to quit as a user would (Ctrl-C, then `/exit` and Enter), so Claude shuts down cleanly and its session leaves the Live list like any other. Only if Claude still runs after 10 seconds does the host kill its process tree. The request can therefore take up to about 11 seconds. 404 for an unknown id. Returns the session, now `exited`.
 
 #### `POST /api/terminals/{id}/ticket`
 

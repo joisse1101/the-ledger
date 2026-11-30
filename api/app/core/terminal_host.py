@@ -16,6 +16,10 @@ MAX_RUNNING_SESSIONS = 4
 REPLAY_BUFFER_BYTES = 256 * 1024
 EXITED_RETENTION_SECONDS = 600.0
 IDLE_EXIT_SECONDS = 600.0
+# Ending a session asks Claude to exit, then waits this long before killing its process tree.
+EXIT_GRACE_SECONDS = 10.0
+# Between the keys that ask Claude to exit, so it handles each before the next arrives.
+EXIT_KEY_PAUSE_SECONDS = 0.3
 DEFAULT_COLS = 80
 DEFAULT_ROWS = 24
 

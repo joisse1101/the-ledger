@@ -160,14 +160,14 @@ class HostServer:
 
     async def _serve_control(self, connection: ServerConnection) -> None:
         async for message in connection:
-            await connection.send(json.dumps(self._run_control(message)))
+            await connection.send(json.dumps(await self._run_control(message)))
 
-    def _run_control(self, message: str | bytes) -> dict:
+    async def _run_control(self, message: str | bytes) -> dict:
         try:
             payload = json.loads(message)
             if not isinstance(payload, dict):
                 raise BadRequestError("a control message is a JSON object")
-            return {"ok": True, **self._dispatch(payload)}
+            return {"ok": True, **(await self._dispatch(payload))}
         except ValueError:
             return {"ok": False, "error": ERROR_BAD_REQUEST, "message": "not valid JSON"}
         except BadRequestError as err:
@@ -179,7 +179,7 @@ class HostServer:
         except SpawnFailedError as err:
             return {"ok": False, "error": ERROR_SPAWN_FAILED, "message": str(err)}
 
-    def _dispatch(self, payload: dict) -> dict:
+    async def _dispatch(self, payload: dict) -> dict:
         op = payload.get("op")
         if op == "list":
             return {"sessions": self._manager.list_sessions()}
@@ -192,7 +192,7 @@ class HostServer:
             )
             return {"session": session}
         if op == "end":
-            return {"session": self._manager.end(_text(payload, "id"))}
+            return {"session": await self._manager.end(_text(payload, "id"))}
         raise BadRequestError(f"unknown op {op!r}")
 
     async def _serve_attach(self, connection: ServerConnection, session_id: str) -> None:

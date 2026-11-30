@@ -25,7 +25,7 @@ from app.infra.terminal_host_client import (
     pid_is_alive,
 )
 from app.terminal_host.server import HostServer
-from app.terminal_host.sessions import SessionManager
+from app.terminal_host.sessions import EXIT_KEYS, SessionManager
 from terminal_host_fakes import FakeBackend, FakeClock, FakeKiller
 
 TARGET = {"target_id": "t1", "path": "C:\\repo", "guard_root": "C:\\repo", "label": "repo"}
@@ -56,7 +56,7 @@ async def with_host(tmp_path: Path, body, **manager_kwargs) -> None:
         clock=clock,
         find_claude=lambda: "claude.exe",
         environ={},
-        **manager_kwargs,
+        **{"exit_grace": 0.05, "exit_key_pause": 0, **manager_kwargs},
     )
     server = HostServer(manager, ledger, tick_seconds=0.02)
     await server.start()
@@ -203,7 +203,7 @@ def test_attach_to_an_exited_session_gets_replay_then_exit_and_input_is_ignored(
             assert frame["type"] == "exit" and frame["code"] == 1 and frame["ended_at"]
             await ws.send(json.dumps({"type": "input", "data": "x"}))
             await asyncio.sleep(0.05)
-        assert pty.written == []
+        assert pty.written == list(EXIT_KEYS)  # only the ask to exit, not "x"
 
     asyncio.run(with_host(tmp_path, body))
 

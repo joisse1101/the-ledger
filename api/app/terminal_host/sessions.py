@@ -22,6 +22,8 @@ from typing import Callable, Mapping, Optional
 from app.core.terminal_host import (
     DEFAULT_COLS,
     DEFAULT_ROWS,
+    EXIT_GRACE_SECONDS,
+    EXIT_KEY_PAUSE_SECONDS,
     EXITED_RETENTION_SECONDS,
     IDLE_EXIT_SECONDS,
     MAX_RUNNING_SESSIONS,
@@ -52,6 +54,11 @@ PARENT_SESSION_MARKERS = frozenset(
         "CLAUDE_PID",
     }
 )
+# What a user types to quit: Ctrl-C clears a half-typed prompt (or stops a running turn), then `/exit`.
+# Enter goes separately, so Claude doesn't read `/exit` and Enter as one paste.
+CTRL_C = chr(3)
+ENTER = chr(13)
+EXIT_KEYS = (CTRL_C, "/exit", ENTER)
 STATUS_RUNNING = "running"
 STATUS_EXITED = "exited"
 
@@ -122,6 +129,8 @@ class Session:
         self._replay_limit = replay_limit
         self._viewers: list[Viewer] = []
         self._size = size
+        self.exited = asyncio.Event()
+        self.ending = False
 
     @property
     def viewer_count(self) -> int:
@@ -169,6 +178,7 @@ class Session:
         self.exit_code = code
         self.ended_at_time = now
         self.ended_at = now.isoformat()
+        self.exited.set()
         event = ExitEvent(code, self.ended_at)
         for viewer in self._viewers:
             viewer.queue.put_nowait(event)
@@ -230,6 +240,8 @@ class SessionManager:
         replay_limit: int = REPLAY_BUFFER_BYTES,
         retention: timedelta = timedelta(seconds=EXITED_RETENTION_SECONDS),
         idle_exit: timedelta = timedelta(seconds=IDLE_EXIT_SECONDS),
+        exit_grace: float = EXIT_GRACE_SECONDS,
+        exit_key_pause: float = EXIT_KEY_PAUSE_SECONDS,
     ) -> None:
         self._backend = backend
         self._killer = killer
@@ -243,6 +255,8 @@ class SessionManager:
         self._replay_limit = replay_limit
         self._retention = retention
         self._idle_exit = idle_exit
+        self._exit_grace = exit_grace
+        self._exit_key_pause = exit_key_pause
         self._sessions: dict[str, Session] = {}
         self._empty_since: Optional[datetime] = clock()
 
@@ -300,12 +314,28 @@ class SessionManager:
         self._start_reader(session)
         return session.record()
 
-    def end(self, session_id: str) -> dict:
+    async def end(self, session_id: str) -> dict:
+        """Ask Claude to exit the way a user would, so it shuts down cleanly and its session is
+        closed like any other. Kill the process tree only if it still runs after the grace period."""
         session = self.get(session_id)
         if session.status == STATUS_RUNNING:
+            await self._ask_to_exit(session)
+        if session.status == STATUS_RUNNING:
+            log.info("terminal.exit_timeout session=%s action=kill_tree", session.id)
             self._killer.kill(session.handle.pid)
             session.mark_exited(session.handle.exitstatus, self._clock())
         return session.record()
+
+    async def _ask_to_exit(self, session: Session) -> None:
+        if not session.ending:  # a second end while the first waits only waits too
+            session.ending = True
+            for keys in EXIT_KEYS:
+                session.write(keys)
+                await asyncio.sleep(self._exit_key_pause)
+        try:
+            await asyncio.wait_for(session.exited.wait(), self._exit_grace)
+        except asyncio.TimeoutError:
+            return
 
     def attach(self, session_id: str) -> Viewer:
         return self.get(session_id).attach()
@@ -328,10 +358,10 @@ class SessionManager:
         self.purge_expired()
         return self._empty_since is not None and self._clock() - self._empty_since >= self._idle_exit
 
-    def end_all(self) -> None:
-        for session in list(self._sessions.values()):
-            if session.status == STATUS_RUNNING:
-                self.end(session.id)
+    async def end_all(self) -> None:
+        running = [s.id for s in self._sessions.values() if s.status == STATUS_RUNNING]
+        await asyncio.gather(*(self.end(session_id) for session_id in running))
+        for session in self._sessions.values():
             session.settings_file.unlink(missing_ok=True)
 
     def _argv(self, claude: str, session_id: str, settings_file: Path) -> list[str]:

@@ -43,7 +43,7 @@ Alternatives considered:
 
 `claude` is a full-screen terminal program and needs a real terminal, not pipes. `pywinpty` wraps Windows ConPTY (the Windows pseudo-terminal) and is the library Jupyter's terminals use on Windows. The host keeps a `PtyBackend` seam so tests use a fake terminal.
 
-Ending a session kills the whole process tree (`taskkill /T /F` on the root process id). Closing the pseudo-terminal alone can leave Claude's child processes running.
+Ending a session first asks Claude to quit as a user would: Ctrl-C (clears a half-typed prompt or stops a running turn), then `/exit` and Enter, each a moment apart. Claude then shuts down cleanly, closes its own child processes and finishes its session the normal way, so the Live list drops it and it can be resumed later. Only if Claude still runs after 10 seconds does the host kill the whole process tree (`taskkill /T /F` on the root process id). Closing the pseudo-terminal alone can leave Claude's child processes running. The host does the same for every session when it stops.
 
 ### Launch command
 

@@ -20,7 +20,7 @@ async def run(ledger_dir: Path) -> None:
     try:
         await server.wait_stopped()
     finally:
-        manager.end_all()
+        await manager.end_all()
         await server.stop()
 
 

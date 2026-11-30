@@ -18,6 +18,7 @@ class FakePty:
         self.size = (cols, rows)
         self.exitstatus: Optional[int] = None
         self.written: list[str] = []
+        self.obeys_exit = False  # True: quits with code 0 on `/exit` then Enter, as Claude does
         self._output: queue.Queue = queue.Queue()
         self._alive = True
 
@@ -37,6 +38,8 @@ class FakePty:
 
     def write(self, data: str) -> None:
         self.written.append(data)
+        if self.obeys_exit and self.written[-2:] == ["/exit", chr(13)]:
+            self.finish(0)
 
     def resize(self, cols: int, rows: int) -> None:
         self.size = (cols, rows)
@@ -49,11 +52,13 @@ class FakeBackend:
     def __init__(self) -> None:
         self.spawned: list[FakePty] = []
         self.fail_with: Optional[Exception] = None
+        self.obeys_exit = False
 
     def spawn(self, argv, cwd, env, cols, rows) -> FakePty:
         if self.fail_with is not None:
             raise self.fail_with
         pty = FakePty(1000 + len(self.spawned), argv, cwd, env, cols, rows)
+        pty.obeys_exit = self.obeys_exit
         self.spawned.append(pty)
         return pty
 
