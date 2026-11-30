@@ -3,6 +3,7 @@ import { render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createQueryClient } from "../api/queryClient";
+import type { ViewportClass } from "../hooks/useViewportClass";
 import { Nav } from "./Nav";
 
 function stubMeta(enabled: boolean, isLocal = true) {
@@ -22,11 +23,11 @@ function stubMeta(enabled: boolean, isLocal = true) {
   );
 }
 
-function renderNav() {
+function renderNav(viewport: ViewportClass = "wide") {
   return render(
     <QueryClientProvider client={createQueryClient()}>
       <MemoryRouter>
-        <Nav viewport="wide" />
+        <Nav viewport={viewport} />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -56,6 +57,31 @@ describe("Nav", () => {
       const { unmount } = renderNav();
 
       expect(await screen.findByRole("link", { name: "Settings" })).toHaveAttribute("href", "/settings");
+      unmount();
+    }
+  });
+
+  it("leaves out the Projects and Sessions pages at narrow width", async () => {
+    stubMeta(false);
+    renderNav("narrow");
+
+    await screen.findByRole("link", { name: "Overview" });
+    expect(screen.queryByRole("link", { name: "Projects" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Sessions" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Live" })).toHaveAttribute("href", "/");
+  });
+
+  it("shows the Projects and Sessions pages at medium and wide width", async () => {
+    const names = {
+      medium: { projects: "Projects", sessions: "Sessions" },
+      wide: { projects: "Manage Projects", sessions: "Manage Sessions" },
+    };
+    for (const viewport of ["medium", "wide"] as const) {
+      stubMeta(false);
+      const { unmount } = renderNav(viewport);
+
+      expect(await screen.findByRole("link", { name: names[viewport].projects })).toHaveAttribute("href", "/projects");
+      expect(screen.getByRole("link", { name: names[viewport].sessions })).toHaveAttribute("href", "/sessions");
       unmount();
     }
   });
