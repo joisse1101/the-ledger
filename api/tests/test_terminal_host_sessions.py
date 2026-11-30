@@ -158,6 +158,24 @@ def test_two_viewers_both_see_output_and_are_counted(backend, tmp_path):
     asyncio.run(scenario())
 
 
+def test_resize_to_the_current_size_does_not_touch_the_pty(backend, tmp_path):
+    async def scenario():
+        manager = make_manager(backend, tmp_path)
+        session = manager.get(manager.start(TARGET, "local", 100, 30)["id"])
+        pty = backend.spawned[0]
+        resized = []
+        pty.resize = lambda cols, rows: resized.append((cols, rows))
+
+        session.resize(100, 30)
+        session.resize(60, 20)
+        session.resize(60, 20)
+        session.resize(100, 30)
+
+        assert resized == [(60, 20), (100, 30)]
+
+    asyncio.run(scenario())
+
+
 def test_replay_buffer_keeps_only_the_last_bytes(backend, tmp_path):
     async def scenario():
         manager = make_manager(backend, tmp_path, replay_limit=8)

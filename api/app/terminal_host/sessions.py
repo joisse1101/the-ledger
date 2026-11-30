@@ -106,6 +106,7 @@ class Session:
         handle: PtyHandle,
         settings_file: Path,
         replay_limit: int,
+        size: tuple[int, int],
     ) -> None:
         self.id = session_id
         self.target = target
@@ -120,6 +121,7 @@ class Session:
         self._buffer = bytearray()
         self._replay_limit = replay_limit
         self._viewers: list[Viewer] = []
+        self._size = size
 
     @property
     def viewer_count(self) -> int:
@@ -180,13 +182,18 @@ class Session:
         except (EOFError, OSError):
             log.info("terminal.write_failed session=%s", self.id)
 
-    def resize(self, cols: int, rows: int) -> None:
-        if self.status != STATUS_RUNNING:
+    def resize(self, cols: int, rows: int, *, force: bool = False) -> None:
+        """Viewers resend their size whenever they are used, so an unchanged size is skipped unless
+        `force`: a viewer's first resize always goes through, because it makes Claude redraw after
+        the replay."""
+        if self.status != STATUS_RUNNING or (not force and (cols, rows) == self._size):
             return
         try:
             self.handle.resize(cols, rows)
         except (EOFError, OSError):
             log.info("terminal.resize_failed session=%s", self.id)
+            return
+        self._size = (cols, rows)
 
 
 def _utc_now() -> datetime:
@@ -279,7 +286,14 @@ class SessionManager:
             raise SpawnFailedError(f"could not start claude: {err}") from err
 
         session = Session(
-            session_id, target, started_by, self._clock().isoformat(), handle, settings_file, self._replay_limit
+            session_id,
+            target,
+            started_by,
+            self._clock().isoformat(),
+            handle,
+            settings_file,
+            self._replay_limit,
+            (cols, rows),
         )
         self._sessions[session_id] = session
         self._empty_since = None

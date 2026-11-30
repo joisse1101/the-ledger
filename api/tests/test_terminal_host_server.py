@@ -170,6 +170,25 @@ def test_attach_sends_replay_then_live_and_two_viewers_both_see_output(tmp_path)
     asyncio.run(with_host(tmp_path, body))
 
 
+def test_a_viewers_first_resize_always_reaches_the_pty_but_an_unchanged_repeat_does_not(tmp_path):
+    async def body(host):
+        session_id = (await control(host, start_request()))["session"]["id"]
+        pty = host.backend.spawned[0]
+        resized = []
+        pty.resize = lambda cols, rows: resized.append((cols, rows))
+        same_size = json.dumps({"type": "resize", "cols": 90, "rows": 20})
+
+        url = host.url(f"/sessions/{session_id}/attach")
+        async with connect(url, additional_headers=host.headers()) as viewer:
+            await viewer.send(same_size)  # the first one makes Claude redraw after the replay
+            await viewer.send(same_size)
+            await asyncio.sleep(0.1)
+
+        assert resized == [(90, 20)]
+
+    asyncio.run(with_host(tmp_path, body))
+
+
 def test_attach_to_an_exited_session_gets_replay_then_exit_and_input_is_ignored(tmp_path):
     async def body(host):
         session_id = (await control(host, start_request()))["session"]["id"]

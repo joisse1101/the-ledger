@@ -173,6 +173,29 @@ describe("TerminalViewPage", () => {
     expect(sentFrames(socket)).toContainEqual({ type: "input", data: "ls\r" });
   });
 
+  it("sends its size before what the user types, so the device in use sets the size", async () => {
+    renderView();
+    const socket = await openSocket();
+
+    act(() => terminals.FakeTerminal.all[0].typed?.("x"));
+
+    expect(sentFrames(socket).slice(-2)).toEqual([
+      { type: "resize", cols: 100, rows: 30 },
+      { type: "input", data: "x" },
+    ]);
+  });
+
+  it("sends its size again when the terminal is focused", async () => {
+    renderView();
+    const socket = await openSocket();
+    const before = sentFrames(socket).length;
+
+    fireEvent.focusIn(screen.getByTestId("terminal-screen"));
+
+    expect(sentFrames(socket)).toHaveLength(before + 1);
+    expect(sentFrames(socket).at(-1)).toEqual({ type: "resize", cols: 100, rows: 30 });
+  });
+
   it("fits the terminal and sends the new size when its container resizes", async () => {
     renderView();
     const socket = await openSocket();

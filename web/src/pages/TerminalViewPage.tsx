@@ -91,7 +91,13 @@ export function TerminalViewPage() {
     const sendResize = () => send({ type: "resize", cols: term.cols, rows: term.rows });
     sendInput.current = (data) => send({ type: "input", data });
 
-    const typing = term.onData((data) => send({ type: "input", data }));
+    // One session has one size, so the device in use sets it: this viewer sends its size again when
+    // it is focused or typed into (the host skips an unchanged size).
+    const typing = term.onData((data) => {
+      sendResize();
+      send({ type: "input", data });
+    });
+    container.addEventListener("focusin", sendResize);
     const observer = new ResizeObserver(() => {
       fit.fit();
       sendResize();
@@ -139,6 +145,7 @@ export function TerminalViewPage() {
     return () => {
       disposed = true;
       observer.disconnect();
+      container.removeEventListener("focusin", sendResize);
       typing.dispose();
       socket?.close();
       term.dispose();

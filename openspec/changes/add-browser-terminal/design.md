@@ -62,7 +62,7 @@ There are two hops: browser to backend, and backend to host. Both use the same m
 - **Control, client to host:** JSON text frames: `{type: "input", data}` and `{type: "resize", cols, rows}`.
 - **Status, host to client:** JSON text frames: `{type: "exit", code, ended_at}` and `{type: "closed", reason}`, the latter when the server closes a viewer, for example after a revoke or Remote mode turning off.
 
-A new viewer first gets the session's replay buffer, then live output. The buffer holds the last 256 KB of raw output. After the buffer, the host sends a resize to the viewer's size, which makes Claude redraw the screen fully. When viewers have different sizes, the last viewer to send a resize wins. Simple, and in practice one person types at a time.
+A new viewer first gets the session's replay buffer, then live output. The buffer holds the last 256 KB of raw output. After the buffer, the host sends a resize to the viewer's size, which makes Claude redraw the screen fully. A session has one size, so when viewers have different sizes the device in use sets it: a viewer sends its size when it opens, when its terminal is focused and before each keystroke. The host skips a size that hasn't changed, except a viewer's first resize, which makes Claude redraw after the replay. Simple, and in practice one person types at a time, so the PC gets its own size back as soon as it is used again.
 
 ### Start targets
 

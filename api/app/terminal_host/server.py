@@ -220,6 +220,7 @@ class HostServer:
 
     async def _pump_input(self, connection: ServerConnection, viewer) -> None:
         session = viewer.session
+        first_resize = True
         async for message in connection:
             if isinstance(message, bytes):
                 continue
@@ -232,4 +233,7 @@ class HostServer:
             if frame.get("type") == "input" and isinstance(frame.get("data"), str):
                 session.write(frame["data"])
             elif frame.get("type") == "resize":
-                session.resize(_dimension(frame.get("cols"), DEFAULT_COLS), _dimension(frame.get("rows"), DEFAULT_ROWS))
+                cols = _dimension(frame.get("cols"), DEFAULT_COLS)
+                rows = _dimension(frame.get("rows"), DEFAULT_ROWS)
+                session.resize(cols, rows, force=first_resize)
+                first_resize = False

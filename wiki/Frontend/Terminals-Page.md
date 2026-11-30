@@ -52,6 +52,8 @@ On mount (and on each Reconnect) the view:
 3. opens `ws(s)://<page host>/api/terminals/{id}/ws?ticket=` with `binaryType = "arraybuffer"`,
 4. sends a resize frame when the socket opens, which makes the server redraw the screen.
 
+A session has one size, so the device in use sets it. The view sends a resize frame again when its container gets focus (`focusin`) and before each keystroke. The host skips an unchanged size, except each viewer's first resize, so these repeats cost nothing. When a phone opens a session the PC's view turns phone-sized until someone uses the PC again.
+
 Binary frames are written to xterm as `Uint8Array`. Text frames are parsed by `parseTerminalFrame`: `exit` shows the exit code and stops sending, and `closed` shows the server's reason with a Reconnect button. A bare socket drop shows "The connection was lost." A `ResizeObserver` on the container calls `fit()` and sends a resize frame. Unmounting closes the socket and disposes the terminal.
 
 On a narrow screen an extra-keys row sends Esc, Tab, Shift-Tab (it switches Claude's permission mode), Ctrl-C and the four arrows as the bytes a terminal sends. The buttons keep focus on the terminal so the phone keyboard stays up.
