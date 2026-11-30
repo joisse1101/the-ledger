@@ -98,7 +98,9 @@ CORS is gone entirely, since the frontend never calls the backend cross-origin a
 
 ## Terminal connections
 
-`location /api/terminals/` carries the browser terminal's WebSocket (a long-lived two-way connection). It is more specific than `/api/`, so Nginx picks it for terminal routes. It uses HTTP/1.1 and sets `Upgrade` and `Connection: upgrade` so the connection switches to a WebSocket. It turns off buffering and allows a one-hour read and send timeout, so an idle terminal stays open.
+`location /api/terminals` carries the browser terminal's WebSocket (a long-lived two-way connection) and the other terminal routes. It is more specific than `/api/`, so Nginx picks it for terminal routes. It uses HTTP/1.1 and passes `Upgrade` on, so the connection switches to a WebSocket. A `map` sets `Connection: upgrade` only when the browser asked for one, so plain requests such as the session list stay ordinary. It turns off buffering and allows a one-hour read and send timeout, so an idle terminal stays open.
+
+The location has no trailing slash on purpose. With `location /api/terminals/`, Nginx answers the session list `GET /api/terminals` with its own 301 redirect to `/api/terminals/`. The browser's `fetch` fails on that redirect, so the list never loaded through the gateway, while the PC's browser, which skips the gateway, worked.
 
 It keeps `X-Real-IP` and `X-Forwarded-For`, so the backend still sees the request as remote. It sets `Host` from `$http_host` rather than `$host`. `$host` drops the port, but the browser's `Origin` keeps a non-default port, and the backend compares the two (`origin_matches_host`). With `$host` the check would fail behind the gateway.
 
