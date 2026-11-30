@@ -22,7 +22,7 @@ Small text has a floor: `--font-xs` is 12px and `--font-sm` about 13px, raised i
 
 ### Navigation
 
-`AppShell` renders `Nav` as a top bar at medium and wide, or as a fixed bottom tab bar at narrow. At narrow, `viewport !== "narrow"` puts the nav in the header instead. Below wide, links use their short labels (`labelMobile`) and the refresh caption drops its label. The top links are plain tabs with no fill: the active one has a 2px accent underline and the hovered one a faint underline; the bottom bar is one row for any number of tabs.
+`AppShell` renders `Nav` as a top bar at medium and wide, or as a fixed bottom tab bar at narrow. At narrow, `viewport !== "narrow"` puts the nav in the header instead. Below wide, links use their short labels (`labelMobile`) and the refresh caption drops its label. The top links are plain tabs with no fill: the active one has a 2px accent underline and the hovered one a faint underline; the bottom bar is one row for any number of tabs. Manage Projects and Manage Sessions are `desktopOnly` entries, so the phone bar (narrow) leaves them out and shows only Live, Overview and, when allowed, Files and Settings; they stay in the top bar at medium and wide.
 
 ### Server banner
 
@@ -34,7 +34,7 @@ Files: `web/src/pages/SettingsPage.tsx`, route `/settings`.
 
 ### Visibility
 
-`Nav` entries can be `remoteOnly` (Files) or `localOnly`. Settings is `localOnly`, so it shows only while `useMeta().data.is_local` is true, meaning a browser on the machine running the app, with or without Remote mode. The page renders `<Navigate to="/">` for any other device, without asking for the settings. The server refuses the routes regardless, so hiding is only UX.
+`Nav` entries can be `remoteOnly` (Files), `desktopOnly` (Projects, Sessions) or `localOnly`. Settings is `localOnly`, so it shows only while `useMeta().data.is_local` is true, meaning a browser on the machine running the app, with or without Remote mode. The page renders `<Navigate to="/">` for any other device, without asking for the settings. The server refuses the routes regardless, so hiding is only UX.
 
 ### Worktree folders
 

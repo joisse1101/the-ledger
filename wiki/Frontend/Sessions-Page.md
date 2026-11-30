@@ -12,6 +12,8 @@ Live and All are separate pages. Each keeps its selection in the URL (`?session=
 - `web/src/pages/LiveSessionsPage.tsx` is Live, at `/`.
 - `web/src/pages/SessionsPage.tsx` is All, at `/sessions`.
 
+The All page is desktop only. Its `/sessions` route in `web/src/App.tsx` is wrapped in `web/src/components/DesktopOnly.tsx`, which under 640px (the `narrow` class from `useViewportClass`) shows "Sessions is desktop only", "Reopen this page on a desktop to view it." and a "Back to Live sessions" link to `/` instead of the page. The page is not mounted there, so it requests no data, and it returns (with its filters reset) when the window widens. Live (`/`) is unaffected.
+
 ## Live
 
 ### The list

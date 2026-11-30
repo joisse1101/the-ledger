@@ -6,8 +6,8 @@ import { FilesIcon, OverviewIcon, ProjectsIcon, SessionsIcon, LiveIcon, Settings
 const PAGES = [
   { to: "/", label: "Sessions", labelMobile: "Live", icon: <LiveIcon />, end: true },
   { to: "/overview", label: "Overview", icon: <OverviewIcon />, end: false },
-  { to: "/projects", label: "Manage Projects", labelMobile: "Projects", icon: <ProjectsIcon />, end: false },
-  { to: "/sessions", label: "Manage Sessions", labelMobile: "Sessions", icon: <SessionsIcon />, end: false },
+  { to: "/projects", label: "Manage Projects", labelMobile: "Projects", icon: <ProjectsIcon />, end: false, desktopOnly: true },
+  { to: "/sessions", label: "Manage Sessions", labelMobile: "Sessions", icon: <SessionsIcon />, end: false, desktopOnly: true },
   { to: "/files", label: "Files", icon: <FilesIcon />, end: false, remoteOnly: true },
   { to: "/settings", label: "Settings", icon: <SettingsIcon />, end: false, localOnly: true },
 ];
@@ -20,7 +20,9 @@ export function Nav({ viewport }: { viewport: ViewportClass }) {
   const meta = useMeta();
   const remoteOn = meta.data?.remote_mode.enabled === true;
   const isLocal = meta.data?.is_local === true;
-  const pages = PAGES.filter((page) => (!page.remoteOnly || remoteOn) && (!page.localOnly || isLocal));
+  const pages = PAGES.filter(
+    (page) => (!page.remoteOnly || remoteOn) && (!page.localOnly || isLocal) && (!page.desktopOnly || !bottom),
+  );
   return (
     <nav className={bottom ? "nav nav--bottom" : "nav nav--top"} aria-label="Pages">
       {pages.map(({ to, label, labelMobile, icon, end }) => (
