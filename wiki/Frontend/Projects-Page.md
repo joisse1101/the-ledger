@@ -10,6 +10,10 @@ This page explains how the Projects page (titled "Manage Projects", like its nav
 - `web/src/components/projects/ProjectDetailPanel.tsx` is the panel.
 - `web/src/pages/ProjectsPage.tsx` is the page.
 
+## Desktop only
+
+The `/projects` route in `web/src/App.tsx` is wrapped in `web/src/components/DesktopOnly.tsx`. Under 640px (the `narrow` class from `useViewportClass`) it renders a notice instead of the page: "Projects is desktop only", "Reopen this page on a desktop to view it." and a link to `/` labelled "Back to Live sessions". The page is not mounted there, so it requests no data. It returns, with its filters and selection reset, when the window widens; the width cut-off is the only test, not the device. `Nav` also leaves the Projects entry out of the phone bar.
+
 ## The list
 
 `ProjectsList` renders every field from `useProjects()` through the same `ResponsiveList` the Sessions lists use. The fields are:
