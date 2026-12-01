@@ -42,3 +42,23 @@ def test_a_chain_longer_than_the_bound_does_not_link():
     parents = {n: n + 1 for n in range(1, MAX_ANCESTORS + 5)}
 
     assert link_live_to_terminals([live("c", 1)], [portal("t", MAX_ANCESTORS + 4)], parents) == {}
+
+
+def test_a_merged_item_links_through_any_of_its_pids():
+    parents = {700: 650, 650: 500}
+    item = {"session_id": "c", "pid": 800, "pids": [800, 700]}
+
+    assert link_live_to_terminals([item], [portal("t9", 500)], parents) == {"c": "t9"}
+
+
+def test_a_merged_item_with_no_pid_under_a_portal_process_does_not_link():
+    item = {"session_id": "c", "pid": 800, "pids": [800, 801]}
+
+    assert link_live_to_terminals([item], [portal("t9", 500)], {700: 650, 650: 500}) == {}
+
+
+def test_an_exact_session_id_match_wins_over_a_process_match():
+    item = {"session_id": "t1", "pid": 800, "pids": [800, 700]}
+    portals = [portal("t1", 99), portal("t9", 500)]
+
+    assert link_live_to_terminals([item], portals, {700: 500}) == {"t1": "t1"}

@@ -142,6 +142,36 @@ describe("the Live list's bg pill", () => {
   });
 });
 
+describe("the Live list's Process ID column", () => {
+  function stubPids(extra: Partial<LiveSession>) {
+    stubWideViewport();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        const body =
+          url === "/api/live"
+            ? { sessions: [{ ...session("a", false), ...extra }] }
+            : { refreshed_at: null, is_local: true, remote_mode: REMOTE_OFF, relay_hook_seen: false };
+        return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+      }),
+    );
+  }
+
+  it("shows every process id of a session that two processes run", async () => {
+    stubPids({ pid: 4100, pids: [4100, 5200] });
+    renderList();
+
+    expect(await screen.findByText("4100, 5200")).toBeInTheDocument();
+  });
+
+  it("falls back to the single pid when the server sends no pids", async () => {
+    stubPids({ pid: 4100 });
+    renderList();
+
+    expect(await screen.findByText("4100")).toBeInTheDocument();
+  });
+});
+
 describe("the Live list's compact pill", () => {
   function stubCompact(state: LiveSession["compact"], status = "busy") {
     stubWideViewport();

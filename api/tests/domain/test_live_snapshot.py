@@ -233,3 +233,92 @@ def test_session_with_a_dead_process_is_absent_from_the_list_and_from_is_live_no
     assert [item["session_id"] for item in snapshot.get()] == ["alive"]
     assert snapshot.is_live_now("alive")
     assert not snapshot.is_live_now("dead")
+
+
+def _entry(session_id, pid, updated_at, started_at=datetime(2026, 1, 1, 9), name="n"):
+    session = _session(session_id, pid=pid)
+    session.updated_at = updated_at
+    session.started_at = started_at
+    session.name = name
+    return session
+
+
+def test_two_entries_with_one_session_id_give_one_item_and_the_newer_entrys_fields_win():
+    older = _entry("s1", 1, datetime(2026, 1, 1, 10), name="older")
+    newer = _entry("s1", 2, datetime(2026, 1, 1, 11), name="newer")
+    snapshot = LiveSnapshot(load_sessions=lambda: [newer, older], live_context=lambda s, c: None)
+
+    items = snapshot.get()
+
+    assert len(items) == 1
+    assert items[0]["name"] == "newer"
+    assert items[0]["pid"] == 2
+    assert snapshot.live_ids() == {"s1"}
+
+
+def test_the_newer_entry_wins_whatever_order_the_registry_lists_them_in():
+    older = _entry("s1", 1, datetime(2026, 1, 1, 10), name="older")
+    newer = _entry("s1", 2, datetime(2026, 1, 1, 11), name="newer")
+    snapshot = LiveSnapshot(load_sessions=lambda: [older, newer], live_context=lambda s, c: None)
+
+    assert snapshot.get()[0]["name"] == "newer"
+
+
+def test_equal_updates_fall_back_to_the_later_start_then_the_higher_pid():
+    same = datetime(2026, 1, 1, 10)
+    by_start = LiveSnapshot(
+        load_sessions=lambda: [_entry("s1", 9, same, datetime(2026, 1, 1, 8)), _entry("s1", 3, same, datetime(2026, 1, 1, 9))],
+        live_context=lambda s, c: None,
+    )
+    by_pid = LiveSnapshot(
+        load_sessions=lambda: [_entry("s1", 3, same), _entry("s1", 9, same)], live_context=lambda s, c: None
+    )
+
+    assert by_start.get()[0]["pid"] == 3
+    assert by_pid.get()[0]["pid"] == 9
+
+
+def test_an_entry_with_no_update_time_counts_as_the_oldest():
+    snapshot = LiveSnapshot(
+        load_sessions=lambda: [_entry("s1", 9, None), _entry("s1", 1, datetime(2026, 1, 1, 10))],
+        live_context=lambda s, c: None,
+    )
+
+    assert snapshot.get()[0]["pid"] == 1
+
+
+def test_merging_keeps_the_newest_first_order_of_the_registry():
+    snapshot = LiveSnapshot(
+        load_sessions=lambda: [_session("a", pid=1), _session("b", pid=2), _session("a", pid=3)],
+        live_context=lambda s, c: None,
+    )
+
+    assert [i["session_id"] for i in snapshot.get()] == ["a", "b"]
+
+
+def test_on_refresh_sees_one_record_for_a_merged_session():
+    seen = []
+    snapshot = LiveSnapshot(
+        load_sessions=lambda: [_session("s1", pid=1), _session("s1", pid=2)],
+        live_context=lambda s, c: None,
+        on_refresh=seen.append,
+    )
+
+    snapshot.get()
+
+    assert [[r.session_id for r in batch] for batch in seen] == [["s1"]]
+
+
+def test_a_merged_item_lists_every_pid_winner_first_and_a_single_one_lists_one():
+    older = _entry("s1", 1, datetime(2026, 1, 1, 10))
+    newer = _entry("s1", 2, datetime(2026, 1, 1, 11))
+    snapshot = LiveSnapshot(
+        load_sessions=lambda: [older, newer, _session("solo", pid=7)], live_context=lambda s, c: None
+    )
+
+    items = {i["session_id"]: i for i in snapshot.get()}
+
+    assert items["s1"]["pids"] == [2, 1]
+    assert items["s1"]["pid"] == 2
+    assert items["solo"]["pids"] == [7]
+    assert items["solo"]["pid"] == 7

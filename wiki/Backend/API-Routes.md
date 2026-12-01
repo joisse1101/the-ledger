@@ -76,6 +76,7 @@ It drops the cached repo lookups, so the next `GET /api/projects/repos` re-reads
 
 Returns `{sessions: [...]}` from the shared `LiveSnapshot` (see `live_snapshot.py`). It sweeps stale prompts first. Each session carries and gains these fields:
 
+- `pids`: every process id running the session, the winning entry's `pid` first. Each session id appears once in `sessions`, even when two registry entries share it (see [Live sessions and prompts](Live-Sessions-And-Prompts.md)).
 - `git_branch`, from `ledger.db`, `""` when unknown.
 - `compact: {state, since} | null`.
   - `ok` is under 45 minutes, `should` is 45-55, `needs` is beyond.

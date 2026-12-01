@@ -140,6 +140,8 @@ export interface CompactGrade {
 export interface LiveSession {
   session_id: string;
   pid: number;
+  /** Every process id running this session, the main one first. Absent from an older backend. */
+  pids?: number[];
   name: string;
   project: string;
   title: string;

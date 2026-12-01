@@ -98,6 +98,18 @@ export function useRefresh() {
   });
 }
 
+/** Keeps the first item per session id, so a repeated id from the server never makes a duplicate row.
+ *  Module-level so React Query sees the same function every render. */
+function dedupeLiveSessions(response: LiveResponse): LiveResponse {
+  const seen = new Set<string>();
+  const sessions = response.sessions.filter((session) => {
+    if (seen.has(session.session_id)) return false;
+    seen.add(session.session_id);
+    return true;
+  });
+  return { ...response, sessions };
+}
+
 /** The Live list. `auto: false` stops the polling but keeps the last rows; `enabled: false`
  *  (default true) skips the query entirely. */
 export function useLive({ auto, enabled = true }: { auto: boolean; enabled?: boolean }) {
@@ -105,6 +117,7 @@ export function useLive({ auto, enabled = true }: { auto: boolean; enabled?: boo
     queryKey: keys.live,
     enabled,
     queryFn: () => apiFetch<LiveResponse>("/api/live"),
+    select: dedupeLiveSessions,
     refetchInterval: auto ? LIVE_POLL_MS : false,
     refetchIntervalInBackground: false, // nothing polls while the tab is hidden
     // Coming back to the tab refetches at once, but only while auto-refresh is on.

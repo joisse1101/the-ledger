@@ -325,6 +325,27 @@ def test_a_resumed_portal_session_shows_terminal_id_in_the_live_list(monkeypatch
     assert [(s["id"], s["session_id"]) for s in listed if s["origin"] == "portal"] == [("portal-9", "claude-original")]
 
 
+def test_two_registry_entries_for_one_session_give_one_live_item_linked_through_either_pid(monkeypatch, host):
+    # The portal terminal continued a session another process still runs: one id, two registry files.
+    host.add_session("portal-9", pid=500)
+    monkeypatch.setattr(process_tree, "parent_pids", lambda: {700: 650, 650: 500})
+    newer = _live_session("shared-id", pid=800)
+    newer.updated_at = datetime(2026, 1, 1, 11)
+    snapshot = LiveSnapshot(
+        load_sessions=lambda: [newer, _live_session("shared-id", pid=700)],
+        live_context=lambda sid, cwd: None,
+        git_branches=lambda ids: {},
+    )
+    monkeypatch.setattr(deps, "live", snapshot)
+
+    sessions = local().get("/api/live").json()["sessions"]
+
+    assert len(sessions) == 1
+    assert sessions[0]["session_id"] == "shared-id"
+    assert sessions[0]["terminal_id"] == "portal-9"
+    assert sessions[0]["pids"] == [800, 700]
+
+
 def test_a_portal_session_with_no_live_entry_has_no_session_id(host):
     host.add_session("portal-1", pid=500)
 
