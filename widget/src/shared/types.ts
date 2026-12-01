@@ -15,6 +15,8 @@ export interface LiveSession {
   compact: { state: CompactState; since: string } | null
   /** The session registry's state: `busy` while running, `idle` once the turn has finished. */
   status: string
+  /** How the session runs, from the registry: `bg` marks a background session with no window. */
+  kind: string
   /** Only its presence matters; the widget never reads or shows the prompt itself. */
   pending_decision: unknown | null
   /** Whether the backend approves this session's plain permission prompts by itself. */

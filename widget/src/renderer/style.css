@@ -145,6 +145,18 @@ button:hover { background: var(--bg-surface-hover); }
 .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .branch { margin-left: 6px; font-weight: 400; color: var(--text-muted); }
 
+/* Marks a background session; an outlined pill in the muted tone, so it reads on a plain row. */
+.kind-pill {
+  margin-left: 6px;
+  padding: 0 5px;
+  border: 1px solid var(--brand-border-strong);
+  border-radius: 8px;
+  font-size: 10px;
+  font-weight: 400;
+  line-height: 1.4;
+  color: var(--brand-text);
+}
+
 /* The label carries Unicode block glyphs (the sparkline); Segoe UI Symbol has them. */
 .ctx {
   font-family: "Cascadia Mono", Consolas, "Segoe UI Symbol", monospace;
@@ -156,14 +168,17 @@ button:hover { background: var(--bg-surface-hover); }
 /* A session waiting on a decision tints its whole row instead of showing a badge. */
 .row.pending, .row.pending:hover { background: color-mix(in srgb, var(--warn-bg) calc(var(--bg-alpha) * 100%), transparent); color: var(--warn-text); }
 .row.pending .branch { color: inherit; opacity: 0.75; }
+.row.pending .kind-pill { color: inherit; border-color: currentColor; opacity: 0.75; }
 
 /* A session that has finished running tints its row green. */
 .row.done, .row.done:hover { background: color-mix(in srgb, var(--done-bg) calc(var(--bg-alpha) * 100%), transparent); color: var(--done-text); }
 .row.done .branch { color: inherit; opacity: 0.75; }
+.row.done .kind-pill { color: inherit; border-color: currentColor; opacity: 0.75; }
 
 /* Any status other than busy, idle or none tints the row red. */
 .row.error, .row.error:hover { background: color-mix(in srgb, var(--error-bg) calc(var(--bg-alpha) * 100%), transparent); color: var(--error-text); }
 .row.error .branch { color: inherit; opacity: 0.75; }
+.row.error .kind-pill { color: inherit; border-color: currentColor; opacity: 0.75; }
 
 /* Compact state: how long since the session started or was last compacted. Hollow while idle. */
 .compact-dot { flex-shrink: 0; width: 9px; height: 9px; border-radius: 50%; }

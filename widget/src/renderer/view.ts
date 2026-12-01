@@ -102,6 +102,9 @@ export function autoApproveTitle(on: boolean): string {
     : "Turn on auto-approve: approve this session's permission prompts for me"
 }
 
+/** The `kind` the backend reports for a background session. */
+const BACKGROUND_KIND = 'bg'
+
 export interface RowActions {
   onOpen: (sessionId: string) => void
   onAutoApprove: (sessionId: string, enabled: boolean) => void
@@ -118,6 +121,11 @@ function renderRow(doc: Document, session: LiveSession, showAutoApprove: boolean
 
   const name = el(doc, 'span', 'name', session.project)
   if (session.git_branch) name.append(el(doc, 'span', 'branch', session.git_branch))
+  if (session.kind === BACKGROUND_KIND) {
+    const pill = el(doc, 'span', 'kind-pill', 'bg')
+    pill.title = 'Background session, no window'
+    name.append(pill)
+  }
 
   // The server's own label (size, growth marker, sparkline); only the sparkline is shortened. `--` when unknown.
   const context = el(doc, 'span', 'ctx', trimSparkline(session.context?.label || '--'))

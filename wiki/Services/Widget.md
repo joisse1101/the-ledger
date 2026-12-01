@@ -69,6 +69,14 @@ The rule is `rowTint` in `widget/src/renderer/view.ts`. The tint colours are mix
 
 `/api/live` items carry `git_branch`. It is looked up from `ledger.db` in `LiveSnapshot`. It is empty when unknown.
 
+#### Background pill
+
+When a session's `kind` is `bg`, a small outlined "bg" pill follows the branch inside `.name`. Its hover text is "Background session, no window". Any other kind, including one the widget does not know, shows no pill. The pill takes the row's text colour at reduced opacity inside the pending, done and error tints, as the branch does, so it stays readable on a tinted row at any transparency. The rule is in `renderRow` in `widget/src/renderer/view.ts`.
+
+#### Which sessions are listed
+
+The widget lists the same sessions as the Live list, because both read `GET /api/live`: running sessions only, one row per session ID, and no spare workers. The backend does that filtering (see [Live sessions and prompts](../Backend/Live-Sessions-And-Prompts.md)), so a session that ends leaves the widget within a poll or two.
+
 ### What a row does
 
 #### Auto-approve button
