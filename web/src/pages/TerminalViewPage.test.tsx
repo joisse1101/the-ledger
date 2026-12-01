@@ -275,11 +275,19 @@ describe("TerminalViewPage", () => {
       ["Down", "\x1b[B"],
       ["Right", "\x1b[C"],
       ["Left", "\x1b[D"],
+      ["Page Up", "\x1b[5~"],
+      ["Page Down", "\x1b[6~"],
     ];
     for (const [name] of keys) fireEvent.click(screen.getByRole("button", { name }));
 
     const inputs = sentFrames(socket).filter((frame) => frame.type === "input");
     expect(inputs).toEqual(keys.map(([, data]) => ({ type: "input", data })));
+
+    // Each key is preceded by a resize frame, as a typed key is.
+    const frames = sentFrames(socket);
+    frames.forEach((frame, index) => {
+      if (frame.type === "input") expect(frames[index - 1]?.type).toBe("resize");
+    });
   });
 
   it("has no extra keys row on a wide screen", async () => {
@@ -287,5 +295,138 @@ describe("TerminalViewPage", () => {
     await openSocket();
 
     expect(screen.queryByRole("group", { name: "Extra keys" })).not.toBeInTheDocument();
+  });
+
+  describe("text box", () => {
+    const BOX = "Text to send to the terminal";
+    const inputFrames = (socket: FakeSocket) => sentFrames(socket).filter((frame) => frame.type === "input");
+
+    it("sends the text and then Enter as separate input frames, and empties the box", async () => {
+      renderView(true);
+      const socket = await openSocket();
+      const box = screen.getByLabelText(BOX);
+
+      fireEvent.change(box, { target: { value: "fix the tests" } });
+      fireEvent.click(screen.getByRole("button", { name: "Send" }));
+
+      expect(inputFrames(socket)).toEqual([
+        { type: "input", data: "fix the tests" },
+        { type: "input", data: "\r" },
+      ]);
+      expect(box).toHaveValue("");
+    });
+
+    it("sends on Enter in the box like Send does", async () => {
+      renderView(true);
+      const socket = await openSocket();
+
+      fireEvent.change(screen.getByLabelText(BOX), { target: { value: "ls" } });
+      fireEvent.submit(screen.getByLabelText(BOX).closest("form") as HTMLFormElement);
+
+      expect(inputFrames(socket)).toEqual([
+        { type: "input", data: "ls" },
+        { type: "input", data: "\r" },
+      ]);
+    });
+
+    it("Insert sends the text without Enter and empties the box", async () => {
+      renderView(true);
+      const socket = await openSocket();
+      const box = screen.getByLabelText(BOX);
+
+      fireEvent.change(box, { target: { value: "src/" } });
+      fireEvent.click(screen.getByRole("button", { name: "Insert" }));
+
+      expect(inputFrames(socket)).toEqual([{ type: "input", data: "src/" }]);
+      expect(box).toHaveValue("");
+    });
+
+    it("Insert does nothing when the box is empty", async () => {
+      renderView(true);
+      const socket = await openSocket();
+
+      fireEvent.click(screen.getByRole("button", { name: "Insert" }));
+
+      expect(inputFrames(socket)).toEqual([]);
+    });
+
+    it("sends only the final text once when the user edits before sending", async () => {
+      renderView(true);
+      const socket = await openSocket();
+      const box = screen.getByLabelText(BOX);
+
+      fireEvent.change(box, { target: { value: "tesst" } });
+      fireEvent.change(box, { target: { value: "tess" } });
+      fireEvent.change(box, { target: { value: "test" } });
+      fireEvent.click(screen.getByRole("button", { name: "Insert" }));
+
+      expect(inputFrames(socket)).toEqual([{ type: "input", data: "test" }]);
+    });
+
+    it("sends Enter alone when the box is empty", async () => {
+      renderView(true);
+      const socket = await openSocket();
+
+      fireEvent.click(screen.getByRole("button", { name: "Send" }));
+
+      expect(inputFrames(socket)).toEqual([{ type: "input", data: "\r" }]);
+    });
+
+    it("sends the size before each input frame and keeps focus in the box", async () => {
+      renderView(true);
+      const socket = await openSocket();
+      const box = screen.getByLabelText(BOX);
+
+      fireEvent.change(box, { target: { value: "x" } });
+      fireEvent.click(screen.getByRole("button", { name: "Send" }));
+
+      const frames = sentFrames(socket);
+      frames.forEach((frame, index) => {
+        if (frame.type === "input") expect(frames[index - 1]?.type).toBe("resize");
+      });
+      expect(box).toHaveFocus();
+    });
+
+    it("disables the box and its buttons until the connection is open", async () => {
+      renderView(true);
+      await waitFor(() => expect(FakeSocket.all).toHaveLength(1));
+
+      expect(screen.getByLabelText(BOX)).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Insert" })).toBeDisabled();
+
+      act(() => FakeSocket.all[0].open());
+
+      expect(screen.getByLabelText(BOX)).toBeEnabled();
+      expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
+    });
+
+    it("disables the box and its buttons after the session exits", async () => {
+      renderView(true);
+      const socket = await openSocket();
+
+      act(() => socket.receive(JSON.stringify({ type: "exit", code: 0, ended_at: "2026-11-23T10:30:00" })));
+
+      await waitFor(() => expect(screen.getByLabelText(BOX)).toBeDisabled());
+      expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Insert" })).toBeDisabled();
+    });
+
+    it("disables the box and its buttons after a disconnect", async () => {
+      renderView(true);
+      const socket = await openSocket();
+
+      act(() => socket.onclose?.());
+
+      await waitFor(() => expect(screen.getByLabelText(BOX)).toBeDisabled());
+      expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+    });
+
+    it("has no text box on a wide screen", async () => {
+      renderView(false);
+      await openSocket();
+
+      expect(screen.queryByLabelText(BOX)).not.toBeInTheDocument();
+    });
   });
 });

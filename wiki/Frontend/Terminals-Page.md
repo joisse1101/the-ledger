@@ -14,6 +14,7 @@ This page explains how the Terminals pages are built: the session list, the term
 - `web/src/api/deviceAuth.ts` and `deviceStorage.ts` hold the device key and proofs.
 - `web/src/api/terminalSocket.ts` builds the WebSocket address and parses status frames.
 - `web/src/hooks/useTerminalAccess.ts` says whether this browser may use terminals.
+- `web/src/hooks/useTouchScroll.ts` and `web/src/lib/touchScroll.ts` turn a swipe into wheel events.
 
 ## Who may see what
 
@@ -75,7 +76,11 @@ Binary frames are written to xterm as `Uint8Array`. Text frames are parsed by `p
 
 The view stays above a phone's on-screen keyboard. `index.html` sets `interactive-widget=resizes-content`, so Android Chrome shrinks the page for the keyboard and the terminal refits. Safari ignores that, so `useKeyboardInset` measures how much of the window the keyboard covers from `visualViewport` and the view subtracts it (`--keyboard-inset`).
 
-On a narrow screen an extra-keys row sends Esc, Tab, Shift-Tab (it switches Claude's permission mode), Ctrl-C and the four arrows as the bytes a terminal sends. The buttons keep focus on the terminal so the phone keyboard stays up.
+On a narrow screen an extra-keys row sends Esc, Tab, Shift-Tab (it switches Claude's permission mode), Ctrl-C, the four arrows, PgUp and PgDn (Page Up and Page Down) as the bytes a terminal sends. Each key goes through the same path as a typed key, so the terminal's size is sent first. The buttons keep focus on the terminal so the phone keyboard stays up.
+
+Under the extra keys, a narrow screen also has a text box (`TerminalTextBox`, in `web/src/components/terminals/`) so the phone's own keyboard, with its suggestions and corrections, can be used. Edits in the box stay in the box, and only the final text reaches the session. **Send**, or Enter in the box, delivers the text and then `\r` as a second input frame, because Claude Code reads one chunk ending in `\r` as a pasted line break instead of a submit. An empty box sends `\r` alone, which confirms a menu choice. **Insert** delivers the text with no `\r` and does nothing when the box is empty. Both empty the box and keep focus in it (the buttons cancel `pointerdown`), so the keyboard stays up, and both use the same resize-first path as a typed key. The box and its buttons are disabled unless the connection is open, so they stop working once the session exits or the viewer is disconnected. Wide screens have no text box, because the terminal takes keys directly there.
+
+A swipe scrolls the terminal on a touch screen. Claude Code turns on mouse reporting, and xterm.js then has no history of its own to scroll, so `useTouchScroll` watches `touchstart` and `touchmove` on the container and dispatches a `WheelEvent` on xterm.js's element for every three rows of finger travel (`wheelSteps` in `web/src/lib/touchScroll.ts`), at the touch point. xterm.js turns each one into a wheel code, and Claude Code moves three lines per code. A finger moving down is a wheel turned up, so it shows earlier lines. Travel under 10 px counts as a tap and does nothing, so a tap still focuses the terminal. That is the path while `term.modes.mouseTrackingMode` is not `"none"`. When mouse reporting is off (a plain shell), xterm.js ignores both touch drags and synthetic wheel events on its own history, so the hook calls `term.scrollLines` with three rows per step instead (negative for a finger moving down). Past the threshold the hook cancels the browser's own scroll in both modes. The container has `touch-action: none` so the browser sends the page the `touchmove` events.
 
 ## Devices tab
 
@@ -89,7 +94,9 @@ On the PC the tab lists pending requests with their short codes (Approve, Reject
 
 - `deviceAuth.test.ts`: key, short code, polling, proofs, refresh, retry, refused proof. Uses a fake `crypto.subtle`, storage and request function.
 - `TerminalsPage.test.tsx`: list, the start form (each mode's body, new-worktree fields, limit and git messages), terminal and ended rows, Resume with and without confirmation, end, access states.
-- `TerminalViewPage.test.tsx`: fake xterm, fit add-on and WebSocket. Output, input, resize, exit, closed, reconnect, extra keys.
+- `TerminalViewPage.test.tsx`: fake xterm, fit add-on and WebSocket. Output, input, resize, exit, closed, reconnect, extra keys, and the text box (Send, Enter, Insert, empty box, editing before sending, resize first, focus kept, disabled until open and after exit or disconnect, absent on a wide screen).
+- `touchScroll.test.ts`: no step under the tap threshold, one step per three rows each way, leftover carried to the next move.
+- `useTouchScroll.test.ts`: a downward swipe dispatches wheel-up events, an upward swipe wheel-down, a tap dispatches none, mouse reporting off scrolls the history with `scrollLines` instead, and unmount removes the listeners.
 - `DevicesPage.test.tsx`: the PC view, the paired-device view, pairing.
 - `Nav.test.tsx` and `LiveControl.test.tsx`: the nav entry, the open-terminal button and the Resume button.
 
