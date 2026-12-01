@@ -197,3 +197,49 @@ def test_bad_break_minutes_stop_the_other_settings_from_being_saved(isolated_db)
         settings_service.save_settings([".trees"], 3, 10, 999)
     assert settings_store.load_worktree_folders() == ()
     assert settings_service.get_afk_minutes() == 30
+
+
+def test_the_remote_mode_hours_default_to_eight_and_seconds_follow(isolated_settings):
+    assert settings_service.get_remote_mode_hours() == 8
+    assert settings_service.get_remote_mode_seconds() == 8 * 3600
+
+
+def test_saving_the_remote_hours_changes_only_them(isolated_db, monkeypatch):
+    settings_service.save_settings([".trees"], 3, 10, 45)
+    reconciled = []
+    monkeypatch.setattr(history, "correct_worktree_rows", lambda: reconciled.append("history"))
+    monkeypatch.setattr(snapshot, "refresh", lambda: reconciled.append("snapshot"))
+
+    settings_service.save_settings(None, None, None, None, 12)
+
+    assert settings_service.get_remote_mode_hours() == 12
+    assert settings_service.get_remote_mode_seconds() == 12 * 3600
+    assert settings_service.get_break_minutes() == 45
+    assert settings_service.get_afk_minutes() == 10
+    assert settings_service.get_max_projects() == 3
+    assert settings_store.load_worktree_folders() == (".trees",)
+    assert reconciled == []
+
+
+def test_saving_the_other_settings_leaves_the_remote_hours(isolated_db):
+    settings_service.save_settings(None, None, None, None, 12)
+    settings_service.save_settings([".trees"], 3, 10, 45)
+    assert settings_service.get_remote_mode_hours() == 12
+
+
+@pytest.mark.parametrize("value", [0, 25, -1, 1.5, True, "3", [3]])
+def test_invalid_remote_hours_are_refused_and_nothing_changes(isolated_db, value):
+    settings_service.save_settings(None, None, None, None, 6)
+    with pytest.raises(InvalidInput):
+        settings_service.save_settings(None, None, None, None, value)
+    assert settings_service.get_remote_mode_hours() == 6
+
+
+def test_bad_remote_hours_stop_the_other_settings_from_being_saved(isolated_db):
+    with pytest.raises(InvalidInput):
+        settings_service.save_settings([".trees"], 3, 10, 45, 99)
+    assert settings_store.load_worktree_folders() == ()
+    assert settings_service.get_afk_minutes() == 30
+    assert settings_service.get_break_minutes() == 60
+    assert settings_service.get_max_projects() == 5
+    assert settings_service.get_remote_mode_hours() == 8

@@ -16,7 +16,7 @@ from app.repositories import claude_transcripts
 from app.repositories.db import history, paths, queries, scanner, snapshot
 from app import main as app_main
 from app import deps
-from app.services import project_repo_service, session_service
+from app.services import project_repo_service, session_service, settings_service
 from app.domain.context import breakdown as context_breakdown, detail as context_detail, tail as context_tail
 from app.domain.context.models import LiveContext
 from app.repositories.claude_sessions import ClaudeSession
@@ -154,7 +154,7 @@ def test_live_hides_prompts_from_another_device_unless_remote_mode_is_on(isolate
     assert off["sessions"][0]["pending_decision"] is None
     assert _client().get("/api/live").json()["sessions"][0]["pending_decision"]["id"] == prompt_id
 
-    store.set_remote_mode(True)
+    store.set_remote_mode(True, 8 * 3600)
     on = _remote_client().get("/api/live").json()
     assert on["sessions"][0]["pending_decision"]["id"] == prompt_id
 
@@ -379,7 +379,7 @@ def test_pending_decision_endpoint_follows_the_visibility_rule(isolated_db, monk
     # Local: always visible. Another device: only while Remote mode is on.
     assert _client().get("/api/sessions/live-1/pending-decision").json()["pending_decision"]["id"] == prompt_id
     assert _remote_client().get("/api/sessions/live-1/pending-decision").json() == {"pending_decision": None}
-    store.set_remote_mode(True)
+    store.set_remote_mode(True, 8 * 3600)
     assert _remote_client().get("/api/sessions/live-1/pending-decision").json()["pending_decision"]["id"] == prompt_id
 
 
@@ -506,7 +506,7 @@ def test_answer_from_another_device_needs_remote_mode(isolated_db, monkeypatch):
     assert off.status_code == 403
     assert [p["id"] for p in store.for_session("live-1")] == [prompt_id]
 
-    store.set_remote_mode(True)
+    store.set_remote_mode(True, 8 * 3600)
     on = _answer("live-1", prompt_id, body, client=_remote_client())
     assert on.status_code == 200
     assert store.for_session("live-1") == []
@@ -516,7 +516,7 @@ def test_answer_from_another_device_still_needs_the_token_and_csrf_header(isolat
     store = PendingDecisions()
     monkeypatch.setattr(deps, "decisions", store)
     monkeypatch.setattr(deps, "access_token", TOKEN)
-    store.set_remote_mode(True)
+    store.set_remote_mode(True, 8 * 3600)
     prompt_id = store.register("live-1", "Bash", {"command": "ls"})
     url = f"/api/sessions/live-1/decisions/{prompt_id}/answer"
 
@@ -551,21 +551,45 @@ class _EverythingUp:
     def sleep(self, seconds): pass
 
 
-def _use_remote(monkeypatch, store, system=None):
-    """Remote mode wired to `store` with a synchronous worker, so a toggle is done by the time it returns."""
+def _use_remote(monkeypatch, store, system=None, lifetime_seconds=lambda: 8 * 3600.0):
+    """Remote mode wired to `store` with a synchronous worker, so a toggle is done by the time it returns.
+    `lifetime_seconds` stands in for the saved duration the entry points pass to `deps.make_remote`."""
     system = system or _EverythingUp()
     monkeypatch.setattr(deps, "decisions", store)
     monkeypatch.setattr(deps, "access_token", None)  # restored afterwards; the gateway's hooks set it
     gateway = RemoteGateway(
         system,
         on_start=deps.issue_token,
-        on_ready=lambda: store.set_remote_mode(True),
+        on_ready=lambda lifetime: store.set_remote_mode(True, lifetime),
         on_off=deps.end_remote_session,
+        lifetime_seconds=lifetime_seconds,
         spawn=lambda work: work(),
         schedule=lambda delay, work: type("Handle", (), {"cancel": lambda self: None})(),
     )
     monkeypatch.setattr(deps, "remote", gateway)
     return gateway, system
+
+
+def _hours_until(expires_at):
+    return (datetime.fromisoformat(expires_at) - datetime.now(timezone.utc)).total_seconds() / 3600
+
+
+def test_remote_mode_lasts_the_saved_duration_and_a_later_save_leaves_it_alone(
+    isolated_db, isolated_settings, monkeypatch
+):
+    _use_remote(monkeypatch, PendingDecisions(), lifetime_seconds=settings_service.get_remote_mode_seconds)
+    client = _client()
+
+    settings_service.save_settings(None, None, None, None, 2)
+    on = client.post("/api/remote-mode", json={"enabled": True})
+    expires_at = client.get("/api/meta").json()["remote_mode"]["expires_at"]
+
+    assert on.json()["expires_at"] == expires_at
+    assert _hours_until(expires_at) == pytest.approx(2, abs=0.01)
+
+    settings_service.save_settings(None, None, None, None, 5)
+
+    assert client.get("/api/meta").json()["remote_mode"]["expires_at"] == expires_at
 
 
 def test_meta_reports_remote_mode_off_by_default(isolated_db, monkeypatch):
@@ -625,7 +649,7 @@ def test_a_remote_request_with_a_valid_token_cannot_switch_remote_mode(isolated_
     assert remote.post("/api/remote-mode", json={"enabled": True}).status_code == 403
     assert store.remote_mode()["enabled"] is False
 
-    store.set_remote_mode(True)
+    store.set_remote_mode(True, 8 * 3600)
     assert remote.post("/api/remote-mode", json={"enabled": False}).status_code == 403
     assert store.remote_mode()["enabled"] is True
 
@@ -644,7 +668,7 @@ def test_meta_shows_another_device_the_remote_mode_state(isolated_db, monkeypatc
     store = PendingDecisions()
     monkeypatch.setattr(deps, "decisions", store)
     monkeypatch.setattr(deps, "access_token", TOKEN)
-    store.set_remote_mode(True)
+    store.set_remote_mode(True, 8 * 3600)
 
     meta = _remote_client().get("/api/meta").json()
 

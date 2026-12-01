@@ -13,7 +13,7 @@ from app import deps, refresh
 from app.core.config import parse_settings
 from app.core.security import SecurityMiddleware
 from app.routers.errors import register_error_handlers
-from app.services import terminal_service
+from app.services import settings_service, terminal_service
 from app.routers import auto_approve, decisions, devices, files, live, meta, overview, projects, remote_mode, sessions, settings, terminals, transcripts, widget
 
 log = logging.getLogger("ledger")
@@ -25,7 +25,9 @@ terminal_service.connect_device_events()
 async def lifespan(app: FastAPI):
     if deps.remote is None:
         env_settings = parse_settings([])
-        deps.remote = deps.make_remote(env_settings.port, env_settings.frontend_port)
+        deps.remote = deps.make_remote(
+            env_settings.port, env_settings.frontend_port, settings_service.get_remote_mode_seconds
+        )
     # Remote mode starts off, so a gateway an earlier backend left running is closed now.
     await asyncio.to_thread(deps.remote.stop_leftovers)
 

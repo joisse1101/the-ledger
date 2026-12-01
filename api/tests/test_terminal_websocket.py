@@ -72,7 +72,7 @@ def host():
 @pytest.fixture
 def remote_ready(monkeypatch):
     monkeypatch.setattr(deps, "access_token", TOKEN)
-    deps.decisions.set_remote_mode(True)
+    deps.decisions.set_remote_mode(True, 8 * 3600)
 
 
 def pair(device_id, clock):

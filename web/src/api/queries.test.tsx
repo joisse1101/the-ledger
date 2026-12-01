@@ -19,6 +19,7 @@ import {
   useRemoteQr,
   useSaveSettings,
   useSaveWidgetAfkMinutes,
+  useSaveRemoteDuration,
   useSaveWidgetBreakMinutes,
   useSaveWidgetMaxProjects,
   useSetAutoApprove,
@@ -536,6 +537,7 @@ describe("the settings", () => {
 
   const saved = {
     widget: { max_projects: 5, afk_minutes: 30, break_minutes: 60 },
+    remote: { duration_hours: 8 },
     worktree_folders: [
       { path: ".claude/worktrees", built_in: true },
       { path: ".trees", built_in: false },
@@ -639,6 +641,25 @@ describe("the settings", () => {
     expect(init.method).toBe("PUT");
     expect(JSON.parse(init.body)).toEqual({ widget: { break_minutes: 45 } });
     expect(client.getQueryData(keys.settings)).toEqual(withFortyFive);
+    expect(invalidate).not.toHaveBeenCalled();
+    client.clear();
+  });
+
+  it("saves the Remote mode hours with a JSON PUT and refreshes the settings", async () => {
+    const withTwo = { ...saved, remote: { duration_hours: 2 } };
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse(withTwo));
+    vi.stubGlobal("fetch", fetchMock);
+    const client = createQueryClient();
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+
+    const { result } = renderHook(() => useSaveRemoteDuration(), { wrapper: wrapper(client) });
+    await act(() => result.current.mutateAsync(2));
+
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe("/api/settings");
+    expect(init.method).toBe("PUT");
+    expect(JSON.parse(init.body)).toEqual({ remote: { duration_hours: 2 } });
+    expect(client.getQueryData(keys.settings)).toEqual(withTwo);
     expect(invalidate).not.toHaveBeenCalled();
     client.clear();
   });

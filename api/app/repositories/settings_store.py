@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
+from app.core.remote_settings import DEFAULT_REMOTE_HOURS, validate_remote_hours
 from app.core.widget_settings import (
     DEFAULT_AFK_MINUTES,
     DEFAULT_BREAK_MINUTES,
@@ -29,6 +30,7 @@ WORKTREE_FOLDERS_KEY = "worktree_folders"
 MAX_PROJECTS_KEY = "widget_max_projects"
 AFK_MINUTES_KEY = "widget_afk_minutes"
 BREAK_MINUTES_KEY = "widget_break_minutes"
+REMOTE_HOURS_KEY = "remote_mode_hours"
 
 
 @dataclass(frozen=True)
@@ -40,6 +42,7 @@ class _Loaded:
     max_projects: int
     afk_minutes: int
     break_minutes: int
+    remote_hours: int
 
 
 # (path, mtime_ns, size) of the file last read, and what it held. Every transcript's project
@@ -124,6 +127,16 @@ def _break_minutes_from(raw: dict, path: Path) -> int:
         return DEFAULT_BREAK_MINUTES
 
 
+def _remote_hours_from(raw: dict, path: Path) -> int:
+    if REMOTE_HOURS_KEY not in raw:
+        return DEFAULT_REMOTE_HOURS
+    try:
+        return validate_remote_hours(raw[REMOTE_HOURS_KEY])
+    except ValueError:
+        logger.warning("settings_remote_hours_skipped path=%s value=%r", path, raw[REMOTE_HOURS_KEY])
+        return DEFAULT_REMOTE_HOURS
+
+
 def _load() -> _Loaded:
     global _cache
     path = settings_path()
@@ -136,6 +149,7 @@ def _load() -> _Loaded:
             max_projects=DEFAULT_MAX_PROJECTS,
             afk_minutes=DEFAULT_AFK_MINUTES,
             break_minutes=DEFAULT_BREAK_MINUTES,
+            remote_hours=DEFAULT_REMOTE_HOURS,
         )
     key = (str(path), stat.st_mtime_ns, stat.st_size)
     if _cache is None or _cache[0] != key:
@@ -148,6 +162,7 @@ def _load() -> _Loaded:
                 _max_projects_from(raw, path),
                 _afk_minutes_from(raw, path),
                 _break_minutes_from(raw, path),
+                _remote_hours_from(raw, path),
             ),
         )
     return _cache[1]
@@ -171,6 +186,11 @@ def load_afk_minutes() -> int:
 def load_break_minutes() -> int:
     """Minutes of work before the widget's break window opens; the default when never set or not valid."""
     return _load().break_minutes
+
+
+def load_remote_hours() -> int:
+    """How long Remote mode stays on once it is ready, in hours; the default when never set or not valid."""
+    return _load().remote_hours
 
 
 def _save_key(key: str, value: object) -> None:
@@ -207,3 +227,8 @@ def save_afk_minutes(afk_minutes: int) -> None:
 def save_break_minutes(break_minutes: int) -> None:
     """Replace the stored minutes of work before the widget's break window opens."""
     _save_key(BREAK_MINUTES_KEY, break_minutes)
+
+
+def save_remote_hours(remote_hours: int) -> None:
+    """Replace the stored hours Remote mode stays on once it is ready."""
+    _save_key(REMOTE_HOURS_KEY, remote_hours)

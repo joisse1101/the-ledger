@@ -13,6 +13,6 @@ widget/node_modules/
 widget/dist/
 widget/workouts/mine/
 .ledger-ports.json
-
+# Scratch and worktree folders
 .scratch/
 .trees/

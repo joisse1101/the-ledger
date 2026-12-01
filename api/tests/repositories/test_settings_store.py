@@ -160,3 +160,41 @@ def test_saving_break_minutes_keeps_the_other_settings_and_the_other_way_round(i
 def test_an_invalid_stored_break_minutes_reads_as_the_default(isolated_settings, stored):
     isolated_settings.write_text(json.dumps({"widget_break_minutes": stored}), encoding="utf-8")
     assert settings_store.load_break_minutes() == 60
+
+
+def test_remote_hours_default_to_eight_when_the_file_is_missing(isolated_settings):
+    assert settings_store.load_remote_hours() == 8
+
+
+def test_remote_hours_round_trip(isolated_settings):
+    settings_store.save_remote_hours(12)
+    assert settings_store.load_remote_hours() == 12
+
+
+def test_remote_hours_survive_a_restart(isolated_settings, monkeypatch):
+    settings_store.save_remote_hours(12)
+    monkeypatch.setattr(settings_store, "_cache", None)
+    assert settings_store.load_remote_hours() == 12
+
+
+def test_saving_remote_hours_keeps_the_other_settings_and_the_other_way_round(isolated_settings):
+    settings_store.save_remote_hours(12)
+    settings_store.save_break_minutes(45)
+    settings_store.save_afk_minutes(10)
+    settings_store.save_max_projects(3)
+    settings_store.save_worktree_folders([".trees"])
+    assert settings_store.load_remote_hours() == 12
+
+    settings_store.save_remote_hours(2)
+    assert settings_store.load_break_minutes() == 45
+    assert settings_store.load_afk_minutes() == 10
+    assert settings_store.load_max_projects() == 3
+    assert settings_store.load_worktree_folders() == (".trees",)
+    assert settings_store.load_remote_hours() == 2
+
+
+@pytest.mark.parametrize("stored", [0, 25, 1.5, True, "8", None, [8]])
+def test_an_invalid_stored_remote_hours_reads_as_the_default_and_logs_a_warning(isolated_settings, caplog, stored):
+    isolated_settings.write_text(json.dumps({"remote_mode_hours": stored}), encoding="utf-8")
+    assert settings_store.load_remote_hours() == 8
+    assert "settings_remote_hours_skipped" in caplog.text

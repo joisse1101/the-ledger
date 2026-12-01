@@ -17,15 +17,24 @@ class WidgetSettingsRequest(BaseModel):
     break_minutes: Optional[object] = None
 
 
+class RemoteSettingsRequest(BaseModel):
+    # Unchecked here for the same reason as the widget numbers.
+    duration_hours: Optional[object] = None
+
+
 class SettingsRequest(BaseModel):
     # Each part is optional, and a part that is left out stays as it was.
     # The user's folders only; the built-in one is always included and never sent.
     worktree_folders: Optional[list[str]] = Field(default=None, max_length=100)
     widget: Optional[WidgetSettingsRequest] = None
+    remote: Optional[RemoteSettingsRequest] = None
 
 
-def settings_body(folders: list[WorktreeFolder], max_projects: int, afk_minutes: int, break_minutes: int) -> dict:
+def settings_body(
+    folders: list[WorktreeFolder], max_projects: int, afk_minutes: int, break_minutes: int, remote_hours: int
+) -> dict:
     return {
         "worktree_folders": [{"path": f.path, "built_in": f.built_in} for f in folders],
         "widget": {"max_projects": max_projects, "afk_minutes": afk_minutes, "break_minutes": break_minutes},
+        "remote": {"duration_hours": remote_hours},
     }

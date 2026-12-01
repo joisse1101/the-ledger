@@ -3,7 +3,7 @@
 Turning Remote mode on runs three steps in order, each skipped when already satisfied: the container
 runtime (Docker Desktop), the web interface (the gateway proxies `/` to it), and the gateway
 container. The state is `off`, `starting` (with the current step), `ready` (the gateway answered)
-or `failed` (with a reason). Turning it off, or the 8 hour timer, stops the gateway and the web
+or `failed` (with a reason). Turning it off, or the timer (the configured Remote mode duration), stops the gateway and the web
 interface only if this module started it; Docker Desktop is never stopped.
 
 All process control goes through the `System` protocol (see remote_system.py for the real one), so
@@ -19,7 +19,6 @@ from typing import Any, Callable, Optional, Protocol
 
 log = logging.getLogger("ledger.remote")
 
-REMOTE_MODE_TTL_SECONDS = 8 * 60 * 60.0
 DOCKER_TIMEOUT_SECONDS = 120.0
 FRONTEND_TIMEOUT_SECONDS = 60.0
 GATEWAY_TIMEOUT_SECONDS = 60.0
@@ -82,9 +81,9 @@ class RemoteGateway:
         system: System,
         *,
         on_start: Callable[[], None],
-        on_ready: Callable[[], None],
+        on_ready: Callable[[float], None],
         on_off: Callable[[], None],
-        ttl: float = REMOTE_MODE_TTL_SECONDS,
+        lifetime_seconds: Callable[[], float],
         clock: Callable[[], float] = time.monotonic,
         spawn: Callable[[Callable[[], None]], None] = _spawn_thread,
         schedule: Callable[[float, Callable[[], None]], Any] = _schedule,
@@ -96,7 +95,7 @@ class RemoteGateway:
         self._on_start = on_start
         self._on_ready = on_ready
         self._on_off = on_off
-        self._ttl = ttl
+        self._lifetime_seconds = lifetime_seconds
         self._clock = clock
         self._spawn = spawn
         self._schedule = schedule
@@ -198,8 +197,9 @@ class RemoteGateway:
         with self._lock:
             if generation == self._generation:
                 self._state, self._step = READY, None
-                self._expiry = self._schedule(self._ttl, self.stop)
-                self._on_ready()
+                lifetime = self._lifetime_seconds()  # read once: the timer and `on_ready` must agree
+                self._expiry = self._schedule(lifetime, self.stop)
+                self._on_ready(lifetime)
                 return
         self._stand_down()
 

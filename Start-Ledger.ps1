@@ -24,7 +24,7 @@ example with no network) stops it the same way.
 
 The gateway is no longer part of the default start. It comes up through Remote mode (the switch in
 the dashboard or the desktop widget), which starts Docker if needed and the gateway and shuts them
-down again after 8 hours. -Remote does the same from here: it asks the backend to turn Remote mode
+down again after the saved Remote mode duration (8 hours until set). -Remote does the same from here: it asks the backend to turn Remote mode
 on and waits until it is ready; the sign-in QR for other devices is then in the dashboard's
 "Open on another device" dialog. The backend, not this script, owns the gateway: it is started and stopped by Remote mode.
 

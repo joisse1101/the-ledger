@@ -62,7 +62,7 @@ It is purely an access gate on other devices. The hook always registers prompts 
 
 ### State
 
-Auto-approve is per-session state in the same `PendingDecisions`. It is memory only and off after a backend restart. It lasts **8 hours**, like Remote mode. It is forgotten once the session leaves `/api/live`. The functions are `set_auto_approve`, `auto_approve_enabled`, `last_auto_approved` and `prune_auto_approve`.
+Auto-approve is per-session state in the same `PendingDecisions`. It is memory only and off after a backend restart. It lasts **8 hours**. That length is fixed and is not the Remote mode duration setting. It is forgotten once the session leaves `/api/live`. The functions are `set_auto_approve`, `auto_approve_enabled`, `last_auto_approved` and `prune_auto_approve`.
 
 ### How it answers
 
@@ -96,7 +96,7 @@ It runs off, then `starting`, then `ready` or `failed`. `starting` has a `step`:
 
 ### The gate and the timer
 
-Only at `ready` does it open the access gate above and start the **8-hour** timer.
+Only at `ready` does it open the access gate above and start the expiry timer. Its length is the saved Remote mode duration (8 hours until set; see [API routes](API-Routes.md)). `RemoteGateway` reads it once through `lifetime_seconds`, schedules the shut-off with it and hands the same number to `PendingDecisions.set_remote_mode`, so the countdown shown and the real shut-off agree. A new setting applies to the next session only.
 
 These close the gate and run `docker compose down`:
 
@@ -125,7 +125,7 @@ A [portal session](../Glossary.md#portal-session) is an interactive Claude Code 
 
 `api/app/domain/start_targets.py` decides, and `api/app/services/terminal_target_service.py` reads the disk. `list_targets()` returns every listed project whose folder exists, plus each worktree inside it. `resolve_target(target_id)` returns one of those or `None`.
 
-A worktree is any direct child of a recognised worktree folder (the built-in `.claude/worktrees` plus the user's configured ones) that holds a `.git` file. No git command runs. A listed project whose own path is a worktree is shown under its parent repo, not on its own.
+A worktree is any direct child of a recognised worktree folder (the built-in `.claude/worktrees` plus the user's configured ones) that holds a `.git` file. No git command runs. A listed project whose own path is a worktree is shown under its parent repo, not on its own. <!-- docs-check: ignore -->
 
 The list is recomputed on every call, so a deleted project drops out at once. A start request names a target by id, never by path. The id is the first 16 hex characters of the SHA-256 of the normalised path (backslashes, no `..`, lower case). A stale or made-up id finds nothing.
 

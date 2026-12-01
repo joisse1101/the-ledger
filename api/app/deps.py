@@ -7,7 +7,7 @@ One module holds it so a service reads `deps.decisions` at call time and a test 
 from __future__ import annotations
 
 import pathlib
-from typing import Optional
+from typing import Callable, Optional
 
 from app.core import security
 from app.domain.device_pairing import Challenges, DeviceCredentials, PairRequests
@@ -52,9 +52,10 @@ terminal_tickets = TerminalTickets()
 terminal_connections = ConnectionRegistry()
 
 
-def make_remote(backend_port: int, frontend_port: int) -> RemoteGateway:
+def make_remote(backend_port: int, frontend_port: int, lifetime_seconds: Callable[[], float]) -> RemoteGateway:
     """Remote mode's lifecycle for these ports. Starting makes this session's access token; reaching
-    `ready` opens the prompt gate for other devices and starts its 8 hour window; turning off closes
+    `ready` opens the prompt gate for other devices and starts its window, `lifetime_seconds()` long
+    (the entry point passes the saved Remote mode duration, since deps cannot import services); turning off closes
     the gate again and discards the token."""
     global gateway_port
     gateway_port = remote_system.gateway_port(REPO_ROOT)
@@ -64,8 +65,9 @@ def make_remote(backend_port: int, frontend_port: int) -> RemoteGateway:
     return RemoteGateway(
         system,
         on_start=issue_token,
-        on_ready=lambda: decisions.set_remote_mode(True),
+        on_ready=lambda lifetime: decisions.set_remote_mode(True, lifetime),
         on_off=end_remote_session,
+        lifetime_seconds=lifetime_seconds,
     )
 
 
