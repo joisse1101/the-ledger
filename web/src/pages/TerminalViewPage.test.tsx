@@ -275,11 +275,19 @@ describe("TerminalViewPage", () => {
       ["Down", "\x1b[B"],
       ["Right", "\x1b[C"],
       ["Left", "\x1b[D"],
+      ["Page Up", "\x1b[5~"],
+      ["Page Down", "\x1b[6~"],
     ];
     for (const [name] of keys) fireEvent.click(screen.getByRole("button", { name }));
 
     const inputs = sentFrames(socket).filter((frame) => frame.type === "input");
     expect(inputs).toEqual(keys.map(([, data]) => ({ type: "input", data })));
+
+    // Each key is preceded by a resize frame, as a typed key is.
+    const frames = sentFrames(socket);
+    frames.forEach((frame, index) => {
+      if (frame.type === "input") expect(frames[index - 1]?.type).toBe("resize");
+    });
   });
 
   it("has no extra keys row on a wide screen", async () => {

@@ -9,8 +9,8 @@
 
 ## 2. PgUp and PgDn keys
 
-- [ ] 2.1 Add PgUp (`\x1b[5~`, "Page Up") and PgDn (`\x1b[6~`, "Page Down") to `EXTRA_KEYS` in `TerminalViewPage.tsx`, and send every extra key through the same path as typed keys, so the resize frame goes first. Verify by extending the extra-keys test in `TerminalViewPage.test.tsx` to cover both new keys and the resize frame before each key.
-- [ ] 2.2 Add PgUp and PgDn to the extra-keys paragraph of `wiki/Frontend/Terminals-Page.md` and verify with `python scripts/check_docs.py`.
+- [x] 2.1 Add PgUp (`\x1b[5~`, "Page Up") and PgDn (`\x1b[6~`, "Page Down") to `EXTRA_KEYS` in `TerminalViewPage.tsx`, and send every extra key through the same path as typed keys, so the resize frame goes first. Verify by extending the extra-keys test in `TerminalViewPage.test.tsx` to cover both new keys and the resize frame before each key.
+- [x] 2.2 Add PgUp and PgDn to the extra-keys paragraph of `wiki/Frontend/Terminals-Page.md` and verify with `python scripts/check_docs.py`.
 
 ## 3. Text box for typing on a phone
 

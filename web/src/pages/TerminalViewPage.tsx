@@ -26,8 +26,17 @@ const EXTRA_KEYS: { label: string; data: string }[] = [
   { label: "↓", data: "\x1b[B" },
   { label: "→", data: "\x1b[C" },
   { label: "←", data: "\x1b[D" },
+  { label: "PgUp", data: "\x1b[5~" },
+  { label: "PgDn", data: "\x1b[6~" },
 ];
-const KEY_ARIA: Record<string, string> = { "↑": "Up", "↓": "Down", "→": "Right", "←": "Left" };
+const KEY_ARIA: Record<string, string> = {
+  "↑": "Up",
+  "↓": "Down",
+  "→": "Right",
+  "←": "Left",
+  PgUp: "Page Up",
+  PgDn: "Page Down",
+};
 const FONT_SIZE = 14;
 const LOST_MESSAGE = "The connection was lost.";
 
@@ -111,14 +120,15 @@ export function TerminalViewPage() {
       if (live && socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
     };
     const sendResize = () => send({ type: "resize", cols: term.cols, rows: term.rows });
-    sendInput.current = (data) => send({ type: "input", data });
-
     // One session has one size, so the device in use sets it: this viewer sends its size again when
-    // it is focused or typed into (the host skips an unchanged size).
-    const typing = term.onData((data) => {
+    // it is focused or typed into (the host skips an unchanged size). Typed keys and the extra keys
+    // share this one path.
+    sendInput.current = (data) => {
       sendResize();
       send({ type: "input", data });
-    });
+    };
+
+    const typing = term.onData((data) => sendInput.current(data));
     container.addEventListener("focusin", sendResize);
     const observer = new ResizeObserver(() => {
       fit.fit();
