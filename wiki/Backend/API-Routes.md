@@ -229,7 +229,7 @@ Body `{device_id, nonce, signature}`. Returns `{credential, expires_at}` (one ho
 
 ### Terminals (portal sessions)
 
-How a portal session works is in [Live sessions and prompts](Live-Sessions-And-Prompts.md). The code is `routers/terminals.py`, `routers/terminal_relay.py` and `services/terminal_service.py`. Every route takes a local request as it is, even with Remote mode off. Another device must also send a valid `x-ledger-device` credential and Remote mode must be ready, else 403. `started_by` is `local` or the device id.
+How a portal session works is in [Live sessions and prompts](Live-Sessions-And-Prompts.md). The code is `api/app/routers/terminals.py`, `api/app/routers/terminal_relay.py` and `api/app/services/terminal_service.py`. Every route takes a local request as it is, even with Remote mode off. Another device must also send a valid `x-ledger-device` credential and Remote mode must be ready, else 403. `started_by` is `local` or the device id.
 
 #### `GET /api/terminals/targets`
 

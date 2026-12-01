@@ -86,11 +86,11 @@ The middleware still applies two rules. A local connection must name a loopback 
 
 ### Closing connections
 
-`deps.terminal_connections` (a `ConnectionRegistry` in `domain/terminal_connections.py`) lists the open terminal connections with their device ids. `deps.end_remote_session` closes every non-local one, and a revoke closes that device's (`terminal_service.connect_device_events` hooks `device_service.on_revoke`). A closed viewer first gets a text frame `{"type": "closed", "reason": ...}`. Ending connections never ends the portal session, which keeps running in the session host.
+`deps.terminal_connections` (a `ConnectionRegistry` in `api/app/domain/terminal_connections.py`) lists the open terminal connections with their device ids. `deps.end_remote_session` closes every non-local one, and a revoke closes that device's (`terminal_service.connect_device_events` hooks `device_service.on_revoke`). A closed viewer first gets a text frame `{"type": "closed", "reason": ...}`. Ending connections never ends the portal session, which keeps running in the session host.
 
 ## Device pairing
 
-The token alone is not enough for terminal access from another device. A device must also be paired, and must prove it holds its key. The code is `domain/device_pairing.py` (rules), `repositories/device_store.py` (the file), `services/device_service.py` and `routers/devices.py`.
+The token alone is not enough for terminal access from another device. A device must also be paired, and must prove it holds its key. The code is `api/app/domain/device_pairing.py` (rules), `api/app/repositories/device_store.py` (the file), `api/app/services/device_service.py` and `api/app/routers/devices.py`.
 
 ### The key and the short code
 
