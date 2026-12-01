@@ -4,6 +4,7 @@ import { Terminal } from "@xterm/xterm";
 import { type CSSProperties, useCallback, useEffect, useRef, useState } from "react";
 import { Link, Navigate, useParams } from "react-router-dom";
 import { fetchTerminalTicket, useTerminals } from "../api/queries";
+import { TerminalTextBox } from "../components/terminals/TerminalTextBox";
 import { parseTerminalFrame, terminalSocketUrl } from "../api/terminalSocket";
 import { useTerminalAccess } from "../hooks/useTerminalAccess";
 import { useTouchScroll } from "../hooks/useTouchScroll";
@@ -188,10 +189,15 @@ export function TerminalViewPage() {
 
   useTouchScroll(containerRef, termRef, ready);
 
-  const pressKey = useCallback((data: string) => {
-    sendInput.current(data);
-    termRef.current?.focus();
-  }, []);
+  const sendToSession = useCallback((data: string) => sendInput.current(data), []);
+
+  const pressKey = useCallback(
+    (data: string) => {
+      sendToSession(data);
+      termRef.current?.focus();
+    },
+    [sendToSession],
+  );
 
   if (access === "unavailable") return <Navigate to="/" replace />;
   if (access === "loading") return null;
@@ -251,6 +257,8 @@ export function TerminalViewPage() {
           ))}
         </div>
       )}
+
+      {narrow && <TerminalTextBox onSend={sendToSession} disabled={connection.kind !== "open"} />}
     </section>
   );
 }

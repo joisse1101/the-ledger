@@ -14,13 +14,13 @@
 
 ## 3. Text box for typing on a phone
 
-- [ ] 3.1 Add the narrow-screen form to `TerminalViewPage.tsx`: a single-line input with `enterKeyHint="send"` and an accessible label, plus Send and Insert buttons. Send (and Enter in the input) delivers the text and then `\r` as a separate input frame, and an empty box sends `\r` alone. Insert delivers the text without `\r` and does nothing when empty. Both empty the box, keep focus in it and go through the resize-first path. All controls are disabled unless the connection is open. Style it in `TerminalView.module.css` with the existing tokens. Verify with tests in `TerminalViewPage.test.tsx` for each scenario of the text-box requirement, including "no text box on a wide screen".
-- [ ] 3.2 Check against the running app on a phone-sized browser that Send submits a prompt to Claude Code, rather than adding a line break, and that Insert leaves the text in Claude Code's input. If the Enter is swallowed, add the short delay before `\r` from design.md and re-run this check.
-- [ ] 3.3 Describe the text box in the Terminal view section of `wiki/Frontend/Terminals-Page.md`, add its tests to the Tests section, and verify with `python scripts/check_docs.py`.
+- [x] 3.1 Add the narrow-screen form to `TerminalViewPage.tsx`: a single-line input with `enterKeyHint="send"` and an accessible label, plus Send and Insert buttons. Send (and Enter in the input) delivers the text and then `\r` as a separate input frame, and an empty box sends `\r` alone. Insert delivers the text without `\r` and does nothing when empty. Both empty the box, keep focus in it and go through the resize-first path. All controls are disabled unless the connection is open. Style it in `TerminalView.module.css` with the existing tokens. Verify with tests in `TerminalViewPage.test.tsx` for each scenario of the text-box requirement, including "no text box on a wide screen".
+- [x] 3.2 Check against the running app on a phone-sized browser that Send submits a prompt to Claude Code, rather than adding a line break, and that Insert leaves the text in Claude Code's input. If the Enter is swallowed, add the short delay before `\r` from design.md and re-run this check.
+- [x] 3.3 Describe the text box in the Terminal view section of `wiki/Frontend/Terminals-Page.md`, add its tests to the Tests section, and verify with `python scripts/check_docs.py`.
 
 ## 4. Integration checks
 
-- [ ] 4.1 Run `cd web; npm test` and `cd web; npm run build`. Verify that both exit with code 0.
+- [x] 4.1 Run `cd web; npm test` and `cd web; npm run build`. Verify that both exit with code 0.
 
 ## Workflow follow-up
 
