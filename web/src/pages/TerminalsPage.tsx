@@ -107,6 +107,7 @@ export function TerminalsPage() {
   const [worktreeType, setWorktreeType] = useState(DEFAULT_WORKTREE_TYPE);
   const [toEnd, setToEnd] = useState<TerminalRow | null>(null);
   const [toResume, setToResume] = useState<TerminalRow | null>(null);
+  const [confirmingContinue, setConfirmingContinue] = useState(false);
 
   // The server refused this device's proof: its pairing is gone, so offer pairing instead.
   const unpaired = sessions.error instanceof NotPairedError;
@@ -135,11 +136,24 @@ export function TerminalsPage() {
   const targetId = creating ? (project?.main?.id ?? "") : worktreeId;
   const rows = sessions.data?.sessions ?? [];
 
-  function startSession() {
+  function runStart() {
     const request = creating
       ? { target_id: targetId, mode, new_worktree: { name: worktreeName.trim(), type: worktreeType.trim() } }
       : { target_id: targetId, mode };
-    start.mutate(request, { onSuccess: (session) => navigate(`/terminals/${encodeURIComponent(session.id)}`) });
+    start.mutate(request, {
+      onSuccess: (session) => {
+        setConfirmingContinue(false);
+        navigate(`/terminals/${encodeURIComponent(session.id)}`);
+      },
+    });
+  }
+
+  function startSession() {
+    // Continue opens the folder's latest session, which may be the one already running there. A new
+    // worktree is an empty folder with nothing to open, so it needs no warning.
+    const target = creating ? undefined : worktreeChoices.find((t) => t.id === worktreeId);
+    if (mode === "continue" && target?.has_live_session) setConfirmingContinue(true);
+    else runStart();
   }
 
   function resumeRow(row: TerminalRow) {
@@ -164,6 +178,7 @@ export function TerminalsPage() {
   }
 
   const startDisabled = !targetId || start.isPending || (creating && worktreeName.trim() === "");
+  const startError = start.isError ? (isLimit(start.error) ? LIMIT_MESSAGE : `Couldn't start: ${messageOf(start.error)}`) : null;
   const resumeError = resume.isError ? (isLimit(resume.error) ? LIMIT_MESSAGE : `Couldn't resume: ${messageOf(resume.error)}`) : null;
 
   return (
@@ -233,9 +248,9 @@ export function TerminalsPage() {
       {targets.isSuccess && projects.length === 0 && (
         <p className={styles.empty}>No listed project has a folder to start in.</p>
       )}
-      {start.isError && (
+      {startError && !confirmingContinue && (
         <p role="alert" className={styles.error}>
-          {isLimit(start.error) ? LIMIT_MESSAGE : `Couldn't start: ${messageOf(start.error)}`}
+          {startError}
         </p>
       )}
       {resumeError && toResume === null && (
@@ -333,6 +348,22 @@ export function TerminalsPage() {
       >
         {toResume?.label} is still running in a terminal. Resuming it here starts a second Claude Code on the same
         session, and both would write to it.
+      </ConfirmDialog>
+
+      <ConfirmDialog
+        open={confirmingContinue}
+        title="Continue a running session?"
+        confirmLabel="Continue anyway"
+        pending={start.isPending}
+        error={confirmingContinue ? startError : null}
+        onConfirm={runStart}
+        onCancel={() => {
+          setConfirmingContinue(false);
+          start.reset();
+        }}
+      >
+        A session is already running in this folder. Continue may open it again, which starts a second Claude Code on
+        the same session, and both would write to it.
       </ConfirmDialog>
     </>
   );

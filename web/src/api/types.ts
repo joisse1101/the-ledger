@@ -140,6 +140,8 @@ export interface CompactGrade {
 export interface LiveSession {
   session_id: string;
   pid: number;
+  /** Every process id running this session, the main one first. Absent from an older backend. */
+  pids?: number[];
   name: string;
   project: string;
   title: string;
@@ -488,6 +490,8 @@ export interface TerminalTarget {
   kind: string;
   path: string;
   project_path: string;
+  /** A live session already runs in this folder: Continue may open it a second time. */
+  has_live_session: boolean;
 }
 
 export interface TerminalTargetsResponse {

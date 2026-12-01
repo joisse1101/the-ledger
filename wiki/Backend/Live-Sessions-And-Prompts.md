@@ -10,6 +10,8 @@ This page explains how the backend tracks running Claude Code sessions, holds th
 
 `api/app/domain/live_snapshot.py` defines `LiveSnapshot`. It is a lock-guarded, TTL-coalesced wrapper (`LIVE_TTL_SECONDS = 1.0`). It wraps `claude_sessions.load_sessions()` plus `tail.live_context()` per session.
 
+Claude Code writes one registry file per process, so two processes can share one session id. This happens when a portal terminal continues or resumes a session that still runs elsewhere. `LiveSnapshot` merges the loaded entries by session id, so each session is one item. The entry with the latest `updated_at` wins; ties go to the later `started_at`, then the higher pid, and a missing time counts as oldest. The merged list keeps the registry's newest-first order and is what the items, the working-directory lookup and the session memory's `on_refresh` all see. Each item keeps `pid` (the winner's) and adds `pids`, every process id of the session with the winner first.
+
 ### Why it exists
 
 N browsers or phones polling `/api/live` every ~2s cost about one recompute per second, rather than N. Those two modules' own caches assume a single caller. So every read of them from the API goes through this one lock.
@@ -151,7 +153,7 @@ Each target carries a guard root: the project folder, or for a worktree, the pro
 
 ### Linking a terminal to its Live entry
 
-The Live list adds `terminal_id` to an item a portal terminal runs. `terminal_service.link_terminals` decides this once for both the Live router and the terminals list, using `api/app/domain/terminal_link.py`. A new portal session passes `--session-id`, so its terminal id is its Claude session id and the two match directly. Continue and resume keep the id of the session they open, which the portal cannot know in advance, so they are matched by process: each running portal session reports the pid of its child process, and a Live item whose registry pid has that pid among its ancestors belongs to that terminal. `api/app/infra/process_tree.py` reads the process parents, and only when some Live item is not matched by id.
+The Live list adds `terminal_id` to an item a portal terminal runs. `terminal_service.link_terminals` decides this once for both the Live router and the terminals list, using `api/app/domain/terminal_link.py`. A new portal session passes `--session-id`, so its terminal id is its Claude session id and the two match directly. Continue and resume keep the id of the session they open, which the portal cannot know in advance, so they are matched by process: each running portal session reports the pid of its child process, and a Live item belongs to that terminal when any pid in its `pids` (or its `pid`, for an item without `pids`) has that pid among its ancestors. An exact session-id match still wins. `api/app/infra/process_tree.py` reads the process parents, and only when some Live item is not matched by id.
 
 ### The guard hook
 

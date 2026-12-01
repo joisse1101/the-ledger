@@ -186,8 +186,29 @@ def test_targets_lists_what_the_server_offers_locally_with_remote_mode_off():
     response = local().get("/api/terminals/targets")
 
     assert response.json()["targets"] == [
-        {"id": TARGET.id, "label": "app", "kind": "project", "path": TARGET.path, "project_path": TARGET.project_path}
+        {"id": TARGET.id, "label": "app", "kind": "project", "path": TARGET.path, "project_path": TARGET.project_path,
+         "has_live_session": False}
     ]
+
+
+def _live_in(monkeypatch, *folders):
+    sessions = [_live_session(f"s{i}", pid=i + 1, cwd=folder) for i, folder in enumerate(folders)]
+    monkeypatch.setattr(deps, "live", LiveSnapshot(load_sessions=lambda: sessions, live_context=lambda sid, cwd: None,
+                                                    git_branches=lambda ids: {}))
+
+
+@pytest.mark.parametrize("folder", ["C:\\repos\\app", "c:/REPOS/app/", "C:\\repos\\other\\..\\app"])
+def test_a_target_with_a_live_session_in_its_folder_is_flagged_despite_case_and_slashes(monkeypatch, folder):
+    _live_in(monkeypatch, folder)
+
+    assert local().get("/api/terminals/targets").json()["targets"][0]["has_live_session"] is True
+
+
+@pytest.mark.parametrize("folder", ["C:\\repos\\app2", "C:\\repos\\app\\sub", "C:\\repos"])
+def test_a_target_is_not_flagged_when_the_live_session_is_in_another_folder(monkeypatch, folder):
+    _live_in(monkeypatch, folder)
+
+    assert local().get("/api/terminals/targets").json()["targets"][0]["has_live_session"] is False
 
 
 def test_the_list_shows_portal_sessions(host):
@@ -224,9 +245,9 @@ def test_a_ticket_for_an_unknown_session_is_404(host):
     assert local().post("/api/terminals/nope/ticket").status_code == 404
 
 
-def _live_session(session_id, pid=1):
+def _live_session(session_id, pid=1, cwd="/x/proj"):
     return ClaudeSession(
-        pid=pid, session_id=session_id, cwd="/x/proj", name="n", status="busy", kind="interactive",
+        pid=pid, session_id=session_id, cwd=cwd, name="n", status="busy", kind="interactive",
         entrypoint="cli", version="2.0", started_at=datetime(2026, 1, 1, 9), updated_at=datetime(2026, 1, 1, 10),
         status_updated_at=None, raw={}, project="proj",
     )
@@ -323,6 +344,27 @@ def test_a_resumed_portal_session_shows_terminal_id_in_the_live_list(monkeypatch
     assert "terminal_id" not in items["own-terminal"]
     listed = local().get("/api/terminals").json()["sessions"]
     assert [(s["id"], s["session_id"]) for s in listed if s["origin"] == "portal"] == [("portal-9", "claude-original")]
+
+
+def test_two_registry_entries_for_one_session_give_one_live_item_linked_through_either_pid(monkeypatch, host):
+    # The portal terminal continued a session another process still runs: one id, two registry files.
+    host.add_session("portal-9", pid=500)
+    monkeypatch.setattr(process_tree, "parent_pids", lambda: {700: 650, 650: 500})
+    newer = _live_session("shared-id", pid=800)
+    newer.updated_at = datetime(2026, 1, 1, 11)
+    snapshot = LiveSnapshot(
+        load_sessions=lambda: [newer, _live_session("shared-id", pid=700)],
+        live_context=lambda sid, cwd: None,
+        git_branches=lambda ids: {},
+    )
+    monkeypatch.setattr(deps, "live", snapshot)
+
+    sessions = local().get("/api/live").json()["sessions"]
+
+    assert len(sessions) == 1
+    assert sessions[0]["session_id"] == "shared-id"
+    assert sessions[0]["terminal_id"] == "portal-9"
+    assert sessions[0]["pids"] == [800, 700]
 
 
 def test_a_portal_session_with_no_live_entry_has_no_session_id(host):

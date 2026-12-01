@@ -29,7 +29,7 @@ def _caller(request: Request, device: Optional[str]) -> str:
 @router.get("/api/terminals/targets")
 def get_targets(request: Request, x_ledger_device: DeviceHeader = None) -> dict:
     _caller(request, x_ledger_device)
-    return {"targets": [target_json(t) for t in terminal_service.list_targets()]}
+    return {"targets": [target_json(t, live) for t, live in terminal_service.list_targets()]}
 
 
 @router.get("/api/terminals")

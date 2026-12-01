@@ -10,6 +10,7 @@ import {
   LIVE_POLL_MS,
   useAnswerDecision,
   useDeleteProject,
+  useLive,
   useMeta,
   useOpenRepo,
   useOpenWorkoutsFolder,
@@ -90,6 +91,25 @@ describe("the Live query", () => {
     expect(observer.getCurrentResult().data?.sessions).toEqual(sessions);
 
     unsubscribe();
+    client.clear();
+  });
+});
+
+describe("useLive", () => {
+  it("returns one session when the response repeats a session id", async () => {
+    const first = { session_id: "abc", pid: 1, pids: [1, 2] };
+    const repeat = { session_id: "abc", pid: 2, pids: [2] };
+    const other = { session_id: "def", pid: 3, pids: [3] };
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse({ sessions: [first, repeat, other] })));
+    const client = createQueryClient();
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+
+    const { result } = renderHook(() => useLive({ auto: false }), { wrapper });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+    expect(result.current.data?.sessions).toEqual([first, other]);
     client.clear();
   });
 });

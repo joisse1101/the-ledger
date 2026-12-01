@@ -25,6 +25,18 @@ def _is_descendant(pid: int, portal_pids: Mapping[int, str], parents: Mapping[in
     return None
 
 
+def _terminal_of_any_process(
+    item: Mapping[str, Any], portal_pids: Mapping[int, str], parents: Mapping[int, int]
+) -> Optional[str]:
+    # A merged item lists every process of the session in `pids`; older items only carry `pid`.
+    pids = item.get("pids") or [item.get("pid")]
+    for pid in pids:
+        terminal_id = _is_descendant(pid, portal_pids, parents) if isinstance(pid, int) else None
+        if terminal_id is not None:
+            return terminal_id
+    return None
+
+
 def link_live_to_terminals(
     live_items: Iterable[Mapping[str, Any]],
     portal_sessions: Iterable[Mapping[str, Any]],
@@ -32,8 +44,8 @@ def link_live_to_terminals(
 ) -> dict[str, str]:
     """Live session id -> terminal id, for each live session a running portal session runs.
 
-    Order: the live session id is the terminal id (a new session), else the live session's pid has a
-    portal session's pid among itself and its ancestors (continue and resume).
+    Order: the live session id is the terminal id (a new session), else the live session's pids (any of
+    them) have a portal session's pid among themselves and their ancestors (continue and resume).
     """
     running = [s for s in portal_sessions if s.get("status") == "running"]
     terminal_ids = {s["id"] for s in running}
@@ -44,8 +56,7 @@ def link_live_to_terminals(
         if session_id in terminal_ids:
             links[session_id] = session_id
             continue
-        pid = item.get("pid")
-        terminal_id = _is_descendant(pid, portal_pids, parents) if isinstance(pid, int) else None
+        terminal_id = _terminal_of_any_process(item, portal_pids, parents)
         if terminal_id is not None:
             links[session_id] = terminal_id
     return links

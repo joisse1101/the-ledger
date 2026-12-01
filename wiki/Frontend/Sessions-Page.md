@@ -24,6 +24,10 @@ Each row can carry two badges. `LiveList` badges a row (`pending-badge`) from `/
 
 A session whose `kind` is `bg` (a background session with no window) also gets a neutral **bg** pill (`compact-badge bg-badge`) beside its project name, with the hover title "Background session, no window". It sits in the Project column, so it shows on table rows and on cards, where the Kind column is hidden. Interactive and unknown kinds show no pill.
 
+The Live list shows one row per session. `/api/live` sends one item per session, with a `pids` array holding every process id that runs it (the main one first). The page rows are keyed by session id, so a repeated id would leave stale duplicate rows behind when the list re-sorts. `useLive` therefore also keeps only the first item per session id, through a `select` function (`dedupeLiveSessions` in `web/src/api/queries.ts`).
+
+The PID column shows every id in `pids`, joined with ", ", for example "4100, 5200" when two processes run one session. It falls back to the single `pid` when `pids` is missing, as from an older backend.
+
 The Live list (not All) also gains an **Auto-approve** column that marks sessions with it on. The column appears only once `/api/meta.relay_hook_seen` is true, and on narrow cards it is a badge instead.
 
 ### The panel under the list

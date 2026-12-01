@@ -27,6 +27,30 @@ def _iso(value) -> Optional[str]:
     return value.isoformat() if value else None
 
 
+def _recency(session) -> tuple:
+    """Sort key, higher is newer: last update, then start, then pid. A missing time is the oldest."""
+    def stamp(value):
+        return (value is not None, value.timestamp() if value else 0.0)
+
+    return stamp(session.updated_at), stamp(session.started_at), session.pid
+
+
+def _merge_by_session_id(sessions: list) -> list[tuple[Any, list[int]]]:
+    """One (winning session, all its pids) per session id, in the loaded order of first appearance.
+
+    Two processes can run one session id (a portal terminal continuing a session that is still
+    running elsewhere); the newest registry entry wins and the winner's pid comes first.
+    """
+    groups: dict[str, list] = {}
+    for s in sessions:
+        groups.setdefault(s.session_id, []).append(s)
+    merged = []
+    for group in groups.values():
+        ranked = sorted(group, key=_recency, reverse=True)
+        merged.append((ranked[0], [s.pid for s in ranked]))
+    return merged
+
+
 class LiveSnapshot:
     def __init__(
         self,
@@ -66,9 +90,10 @@ class LiveSnapshot:
         """Recompute if the last result is older than the TTL. The caller holds the lock."""
         now = self._clock()
         if self._computed_at is None or now - self._computed_at >= self._ttl:
-            sessions = self._load_sessions()
+            merged = _merge_by_session_id(self._load_sessions())
+            sessions = [s for s, _ in merged]
             branches = self._branches([s.session_id for s in sessions])
-            self._items = [self._item(s, branches.get(s.session_id, "")) for s in sessions]
+            self._items = [self._item(s, branches.get(s.session_id, ""), pids) for s, pids in merged]
             self._cwds = {s.session_id: s.cwd for s in sessions}
             self._computed_at = now
             if self._on_refresh is not None:
@@ -88,6 +113,12 @@ class LiveSnapshot:
         with self._lock:
             self._ensure_fresh()
             return self._cwds.get(session_id)
+
+    def live_cwds(self) -> set[str]:
+        """The registry's working directories of the live sessions. Never sent to clients."""
+        with self._lock:
+            self._ensure_fresh()
+            return set(self._cwds.values())
 
     def latest_activity(self, session_id: str) -> Optional[datetime]:
         """When the live session's transcript last got a line, or None (unknown session included).
@@ -140,10 +171,11 @@ class LiveSnapshot:
     def _seen(s) -> SeenSession:
         return SeenSession(s.session_id, s.cwd, s.project or Path(s.cwd).name, _iso(s.started_at))
 
-    def _item(self, s, git_branch: str) -> dict[str, Any]:
+    def _item(self, s, git_branch: str, pids: list[int]) -> dict[str, Any]:
         return {
             "session_id": s.session_id,
             "pid": s.pid,
+            "pids": pids,
             "name": s.name,
             "project": s.project,
             "git_branch": git_branch,

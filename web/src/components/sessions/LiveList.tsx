@@ -97,7 +97,7 @@ const baseColumns: ListColumn<LiveSession>[] = [
     weight: 0.6,
     cardPriority: "hidden",
     align: "end",
-    render: (s) => String(s.pid),
+    render: (s) => (s.pids?.length ? s.pids : [s.pid]).join(", "),
   },
   {
     key: "context",

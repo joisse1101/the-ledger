@@ -8,7 +8,7 @@ The Terminals entry is always there on the PC. On another device it appears only
 1. Open **Terminals** in the navigation.
 2. Choose the **Project**.
 3. Choose the **Worktree**. A worktree is a separate working copy of the project, so a task does not disturb your main copy. Pick **Project folder** to work in the project itself. Pick one of its worktrees to work there.
-4. Choose the **Mode**: **New** starts a fresh conversation, **Continue** carries on the most recent conversation in that folder, and **Resume** opens Claude's own list of past conversations so you pick one in the terminal.
+4. Choose the **Mode**: **New** starts a fresh conversation, **Continue** carries on the most recent conversation in that folder, and **Resume** opens Claude's own list of past conversations so you pick one in the terminal. If a Claude is already running in that folder, Continue may open the same conversation a second time, so the page asks you to confirm with **Continue anyway** first: two Claudes on one conversation both write to it.
 5. Click **Start**. The terminal opens.
 6. If four sessions already run, the page says the limit is reached. End one first.
 
