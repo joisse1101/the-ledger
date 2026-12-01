@@ -1,7 +1,7 @@
 """The backend's side of the terminal session host: find a running host or start one, then talk to it.
 
 The host is a separate detached process (`python -m app.terminal_host`) that publishes
-`{port, secret, pid}` in `api/.ledger/terminal-host.json`. Every machine-touching part (the process
+`{port, secret, pid, protocol}` in `api/.ledger/terminal-host.json`. Every machine-touching part (the process
 start, the liveness check, the WebSocket connect) is injectable so tests never start a real host.
 """
 
@@ -30,6 +30,8 @@ from app.core.terminal_host import (
     ERROR_SPAWN_FAILED,
     HOST_FILE_NAME,
     LOOPBACK,
+    MODE_NEW,
+    MODE_PROTOCOL,
     SECRET_HEADER,
 )
 from app.infra.no_window import NO_WINDOW
@@ -49,6 +51,10 @@ class TerminalHostError(Exception):
 
 class TerminalHostUnavailableError(TerminalHostError):
     """No host is running and none could be started."""
+
+
+class TerminalHostOutdatedError(TerminalHostError):
+    """The running host is older than the start mode asked for."""
 
 
 class TerminalSessionLimitError(TerminalHostError):
@@ -75,6 +81,7 @@ class HostInfo:
     port: int
     secret: str
     pid: int
+    protocol: int = 0  # a host file without a protocol number comes from a host older than the start modes
 
     def url(self, path: str) -> str:
         return f"ws://{LOOPBACK}:{self.port}{path}"
@@ -147,12 +154,24 @@ class TerminalHostClient:
         started_by: str,
         cols: int = DEFAULT_COLS,
         rows: int = DEFAULT_ROWS,
+        mode: str = MODE_NEW,
+        resume_id: Optional[str] = None,
     ) -> dict[str, Any]:
-        """Start a session. `target` holds `target_id`, `path`, `guard_root` and `label`."""
-        reply = await self._control(
-            {"op": "start", "target": dict(target), "started_by": started_by, "cols": cols, "rows": rows}
-        )
-        return reply["session"]
+        """Start a session. `target` holds `target_id`, `path`, `guard_root` and `label`. A mode other
+        than `new` is refused against a host too old to know it, so it never starts a plain new session."""
+        info = await self.ensure_host()
+        if mode != MODE_NEW and info.protocol < MODE_PROTOCOL:
+            raise TerminalHostOutdatedError(
+                "the terminal session host is out of date: restart it (Stop-Ledger, then Start-Ledger) "
+                f"to use the {mode} mode"
+            )
+        request: dict[str, Any] = {
+            "op": "start", "target": dict(target), "started_by": started_by, "cols": cols, "rows": rows,
+            "mode": mode,
+        }
+        if resume_id is not None:
+            request["resume_id"] = resume_id
+        return (await self._control(request, info))["session"]
 
     async def end(self, session_id: str) -> dict[str, Any]:
         return (await self._control({"op": "end", "id": session_id}))["session"]
@@ -186,7 +205,12 @@ class TerminalHostClient:
     def _read_info(self) -> Optional[HostInfo]:
         try:
             raw = json.loads(self._host_file.read_text(encoding="utf-8"))
-            return HostInfo(port=int(raw["port"]), secret=str(raw["secret"]), pid=int(raw["pid"]))
+            return HostInfo(
+                port=int(raw["port"]),
+                secret=str(raw["secret"]),
+                pid=int(raw["pid"]),
+                protocol=int(raw.get("protocol", 0)),
+            )
         except (OSError, ValueError, KeyError, TypeError):
             return None
 

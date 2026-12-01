@@ -13,6 +13,7 @@ from app.core import security
 from app.domain.device_pairing import Challenges, DeviceCredentials, PairRequests
 from app.domain.live_snapshot import LiveSnapshot
 from app.domain.pending_decisions import PendingDecisions
+from app.domain.session_memory import SessionMemory
 from app.domain.terminal_connections import ConnectionRegistry
 from app.domain.terminal_tickets import TerminalTickets
 from app.infra import file_drop, remote_system
@@ -22,7 +23,9 @@ from app.infra.terminal_host_client import TerminalHostClient
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 # The one place the live registry is read from; see LiveSnapshot.
-live = LiveSnapshot()
+# Sessions seen live, kept for ten minutes after they end; every live refresh feeds it. Memory only.
+session_memory = SessionMemory()
+live = LiveSnapshot(on_refresh=session_memory.observe)
 
 # In-memory pending tool-permission decisions relayed from live sessions; see pending_decisions.py.
 decisions = PendingDecisions()

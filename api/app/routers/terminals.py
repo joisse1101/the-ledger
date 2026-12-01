@@ -9,7 +9,7 @@ from fastapi import APIRouter, Header, Query, Request, WebSocket
 
 from app.core.security import is_local
 from app.routers.terminal_relay import Viewer
-from app.schemas.terminals import StartBody, target_json, ticket_json
+from app.schemas.terminals import ResumeBody, StartBody, target_json, ticket_json
 from app.services import terminal_service
 from app.services.errors import NotFound, ServiceError
 
@@ -35,13 +35,22 @@ def get_targets(request: Request, x_ledger_device: DeviceHeader = None) -> dict:
 @router.get("/api/terminals")
 async def get_terminals(request: Request, x_ledger_device: DeviceHeader = None) -> dict:
     _caller(request, x_ledger_device)
-    return {"sessions": await terminal_service.list_sessions()}
+    return {"sessions": await terminal_service.list_all_sessions()}
 
 
 @router.post("/api/terminals")
 async def post_terminal(body: StartBody, request: Request, x_ledger_device: DeviceHeader = None) -> dict:
     caller = _caller(request, x_ledger_device)
-    return await terminal_service.start_session(body.target_id, caller, body.cols, body.rows)
+    new_worktree = body.new_worktree.to_request() if body.new_worktree else None
+    return await terminal_service.start_session(
+        body.target_id, caller, body.cols, body.rows, body.mode, new_worktree
+    )
+
+
+@router.post("/api/terminals/resume")
+async def post_resume(body: ResumeBody, request: Request, x_ledger_device: DeviceHeader = None) -> dict:
+    caller = _caller(request, x_ledger_device)
+    return await terminal_service.resume_session(body.session_id, caller, body.cols, body.rows)
 
 
 @router.delete("/api/terminals/{session_id}")

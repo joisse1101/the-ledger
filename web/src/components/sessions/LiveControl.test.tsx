@@ -1,5 +1,5 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createQueryClient } from "../../api/queryClient";
@@ -29,10 +29,14 @@ function session(lastAutoApproved: LiveSession["last_auto_approved"]): LiveSessi
   };
 }
 
+const fetched: string[] = [];
+
 function renderControl(live: LiveSession) {
+  fetched.length = 0;
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string) => {
+      fetched.push(url);
       const body = url.endsWith("/pending-decision")
         ? { pending_decision: null }
         : { refreshed_at: null, is_local: true, remote_mode: REMOTE_OFF, relay_hook_seen: true };
@@ -77,5 +81,31 @@ describe("LiveControl open-terminal button", () => {
     await screen.findByText(/Nothing is waiting on you/);
 
     expect(screen.queryByRole("link", { name: "Open terminal" })).not.toBeInTheDocument();
+  });
+});
+
+describe("LiveControl resume button", () => {
+  it("is offered for a session no portal terminal runs", async () => {
+    renderControl(session(null));
+    await screen.findByText(/Nothing is waiting on you/);
+
+    expect(screen.getByRole("button", { name: "Resume" })).toBeInTheDocument();
+  });
+
+  it("is not offered when a portal terminal runs the session", async () => {
+    renderControl({ ...session(null), terminal_id: "abc" });
+    await screen.findByRole("link", { name: "Open terminal" });
+
+    expect(screen.queryByRole("button", { name: "Resume" })).not.toBeInTheDocument();
+  });
+
+  it("warns that both processes would write to the session before starting anything", async () => {
+    renderControl(session(null));
+    await screen.findByText(/Nothing is waiting on you/);
+
+    fireEvent.click(screen.getByRole("button", { name: "Resume" }));
+
+    expect(await screen.findByText(/both would write to it/)).toBeInTheDocument();
+    expect(fetched).not.toContain("/api/terminals/resume");
   });
 });

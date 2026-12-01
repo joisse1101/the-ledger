@@ -25,6 +25,7 @@ import type {
   RemoteQr,
   SessionResponse,
   Settings,
+  StartTerminalRequest,
   TerminalSession,
   TerminalTargetsResponse,
   TerminalTicket,
@@ -490,18 +491,40 @@ export function useTerminalTargets(enabled: boolean) {
   });
 }
 
-/** Starts a session. The body is the target id and nothing else (the server turns it into a folder).
- *  Rejects with an ApiError: 409 when the limit of four running sessions is reached. */
+/** Starts a session. The body holds a target id, a mode and, to create a worktree first, its name
+ *  and type; never a path (the server turns the id into a folder). Rejects with an ApiError: 409
+ *  when the limit of four running sessions is reached, 4xx with git's or the validator's message
+ *  when the new worktree is refused. */
 export function useStartTerminal() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (targetId: string) =>
+    mutationFn: (request: StartTerminalRequest) =>
       deviceAuth.terminalFetch<TerminalSession>("/api/terminals", {
         method: "POST",
         headers: JSON_HEADERS,
-        body: JSON.stringify({ target_id: targetId }),
+        body: JSON.stringify(request),
       }),
-    onSettled: () => void client.invalidateQueries({ queryKey: keys.terminals }),
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: keys.terminals });
+      void client.invalidateQueries({ queryKey: keys.terminalTargets });
+    },
+  });
+}
+
+/** Resumes a listed session in the folder it ran in. The body is the session id and nothing else. */
+export function useResumeTerminal() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (sessionId: string) =>
+      deviceAuth.terminalFetch<TerminalSession>("/api/terminals/resume", {
+        method: "POST",
+        headers: JSON_HEADERS,
+        body: JSON.stringify({ session_id: sessionId }),
+      }),
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: keys.terminals });
+      void client.invalidateQueries({ queryKey: keys.live });
+    },
   });
 }
 

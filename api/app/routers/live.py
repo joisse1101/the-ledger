@@ -14,10 +14,11 @@ router = APIRouter()
 @router.get("/api/live")
 async def get_live(request: Request) -> dict:
     sessions = await run_in_threadpool(prompt_service.live_with_prompts, is_local(request))
-    portal_ids = await terminal_service.running_session_ids()
+    portal_sessions = await terminal_service.sessions_if_host_running()
+    terminal_ids = await terminal_service.link_terminals(sessions, portal_sessions)
     return {
         "sessions": [
-            {**item, "terminal_id": item["session_id"]} if item["session_id"] in portal_ids else item
+            {**item, "terminal_id": terminal_ids[item["session_id"]]} if item["session_id"] in terminal_ids else item
             for item in sessions
         ]
     }

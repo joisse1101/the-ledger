@@ -27,7 +27,11 @@ from app.core.terminal_host import (
     EXITED_RETENTION_SECONDS,
     IDLE_EXIT_SECONDS,
     MAX_RUNNING_SESSIONS,
+    MODE_CONTINUE,
+    MODE_NEW,
+    MODE_RESUME,
     REPLAY_BUFFER_BYTES,
+    START_MODES,
     TERMINALS_DIR_NAME,
 )
 from app.terminal_host.pty_backend import PtyBackend, PtyHandle, TreeKiller
@@ -65,6 +69,10 @@ STATUS_EXITED = "exited"
 
 class SessionLimitError(Exception):
     """Four sessions already run."""
+
+
+class BadStartError(Exception):
+    """The start mode or resume id is not one the host accepts."""
 
 
 class SessionNotFoundError(Exception):
@@ -139,6 +147,9 @@ class Session:
     def record(self) -> dict:
         return {
             "id": self.id,
+            # The pty child's process id: the backend links a continued or resumed session to its Live
+            # entry by finding this pid among the Live entry's ancestors.
+            "pid": self.handle.pid,
             "target_id": self.target.target_id,
             "label": self.target.label,
             "cwd": self.target.path,
@@ -224,6 +235,31 @@ def _session_env(environ: Mapping[str, str]) -> dict[str, str]:
     return {name: value for name, value in environ.items() if name.upper() not in PARENT_SESSION_MARKERS}
 
 
+def _checked_mode(mode: str, resume_id: Optional[str]) -> Optional[str]:
+    """The resume id to use, after refusing what cannot be a start. The id reaches a command line (through
+    `cmd.exe` for a shim), so it must be a UUID and nothing else."""
+    if mode not in START_MODES:
+        raise BadStartError(f"unknown start mode {mode!r}")
+    if resume_id is None:
+        return None
+    if mode != MODE_RESUME:
+        raise BadStartError("a resume id only goes with the resume mode")
+    try:
+        return str(uuid.UUID(resume_id))
+    except (ValueError, AttributeError, TypeError) as err:
+        raise BadStartError("the resume id must be a session UUID") from err
+
+
+def _mode_args(mode: str, resume_id: Optional[str], session_id: str) -> list[str]:
+    """Claude's own flags for a start mode. Only a new session gets `--session-id`: Claude keeps the
+    original id on `--continue` and `--resume` and refuses `--session-id` beside them."""
+    if mode == MODE_CONTINUE:
+        return ["--continue"]
+    if mode == MODE_RESUME:
+        return ["--resume", resume_id] if resume_id else ["--resume"]
+    return ["--session-id", session_id]
+
+
 class SessionManager:
     def __init__(
         self,
@@ -279,7 +315,10 @@ class SessionManager:
         started_by: str,
         cols: int = DEFAULT_COLS,
         rows: int = DEFAULT_ROWS,
+        mode: str = MODE_NEW,
+        resume_id: Optional[str] = None,
     ) -> dict:
+        resume_id = _checked_mode(mode, resume_id)
         self.purge_expired()
         running = sum(1 for s in self._sessions.values() if s.status == STATUS_RUNNING)
         if running >= self._max_running:
@@ -290,7 +329,7 @@ class SessionManager:
 
         session_id = str(uuid.uuid4())
         settings_file = self._write_settings(session_id)
-        argv = self._argv(claude, session_id, settings_file)
+        argv = self._argv(claude, session_id, settings_file, mode, resume_id)
         env = _session_env(os.environ if self._environ is None else self._environ)
         env[GUARD_ROOT_ENV] = target.guard_root
         try:
@@ -364,8 +403,10 @@ class SessionManager:
         for session in self._sessions.values():
             session.settings_file.unlink(missing_ok=True)
 
-    def _argv(self, claude: str, session_id: str, settings_file: Path) -> list[str]:
-        argv = [claude, "--session-id", session_id, "--settings", str(settings_file)]
+    def _argv(
+        self, claude: str, session_id: str, settings_file: Path, mode: str, resume_id: Optional[str]
+    ) -> list[str]:
+        argv = [claude, *_mode_args(mode, resume_id, session_id), "--settings", str(settings_file)]
         if Path(claude).suffix.lower() in SHELL_SCRIPT_SUFFIXES:
             return ["cmd.exe", "/c", *argv]
         return argv

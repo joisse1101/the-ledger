@@ -41,7 +41,24 @@ Every terminal and device query hook in `queries.ts` goes through `terminalFetch
 
 ## Session list
 
-`useTerminals` polls `GET /api/terminals` every three seconds while the page is open. Each row shows the label, start time, who started it (this PC, the device's name from `useDevices`, or "a paired device"), viewers and running or exited with the exit code. Start sends `{target_id}` and nothing else, then opens the new session. A 409 shows the limit message. End is confirmed with `ConfirmDialog`.
+`useTerminals` polls `GET /api/terminals` every three seconds while the page is open. The list mixes sessions started here (`origin: "portal"`), sessions running in the user's own console and sessions that ended in the last ten minutes (both `origin: "terminal"`). The rows are typed as `TerminalRow` in `types.ts`, a union on `origin`: a terminal row has no viewers, starter or exit code.
+
+The start form has three controls and a Start button:
+
+- **Project** lists the projects the server offers as start targets, grouped by project folder.
+- **Worktree** lists that project's own folder and its worktrees, then "+ new…". Choosing "+ new…" shows a Name field (60 characters) and a Type field (20 characters, `feat` by default). It is offered only when the project's own folder is a target, because the new worktree is created from it.
+- **Mode** is New, Continue or Resume (`ButtonSelector`). Resume shows a hint that Claude Code's own list of past sessions opens in the terminal.
+
+Start sends `{target_id, mode}`, plus `new_worktree: {name, type}` when "+ new…" is chosen, then opens the new session. It is disabled until a worktree name is typed. A 409 shows the limit message and any other refusal (a bad name, an existing folder, a git failure, an outdated session host) shows the server's message after "Couldn't start". The server names the kept worktree path when a start fails after the worktree was created.
+
+Each row shows the label, start time, and its status. A portal row adds who started it (this PC, the device's name from `useDevices`, or "a paired device") and its viewers, and an exited one shows the exit code. A terminal row says "in a terminal". The buttons follow the row:
+
+- **Open** appears only on a running portal row.
+- **Resume** appears on every exited row and on every terminal row, and calls `POST /api/terminals/resume` with the row's `session_id`. It is disabled with a reason when `folder_exists` is false or the id is not known yet.
+- A running terminal row asks first through `ConfirmDialog` ("Resume anyway"), because a second Claude Code on the same session would write to it as well.
+- **End** appears only on a running portal row and is confirmed with `ConfirmDialog`.
+
+Resume opens the new session on success. A 409 shows the limit message.
 
 ## Terminal view
 
@@ -66,14 +83,14 @@ On the PC the tab lists pending requests with their short codes (Approve, Reject
 
 ## Live list link
 
-`LiveControl` shows an "Open terminal" link to `/terminals/<id>` only when the live item has `terminal_id`.
+`LiveControl` shows an "Open terminal" link to `/terminals/<id>` when the live item has `terminal_id`. When it has none, it shows a Resume button instead. The button asks first, because the session still runs outside the portal, then calls the same resume route and opens the new terminal.
 
 ## Tests
 
 - `deviceAuth.test.ts`: key, short code, polling, proofs, refresh, retry, refused proof. Uses a fake `crypto.subtle`, storage and request function.
-- `TerminalsPage.test.tsx`: list, start, limit message, end, access states.
+- `TerminalsPage.test.tsx`: list, the start form (each mode's body, new-worktree fields, limit and git messages), terminal and ended rows, Resume with and without confirmation, end, access states.
 - `TerminalViewPage.test.tsx`: fake xterm, fit add-on and WebSocket. Output, input, resize, exit, closed, reconnect, extra keys.
 - `DevicesPage.test.tsx`: the PC view, the paired-device view, pairing.
-- `Nav.test.tsx` and `LiveControl.test.tsx`: the nav entry and the open-terminal button.
+- `Nav.test.tsx` and `LiveControl.test.tsx`: the nav entry, the open-terminal button and the Resume button.
 
 The IndexedDB code in `deviceStorage.ts` has no test, because jsdom has no IndexedDB. The tests replace it with an in-memory fake.

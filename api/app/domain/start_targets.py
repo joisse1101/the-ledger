@@ -85,13 +85,29 @@ def build_targets(repos: Iterable[RepoFacts]) -> list[StartTarget]:
             targets.append(_target(root, root, "project", ntpath.basename(root)))
         offered = _offered_worktrees(repo)
         for worktree in offered:
-            label = f"{ntpath.basename(root)} / {ntpath.basename(worktree)}"
-            targets.append(_target(worktree, root, "worktree", label))
+            targets.append(_target(worktree, root, "worktree", _worktree_label(root, worktree)))
     return targets
+
+
+def _worktree_label(root: str, worktree: str) -> str:
+    return f"{ntpath.basename(root)} / {ntpath.basename(worktree)}"
 
 
 def find_target(targets: Iterable[StartTarget], target_id_: str) -> Optional[StartTarget]:
     return next((t for t in targets if t.id == target_id_), None)
+
+
+def containing_target(targets: Iterable[StartTarget], folder: str) -> Optional[StartTarget]:
+    """The most specific target whose folder is `folder` or holds it, or None. Case-insensitive, and a
+    sibling that only shares a name prefix (`app` and `app2`) does not count."""
+    key = path_key(folder)
+    inside = [t for t in targets if key == path_key(t.path) or key.startswith(path_key(t.path).rstrip("\\") + "\\")]
+    return max(inside, key=lambda t: len(path_key(t.path)), default=None)
+
+
+def worktree_target(worktree_path: str, root: str) -> StartTarget:
+    """The target for a worktree of the repository at `root`."""
+    return _target(normalize_path(worktree_path), root, "worktree", _worktree_label(root, worktree_path))
 
 
 def _offered_worktrees(repo: RepoFacts) -> list[str]:

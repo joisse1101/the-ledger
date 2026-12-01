@@ -117,9 +117,9 @@ It knows nothing about HTTP. Everything touching the machine goes through a `Sys
 
 ## Portal terminals
 
-> Requirements live in the [browser-terminal](../../openspec/specs/browser-terminal/spec.md) and [device-pairing](../../openspec/specs/device-pairing/spec.md) specs; the design is in the [archived change](../../openspec/changes/archive/2026-11-30-add-browser-terminal/design.md). This section covers the start targets and the guard hook. The routes are in [API routes](API-Routes.md#terminals-portal-sessions), the session host in [Setup and run](../Contributing/Setup-And-Run.md), and device pairing in [Security](Security.md#device-pairing).
+> Requirements live in the [browser-terminal](../../openspec/specs/browser-terminal/spec.md) and [device-pairing](../../openspec/specs/device-pairing/spec.md) specs; the design is in the [archived change](../../openspec/changes/archive/2026-11-30-add-browser-terminal/design.md). This section covers the start targets, the Live link and the guard hook. The routes are in [API routes](API-Routes.md#terminals-portal-sessions), the session host in [Setup and run](../Contributing/Setup-And-Run.md), and device pairing in [Security](Security.md#device-pairing).
 
-A [portal session](../Glossary.md#portal-session) is an interactive Claude Code started from the dashboard instead of from your own terminal. This section covers two of its pieces: the list of places it may start, and the hook that keeps it inside its project.
+A [portal session](../Glossary.md#portal-session) is an interactive Claude Code started from the dashboard instead of from your own terminal. This section covers three of its pieces: the list of places it may start, how a terminal is linked to its Live entry, and the hook that keeps it inside its project.
 
 ### Start targets
 
@@ -130,6 +130,10 @@ A worktree is any direct child of a recognised worktree folder (the built-in `.c
 The list is recomputed on every call, so a deleted project drops out at once. A start request names a target by id, never by path. The id is the first 16 hex characters of the SHA-256 of the normalised path (backslashes, no `..`, lower case). A stale or made-up id finds nothing.
 
 Each target carries a guard root: the project folder, or for a worktree, the project that holds it. A worktree session can therefore reach the main checkout and its sibling worktrees.
+
+### Linking a terminal to its Live entry
+
+The Live list adds `terminal_id` to an item a portal terminal runs. `terminal_service.link_terminals` decides this once for both the Live router and the terminals list, using `api/app/domain/terminal_link.py`. A new portal session passes `--session-id`, so its terminal id is its Claude session id and the two match directly. Continue and resume keep the id of the session they open, which the portal cannot know in advance, so they are matched by process: each running portal session reports the pid of its child process, and a Live item whose registry pid has that pid among its ancestors belongs to that terminal. `api/app/infra/process_tree.py` reads the process parents, and only when some Live item is not matched by id.
 
 ### The guard hook
 

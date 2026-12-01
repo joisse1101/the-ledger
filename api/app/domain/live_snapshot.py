@@ -11,10 +11,12 @@ from __future__ import annotations
 import threading
 import time
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any, Callable, Optional
 
 from app.domain.compact_grade import grade_compact
 from app.domain.context import formatting, tail
+from app.domain.session_memory import SeenSession
 from app.repositories.db import queries
 from app.repositories import claude_sessions
 
@@ -35,6 +37,7 @@ class LiveSnapshot:
         ttl: float = LIVE_TTL_SECONDS,
         clock: Callable[[], float] = time.monotonic,
         now: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
+        on_refresh: Optional[Callable[[list[SeenSession]], None]] = None,
     ) -> None:
         # Resolved late so tests (and callers) can patch the underlying modules.
         self._load_sessions = load_sessions or (lambda: claude_sessions.load_sessions())
@@ -48,6 +51,8 @@ class LiveSnapshot:
         self._ttl = ttl
         self._clock = clock
         self._now = now
+        # Told about every fresh registry read, so a session memory sees each poll.
+        self._on_refresh = on_refresh
         self._lock = threading.Lock()
         self._computed_at: Optional[float] = None
         self._items: list[dict[str, Any]] = []
@@ -62,6 +67,8 @@ class LiveSnapshot:
             self._items = [self._item(s, branches.get(s.session_id, "")) for s in sessions]
             self._cwds = {s.session_id: s.cwd for s in sessions}
             self._computed_at = now
+            if self._on_refresh is not None:
+                self._on_refresh([self._seen(s) for s in sessions])
 
     def get(self) -> list[dict[str, Any]]:
         """The live sessions, newest-updated first, each with its `context` (or None)."""
@@ -124,6 +131,10 @@ class LiveSnapshot:
             return self._git_branches(session_ids)
         except Exception:
             return {}
+
+    @staticmethod
+    def _seen(s) -> SeenSession:
+        return SeenSession(s.session_id, s.cwd, s.project or Path(s.cwd).name, _iso(s.started_at))
 
     def _item(self, s, git_branch: str) -> dict[str, Any]:
         return {

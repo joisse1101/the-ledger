@@ -509,8 +509,46 @@ export interface TerminalSession {
   ended_at: string | null;
 }
 
+/** A row of the terminals list for a session the portal runs. `session_id` is the Claude session
+ *  it runs, or null while that is not known yet. */
+export interface PortalTerminalRow extends TerminalSession {
+  origin: "portal";
+  session_id: string | null;
+  folder_exists: boolean;
+}
+
+/** A row for a session Claude Code runs outside the portal (running, or ended in the last ten
+ *  minutes). It has no exit code and no viewers; `id` equals `session_id`. */
+export interface ExternalTerminalRow {
+  id: string;
+  origin: "terminal";
+  session_id: string;
+  label: string;
+  status: TerminalStatus;
+  started_at: string | null;
+  ended_at: string | null;
+  folder_exists: boolean;
+}
+
+export type TerminalRow = PortalTerminalRow | ExternalTerminalRow;
+
 export interface TerminalsResponse {
-  sessions: TerminalSession[];
+  sessions: TerminalRow[];
+}
+
+export type StartMode = "new" | "continue" | "resume";
+
+/** A worktree to create before the session starts: a name and a type, never a path. */
+export interface NewWorktree {
+  name: string;
+  type: string;
+}
+
+/** What the start form sends. The target is the project when `new_worktree` is set. */
+export interface StartTerminalRequest {
+  target_id: string;
+  mode?: StartMode;
+  new_worktree?: NewWorktree;
 }
 
 /** Single-use WebSocket ticket; `expires_at` is POSIX seconds. */

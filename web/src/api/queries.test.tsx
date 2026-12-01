@@ -17,6 +17,7 @@ import {
   useProjectRepos,
   useRefresh,
   useRemoteQr,
+  useResumeTerminal,
   useSaveSettings,
   useSaveWidgetAfkMinutes,
   useSaveRemoteDuration,
@@ -25,9 +26,15 @@ import {
   useSetAutoApprove,
   useSetRemoteMode,
   useSettings,
+  useStartTerminal,
   useTranscripts,
 } from "./queries";
 import type { DecisionAnswer, LiveResponse } from "./types";
+
+// jsdom has no IndexedDB: a device key store with nothing paired, so terminal requests go out as the PC's.
+vi.mock("./deviceStorage", () => ({
+  indexedDbDeviceStorage: { load: async () => null, save: async () => {}, clear: async () => {} },
+}));
 
 function jsonResponse(body: unknown): Response {
   return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
@@ -741,6 +748,72 @@ describe("the project repos query", () => {
     await waitFor(() => expect(second.result.current.isSuccess).toBe(true));
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
+    client.clear();
+  });
+});
+
+describe("the terminal start and resume mutations", () => {
+  function wrapper(client: ReturnType<typeof createQueryClient>) {
+    return ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+  }
+
+  function sentBody(fetchMock: ReturnType<typeof vi.fn>): unknown {
+    return JSON.parse(fetchMock.mock.calls[0][1].body as string);
+  }
+
+  it("starts with the mode and the new worktree in the body, and no path", async () => {
+    const fetchMock = vi.fn().mockImplementation(async () => jsonResponse({ id: "s1" }));
+    vi.stubGlobal("fetch", fetchMock);
+    const client = createQueryClient();
+    const { result } = renderHook(() => useStartTerminal(), { wrapper: wrapper(client) });
+
+    await act(async () => {
+      await result.current.mutateAsync({
+        target_id: "t1",
+        mode: "continue",
+        new_worktree: { name: "login", type: "feat" },
+      });
+    });
+
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/terminals");
+    expect(fetchMock.mock.calls[0][1].method).toBe("POST");
+    expect(sentBody(fetchMock)).toEqual({
+      target_id: "t1",
+      mode: "continue",
+      new_worktree: { name: "login", type: "feat" },
+    });
+    client.clear();
+  });
+
+  it("starts with only the target id when no mode is given", async () => {
+    const fetchMock = vi.fn().mockImplementation(async () => jsonResponse({ id: "s1" }));
+    vi.stubGlobal("fetch", fetchMock);
+    const client = createQueryClient();
+    const { result } = renderHook(() => useStartTerminal(), { wrapper: wrapper(client) });
+
+    await act(async () => {
+      await result.current.mutateAsync({ target_id: "t1" });
+    });
+
+    expect(sentBody(fetchMock)).toEqual({ target_id: "t1" });
+    client.clear();
+  });
+
+  it("resumes by posting the session id to the resume route", async () => {
+    const fetchMock = vi.fn().mockImplementation(async () => jsonResponse({ id: "s9" }));
+    vi.stubGlobal("fetch", fetchMock);
+    const client = createQueryClient();
+    const { result } = renderHook(() => useResumeTerminal(), { wrapper: wrapper(client) });
+
+    await act(async () => {
+      await result.current.mutateAsync("11111111-1111-1111-1111-111111111111");
+    });
+
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/terminals/resume");
+    expect(fetchMock.mock.calls[0][1].method).toBe("POST");
+    expect(sentBody(fetchMock)).toEqual({ session_id: "11111111-1111-1111-1111-111111111111" });
     client.clear();
   });
 });

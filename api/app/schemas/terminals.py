@@ -2,22 +2,67 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict, Field
+from typing import Optional
+from uuid import UUID
 
-from app.core.terminal_host import DEFAULT_COLS, DEFAULT_ROWS
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from app.core.terminal_host import DEFAULT_COLS, DEFAULT_ROWS, MODE_NEW, START_MODES
+from app.domain.new_worktree import NewWorktree
 from app.domain.start_targets import StartTarget
 
 MAX_DIMENSION = 1000
 
 
+class NewWorktreeBody(BaseModel):
+    """A worktree to create: a name and a type, never a path. The service checks both."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    type: str
+
+    def to_request(self) -> NewWorktree:
+        return NewWorktree(self.name, self.type)
+
+
 class StartBody(BaseModel):
-    """A start names a target the server offered and nothing else: a `path` or `cwd` field is refused."""
+    """A start names a target the server offered and nothing else: a `path` or `cwd` field is refused.
+    With `new_worktree`, the target is the project to create the worktree in."""
 
     model_config = ConfigDict(extra="forbid")
 
     target_id: str
+    mode: str = MODE_NEW
+    new_worktree: Optional[NewWorktreeBody] = None
     cols: int = Field(DEFAULT_COLS, ge=1, le=MAX_DIMENSION)
     rows: int = Field(DEFAULT_ROWS, ge=1, le=MAX_DIMENSION)
+
+    @field_validator("mode")
+    @classmethod
+    def _known_mode(cls, mode: str) -> str:
+        if mode not in START_MODES:
+            raise ValueError(f"mode must be one of {', '.join(START_MODES)}")
+        return mode
+
+
+class ResumeBody(BaseModel):
+    """A resume names a session by id and nothing else: the server finds the folder."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    session_id: str
+    cols: int = Field(DEFAULT_COLS, ge=1, le=MAX_DIMENSION)
+    rows: int = Field(DEFAULT_ROWS, ge=1, le=MAX_DIMENSION)
+
+    @field_validator("session_id")
+    @classmethod
+    def _is_uuid(cls, session_id: str) -> str:
+        try:
+            UUID(session_id)
+        except ValueError as err:
+            raise ValueError("session_id must be a UUID") from err
+        return session_id
 
 
 def target_json(target: StartTarget) -> dict:
