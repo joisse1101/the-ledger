@@ -48,7 +48,7 @@ The start form has three controls and a Start button:
 
 - **Project** lists the projects the server offers as start targets, grouped by project folder.
 - **Worktree** lists that project's own folder and its worktrees, then "+ new…". Choosing "+ new…" shows a Name field (60 characters) and a Type field (20 characters, `feat` by default). It is offered only when the project's own folder is a target, because the new worktree is created from it.
-- **Mode** is New, Continue or Resume (`ButtonSelector`). Resume shows a hint that Claude Code's own list of past sessions opens in the terminal.
+- **Mode** is New, Continue or Resume (`ButtonSelector`). Resume shows a hint that Claude Code's own list of past sessions opens in the terminal. Continue on a target whose `has_live_session` flag is set asks first through `ConfirmDialog` ("Continue anyway"), because Continue may open the session that is already running there and two Claude Code processes would write to it. A failed start shows its error inside that dialog. Starting a new worktree never asks, since a new folder has no session to open.
 
 Start sends `{target_id, mode}`, plus `new_worktree: {name, type}` when "+ new…" is chosen, then opens the new session. It is disabled until a worktree name is typed. A 409 shows the limit message and any other refusal (a bad name, an existing folder, a git failure, an outdated session host) shows the server's message after "Couldn't start". The server names the kept worktree path when a start fails after the worktree was created.
 

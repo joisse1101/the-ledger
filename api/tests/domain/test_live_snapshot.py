@@ -113,6 +113,19 @@ def test_latest_activity_uses_the_registry_cwd_for_a_live_session():
     assert set(seen) == {("s1", "/x/proj")}
 
 
+def test_live_cwds_lists_the_folder_of_each_live_session():
+    snapshot = LiveSnapshot(
+        load_sessions=lambda: [_session("a", pid=1, cwd="/x/one"), _session("b", pid=2, cwd="/x/two")],
+        live_context=lambda s, c: None,
+    )
+    assert snapshot.live_cwds() == {"/x/one", "/x/two"}
+
+
+def test_live_cwds_is_empty_without_live_sessions():
+    snapshot = LiveSnapshot(load_sessions=lambda: [], live_context=lambda s, c: None)
+    assert snapshot.live_cwds() == set()
+
+
 def test_latest_activity_is_none_for_a_session_that_is_not_live():
     snapshot = LiveSnapshot(
         load_sessions=lambda: [_session("s1")],

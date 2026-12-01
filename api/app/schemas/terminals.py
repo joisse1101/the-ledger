@@ -65,9 +65,9 @@ class ResumeBody(BaseModel):
         return session_id
 
 
-def target_json(target: StartTarget) -> dict:
+def target_json(target: StartTarget, has_live_session: bool) -> dict:
     return {"id": target.id, "label": target.label, "kind": target.kind, "path": target.path,
-            "project_path": target.project_path}
+            "project_path": target.project_path, "has_live_session": has_live_session}
 
 
 def ticket_json(ticket: str, expires_at: float) -> dict:

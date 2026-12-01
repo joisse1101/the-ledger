@@ -71,8 +71,13 @@ def _host_errors() -> Iterator[None]:
         raise OperationFailed(str(err)) from err
 
 
-def list_targets() -> list[StartTarget]:
-    return terminal_target_service.list_targets()
+def list_targets() -> list[tuple[StartTarget, bool]]:
+    """Each start target with whether a live session already runs in its folder (the Continue warning)."""
+    live_folders = deps.live.live_cwds()
+    return [
+        (target, start_targets.has_live_session(target, live_folders))
+        for target in terminal_target_service.list_targets()
+    ]
 
 
 async def list_sessions() -> list[dict[str, Any]]:

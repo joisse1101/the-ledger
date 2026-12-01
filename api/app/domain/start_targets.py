@@ -105,6 +105,12 @@ def containing_target(targets: Iterable[StartTarget], folder: str) -> Optional[S
     return max(inside, key=lambda t: len(path_key(t.path)), default=None)
 
 
+def has_live_session(target: StartTarget, live_folders: Iterable[str]) -> bool:
+    """Whether a live session runs in the target's own folder. Case and slash differences do not matter."""
+    key = path_key(target.path)
+    return any(path_key(folder) == key for folder in live_folders)
+
+
 def worktree_target(worktree_path: str, root: str) -> StartTarget:
     """The target for a worktree of the repository at `root`."""
     return _target(normalize_path(worktree_path), root, "worktree", _worktree_label(root, worktree_path))

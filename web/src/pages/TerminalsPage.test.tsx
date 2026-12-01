@@ -95,6 +95,7 @@ const target = (id: string, label: string): TerminalTarget => ({
   kind: "project",
   path: `C:\\${label}`,
   project_path: `C:\\${label}`,
+  has_live_session: false,
 });
 
 const worktree = (id: string, project: string, name: string): TerminalTarget => ({
@@ -103,6 +104,7 @@ const worktree = (id: string, project: string, name: string): TerminalTarget => 
   kind: "worktree",
   path: `C:\\${project}\\.trees\\${name}`,
   project_path: `C:\\${project}`,
+  has_live_session: false,
 });
 
 const running: PortalTerminalRow = {
@@ -238,6 +240,87 @@ describe("TerminalsPage", () => {
 
     await screen.findByText("terminal view");
     expect(startBody()).toEqual({ target_id: "t1", mode });
+  });
+
+  describe("Continue in a folder with a running session", () => {
+    const TITLE = "Continue a running session?";
+
+    beforeEach(() => {
+      world.targets = [{ ...target("t1", "ledger"), has_live_session: true }, ...world.targets.slice(1)];
+    });
+
+    it("warns first, and starts only after Continue anyway", async () => {
+      await ready();
+
+      fireEvent.click(screen.getByRole("radio", { name: "Continue" }));
+      fireEvent.click(screen.getByRole("button", { name: "Start" }));
+
+      const dialog = await screen.findByRole("dialog", { name: TITLE, hidden: true });
+      expect(dialog).toHaveTextContent("both would write to it");
+      expect(startBody()).toBeUndefined();
+
+      fireEvent.click(within(dialog).getByRole("button", { name: "Continue anyway", hidden: true }));
+
+      await screen.findByText("terminal view");
+      expect(startBody()).toEqual({ target_id: "t1", mode: "continue" });
+    });
+
+    it("starts nothing when the warning is cancelled", async () => {
+      await ready();
+
+      fireEvent.click(screen.getByRole("radio", { name: "Continue" }));
+      fireEvent.click(screen.getByRole("button", { name: "Start" }));
+      const dialog = await screen.findByRole("dialog", { name: TITLE, hidden: true });
+      fireEvent.click(within(dialog).getByRole("button", { name: "Cancel", hidden: true }));
+
+      expect(startBody()).toBeUndefined();
+      expect(screen.queryByText("terminal view")).not.toBeInTheDocument();
+    });
+
+    it("shows a refused start inside the dialog", async () => {
+      world.startError = { status: 409, detail: "the limit of portal sessions is reached: 4" };
+      await ready();
+
+      fireEvent.click(screen.getByRole("radio", { name: "Continue" }));
+      fireEvent.click(screen.getByRole("button", { name: "Start" }));
+      const dialog = await screen.findByRole("dialog", { name: TITLE, hidden: true });
+      fireEvent.click(within(dialog).getByRole("button", { name: "Continue anyway", hidden: true }));
+
+      await waitFor(() => expect(dialog).toHaveTextContent("The limit of four running sessions is reached"));
+    });
+
+    it.each(["New", "Resume"])("does not warn in %s mode", async (label) => {
+      await ready();
+
+      fireEvent.click(screen.getByRole("radio", { name: label }));
+      fireEvent.click(screen.getByRole("button", { name: "Start" }));
+
+      await screen.findByText("terminal view");
+      expect(screen.queryByRole("dialog", { name: TITLE, hidden: true })).toBeNull();
+    });
+
+    it("does not warn for a target without the flag", async () => {
+      await ready();
+
+      fireEvent.change(screen.getByLabelText("Project"), { target: { value: "C:\\notes" } });
+      fireEvent.click(screen.getByRole("radio", { name: "Continue" }));
+      fireEvent.click(screen.getByRole("button", { name: "Start" }));
+
+      await screen.findByText("terminal view");
+      expect(startBody()).toEqual({ target_id: "t2", mode: "continue" });
+    });
+
+    it("does not warn when the start creates a new worktree", async () => {
+      await ready();
+
+      fireEvent.click(screen.getByRole("radio", { name: "Continue" }));
+      fireEvent.change(screen.getByLabelText("Worktree"), { target: { value: "+ new…" } });
+      fireEvent.change(screen.getByLabelText("Worktree name"), { target: { value: "login" } });
+      fireEvent.click(screen.getByRole("button", { name: "Start" }));
+
+      await screen.findByText("terminal view");
+      expect(startBody()).toMatchObject({ target_id: "t1", mode: "continue" });
+    });
   });
 
   it("shows the name and type fields only for + new…, and sends them with the project", async () => {

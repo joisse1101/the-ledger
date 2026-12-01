@@ -490,6 +490,8 @@ export interface TerminalTarget {
   kind: string;
   path: string;
   project_path: string;
+  /** A live session already runs in this folder: Continue may open it a second time. */
+  has_live_session: boolean;
 }
 
 export interface TerminalTargetsResponse {

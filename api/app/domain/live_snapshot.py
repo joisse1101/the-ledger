@@ -114,6 +114,12 @@ class LiveSnapshot:
             self._ensure_fresh()
             return self._cwds.get(session_id)
 
+    def live_cwds(self) -> set[str]:
+        """The registry's working directories of the live sessions. Never sent to clients."""
+        with self._lock:
+            self._ensure_fresh()
+            return set(self._cwds.values())
+
     def latest_activity(self, session_id: str) -> Optional[datetime]:
         """When the live session's transcript last got a line, or None (unknown session included).
 

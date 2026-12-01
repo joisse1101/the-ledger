@@ -239,7 +239,7 @@ How a portal session works is in [Live sessions and prompts](Live-Sessions-And-P
 
 #### `GET /api/terminals/targets`
 
-Returns `{targets: [{id, label, kind, path, project_path}]}`: the listed projects and their worktrees.
+Returns `{targets: [{id, label, kind, path, project_path, has_live_session}]}`: the listed projects and their worktrees. `has_live_session` is true when a live session runs in the target's own folder (compared without regard to case or slash style). The server computes it because clients never receive a live session's folder; the Terminals page uses it to warn before a Continue start.
 
 #### `GET /api/terminals`
 
