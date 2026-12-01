@@ -476,6 +476,118 @@ def test_auto_approve_expires_after_eight_hours():
     assert store.auto_approve_enabled("s1") is False
 
 
+def test_auto_approve_owner_is_none_when_off_or_set_by_the_pc():
+    store, _ = make_store()
+    assert store.auto_approve_owner("s1") is None
+    store.set_auto_approve("s1", True)
+    assert store.auto_approve_owner("s1") is None
+
+
+def test_the_latest_switch_on_sets_the_owner_and_restarts_the_limit():
+    store, clock = make_store()
+    store.set_remote_mode(True, 20 * 3600)
+    store.set_auto_approve("s1", True, owner="dev-a")
+    assert store.auto_approve_owner("s1") == "dev-a"
+
+    clock.now = 7 * 3600
+    store.set_auto_approve("s1", True, owner="dev-b")
+    assert store.auto_approve_owner("s1") == "dev-b"
+
+    clock.now = 9 * 3600  # past the first 8 hours, inside the restarted ones
+    assert store.auto_approve_enabled("s1") is True
+    clock.now = 15 * 3600
+    assert store.auto_approve_enabled("s1") is False
+    assert store.auto_approve_owner("s1") is None
+
+
+def test_switching_off_clears_the_entry_and_its_owner():
+    store, _ = make_store()
+    store.set_remote_mode(True, EIGHT_HOURS)
+    store.set_auto_approve("s1", True, owner="dev-a")
+    store.set_auto_approve("s1", False)  # the PC may switch off what a device switched on
+    assert store.auto_approve_enabled("s1") is False
+    assert store.auto_approve_owner("s1") is None
+
+
+def test_switching_remote_mode_off_drops_device_entries():
+    store, _ = make_store()
+    store.set_remote_mode(True, EIGHT_HOURS)
+    store.set_auto_approve("s1", True, owner="dev-a")
+    store.set_remote_mode(False)
+    store.set_remote_mode(True, EIGHT_HOURS)  # even once Remote mode is back on
+    assert store.auto_approve_enabled("s1") is False
+    assert store.auto_approve_owner("s1") is None
+
+
+def test_remote_mode_expiry_drops_device_entries():
+    store, clock = make_store()
+    store.set_remote_mode(True, 2 * 3600)
+    store.set_auto_approve("s1", True, owner="dev-a")
+    clock.now = 2 * 3600
+    assert store.remote_mode_enabled() is False  # the call that observes expiry
+    store.set_remote_mode(True, 2 * 3600)
+    assert store.auto_approve_enabled("s1") is False
+
+
+def test_an_unobserved_remote_expiry_still_clears_device_entries_when_turned_on_again():
+    store, clock = make_store()
+    store.set_remote_mode(True, 2 * 3600)
+    store.set_auto_approve("s1", True, owner="dev-a")
+    clock.now = 3 * 3600  # expired, and nothing has looked since
+    store.set_remote_mode(True, 2 * 3600)
+    assert store.auto_approve_enabled("s1") is False
+
+
+def test_a_device_entry_reads_off_while_remote_mode_is_off():
+    store, clock = make_store()
+    store.set_remote_mode(True, 2 * 3600)
+    store.set_auto_approve("s1", True, owner="dev-a")
+    clock.now = 2 * 3600  # Remote mode has expired but nobody has asked about it
+    assert store.auto_approve_enabled("s1") is False
+    assert store.auto_approve_owner("s1") is None
+
+
+def test_a_pc_entry_survives_remote_mode_ending():
+    store, clock = make_store()
+    store.set_remote_mode(True, 2 * 3600)
+    store.set_auto_approve("s1", True)
+    store.set_remote_mode(False)
+    assert store.auto_approve_enabled("s1") is True
+
+    store.set_remote_mode(True, 3600)
+    clock.now = 3600
+    assert store.remote_mode_enabled() is False
+    assert store.auto_approve_enabled("s1") is True
+    assert store.auto_approve_owner("s1") is None
+
+
+def test_a_prompt_is_not_auto_approved_for_a_device_after_remote_mode_expired():
+    store, clock = make_store(max_age=0.05)
+    store.set_remote_mode(True, 3600)
+    store.set_auto_approve("s1", True, owner="dev-a")
+    clock.now = 3600
+
+    assert asyncio.run(store.request_decision("s1", "Edit", {"file_path": "x"})) == {"decision": None}
+    assert store.last_auto_approved("s1") is None
+
+
+def test_clearing_by_device_removes_only_that_devices_entries():
+    store, _ = make_store()
+    store.set_remote_mode(True, EIGHT_HOURS)
+    store.set_auto_approve("pc", True)
+    store.set_auto_approve("a1", True, owner="dev-a")
+    store.set_auto_approve("a2", True, owner="dev-a")
+    store.set_auto_approve("b1", True, owner="dev-b")
+
+    store.clear_auto_approve_by("dev-a")
+
+    assert store.auto_approve_enabled("a1") is False
+    assert store.auto_approve_enabled("a2") is False
+    assert store.auto_approve_enabled("pc") is True
+    assert store.auto_approve_enabled("b1") is True
+    assert store.auto_approve_owner("b1") == "dev-b"
+
+
 def test_prune_drops_sessions_that_are_no_longer_live():
     store, _ = make_store()
     store.set_auto_approve("live", True)
