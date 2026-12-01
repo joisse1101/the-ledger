@@ -2,11 +2,14 @@ import asyncio
 import threading
 from datetime import datetime, timedelta, timezone
 
+import pytest
+
 from app.repositories.db import paths
 from app.domain.context import tail
 from app.domain.pending_decisions import PendingDecisions
 
 T0 = datetime(2026, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
+EIGHT_HOURS = 8 * 3600.0
 
 
 class Clock:
@@ -388,7 +391,7 @@ def test_remote_mode_starts_off():
 def test_remote_mode_can_be_switched_on_and_off():
     store, clock = make_store()
 
-    store.set_remote_mode(True)
+    store.set_remote_mode(True, EIGHT_HOURS)
     assert store.remote_mode_enabled() is True
     assert store.remote_mode() == {
         "enabled": True,
@@ -399,23 +402,33 @@ def test_remote_mode_can_be_switched_on_and_off():
     assert store.remote_mode() == {"enabled": False, "expires_at": None}
 
 
-def test_remote_mode_expires_after_eight_hours():
+def test_remote_mode_expires_after_the_lifetime_passed_in():
     store, clock = make_store()
-    store.set_remote_mode(True)
+    store.set_remote_mode(True, 2 * 3600)
 
-    clock.now = 8 * 3600 - 1
+    assert store.remote_mode()["expires_at"] == (T0 + timedelta(hours=2)).isoformat()
+
+    clock.now = 2 * 3600 - 1
     assert store.remote_mode_enabled() is True
 
-    clock.now = 8 * 3600
+    clock.now = 2 * 3600
     assert store.remote_mode_enabled() is False
     assert store.remote_mode() == {"enabled": False, "expires_at": None}
 
 
+def test_turning_remote_mode_on_without_a_lifetime_is_refused():
+    store, _ = make_store()
+
+    with pytest.raises(ValueError):
+        store.set_remote_mode(True)
+    assert store.remote_mode_enabled() is False
+
+
 def test_re_enabling_remote_mode_restarts_the_window():
     store, clock = make_store()
-    store.set_remote_mode(True)
+    store.set_remote_mode(True, EIGHT_HOURS)
     clock.now = 7 * 3600
-    store.set_remote_mode(True)
+    store.set_remote_mode(True, EIGHT_HOURS)
 
     clock.now = 9 * 3600  # past the first window, inside the second
     assert store.remote_mode_enabled() is True
@@ -423,7 +436,7 @@ def test_re_enabling_remote_mode_restarts_the_window():
 
 def test_a_new_store_starts_off_like_a_restart():
     first, _ = make_store()
-    first.set_remote_mode(True)
+    first.set_remote_mode(True, EIGHT_HOURS)
 
     assert make_store()[0].remote_mode_enabled() is False
 

@@ -11,12 +11,15 @@ from app import deps
 from app.core.config import parse_settings
 from app.infra import banner
 from app.main import app
+from app.services import settings_service
 
 
 def main(argv: Optional[Sequence[str]] = None) -> None:
     settings = parse_settings(argv)
 
-    deps.remote = deps.make_remote(settings.port, settings.frontend_port)
+    deps.remote = deps.make_remote(
+        settings.port, settings.frontend_port, settings_service.get_remote_mode_seconds
+    )
 
     print(banner.build_banner(frontend_port=settings.frontend_port), flush=True)
 

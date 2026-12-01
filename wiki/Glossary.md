@@ -40,7 +40,7 @@ A `PreToolUse` hook that refuses a portal session's tool calls that reach outsid
 
 ### Remote mode
 
-A switch that lets other devices on your network see and answer live sessions. Turning it on starts Docker, the frontend and the [gateway](#gateway), then shows a sign-in QR code. It is in memory only and turns itself off after 8 hours. See [Gateway](Services/Gateway.md).
+A switch that lets other devices on your network see and answer live sessions. Turning it on starts Docker, the frontend and the [gateway](#gateway), then shows a sign-in QR code. It is in memory only and turns itself off after the duration you set in Settings (8 hours until set). See [Gateway](Services/Gateway.md).
 
 ### Gateway
 

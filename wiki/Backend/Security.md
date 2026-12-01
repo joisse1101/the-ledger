@@ -58,7 +58,7 @@ The token belongs to one Remote mode session. It lives only in memory (`deps.acc
 
 `RemoteGateway` calls `deps.issue_token` as it leaves off for starting. `deps.issue_token` uses `security.new_token()`, which is `secrets.token_urlsafe(32)`.
 
-`RemoteGateway` calls `deps.end_remote_session` on every way back to off, before the Docker teardown. Those ways are the switch, the 8 hour expiry and a failed start.
+`RemoteGateway` calls `deps.end_remote_session` on every way back to off, before the Docker teardown. Those ways are the switch, the expiry of the saved Remote mode duration (8 hours until set) and a failed start.
 
 A second "turn on" while starting or ready keeps the same token.
 

@@ -23,7 +23,7 @@ Normally you do not start the gateway yourself. Turn **Remote mode** on from the
 
 The backend then starts Docker Desktop if needed, the frontend if it is not up, and the gateway. It then shows the sign-in QR code. In the Ledger the QR is a modal; on the widget it is a tooltip on the Ledger button. Both show `https://<address>:<port>` and never the token.
 
-Turning Remote mode off, or the 8 hours running out, runs `docker compose down`. It stops the frontend only if Remote mode started it. Docker Desktop is left running.
+Turning Remote mode off, or the saved Remote mode duration running out (8 hours until set), runs `docker compose down`. It stops the frontend only if Remote mode started it. Docker Desktop is left running.
 
 The lifecycle is `api/app/infra/remote_gateway.py`, a state machine. It sits over `api/app/infra/remote_system.py`, which makes the real Docker, npm and port calls. See [Live sessions and prompts](../Backend/Live-Sessions-And-Prompts.md).
 

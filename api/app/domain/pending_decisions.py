@@ -28,7 +28,6 @@ from app.domain.auto_approve_policy import is_auto_approvable
 log = logging.getLogger("ledger")
 
 PROMPT_MAX_AGE_SECONDS = 30 * 60.0
-REMOTE_MODE_TTL_SECONDS = 8 * 60 * 60.0
 AUTO_APPROVE_TTL_SECONDS = 8 * 60 * 60.0
 
 
@@ -53,13 +52,11 @@ class PendingDecisions:
     def __init__(
         self,
         max_age: float = PROMPT_MAX_AGE_SECONDS,
-        remote_mode_ttl: float = REMOTE_MODE_TTL_SECONDS,
         auto_approve_ttl: float = AUTO_APPROVE_TTL_SECONDS,
         clock: Callable[[], float] = time.monotonic,
         wall_clock: Callable[[], datetime] = _utcnow,
     ) -> None:
         self._max_age = max_age
-        self._remote_mode_ttl = remote_mode_ttl
         self._auto_approve_ttl = auto_approve_ttl
         self._clock = clock
         self._wall_clock = wall_clock
@@ -80,11 +77,14 @@ class PendingDecisions:
             self._remote_expires_at = None
         return self._remote_expires is not None
 
-    def set_remote_mode(self, enabled: bool) -> None:
+    def set_remote_mode(self, enabled: bool, lifetime_seconds: Optional[float] = None) -> None:
+        """Turn Remote mode on for `lifetime_seconds` (required when enabling), or off."""
+        if enabled and lifetime_seconds is None:
+            raise ValueError("turning Remote mode on needs a lifetime in seconds")
         with self._lock:
             if enabled:
-                self._remote_expires = self._clock() + self._remote_mode_ttl
-                self._remote_expires_at = self._wall_clock() + timedelta(seconds=self._remote_mode_ttl)
+                self._remote_expires = self._clock() + lifetime_seconds
+                self._remote_expires_at = self._wall_clock() + timedelta(seconds=lifetime_seconds)
             else:
                 self._remote_expires = None
                 self._remote_expires_at = None

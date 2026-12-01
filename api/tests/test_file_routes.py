@@ -43,7 +43,7 @@ def store(monkeypatch, tmp_path):
 
 @pytest.fixture
 def remote_on(store):
-    store.set_remote_mode(True)
+    store.set_remote_mode(True, 8 * 3600)
     return store
 
 

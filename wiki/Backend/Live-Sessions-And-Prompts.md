@@ -62,7 +62,7 @@ It is purely an access gate on other devices. The hook always registers prompts 
 
 ### State
 
-Auto-approve is per-session state in the same `PendingDecisions`. It is memory only and off after a backend restart. It lasts **8 hours**, like Remote mode. It is forgotten once the session leaves `/api/live`. The functions are `set_auto_approve`, `auto_approve_enabled`, `last_auto_approved` and `prune_auto_approve`.
+Auto-approve is per-session state in the same `PendingDecisions`. It is memory only and off after a backend restart. It lasts **8 hours**. That length is fixed and is not the Remote mode duration setting. It is forgotten once the session leaves `/api/live`. The functions are `set_auto_approve`, `auto_approve_enabled`, `last_auto_approved` and `prune_auto_approve`.
 
 ### How it answers
 
@@ -96,7 +96,7 @@ It runs off, then `starting`, then `ready` or `failed`. `starting` has a `step`:
 
 ### The gate and the timer
 
-Only at `ready` does it open the access gate above and start the **8-hour** timer.
+Only at `ready` does it open the access gate above and start the expiry timer. Its length is the saved Remote mode duration (8 hours until set; see [API routes](API-Routes.md)). `RemoteGateway` reads it once through `lifetime_seconds`, schedules the shut-off with it and hands the same number to `PendingDecisions.set_remote_mode`, so the countdown shown and the real shut-off agree. A new setting applies to the next session only.
 
 These close the gate and run `docker compose down`:
 

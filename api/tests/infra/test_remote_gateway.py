@@ -86,12 +86,14 @@ class Hooks:
     def __init__(self):
         self.events: list[str] = []
         self.scheduled: list[tuple[float, object]] = []
+        self.ready_lifetimes: list[float] = []
 
     def on_start(self):
         self.events.append("start")
 
-    def on_ready(self):
+    def on_ready(self, lifetime):
         self.events.append("ready")
+        self.ready_lifetimes.append(lifetime)
 
     def on_off(self):
         self.events.append("off")
@@ -101,8 +103,12 @@ class Hooks:
         return type("Handle", (), {"cancel": lambda self_: self.events.append("expiry-cancelled")})()
 
 
+EIGHT_HOURS = 8 * 60 * 60.0
+
+
 def _gateway(system, hooks=None, **kwargs):
     hooks = hooks or Hooks()
+    kwargs.setdefault("lifetime_seconds", lambda: EIGHT_HOURS)
     gateway = RemoteGateway(
         system,
         on_start=hooks.on_start,
@@ -130,6 +136,22 @@ def test_everything_already_running_goes_straight_to_ready():
     assert gateway.is_ready()
     assert hooks.events == ["start", "ready"]
     assert system.calls == ["compose_up"]  # docker and the frontend were skipped
+
+
+def test_the_expiry_is_scheduled_with_the_lifetime_that_on_ready_receives():
+    two_hours = 2 * 60 * 60.0
+    reads: list[float] = []
+
+    def lifetime_seconds():
+        reads.append(two_hours)
+        return two_hours
+
+    gateway, hooks = _gateway(FakeSystem(), lifetime_seconds=lifetime_seconds)
+    gateway.start()
+
+    assert [delay for delay, _ in hooks.scheduled] == [two_hours]
+    assert hooks.ready_lifetimes == [two_hours]
+    assert len(reads) == 1  # read once, so the timer and the shown countdown cannot disagree
 
 
 def test_turning_on_from_nothing_starts_each_step_in_order():
@@ -400,11 +422,11 @@ class StopDuringReady(Hooks):
     gateway = None
     stopper = None
 
-    def on_ready(self):
+    def on_ready(self, lifetime):
         self.stopper = threading.Thread(target=self.gateway.stop)
         self.stopper.start()
         self.stopper.join(timeout=0.5)  # with the fix the stop waits for the lock and this times out
-        super().on_ready()
+        super().on_ready(lifetime)
 
 
 def test_a_stop_that_races_the_ready_callback_leaves_remote_mode_off():
