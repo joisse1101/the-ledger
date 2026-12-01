@@ -40,7 +40,7 @@ Selecting a row renders `LiveSessionPanel` under the list, not in a dialog. The 
 
 ### Auto-approve
 
-`AutoApproveControl` sits beside the panel's title and is a per-session **Auto-approve** switch (`useSetAutoApprove`). It is a switch only on the machine running the app. On another device it is read-only "Auto-approve on" text. It is shown nowhere until `/api/meta.relay_hook_seen` is true.
+`AutoApproveControl` sits beside the panel's title and is a per-session **Auto-approve** switch (`useSetAutoApprove`). It is a switch wherever `useTerminalAccess()` is `ready`: the machine running the app, or a paired device while Remote mode is on. `useSetAutoApprove` sends through `deviceAuth.terminalFetch`, so a paired device's request carries its credential and the PC's carries none. Anywhere else it is read-only "Auto-approve on" text, and a refusal from the server (for example Remote mode not ready) shows its message. When a paired device switched it on, the live row's `auto_approve_by` holds that device's name and both the caption and the switch label add it, as in "Auto-approve on (Pixel 8)". It is shown nowhere until `/api/meta.relay_hook_seen` is true. The terminal view shows the same control in its header (see [Frontend: terminals pages](Terminals-Page.md#terminal-view)).
 
 ### Remote mode control
 

@@ -46,6 +46,17 @@ def test_turning_it_on_twice_is_harmless(store):
     assert auto_approve_service.set_enabled("s1", True) == {"auto_approve": True}
 
 
+def test_the_owner_is_recorded_as_the_device_or_none_for_the_pc(store):
+    store.set_remote_mode(True, 3600)
+
+    auto_approve_service.set_enabled("s1", True, "dev-1")
+    assert store.auto_approve_owner("s1") == "dev-1"
+
+    auto_approve_service.set_enabled("s1", True, "local")
+    assert store.auto_approve_enabled("s1") is True
+    assert store.auto_approve_owner("s1") is None
+
+
 def test_a_session_that_is_not_live_is_refused(store):
     with pytest.raises(NotFound):
         auto_approve_service.set_enabled("gone", True)

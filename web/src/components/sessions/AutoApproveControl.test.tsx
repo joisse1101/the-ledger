@@ -5,9 +5,18 @@ import { createQueryClient } from "../../api/queryClient";
 import type { LiveSession } from "../../api/types";
 import { AutoApproveControl } from "./AutoApproveControl";
 
-const REMOTE_OFF = { enabled: false, expires_at: null, state: "off", step: null, reason: null };
+// jsdom has no IndexedDB: an in-memory device key store. A test sets `deviceStore.current` to act as
+// a paired device; the default is nothing paired.
+const deviceStore = vi.hoisted(() => ({ current: null as import("../../api/deviceStorage").StoredDevice | null }));
+vi.mock("../../api/deviceStorage", () => ({
+  indexedDbDeviceStorage: { load: async () => deviceStore.current, save: async () => {}, clear: async () => {} },
+}));
 
-function session(autoApprove: boolean): LiveSession {
+const REMOTE_OFF = { enabled: false, expires_at: null, state: "off", step: null, reason: null };
+const REMOTE_ON = { enabled: true, expires_at: "2099-01-01T00:00:00", state: "on", step: null, reason: null };
+const PAIRED_DEVICE = { key: {} as CryptoKeyPair, deviceId: "dev1" };
+
+function session(autoApprove: boolean, autoApproveBy: string | null = null): LiveSession {
   return {
     session_id: "abc",
     pid: 1,
@@ -24,15 +33,21 @@ function session(autoApprove: boolean): LiveSession {
     compact: null,
     pending_decision: null,
     auto_approve: autoApprove,
+    auto_approve_by: autoApproveBy,
     last_auto_approved: null,
   };
 }
 
-function stubApi({ isLocal, hookSeen }: { isLocal: boolean; hookSeen: boolean }) {
+function stubApi({ isLocal, hookSeen, remoteOn = false }: { isLocal: boolean; hookSeen: boolean; remoteOn?: boolean }) {
   const fetchMock = vi.fn(async (url: string) => {
     const body = url.endsWith("/auto-approve")
       ? { auto_approve: true }
-      : { refreshed_at: null, is_local: isLocal, remote_mode: REMOTE_OFF, relay_hook_seen: hookSeen };
+      : {
+          refreshed_at: null,
+          is_local: isLocal,
+          remote_mode: remoteOn ? REMOTE_ON : REMOTE_OFF,
+          relay_hook_seen: hookSeen,
+        };
     return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
   });
   vi.stubGlobal("fetch", fetchMock);
@@ -49,6 +64,7 @@ function renderControl(live: LiveSession | null) {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  deviceStore.current = null;
 });
 
 describe("AutoApproveControl", () => {
@@ -81,6 +97,40 @@ describe("AutoApproveControl", () => {
     renderControl(session(true));
 
     expect(await screen.findByText("Auto-approve on")).toBeInTheDocument();
+    expect(screen.queryByRole("switch")).not.toBeInTheDocument();
+  });
+
+  it("is a switch on a paired device while Remote mode is on", async () => {
+    deviceStore.current = PAIRED_DEVICE;
+    stubApi({ isLocal: false, hookSeen: true, remoteOn: true });
+    renderControl(session(false));
+
+    const toggle = await screen.findByRole("switch", { name: /Auto-approve/ });
+    expect(toggle).not.toBeChecked();
+  });
+
+  it("is only the caption on an unpaired device while Remote mode is on", async () => {
+    stubApi({ isLocal: false, hookSeen: true, remoteOn: true });
+    renderControl(session(true));
+
+    expect(await screen.findByText("Auto-approve on")).toBeInTheDocument();
+    expect(screen.queryByRole("switch")).not.toBeInTheDocument();
+  });
+
+  it("names the owner in the switch label on a paired device", async () => {
+    deviceStore.current = PAIRED_DEVICE;
+    stubApi({ isLocal: false, hookSeen: true, remoteOn: true });
+    renderControl(session(true, "Pixel 8"));
+
+    const toggle = await screen.findByRole("switch", { name: "Auto-approve on (Pixel 8)" });
+    expect(toggle).toBeChecked();
+  });
+
+  it("names the owner in the caption where the switch is not offered", async () => {
+    stubApi({ isLocal: false, hookSeen: true });
+    renderControl(session(true, "Pixel 8"));
+
+    expect(await screen.findByText("Auto-approve on (Pixel 8)")).toBeInTheDocument();
     expect(screen.queryByRole("switch")).not.toBeInTheDocument();
   });
 

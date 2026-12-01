@@ -16,7 +16,8 @@ from app.repositories import claude_transcripts
 from app.repositories.db import history, paths, queries, scanner, snapshot
 from app import main as app_main
 from app import deps
-from app.services import project_repo_service, session_service, settings_service
+from app.repositories.device_store import Device
+from app.services import device_service, project_repo_service, session_service, settings_service
 from app.domain.context import breakdown as context_breakdown, detail as context_detail, tail as context_tail
 from app.domain.context.models import LiveContext
 from app.repositories.claude_sessions import ClaudeSession
@@ -280,6 +281,29 @@ def test_live_rows_carry_the_auto_approve_state(isolated_db, monkeypatch):
     assert rows["live-1"]["last_auto_approved"]["tool_name"] == "Edit"
     assert rows["live-2"]["auto_approve"] is False
     assert rows["live-2"]["last_auto_approved"] is None
+
+
+def test_live_rows_name_the_device_that_switched_auto_approve_on(isolated_db, monkeypatch, tmp_path):
+    store = PendingDecisions()
+    monkeypatch.setattr(deps, "decisions", store)
+    monkeypatch.setenv("LEDGER_DEVICES_PATH", str(tmp_path / "devices.json"))
+    monkeypatch.setattr(device_service, "_stores", {})
+    device_service._store().save(Device("dev-1", "Pixel", {}, 1.0, 1.0))
+    _use_live(
+        monkeypatch,
+        [_live_session("by-device"), _live_session("by-pc"), _live_session("by-revoked"), _live_session("off")],
+    )
+    store.set_remote_mode(True, 3600)
+    store.set_auto_approve("by-device", True, "dev-1")
+    store.set_auto_approve("by-pc", True)
+    store.set_auto_approve("by-revoked", True, "dev-gone")  # its device was unpaired without the listener
+
+    rows = {s["session_id"]: s for s in _client().get("/api/live").json()["sessions"]}
+
+    assert rows["by-device"]["auto_approve_by"] == "Pixel"
+    assert rows["by-pc"]["auto_approve"] is True and rows["by-pc"]["auto_approve_by"] is None
+    assert rows["by-revoked"]["auto_approve_by"] is None
+    assert rows["off"]["auto_approve"] is False and rows["off"]["auto_approve_by"] is None
 
 
 def test_live_rows_show_auto_approve_to_another_device(isolated_db, monkeypatch):

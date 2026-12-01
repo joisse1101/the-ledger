@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createQueryClient } from "./queryClient";
 import { apiFetch } from "./client";
+import { DEVICE_HEADER } from "./deviceAuth";
 import {
   keys,
   LIVE_POLL_MS,
@@ -31,9 +32,15 @@ import {
 } from "./queries";
 import type { DecisionAnswer, LiveResponse } from "./types";
 
-// jsdom has no IndexedDB: a device key store with nothing paired, so terminal requests go out as the PC's.
+// jsdom has no IndexedDB: an in-memory device key store. It starts with nothing paired, so terminal
+// requests go out as the PC's; a test sets `deviceStore.current` to act as a paired device.
+const deviceStore = vi.hoisted(() => ({ current: null as import("./deviceStorage").StoredDevice | null }));
 vi.mock("./deviceStorage", () => ({
-  indexedDbDeviceStorage: { load: async () => null, save: async () => {}, clear: async () => {} },
+  indexedDbDeviceStorage: {
+    load: async () => deviceStore.current,
+    save: async () => {},
+    clear: async () => {},
+  },
 }));
 
 function jsonResponse(body: unknown): Response {
@@ -42,6 +49,7 @@ function jsonResponse(body: unknown): Response {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  deviceStore.current = null;
 });
 
 // Exercises the same QueryObserver configuration useLive() builds, without going
@@ -365,17 +373,43 @@ describe("the session control hooks", () => {
     expect(init.method).toBe("POST");
     expect(JSON.parse(init.body)).toEqual({ enabled: true });
     expect(init.headers.get("X-Requested-With")).toBe("ledger");
+    expect(init.headers.get(DEVICE_HEADER)).toBeNull();
     const live = client.getQueryData<{ sessions: { auto_approve: boolean }[] }>(keys.live);
     expect(live?.sessions.map((s) => s.auto_approve)).toEqual([true, false]);
     expect(invalidate).toHaveBeenCalledWith({ queryKey: keys.live });
     client.clear();
   });
 
-  it("surfaces a 403 when another device tries to switch auto-approve", async () => {
+  it("sends the device credential when this browser holds a pairing", async () => {
+    const key = (await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, [
+      "sign",
+      "verify",
+    ])) as CryptoKeyPair;
+    deviceStore.current = { key, deviceId: "dev1" };
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url === "/api/devices/challenge") return jsonResponse({ nonce: "n1", expires_at: 9999999999 });
+      if (url === "/api/devices/proof") return jsonResponse({ credential: "cred-1", expires_at: 9999999999 });
+      return jsonResponse({ auto_approve: true });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const client = createQueryClient();
+
+    const { result } = renderHook(() => useSetAutoApprove("abc"), { wrapper: wrapper(client) });
+    await act(() => result.current.mutateAsync(true));
+
+    const post = fetchMock.mock.calls.find(([url]) => url === "/api/sessions/abc/auto-approve") as unknown as [
+      string,
+      RequestInit,
+    ];
+    expect(new Headers(post[1].headers).get(DEVICE_HEADER)).toBe("cred-1");
+    client.clear();
+  });
+
+  it("surfaces the server's 403 message when Remote mode is not ready for a device", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue(
-        new Response(JSON.stringify({ detail: "switching auto-approve requires a local request" }), {
+        new Response(JSON.stringify({ detail: "Remote mode is not ready" }), {
           status: 403,
           headers: { "content-type": "application/json" },
         }),
@@ -384,7 +418,10 @@ describe("the session control hooks", () => {
     const client = createQueryClient();
 
     const { result } = renderHook(() => useSetAutoApprove("abc"), { wrapper: wrapper(client) });
-    await expect(act(() => result.current.mutateAsync(true))).rejects.toMatchObject({ status: 403 });
+    await expect(act(() => result.current.mutateAsync(true))).rejects.toMatchObject({
+      status: 403,
+      message: "Remote mode is not ready",
+    });
     client.clear();
   });
 });

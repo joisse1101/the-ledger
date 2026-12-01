@@ -25,6 +25,7 @@ function session(lastAutoApproved: LiveSession["last_auto_approved"]): LiveSessi
     compact: null,
     pending_decision: null,
     auto_approve: true,
+    auto_approve_by: null,
     last_auto_approved: lastAutoApproved,
   };
 }

@@ -3,9 +3,10 @@ import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import { type CSSProperties, useCallback, useEffect, useRef, useState } from "react";
 import { Link, Navigate, useParams } from "react-router-dom";
-import { fetchTerminalTicket, useTerminals } from "../api/queries";
+import { fetchTerminalTicket, useLive, useTerminals } from "../api/queries";
 import { TerminalTextBox } from "../components/terminals/TerminalTextBox";
 import { parseTerminalFrame, terminalSocketUrl } from "../api/terminalSocket";
+import { AutoApproveControl } from "../components/sessions/AutoApproveControl";
 import { useTerminalAccess } from "../hooks/useTerminalAccess";
 import { useTouchScroll } from "../hooks/useTouchScroll";
 import { useViewportClass } from "../hooks/useViewportClass";
@@ -92,7 +93,13 @@ export function TerminalViewPage() {
   const ready = access === "ready";
   const narrow = useViewportClass() === "narrow";
   const sessions = useTerminals(ready);
-  const label = sessions.data?.sessions.find((session) => session.id === id)?.label ?? id;
+  const row = sessions.data?.sessions.find((session) => session.id === id);
+  const label = row?.label ?? id;
+  const live = useLive({ auto: true, enabled: ready });
+  // The row names its Claude session once known; the control shows only for a session that is live.
+  const claudeSessionId = row?.session_id ?? null;
+  const liveSession =
+    claudeSessionId === null ? null : (live.data?.sessions.find((s) => s.session_id === claudeSessionId) ?? null);
 
   const containerRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<Terminal | null>(null);
@@ -221,6 +228,7 @@ export function TerminalViewPage() {
         <span className={styles.state} role="status">
           {connectionText(connection)}
         </span>
+        <AutoApproveControl session={liveSession} />
       </header>
 
       {connection.kind === "exited" && (

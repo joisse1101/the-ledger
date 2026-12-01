@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Optional
 
 from app import deps
+from app.services import device_service
 
 
 def sweep() -> None:
@@ -32,11 +33,14 @@ def live_with_prompts(local: bool) -> list[dict]:
     visible = can_see(local)
     live = deps.live.get()
     deps.decisions.prune_auto_approve(item["session_id"] for item in live)
+    names = device_service.device_names()
     return [
         {
             **item,
             "pending_decision": deps.decisions.peek(item["session_id"]) if visible else None,
             "auto_approve": deps.decisions.auto_approve_enabled(item["session_id"]),
+            # The owning device's name; None for the PC, for off, or for a device no longer paired.
+            "auto_approve_by": names.get(deps.decisions.auto_approve_owner(item["session_id"])),
             "last_auto_approved": deps.decisions.last_auto_approved(item["session_id"]),
         }
         for item in live

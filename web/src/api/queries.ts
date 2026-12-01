@@ -251,13 +251,15 @@ export function useAnswerDecision(sessionId: string) {
   });
 }
 
-/** Turns one session's auto-approve on or off. Only the machine running the app may; anything else
- *  gets a 403. The row in the cached Live list is updated at once so the switch doesn't flicker. */
+/** Turns one session's auto-approve on or off. The machine running the app may, and so may a paired
+ *  device while Remote mode is on (it goes through `terminalFetch`, which adds the device header);
+ *  anything else gets a 403. The row in the cached Live list is updated at once so the switch doesn't
+ *  flicker. */
 export function useSetAutoApprove(sessionId: string) {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (enabled: boolean) =>
-      apiFetch<{ auto_approve: boolean }>(`/api/sessions/${encodeURIComponent(sessionId)}/auto-approve`, {
+      deviceAuth.terminalFetch<{ auto_approve: boolean }>(`/api/sessions/${encodeURIComponent(sessionId)}/auto-approve`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ enabled }),

@@ -64,7 +64,8 @@ class PendingDecisions:
         self._prompts: dict[str, list[_Prompt]] = {}
         self._remote_expires: Optional[float] = None  # None = off
         self._remote_expires_at: Optional[datetime] = None
-        self._auto_approve: dict[str, float] = {}  # session id -> monotonic expiry
+        # session id -> (monotonic expiry, owner); owner is None for the PC, else a device id
+        self._auto_approve: dict[str, tuple[float, Optional[str]]] = {}
         self._last_auto_approved: dict[str, dict[str, str]] = {}
         self._relay_hook_seen = False
 
@@ -75,19 +76,32 @@ class PendingDecisions:
         if self._remote_expires is not None and self._clock() >= self._remote_expires:
             self._remote_expires = None
             self._remote_expires_at = None
+            self._drop_device_auto_approve()
         return self._remote_expires is not None
 
+    def _drop_device_auto_approve(self) -> None:
+        """Forget every auto-approve entry a device switched on. Caller holds the lock."""
+        for session_id in [sid for sid, (_, owner) in self._auto_approve.items() if owner is not None]:
+            del self._auto_approve[session_id]
+
     def set_remote_mode(self, enabled: bool, lifetime_seconds: Optional[float] = None) -> None:
-        """Turn Remote mode on for `lifetime_seconds` (required when enabling), or off."""
+        """Turn Remote mode on for `lifetime_seconds` (required when enabling), or off.
+
+        A device's auto-approve ends with the Remote mode session that allowed it, so every
+        point that learns Remote mode is off drops the device-owned entries.
+        """
         if enabled and lifetime_seconds is None:
             raise ValueError("turning Remote mode on needs a lifetime in seconds")
         with self._lock:
             if enabled:
+                if not self._remote_enabled():  # also observes an unnoticed expiry
+                    self._drop_device_auto_approve()  # nothing a device set may outlive its Remote session
                 self._remote_expires = self._clock() + lifetime_seconds
                 self._remote_expires_at = self._wall_clock() + timedelta(seconds=lifetime_seconds)
             else:
                 self._remote_expires = None
                 self._remote_expires_at = None
+                self._drop_device_auto_approve()
 
     def remote_mode(self) -> dict[str, Any]:
         """`{enabled, expires_at}` for the API; expires_at is an ISO timestamp, None when off."""
@@ -101,21 +115,49 @@ class PendingDecisions:
 
     # ------------------------------------------------------------ auto-approve
 
-    def set_auto_approve(self, session_id: str, enabled: bool) -> None:
+    def set_auto_approve(self, session_id: str, enabled: bool, owner: Optional[str] = None) -> None:
+        """Switch the session's auto-approve on or off. `owner` is None for the PC, else a device id.
+
+        The latest switch-on owns the entry and restarts its limit; switching off clears it whoever owns it.
+        """
         with self._lock:
             if enabled:
-                self._auto_approve[session_id] = self._clock() + self._auto_approve_ttl
+                self._auto_approve[session_id] = (self._clock() + self._auto_approve_ttl, owner)
             else:
                 self._auto_approve.pop(session_id, None)
+
+    def _live_auto_approve(self, session_id: str) -> Optional[tuple[float, Optional[str]]]:
+        """The session's entry if it still counts: unexpired, and a device's only while Remote mode is on.
+
+        Drops an expired entry. Caller holds the lock.
+        """
+        entry = self._auto_approve.get(session_id)
+        if entry is None:
+            return None
+        expires, owner = entry
+        if self._clock() >= expires:
+            del self._auto_approve[session_id]
+            return None
+        if owner is not None and not self._remote_enabled():
+            return None  # _remote_enabled() has dropped it, or Remote mode never saw it on
+        return entry
 
     def auto_approve_enabled(self, session_id: str) -> bool:
         """Whether the session auto-approves right now, switching it off if it has expired."""
         with self._lock:
-            expires = self._auto_approve.get(session_id)
-            if expires is not None and self._clock() >= expires:
+            return self._live_auto_approve(session_id) is not None
+
+    def auto_approve_owner(self, session_id: str) -> Optional[str]:
+        """The device id that switched the session on, or None when off, expired or set by the PC."""
+        with self._lock:
+            entry = self._live_auto_approve(session_id)
+            return entry[1] if entry is not None else None
+
+    def clear_auto_approve_by(self, device_id: str) -> None:
+        """Remove only the auto-approve entries `device_id` switched on."""
+        with self._lock:
+            for session_id in [sid for sid, (_, owner) in self._auto_approve.items() if owner == device_id]:
                 del self._auto_approve[session_id]
-                return False
-            return expires is not None
 
     def last_auto_approved(self, session_id: str) -> Optional[dict[str, str]]:
         """`{tool_name, at}` of the latest prompt approved for the session, if any."""

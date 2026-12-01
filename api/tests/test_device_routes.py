@@ -7,7 +7,7 @@ from app import deps
 from app import main as app_main
 from app.domain.device_pairing import Challenges, DeviceCredentials, PairRequests
 from app.domain.pending_decisions import PendingDecisions
-from app.services import device_service
+from app.services import device_service, terminal_service
 from tests.test_device_pairing import Clock, make_key, sign
 
 TOKEN = "s3cret-token-value_0123456789"
@@ -255,6 +255,22 @@ def test_the_pc_revokes_any_device_and_listeners_hear_about_it():
     client = _phone()
     nonce = client.get("/api/devices/challenge").json()["nonce"]
     assert client.post("/api/devices/proof", json=proof_body(private, device_id, nonce)).status_code == 403
+
+
+def test_revoking_a_device_switches_off_the_auto_approve_it_set_and_leaves_others_on():
+    terminal_service.connect_device_events()
+    _, revoked_id = pair("Phone")
+    _, other_id = pair("Tablet")
+    deps.decisions.set_remote_mode(True, 8 * 3600)
+    deps.decisions.set_auto_approve("s-revoked", True, revoked_id)
+    deps.decisions.set_auto_approve("s-other", True, other_id)
+    deps.decisions.set_auto_approve("s-pc", True)
+
+    assert _local().delete(f"/api/devices/{revoked_id}").status_code == 200
+
+    assert deps.decisions.auto_approve_enabled("s-revoked") is False
+    assert deps.decisions.auto_approve_enabled("s-other") is True
+    assert deps.decisions.auto_approve_enabled("s-pc") is True
 
 
 def test_revoking_an_unknown_device_is_not_found():
