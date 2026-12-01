@@ -173,3 +173,67 @@ def test_load_sessions_drops_stale_cache_entries(tmp_path, monkeypatch):
     path.unlink()
     claude_sessions.load_sessions(tmp_path)
     assert path not in claude_sessions._cache
+
+
+def test_parse_session_file_reads_the_spare_flag(tmp_path):
+    spare_path = tmp_path / "1.json"
+    plain_path = tmp_path / "2.json"
+    _write_session_file(spare_path, spare=True)
+    _write_session_file(plain_path)
+
+    assert claude_sessions._parse_session_file(spare_path).spare is True
+    assert claude_sessions._parse_session_file(plain_path).spare is False
+
+
+def test_load_sessions_drops_a_session_whose_process_is_gone(tmp_path, monkeypatch):
+    monkeypatch.setattr(claude_sessions, "load_transcripts", lambda *_: [])
+    _write_session_file(tmp_path / "1.json", pid=1, sessionId="dead")
+    _write_session_file(tmp_path / "2.json", pid=2, sessionId="alive")
+
+    sessions = claude_sessions.load_sessions(tmp_path, is_running=lambda pid: pid == 2)
+    assert [s.session_id for s in sessions] == ["alive"]
+
+
+def test_load_sessions_rechecks_a_cached_file_on_the_next_call(tmp_path, monkeypatch):
+    monkeypatch.setattr(claude_sessions, "load_transcripts", lambda *_: [])
+    _write_session_file(tmp_path / "1.json", pid=1, sessionId="sess-1")
+    running = {1}
+
+    assert len(claude_sessions.load_sessions(tmp_path, is_running=running.__contains__)) == 1
+    running.clear()
+    assert claude_sessions.load_sessions(tmp_path, is_running=running.__contains__) == []
+
+
+def test_load_sessions_merges_files_sharing_a_session_id_into_the_newer_process(tmp_path, monkeypatch):
+    monkeypatch.setattr(claude_sessions, "load_transcripts", lambda *_: [])
+    _write_session_file(tmp_path / "1.json", pid=1, sessionId="same", updatedAt=1_700_000_000_000)
+    _write_session_file(tmp_path / "2.json", pid=2, sessionId="same", updatedAt=1_700_000_900_000)
+
+    sessions = claude_sessions.load_sessions(tmp_path, is_running=lambda pid: True)
+    assert [(s.session_id, s.pid) for s in sessions] == [("same", 2)]
+
+
+def test_load_sessions_breaks_a_timestamp_tie_with_the_higher_pid(tmp_path, monkeypatch):
+    monkeypatch.setattr(claude_sessions, "load_transcripts", lambda *_: [])
+    _write_session_file(tmp_path / "1.json", pid=7, sessionId="same")
+    _write_session_file(tmp_path / "2.json", pid=9, sessionId="same")
+
+    assert [s.pid for s in claude_sessions.load_sessions(tmp_path)] == [9]
+
+
+def test_load_sessions_drops_a_spare_worker(tmp_path, monkeypatch):
+    monkeypatch.setattr(claude_sessions, "load_transcripts", lambda *_: [])
+    _write_session_file(tmp_path / "1.json", pid=1, sessionId="spare-one", spare=True)
+    _write_session_file(tmp_path / "2.json", pid=2, sessionId="real")
+
+    sessions = claude_sessions.load_sessions(tmp_path, is_running=lambda pid: True)
+    assert [s.session_id for s in sessions] == ["real"]
+
+
+def test_load_sessions_never_lets_a_dead_process_win_a_merge(tmp_path, monkeypatch):
+    monkeypatch.setattr(claude_sessions, "load_transcripts", lambda *_: [])
+    _write_session_file(tmp_path / "1.json", pid=1, sessionId="same", updatedAt=1_700_000_000_000)
+    _write_session_file(tmp_path / "2.json", pid=2, sessionId="same", updatedAt=1_700_000_900_000)
+
+    sessions = claude_sessions.load_sessions(tmp_path, is_running=lambda pid: pid == 1)
+    assert [(s.session_id, s.pid) for s in sessions] == [("same", 1)]

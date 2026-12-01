@@ -38,9 +38,13 @@ class LiveSnapshot:
         clock: Callable[[], float] = time.monotonic,
         now: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
         on_refresh: Optional[Callable[[list[SeenSession]], None]] = None,
+        is_running: Optional[Callable[[int], bool]] = None,
     ) -> None:
         # Resolved late so tests (and callers) can patch the underlying modules.
-        self._load_sessions = load_sessions or (lambda: claude_sessions.load_sessions())
+        # `is_running` is the process-liveness check, handed in because domain cannot import infra.
+        self._load_sessions = load_sessions or (
+            lambda: claude_sessions.load_sessions(is_running=is_running)
+        )
         self._live_context = live_context or (
             lambda session_id, cwd: tail.live_context(session_id, cwd)
         )

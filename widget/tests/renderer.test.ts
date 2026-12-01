@@ -13,6 +13,7 @@ const session = (over: Partial<LiveSession> = {}): LiveSession => ({
   context: { label: '394k ▲ +2.1k ▁▂▃▅' },
   compact: null,
   status: 'busy',
+  kind: 'interactive',
   pending_decision: null,
   auto_approve: false,
   ...over,
@@ -258,6 +259,31 @@ describe('clicks', () => {
     await vi.advanceTimersByTimeAsync(0)
     expect(text('#note')).toMatch(/Couldn't open/)
     expect(document.querySelectorAll('.row')).toHaveLength(1)
+  })
+})
+
+describe('background pill', () => {
+  const pills = () => document.querySelectorAll('.kind-pill')
+
+  it('shows a bg pill with its hover text after the branch for a background session', () => {
+    const { push } = setup()
+    push({ state: 'online', relayHookSeen: false, sessions: [session({ kind: 'bg' })] })
+    expect(pills()).toHaveLength(1)
+    expect(pills()[0].textContent).toBe('bg')
+    expect((pills()[0] as HTMLElement).title).toBe('Background session, no window')
+    expect(pills()[0].previousElementSibling?.className).toBe('branch')
+  })
+
+  it('shows no pill for an interactive session', () => {
+    const { push } = setup()
+    push({ state: 'online', relayHookSeen: false, sessions: [session({ kind: 'interactive' })] })
+    expect(pills()).toHaveLength(0)
+  })
+
+  it('shows no pill for an unknown kind', () => {
+    const { push } = setup()
+    push({ state: 'online', relayHookSeen: false, sessions: [session({ kind: 'something-new' })] })
+    expect(pills()).toHaveLength(0)
   })
 })
 

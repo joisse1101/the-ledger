@@ -22,6 +22,8 @@ The All page is desktop only. Its `/sessions` route in `web/src/App.tsx` is wrap
 
 Each row can carry two badges. `LiveList` badges a row (`pending-badge`) from `/api/live`'s `pending_decision`. It shows a **Should compact** (amber) or **Needs compact** (red) pill (`compact-badge`) from the row's `compact.state`, muted while the session is `idle`.
 
+A session whose `kind` is `bg` (a background session with no window) also gets a neutral **bg** pill (`compact-badge bg-badge`) beside its project name, with the hover title "Background session, no window". It sits in the Project column, so it shows on table rows and on cards, where the Kind column is hidden. Interactive and unknown kinds show no pill.
+
 The Live list (not All) also gains an **Auto-approve** column that marks sessions with it on. The column appears only once `/api/meta.relay_hook_seen` is true, and on narrow cards it is a badge instead.
 
 ### The panel under the list

@@ -36,13 +36,29 @@ function AutoApproveBadge({ session }: { session: LiveSession }) {
   return session.auto_approve ? <span className="pending-badge">Auto-approve</span> : null;
 }
 
+/** Marks a background session (no window) beside its project name, on table rows and cards alike.
+ *  Only the registry's `bg` kind gets it, so an unknown kind can't produce a wrong label. */
+function BackgroundBadge({ session }: { session: LiveSession }) {
+  if (session.kind !== "bg") return null;
+  return (
+    <span className="compact-badge bg-badge" title="Background session, no window">
+      bg
+    </span>
+  );
+}
+
 const baseColumns: ListColumn<LiveSession>[] = [
   {
     key: "project",
     header: "Project",
     priority: "high",
     weight: 1.0,
-    render: (s) => formatText(s.project),
+    render: (s) => (
+      <>
+        {formatText(s.project)}
+        <BackgroundBadge session={s} />
+      </>
+    ),
   },
   {
     key: "name",

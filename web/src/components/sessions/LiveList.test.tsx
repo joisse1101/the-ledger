@@ -84,6 +84,63 @@ describe("the Live list's Auto-approve column", () => {
   });
 });
 
+describe("the Live list's bg pill", () => {
+  const HOVER_TITLE = "Background session, no window";
+
+  function stubKind(kind: string, wide: boolean) {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: wide,
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        const body =
+          url === "/api/live"
+            ? { sessions: [{ ...session("a", false), kind }] }
+            : { refreshed_at: null, is_local: true, remote_mode: REMOTE_OFF, relay_hook_seen: false };
+        return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+      }),
+    );
+  }
+
+  it("shows the pill with its hover title beside the project name of a bg session", async () => {
+    stubKind("bg", true);
+    renderList();
+
+    const pill = await screen.findByTitle(HOVER_TITLE);
+    expect(pill).toHaveTextContent("bg");
+    expect(within(pill.closest("td") as HTMLElement).getByText("proj-a")).toBeInTheDocument();
+  });
+
+  it("shows no pill for an interactive session", async () => {
+    stubKind("interactive", true);
+    renderList();
+
+    await screen.findByText("proj-a");
+    expect(screen.queryByTitle(HOVER_TITLE)).not.toBeInTheDocument();
+  });
+
+  it("shows no pill for an unknown kind", async () => {
+    stubKind("future", true);
+    renderList();
+
+    await screen.findByText("proj-a");
+    expect(screen.queryByTitle(HOVER_TITLE)).not.toBeInTheDocument();
+  });
+
+  it("shows the pill on a card, where the Kind column is hidden", async () => {
+    stubKind("bg", false);
+    renderList();
+
+    const pill = await screen.findByTitle(HOVER_TITLE);
+    expect(pill).toHaveTextContent("bg");
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+  });
+});
+
 describe("the Live list's compact pill", () => {
   function stubCompact(state: LiveSession["compact"], status = "busy") {
     stubWideViewport();

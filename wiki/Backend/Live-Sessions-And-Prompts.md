@@ -14,6 +14,16 @@ This page explains how the backend tracks running Claude Code sessions, holds th
 
 N browsers or phones polling `/api/live` every ~2s cost about one recompute per second, rather than N. Those two modules' own caches assume a single caller. So every read of them from the API goes through this one lock.
 
+### Which registry files count as live
+
+`claude_sessions.load_sessions()` lists every file in `~/.claude/sessions/`, then keeps only the sessions a person could see running. It applies these rules in order:
+
+- Running only: a file whose process is gone is dropped. `deps.py` passes `pid_is_alive` (from `infra`) into `LiveSnapshot`, which hands it to `load_sessions` as `is_running`. The check runs on every call, even for a file served from the mtime cache, and it covers both the list and `is_live_now()`. Repositories and domain never import `infra`, which is why the check is injected.
+- No spares: a file with `"spare": true` (a pre-started idle worker, not a conversation) is dropped. A missing field means not a spare.
+- One row per session ID: files that share a `sessionId` (an old and a new process on one resumed conversation) merge into the one with the greatest `updatedAt`, falling back to `startedAt`, then the higher pid. Dead files are dropped first, so a dead process never wins the merge.
+
+Nothing is ended: a dropped process keeps running, and only the dashboard's view changes.
+
 ### Behavior
 
 One session's `live_context()` raising leaves the others populated. That one session gets `context: null`.
