@@ -229,7 +229,11 @@ Body `{device_id, nonce, signature}`. Returns `{credential, expires_at}` (one ho
 
 ### Terminals (portal sessions)
 
+<<<<<<< Updated upstream
 How a portal session works is in [Live sessions and prompts](Live-Sessions-And-Prompts.md). The code is `api/app/routers/terminals.py`, `api/app/routers/terminal_relay.py` and `api/app/services/terminal_service.py`. Every route takes a local request as it is, even with Remote mode off. Another device must also send a valid `x-ledger-device` credential and Remote mode must be ready, else 403. `started_by` is `local` or the device id.
+=======
+How a portal session works is in [Live sessions and prompts](Live-Sessions-And-Prompts.md). The code is `api/app/routers/terminals.py`, `api/app/routers/terminal_relay.py`, `api/app/services/terminal_service.py` and `api/app/services/terminal_target_service.py`. Every route takes a local request as it is, even with Remote mode off. Another device must also send a valid `x-ledger-device` credential and Remote mode must be ready, else 403. `started_by` is `local` or the device id.
+>>>>>>> Stashed changes
 
 #### `GET /api/terminals/targets`
 
@@ -237,11 +241,45 @@ Returns `{targets: [{id, label, kind, path, project_path}]}`: the listed project
 
 #### `GET /api/terminals`
 
-Returns `{sessions: [...]}` as the session host reports them (`id`, `target_id`, `label`, `cwd`, `started_at`, `started_by`, `viewers`, `status`, `exit_code`, `ended_at`). This starts the host if it is not running.
+Returns `{sessions: [...]}`, one list for every Claude Code session worth showing. This starts the session host if it is not running. Each row has an `origin`:
+
+- `portal`: a session the host runs. It keeps its host fields (`id`, `target_id`, `label`, `cwd`, `started_at`, `started_by`, `viewers`, `status`, `exit_code`, `ended_at`) and gains `session_id` (the Live session it runs, or `null`) and `folder_exists`.
+- `terminal`: a session that runs, or ran, in the user's own console. It has `id` (equal to `session_id`), `session_id`, `label`, `status`, `started_at`, `ended_at` and `folder_exists`, and no `exit_code`, because nothing watches that process.
+
+A session a portal terminal runs is listed once, as its portal row. Ended terminal sessions come from a ten-minute in-memory memory (`api/app/domain/session_memory.py`) fed by every refresh of the live snapshot. A backend restart forgets it, so the ended rows disappear then; their transcripts remain.
+
+Known gap: a continued or resumed session is linked to its portal terminal only when a list or Live request sees both. If it starts and ends between two polls, the memory may list it as an ended terminal row beside its exited portal row for up to ten minutes.
 
 #### `POST /api/terminals`
 
-Body `{target_id, cols?, rows?}` and nothing else: a `path` or `cwd` field is 422. 404 for an unknown target id, 409 when four sessions already run, 500 with the host's message when `claude` fails to start, 503 when the host cannot be reached. Returns the new session.
+Body `{target_id, mode?, new_worktree?, cols?, rows?}` and nothing else: a `path` or `cwd` field is 422. Returns the new session.
+
+`mode` is `new` (the default), `continue` or `resume`. The host builds Claude's arguments from it: `new` passes `--session-id <uuid>`, `continue` passes `--continue` and `resume` passes `--resume` (Claude's own picker). The last two pass no `--session-id`, because Claude refuses it beside them and keeps the original session id. All three keep the guard settings. An unknown mode is 422.
+
+The session host publishes a protocol number in its info file. A host without one is older than the modes and would ignore `mode`, so a `continue` or `resume` start against it fails with a message to restart the session host (Stop-Ledger, then Start-Ledger) instead of starting a plain new session. That refusal is a 500.
+
+`new_worktree` is `{name, type}`; the server then creates `.trees/<name>` on a new branch `<type>/<name>` in the project's repository and starts the session in it. `target_id` is the project. A project that is itself a worktree creates under its parent repository. `name` is 1 to 60 letters, digits, `-` or `_`; `type` is 1 to 20 of the same and must not start with `-`. The server builds the path and branch and runs `git worktree add` as an argument list with a timeout.
+
+Statuses for a start:
+
+- 404: unknown target id.
+- 409: four sessions already run, the worktree folder already exists, or the branch already exists.
+- 422: a bad name, type or mode, or `.trees` is not a recognized worktree folder.
+- 500: git failed (its message is returned) or `claude` failed to start.
+- 503: the host cannot be reached.
+
+If the start fails after the worktree was created (for example at the limit), the worktree is kept and the message names its path.
+
+#### `POST /api/terminals/resume`
+
+Body `{session_id, cols?, rows?}` and nothing else. Starts `claude --resume <session_id>` in the folder the session ran in. The server finds the folder itself, from the live registry, the ended-session memory or the transcript, and the client never sends a path. The folder must equal or sit inside a current start target; the guard root is that target's project. Claude finds sessions by folder, so the session starts in the exact original folder.
+
+- 404: the server does not know the session.
+- 403: its folder is not inside any listed project or worktree.
+- 422: the id is not a UUID, or the folder no longer exists.
+- 409: four sessions already run.
+
+The route does not stop a resume of a session that still runs. The client asks first. Claude keeps the original id, so the new session appears under that id in the Live list.
 
 #### `DELETE /api/terminals/{id}`
 

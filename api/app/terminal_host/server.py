@@ -31,11 +31,14 @@ from app.core.terminal_host import (
     ERROR_NOT_FOUND,
     ERROR_SPAWN_FAILED,
     HOST_FILE_NAME,
+    HOST_PROTOCOL,
     LOOPBACK,
+    MODE_NEW,
     SECRET_HEADER,
 )
 from app.repositories.json_file import write_json_atomic
 from app.terminal_host.sessions import (
+    BadStartError,
     ExitEvent,
     SessionLimitError,
     SessionManager,
@@ -78,6 +81,13 @@ def _parse_target(raw: object) -> SessionTarget:
     )
 
 
+def _mode(payload: dict) -> str:
+    mode = payload.get("mode", MODE_NEW)
+    if not isinstance(mode, str):
+        raise BadRequestError("`mode` must be a string")
+    return mode
+
+
 def _attach_session_id(path: str) -> Optional[str]:
     if path.startswith(ATTACH_PATH_PREFIX) and path.endswith(ATTACH_PATH_SUFFIX):
         return path[len(ATTACH_PATH_PREFIX) : -len(ATTACH_PATH_SUFFIX)] or None
@@ -95,13 +105,16 @@ class HostServer:
         self._ticker: Optional[asyncio.Task] = None
 
     async def start(self) -> int:
-        """Bind a free loopback port and publish `{port, secret, pid}`. Returns the port."""
+        """Bind a free loopback port and publish `{port, secret, pid, protocol}`. Returns the port."""
         self._server = await serve(
             self._handle, LOOPBACK, 0, process_request=self._check_request, max_size=2**20
         )
         port = self._server.sockets[0].getsockname()[1]
         self._host_file.parent.mkdir(parents=True, exist_ok=True)
-        write_json_atomic(self._host_file, {"port": port, "secret": self._secret, "pid": os.getpid()})
+        write_json_atomic(
+            self._host_file,
+            {"port": port, "secret": self._secret, "pid": os.getpid(), "protocol": HOST_PROTOCOL},
+        )
         self._ticker = asyncio.create_task(self._watch_idle())
         return port
 
@@ -170,7 +183,7 @@ class HostServer:
             return {"ok": True, **(await self._dispatch(payload))}
         except ValueError:
             return {"ok": False, "error": ERROR_BAD_REQUEST, "message": "not valid JSON"}
-        except BadRequestError as err:
+        except (BadRequestError, BadStartError) as err:
             return {"ok": False, "error": ERROR_BAD_REQUEST, "message": str(err)}
         except SessionLimitError as err:
             return {"ok": False, "error": ERROR_LIMIT, "message": str(err)}
@@ -189,6 +202,8 @@ class HostServer:
                 _text(payload, "started_by"),
                 _dimension(payload.get("cols"), DEFAULT_COLS),
                 _dimension(payload.get("rows"), DEFAULT_ROWS),
+                _mode(payload),
+                payload.get("resume_id"),
             )
             return {"session": session}
         if op == "end":

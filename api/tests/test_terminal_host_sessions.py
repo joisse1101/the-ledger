@@ -10,6 +10,8 @@ import pytest
 
 from app.terminal_host.sessions import (
     EXIT_KEYS,
+    GUARD_ROOT_ENV,
+    BadStartError,
     ExitEvent,
     SessionLimitError,
     SessionManager,
@@ -66,6 +68,102 @@ def test_start_runs_claude_with_session_id_settings_and_guard_root(backend, tmp_
         assert hook["matcher"] == "Read|Edit|Write|MultiEdit|NotebookEdit|Glob|Grep|Bash|PowerShell"
         command = hook["hooks"][0]["command"]
         assert command.startswith('"C:\\venv\\python.exe" -I "') and command.endswith('terminal_guard.py"')
+
+    asyncio.run(scenario())
+
+
+def settings_path(tmp_path, record):
+    return str(tmp_path / "terminals" / f"{record['id']}.settings.json")
+
+
+CLAUDE = "C:\\bin\\claude.exe"  # what make_manager's find_claude returns
+RESUME_ID = "0f6c1c2e-1d3b-4a8e-9c55-2b7f4e5a9d10"
+
+
+def test_continue_mode_runs_claude_continue_with_the_guard_and_no_session_id(backend, tmp_path):
+    async def scenario():
+        manager = make_manager(backend, tmp_path)
+        record = manager.start(TARGET, "local", mode="continue")
+
+        assert backend.spawned[0].argv == [
+            CLAUDE, "--continue","--settings", settings_path(tmp_path, record)
+        ]
+        assert backend.spawned[0].env["LEDGER_TERMINAL_ROOT"] == TARGET.guard_root
+
+    asyncio.run(scenario())
+
+
+def test_resume_mode_without_an_id_opens_claudes_picker(backend, tmp_path):
+    async def scenario():
+        manager = make_manager(backend, tmp_path)
+        record = manager.start(TARGET, "local", mode="resume")
+
+        assert backend.spawned[0].argv == [
+            CLAUDE, "--resume", "--settings", settings_path(tmp_path, record)
+        ]
+
+    asyncio.run(scenario())
+
+
+def test_resume_mode_with_an_id_resumes_that_session(backend, tmp_path):
+    async def scenario():
+        manager = make_manager(backend, tmp_path)
+        record = manager.start(TARGET, "local", mode="resume", resume_id=RESUME_ID)
+
+        assert backend.spawned[0].argv == [
+            CLAUDE, "--resume", RESUME_ID, "--settings", settings_path(tmp_path, record)
+        ]
+
+    asyncio.run(scenario())
+
+
+def test_continue_and_resume_starts_carry_the_guard_settings_and_root(backend, tmp_path):
+    async def scenario():
+        manager = make_manager(backend, tmp_path)
+        for kwargs in ({"mode": "continue"}, {"mode": "resume", "resume_id": RESUME_ID}):
+            record = manager.start(TARGET, "local", **kwargs)
+            pty = backend.spawned[-1]
+            settings = tmp_path / "terminals" / f"{record['id']}.settings.json"
+
+            assert pty.argv[pty.argv.index("--settings") + 1] == str(settings)
+            assert pty.env[GUARD_ROOT_ENV] == TARGET.guard_root
+            hook = json.loads(settings.read_text(encoding="utf-8"))["hooks"]["PreToolUse"][0]
+            assert hook["hooks"][0]["command"].endswith('terminal_guard.py"')
+
+    asyncio.run(scenario())
+
+
+def test_an_unknown_mode_or_a_bad_resume_id_starts_nothing(backend, tmp_path):
+    async def scenario():
+        manager = make_manager(backend, tmp_path)
+        for kwargs in (
+            {"mode": "fork"},
+            {"mode": "resume", "resume_id": "x & calc"},
+            {"mode": "continue", "resume_id": RESUME_ID},
+            {"mode": "new", "resume_id": RESUME_ID},
+        ):
+            with pytest.raises(BadStartError):
+                manager.start(TARGET, "local", **kwargs)
+        assert backend.spawned == []
+
+    asyncio.run(scenario())
+
+
+def test_the_limit_counts_continue_and_resume_starts(backend, tmp_path):
+    async def scenario():
+        manager = make_manager(backend, tmp_path)
+        for mode in ("new", "continue", "resume", "new"):
+            manager.start(TARGET, "local", mode=mode)
+        with pytest.raises(SessionLimitError):
+            manager.start(TARGET, "local", mode="resume")
+
+    asyncio.run(scenario())
+
+
+def test_a_session_record_names_the_child_pid(backend, tmp_path):
+    async def scenario():
+        manager = make_manager(backend, tmp_path)
+        assert manager.start(TARGET, "local", mode="continue")["pid"] == backend.spawned[0].pid
 
     asyncio.run(scenario())
 

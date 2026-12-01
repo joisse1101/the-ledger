@@ -6,11 +6,24 @@ The Terminals entry is always there on the PC. On another device it appears only
 ## Start a session
 
 1. Open **Terminals** in the navigation.
-2. Choose a project or a worktree in the **Target** list.
-3. Click **Start**. The terminal opens.
-4. If four sessions already run, the page says the limit is reached. End one first.
+2. Choose the **Project**.
+3. Choose the **Worktree**. A worktree is a separate working copy of the project, so a task does not disturb your main copy. Pick **Project folder** to work in the project itself. Pick one of its worktrees to work there.
+4. Choose the **Mode**: **New** starts a fresh conversation, **Continue** carries on the most recent conversation in that folder, and **Resume** opens Claude's own list of past conversations so you pick one in the terminal.
+5. Click **Start**. The terminal opens.
+6. If four sessions already run, the page says the limit is reached. End one first.
 
 A session is plain `claude` in that folder, with your own settings, skills and memories. It refuses tool calls that name a path outside the project, its worktrees and subfolders. This is a guard against mistakes, not a security boundary.
+
+If Continue or Resume says the session host is out of date, restart the app (run Stop-Ledger, then Start-Ledger). Until then only New works.
+
+## Start in a new worktree
+
+1. Choose the **Project**, then choose **+ new…** in the **Worktree** list. A **Name** and a **Type** box appear.
+2. Type a name, such as `login-fix`. Use letters, digits, `-` or `_`, up to 60 characters.
+3. Keep the type (`feat` by default) or type another, such as `fix`. Use up to 20 letters, digits, `-` or `_`, and do not start with `-`.
+4. Choose a **Mode** and click **Start**.
+
+The app creates the folder `.trees/<name>` inside the project, on a new branch called `<type>/<name>`, then starts Claude there. The page tells you if the folder or branch already exists, or if git refuses. If Claude fails to start after the worktree was made, the worktree stays and the message gives its folder.
 
 ## Use the terminal
 
@@ -23,15 +36,18 @@ Type as you would in any terminal. Slash commands, menus and control keys work.
 
 You can open the same session on two devices. Both show the same screen and either can type.
 
-## Open a session from the Live list
+## Open or resume a session from the Live list
 
-When a live session was started from the dashboard, its control panel under **Sessions** has an **Open terminal** button. A session started in your own terminal has none.
+When a live session was started from the dashboard, its control panel under **Sessions** has an **Open terminal** button. A session started in your own terminal has a **Resume** button instead. Resume starts a second Claude in the dashboard on that same conversation. Because the original is still running, the page asks you to confirm first: two Claudes on one conversation both write to it.
 
-## See and end sessions
+## See, resume and end sessions
 
-1. Open **Terminals**. Each row shows the target, start time, who started it, how many viewers it has, and whether it is running or exited.
-2. Click **Open** to follow a session.
-3. Click **End** on a running row, then **End session** to confirm. Claude and everything it started stop. The row stays listed as exited for a while.
+1. Open **Terminals**. Besides the sessions started here, the list shows sessions running in your own terminal and sessions that ended in the last ten minutes. Each row shows its name, start time and whether it is running or exited.
+2. Click **Open** on a running dashboard session to follow it.
+3. Click **Resume** on an exited row, or on a row started in your own terminal, to continue that conversation in the dashboard. For a row that still runs, confirm with **Resume anyway**. The button is greyed out, with a reason on hover, when the session's folder no longer exists.
+4. Click **End** on a running dashboard row, then **End session** to confirm. Claude and everything it started stop. The row stays listed as exited for a while.
+
+Resume works only for sessions in your listed projects and their worktrees. The list of ended sessions is kept in memory for ten minutes and is cleared when the app restarts. Occasionally a continued or resumed session that ran very briefly shows twice for up to ten minutes. Both rows are harmless.
 
 ## Pair a phone or another computer
 
@@ -53,6 +69,7 @@ A device other than the PC must be paired once before it can use terminals. Only
 
 - Checked: every name above against the page code, and the flows against the page tests.
 - Unchecked: the pages were not tried in a real browser, on a real phone, or against a running session host.
+- Unchecked: Continue, Resume and new worktrees were not tried against a real Claude Code and a real repository. They are covered by tests with fakes.
 - Unchecked: where the key lives in a real browser. The code stores it in IndexedDB, and the tests replace IndexedDB with a fake.
 
 ## More detail

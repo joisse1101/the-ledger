@@ -53,9 +53,9 @@ class FakeHostClient:
         self.frames: list = []
         self.connections: list[FakeConnection] = []
 
-    def add_session(self, session_id: str, status: str = "running") -> None:
-        self.sessions[session_id] = {"id": session_id, "target_id": "t", "label": "app", "status": status,
-                                     "started_by": "local", "viewers": 0}
+    def add_session(self, session_id: str, status: str = "running", pid: Optional[int] = None) -> None:
+        self.sessions[session_id] = {"id": session_id, "pid": pid, "target_id": "t", "label": "app",
+                                     "status": status, "started_by": "local", "viewers": 0}
 
     async def ensure_host(self):
         self.ensure_host_calls += 1
@@ -70,12 +70,21 @@ class FakeHostClient:
             raise TerminalHostError("host is gone")
         return list(self.sessions.values())
 
-    async def start(self, target: Mapping[str, str], started_by: str, cols: int = 80, rows: int = 24):
+    async def start(
+        self,
+        target: Mapping[str, str],
+        started_by: str,
+        cols: int = 80,
+        rows: int = 24,
+        mode: str = "new",
+        resume_id: Optional[str] = None,
+    ):
         self._maybe_fail()
         if sum(1 for s in self.sessions.values() if s["status"] == "running") >= LIMIT:
             raise TerminalSessionLimitError("four sessions already run")
         session_id = f"session-{len(self.started) + 1}"
-        self.started.append({"target": dict(target), "started_by": started_by, "cols": cols, "rows": rows})
+        self.started.append({"target": dict(target), "started_by": started_by, "cols": cols, "rows": rows,
+                             "mode": mode, "resume_id": resume_id})
         self.add_session(session_id)
         self.sessions[session_id].update(target_id=target["target_id"], started_by=started_by)
         return self.sessions[session_id]

@@ -2,12 +2,21 @@
 
 from __future__ import annotations
 
+import logging
+import ntpath
 from pathlib import Path
 from typing import Optional
 
-from app.domain import start_targets
+from app.domain import new_worktree, start_targets
+from app.domain.new_worktree import NewWorktree
 from app.domain.start_targets import RepoFacts, RepoGroup, StartTarget
+from app.infra.git_worktree import GitWorktreeError, GitWorktrees
 from app.services import project_service, settings_service
+from app.services.errors import Conflict, InvalidInput, NotFound, OperationFailed
+
+log = logging.getLogger("ledger")
+
+git_worktrees = GitWorktrees()
 
 
 def list_targets() -> list[StartTarget]:
@@ -21,6 +30,41 @@ def list_targets() -> list[StartTarget]:
 def resolve_target(target_id: str) -> Optional[StartTarget]:
     """The offered target with this id, or None for a stale or made-up one."""
     return start_targets.find_target(list_targets(), target_id)
+
+
+def create_worktree(target_id: str, request: NewWorktree) -> StartTarget:
+    """Create `.trees/<name>` on a new branch `<type>/<name>` in the repository of the offered project
+    `target_id`, and return it as a start target (guarded by that repository's root).
+
+    The folder and branch come from the validated name and type, never from a path the client sent. The
+    repository root is the project's group root, so a project entry that is itself a worktree creates
+    under its parent repository."""
+    try:
+        new_worktree.validate(request)
+    except ValueError as err:
+        raise InvalidInput(str(err)) from err
+    project = resolve_target(target_id)
+    if project is None:
+        raise NotFound("no such start target")
+    folders = {folder.path for folder in settings_service.get_worktree_folders()}
+    if new_worktree.WORKTREE_FOLDER not in folders:
+        raise InvalidInput(f"'{new_worktree.WORKTREE_FOLDER}' is not a recognized worktree folder; add it in settings")
+    root = project.project_path
+    path = ntpath.join(root, new_worktree.WORKTREE_FOLDER, request.name)
+    if Path(path).exists():
+        raise Conflict(f"the folder {path} already exists")
+    _add_worktree(root, path, request.branch)
+    log.info("terminal op=create_worktree root=%s branch=%s", root, request.branch)
+    return start_targets.worktree_target(path, root)
+
+
+def _add_worktree(root: str, path: str, branch: str) -> None:
+    try:
+        if git_worktrees.branch_exists(root, branch):
+            raise Conflict(f"the branch {branch} already exists")
+        git_worktrees.add(root, path, branch)
+    except GitWorktreeError as err:
+        raise OperationFailed(f"git could not create the worktree: {err}") from err
 
 
 def _facts(group: RepoGroup, folders: list[str]) -> RepoFacts:

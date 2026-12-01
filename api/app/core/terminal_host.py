@@ -12,6 +12,16 @@ CONTROL_PATH = "/control"
 ATTACH_PATH_PREFIX = "/sessions/"
 ATTACH_PATH_SUFFIX = "/attach"
 
+# Bumped when the host learns a new control message field. Start modes other than `new` need 2: an older
+# host ignores `mode` and would silently start a plain new session.
+HOST_PROTOCOL = 2
+MODE_PROTOCOL = 2
+
+MODE_NEW = "new"
+MODE_CONTINUE = "continue"
+MODE_RESUME = "resume"
+START_MODES = (MODE_NEW, MODE_CONTINUE, MODE_RESUME)
+
 MAX_RUNNING_SESSIONS = 4
 REPLAY_BUFFER_BYTES = 256 * 1024
 EXITED_RETENTION_SECONDS = 600.0

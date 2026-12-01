@@ -16,9 +16,10 @@ import pytest
 from websockets.asyncio.client import connect
 from websockets.exceptions import InvalidStatus
 
-from app.core.terminal_host import HOST_FILE_NAME, SECRET_HEADER
+from app.core.terminal_host import HOST_FILE_NAME, HOST_PROTOCOL, SECRET_HEADER
 from app.infra.terminal_host_client import (
     TerminalHostClient,
+    TerminalHostOutdatedError,
     TerminalSessionLimitError,
     TerminalSessionNotFoundError,
     TerminalSpawnFailedError,
@@ -81,10 +82,11 @@ def start_request() -> dict:
     return {"op": "start", "target": TARGET, "started_by": "local", "cols": 90, "rows": 20}
 
 
-def test_host_file_holds_port_secret_and_pid_and_goes_on_clean_exit(tmp_path):
+def test_host_file_holds_port_secret_pid_and_protocol_and_goes_on_clean_exit(tmp_path):
     async def body(host):
-        assert set(host.info) == {"port", "secret", "pid"}
+        assert set(host.info) == {"port", "secret", "pid", "protocol"}
         assert host.info["pid"] == os.getpid()
+        assert host.info["protocol"] == HOST_PROTOCOL
 
     asyncio.run(with_host(tmp_path, body))
     assert not (tmp_path / "host-ledger" / HOST_FILE_NAME).exists()
@@ -337,3 +339,44 @@ def test_client_maps_limit_and_spawn_failures(tmp_path):
 def test_pid_is_alive_tells_this_process_from_a_dead_one():
     assert pid_is_alive(os.getpid())
     assert not pid_is_alive(2_000_000_000)
+
+
+def test_client_sends_the_mode_and_resume_id_to_a_current_host(tmp_path):
+    async def body(host):
+        client = client_for(host.ledger, spawn=spawner_copying(host, host.ledger, []))
+        resume_id = "0f6c1c2e-1d3b-4a8e-9c55-2b7f4e5a9d10"
+
+        await client.start(TARGET, "local", mode="continue")
+        await client.start(TARGET, "local", mode="resume", resume_id=resume_id)
+
+        assert host.backend.spawned[0].argv[1] == "--continue"
+        assert host.backend.spawned[1].argv[1:3] == ["--resume", resume_id]
+
+    asyncio.run(with_host(tmp_path, body))
+
+
+def test_the_host_refuses_an_unknown_mode_over_the_wire(tmp_path):
+    async def body(host):
+        reply = await control(host, {**start_request(), "mode": "fork"})
+        assert reply["ok"] is False and reply["error"] == "bad_request"
+        assert host.backend.spawned == []
+
+    asyncio.run(with_host(tmp_path, body))
+
+
+def test_client_refuses_a_non_new_start_against_a_host_without_a_protocol_number(tmp_path):
+    async def body(host):
+        published = host.info
+        del published["protocol"]
+        (host.ledger / HOST_FILE_NAME).write_text(json.dumps(published), encoding="utf-8")
+        client = client_for(host.ledger, spawn=spawner_copying(host, host.ledger, []))
+
+        for mode in ("continue", "resume"):
+            with pytest.raises(TerminalHostOutdatedError, match="restart"):
+                await client.start(TARGET, "local", mode=mode)
+        assert host.backend.spawned == []
+
+        await client.start(TARGET, "local")  # a new session needs no protocol
+        assert len(host.backend.spawned) == 1
+
+    asyncio.run(with_host(tmp_path, body))
