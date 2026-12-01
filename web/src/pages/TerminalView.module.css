@@ -42,6 +42,8 @@
   min-width: 0;
   padding: 0.25rem;
   overflow: hidden;
+  /* Without this the browser claims a swipe as a page scroll and sends no touchmove to the page. */
+  touch-action: none;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius);
   background: var(--bg-surface);

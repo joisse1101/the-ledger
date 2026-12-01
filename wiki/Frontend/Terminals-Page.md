@@ -14,6 +14,7 @@ This page explains how the Terminals pages are built: the session list, the term
 - `web/src/api/deviceAuth.ts` and `deviceStorage.ts` hold the device key and proofs.
 - `web/src/api/terminalSocket.ts` builds the WebSocket address and parses status frames.
 - `web/src/hooks/useTerminalAccess.ts` says whether this browser may use terminals.
+- `web/src/hooks/useTouchScroll.ts` and `web/src/lib/touchScroll.ts` turn a swipe into wheel events.
 
 ## Who may see what
 
@@ -77,6 +78,8 @@ The view stays above a phone's on-screen keyboard. `index.html` sets `interactiv
 
 On a narrow screen an extra-keys row sends Esc, Tab, Shift-Tab (it switches Claude's permission mode), Ctrl-C and the four arrows as the bytes a terminal sends. The buttons keep focus on the terminal so the phone keyboard stays up.
 
+A swipe scrolls the terminal on a touch screen. Claude Code turns on mouse reporting, and xterm.js then has no history of its own to scroll, so `useTouchScroll` watches `touchstart` and `touchmove` on the container and dispatches a `WheelEvent` on xterm.js's element for every three rows of finger travel (`wheelSteps` in `web/src/lib/touchScroll.ts`), at the touch point. xterm.js turns each one into a wheel code, and Claude Code moves three lines per code. A finger moving down is a wheel turned up, so it shows earlier lines. Travel under 10 px counts as a tap and does nothing, so a tap still focuses the terminal. That is the path while `term.modes.mouseTrackingMode` is not `"none"`. When mouse reporting is off (a plain shell), xterm.js ignores both touch drags and synthetic wheel events on its own history, so the hook calls `term.scrollLines` with three rows per step instead (negative for a finger moving down). Past the threshold the hook cancels the browser's own scroll in both modes. The container has `touch-action: none` so the browser sends the page the `touchmove` events.
+
 ## Devices tab
 
 On the PC the tab lists pending requests with their short codes (Approve, Reject) and the paired devices (Revoke, confirmed). On a paired device it lists the devices without those controls and offers "Remove this device" on its own row, confirmed. A device with nothing paired sees `PairingFlow`: a name field, then the short code while it waits.
@@ -90,6 +93,8 @@ On the PC the tab lists pending requests with their short codes (Approve, Reject
 - `deviceAuth.test.ts`: key, short code, polling, proofs, refresh, retry, refused proof. Uses a fake `crypto.subtle`, storage and request function.
 - `TerminalsPage.test.tsx`: list, the start form (each mode's body, new-worktree fields, limit and git messages), terminal and ended rows, Resume with and without confirmation, end, access states.
 - `TerminalViewPage.test.tsx`: fake xterm, fit add-on and WebSocket. Output, input, resize, exit, closed, reconnect, extra keys.
+- `touchScroll.test.ts`: no step under the tap threshold, one step per three rows each way, leftover carried to the next move.
+- `useTouchScroll.test.ts`: a downward swipe dispatches wheel-up events, an upward swipe wheel-down, a tap dispatches none, mouse reporting off scrolls the history with `scrollLines` instead, and unmount removes the listeners.
 - `DevicesPage.test.tsx`: the PC view, the paired-device view, pairing.
 - `Nav.test.tsx` and `LiveControl.test.tsx`: the nav entry, the open-terminal button and the Resume button.
 

@@ -6,6 +6,7 @@ import { Link, Navigate, useParams } from "react-router-dom";
 import { fetchTerminalTicket, useTerminals } from "../api/queries";
 import { parseTerminalFrame, terminalSocketUrl } from "../api/terminalSocket";
 import { useTerminalAccess } from "../hooks/useTerminalAccess";
+import { useTouchScroll } from "../hooks/useTouchScroll";
 import { useViewportClass } from "../hooks/useViewportClass";
 import styles from "./TerminalView.module.css";
 
@@ -174,6 +175,8 @@ export function TerminalViewPage() {
       sendInput.current = () => {};
     };
   }, [id, ready, attempt]);
+
+  useTouchScroll(containerRef, termRef, ready);
 
   const pressKey = useCallback((data: string) => {
     sendInput.current(data);
