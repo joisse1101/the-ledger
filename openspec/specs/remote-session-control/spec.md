@@ -96,10 +96,11 @@ to see a session's pending prompts and answer them. While it is off, the network
 stopped, such a device SHALL see no pending prompts and any attempt to answer one SHALL be refused,
 while the machine's own browser and the terminal are unaffected. Only a request from the machine
 running the app SHALL be able to turn Remote mode on or off; other devices SHALL be able to see its
-state but not change it, even with a valid token. Remote mode SHALL turn itself off after 8 hours,
-and after the app's backend restarts. Whenever it turns off, the gateway SHALL be stopped, and so
-SHALL the web interface if Remote mode started it; a web interface that was already running SHALL be
-left running.
+state but not change it, even with a valid token. Remote mode SHALL turn itself off after the number
+of hours set on the Settings page (8 when never set), counted from when it became ready, and after
+the app's backend restarts. The time shown as when it expires and the moment it actually turns off
+SHALL be the same. Whenever it turns off, the gateway SHALL be stopped, and so SHALL the web
+interface if Remote mode started it; a web interface that was already running SHALL be left running.
 
 #### Scenario: Remote mode off
 - **WHEN** Remote mode is off and a session is waiting on a prompt
@@ -128,9 +129,14 @@ left running.
 - **THEN** it is refused and Remote mode is unchanged, and the switch is not shown on that device
 
 #### Scenario: Expiry
-- **WHEN** Remote mode has been on for 8 hours, or the backend restarts
+- **WHEN** Remote mode has been on for the configured number of hours (8 when never set), or the
+  backend restarts
 - **THEN** it is off again and the gateway is stopped, including a gateway left running by an
   earlier backend
+
+#### Scenario: Configured length
+- **WHEN** the Remote mode duration is set to 2 hours and Remote mode becomes ready
+- **THEN** the expiry time it reports is 2 hours ahead, and it turns itself off at that time
 
 #### Scenario: Turning off closes only what it opened
 - **WHEN** Remote mode is turned off after it started the web interface
