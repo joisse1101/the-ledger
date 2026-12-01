@@ -3,6 +3,7 @@ import { Navigate } from "react-router-dom";
 import {
   useMeta,
   useOpenWorkoutsFolder,
+  useSaveRemoteDuration,
   useSaveSettings,
   useSaveWidgetAfkMinutes,
   useSaveWidgetBreakMinutes,
@@ -36,6 +37,8 @@ export function SettingsPage() {
   const saveBreak = useSaveWidgetBreakMinutes();
   const openFolder = useOpenWorkoutsFolder();
   const [breakMinutesDraft, setBreakMinutesDraft] = useState<string | null>(null);
+  const saveRemote = useSaveRemoteDuration();
+  const [remoteHoursDraft, setRemoteHoursDraft] = useState<string | null>(null);
 
   if (meta.data && !isLocal) return <Navigate to="/" replace />;
   if (!meta.data) return null;
@@ -73,6 +76,15 @@ export function SettingsPage() {
     event.preventDefault();
     saveBreak.mutate(Number(breakMinutes), {
       onSuccess: () => setBreakMinutesDraft(null),
+    });
+  }
+
+  const remoteHours = remoteHoursDraft ?? String(settings.data?.remote.duration_hours ?? "");
+
+  function onSaveRemote(event: FormEvent) {
+    event.preventDefault();
+    saveRemote.mutate(Number(remoteHours), {
+      onSuccess: () => setRemoteHoursDraft(null),
     });
   }
 
@@ -263,6 +275,44 @@ export function SettingsPage() {
             </button>
           </div>
           {openFolder.isError && <p role="alert">{messageOf(openFolder.error)}</p>}
+        </section>
+
+        <section className={styles.card} aria-labelledby="remote-heading">
+          <h2 id="remote-heading" className={styles.heading}>
+            Remote mode
+          </h2>
+          <form className={styles.add} onSubmit={onSaveRemote} noValidate>
+            <div className={styles.labelRow}>
+              <label htmlFor="remote-hours">Remote hours (1 to 24)</label>
+              <Tooltip
+                label="remote hours"
+                size="sm"
+                tooltip="How long Remote mode stays on after it becomes ready, then it turns itself off. A new number applies the next time Remote mode is turned on; a Remote mode already on keeps its original expiry."
+              />
+            </div>
+            <div className={styles.addRow}>
+              <input
+                id="remote-hours"
+                className={`field ${styles.number}`}
+                type="number"
+                min={1}
+                max={24}
+                step={1}
+                value={remoteHours}
+                disabled={saveRemote.isPending || settings.isPending}
+                onChange={(event) => setRemoteHoursDraft(event.target.value)}
+              />
+              <button
+                type="submit"
+                className="button"
+                aria-label="Save remote hours"
+                disabled={saveRemote.isPending || settings.isPending}
+              >
+                Save
+              </button>
+            </div>
+          </form>
+          {saveRemote.isError && <p role="alert">{messageOf(saveRemote.error)}</p>}
         </section>
       </div>
     </section>

@@ -439,6 +439,22 @@ export function useSaveWidgetBreakMinutes() {
   });
 }
 
+/** Saves how many hours Remote mode stays on once it becomes ready. It applies the next time Remote mode
+ *  is turned on, so nothing is reloaded. Rejects with an ApiError carrying the server's reason (422 for
+ *  a value outside 1 to 24 or not a whole number). */
+export function useSaveRemoteDuration() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (durationHours: number) =>
+      apiFetch<Settings>("/api/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ remote: { duration_hours: durationHours } }),
+      }),
+    onSuccess: (settings) => client.setQueryData(keys.settings, settings),
+  });
+}
+
 /** Opens the widget's personal workouts folder in the file manager on the machine running the app.
  *  Rejects with an ApiError whose message names the folder when it cannot be opened. */
 export function useOpenWorkoutsFolder() {

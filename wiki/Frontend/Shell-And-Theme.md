@@ -46,7 +46,7 @@ Every add or remove sends the whole user list to `PUT /api/settings` (`useSaveSe
 
 ### Desktop widget section
 
-The page is a single column of full-width cards (one per topic: Worktree folders, Desktop widget, Break workouts), the same at every screen size. Each heading or field label carries a `Tooltip` "?" with the longer explanation, so the card shows at most one short sentence. The tooltip text is plain (no inline code), with folder names in quotes.
+The page is a single column of full-width cards (one per topic: Worktree folders, Desktop widget, Break workouts, Remote mode), the same at every screen size. Each heading or field label carries a `Tooltip` "?" with the longer explanation, so the card shows at most one short sentence. The tooltip text is plain (no inline code), with folder names in quotes.
 
 Next to the folders, a "Desktop widget" card holds the widget's settings. Each Save sends only its own field, and the server saves it without re-filing sessions, so nothing else is reloaded. Each form is `noValidate`, so a rejected number shows the server's reason inline (same as a refused folder) and the typed value stays.
 
@@ -59,6 +59,10 @@ The fields are:
 The projects field follows the saved number until the user types, and saving folders leaves it alone. A new AFK number applies the next time the switch is turned on. A line above the break input says the widget takes a new break length within about 30 seconds.
 
 Below the break input, the "Break workouts" block shows the personal workouts folder's path, which is the ignored `mine` folder under the widget's `workouts` folder, created on first open. An Open folder button (`useOpenWorkoutsFolder`, `POST /api/widget/workouts/open`) opens it. If opening fails, the server's message, which names the folder, shows inline.
+
+### Remote mode section
+
+A "Remote mode" card, the last one, holds "Remote hours (1 to 24)", 8 until set: how long Remote mode stays on once it becomes ready. Save sends `{remote: {duration_hours}}` to `PUT /api/settings` (`useSaveRemoteDuration`) and reloads nothing. Like the widget fields, the form is `noValidate`, so a rejected number shows the server's reason inline and the stored number stays as it was. The tooltip says a new number applies the next time Remote mode is turned on, because a Remote mode already on keeps its original expiry.
 
 ## Theme
 

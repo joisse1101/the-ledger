@@ -6,7 +6,8 @@ export type RemoteState = "off" | "starting" | "ready" | "failed";
 /** Whether the app is reachable from other devices, and whether they may see and answer a
  *  session's pending prompts. Turning it on starts Docker, the web interface and the gateway as
  *  needed, so it passes through `starting`. Only the machine running the app can change it; it
- *  turns itself off after 8 hours and on every backend restart. */
+ *  turns itself off after the saved Remote mode duration (8 hours until set) and on every backend
+ *  restart. */
 export interface RemoteMode {
   /** True only once `state` is `ready`. */
   enabled: boolean;
@@ -84,6 +85,10 @@ export interface Settings {
     afk_minutes: number;
     /** Minutes of work after which the desktop widget opens its break window: a whole number from 1 to 240. */
     break_minutes: number;
+  };
+  remote: {
+    /** Hours Remote mode stays on after it becomes ready: a whole number from 1 to 24, 8 until set. */
+    duration_hours: number;
   };
 }
 

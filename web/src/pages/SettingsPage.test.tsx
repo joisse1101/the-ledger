@@ -13,12 +13,13 @@ interface World {
   maxProjects: number;
   afkMinutes: number;
   breakMinutes: number;
+  remoteHours: number;
   /** What the fake server answers to Open folder: a path on success, or a failure message. */
   openResult: { path: string } | { detail: string };
   /** Folders the fake server refuses, with its reason. */
   refused: Record<string, string>;
   /** The body of each save, as the server received it. */
-  puts: { worktree_folders?: string[]; widget?: { max_projects?: number; afk_minutes?: number; break_minutes?: number } }[];
+  puts: { worktree_folders?: string[]; widget?: { max_projects?: number; afk_minutes?: number; break_minutes?: number }; remote?: { duration_hours?: number } }[];
   /** How many times the folder was asked to open. */
   opens: number;
   /** While set, a save waits for it, so a test can look at the pending state. */
@@ -33,6 +34,7 @@ function settingsBody(world: World) {
   return {
     worktree_folders: [BUILT_IN, ...world.userFolders.map((path) => ({ path, built_in: false }))],
     widget: { max_projects: world.maxProjects, afk_minutes: world.afkMinutes, break_minutes: world.breakMinutes },
+    remote: { duration_hours: world.remoteHours },
   };
 }
 
@@ -69,6 +71,11 @@ function stubServer(world: World) {
         if (afkMinutes !== undefined && !(Number.isInteger(afkMinutes) && afkMinutes >= 1 && afkMinutes <= 240)) {
           return json({ detail: "Must be a whole number from 1 to 240." }, 422);
         }
+        const remoteHours = body.remote?.duration_hours;
+        if (remoteHours !== undefined && !(Number.isInteger(remoteHours) && remoteHours >= 1 && remoteHours <= 24)) {
+          return json({ detail: "Must be a whole number from 1 to 24." }, 422);
+        }
+        if (remoteHours !== undefined) world.remoteHours = remoteHours;
         if (body.worktree_folders) world.userFolders = body.worktree_folders;
         if (maxProjects !== undefined) world.maxProjects = maxProjects;
         if (afkMinutes !== undefined) world.afkMinutes = afkMinutes;
@@ -103,6 +110,7 @@ beforeEach(() => {
   world = {
     isLocal: true, userFolders: [], maxProjects: 5, afkMinutes: 30,
     breakMinutes: 60,
+    remoteHours: 8,
     openResult: { path: "C:/ledger/widget/workouts/mine" },
     refused: {},
     puts: [],
@@ -191,7 +199,7 @@ describe("SettingsPage", () => {
     expect(document.getElementById(folders.getAttribute("aria-describedby")!)).toHaveTextContent(
       "counts toward its repo",
     );
-    for (const name of ["About projects shown", "About AFK minutes", "About break minutes"]) {
+    for (const name of ["About projects shown", "About AFK minutes", "About break minutes", "About remote hours"]) {
       expect(screen.getByRole("button", { name })).toBeInTheDocument();
     }
   });
@@ -338,6 +346,50 @@ describe("SettingsPage", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("whole number from 1 to 240");
     expect(screen.getByLabelText("Break minutes (1 to 240)")).toHaveValue(Number(typed));
     expect(world.breakMinutes).toBe(60);
+  });
+
+  it("shows the Remote mode hours, 8 until set", async () => {
+    renderPage(world);
+
+    const input = await screen.findByLabelText("Remote hours (1 to 24)");
+    await waitFor(() => expect(input).toHaveValue(8));
+  });
+
+  it("says a new number applies the next time Remote mode is turned on", async () => {
+    renderPage(world);
+
+    await screen.findByLabelText("Remote hours (1 to 24)");
+    expect(screen.getByText(/applies the next time Remote mode is turned on/)).toBeInTheDocument();
+  });
+
+  it("saves new Remote mode hours on their own, leaving the other settings", async () => {
+    world.userFolders = [".trees"];
+    world.breakMinutes = 45;
+    renderPage(world);
+
+    const input = await screen.findByLabelText("Remote hours (1 to 24)");
+    await waitFor(() => expect(input).toHaveValue(8));
+    fireEvent.change(input, { target: { value: "2" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save remote hours" }));
+
+    await waitFor(() => expect(world.remoteHours).toBe(2));
+    expect(world.puts).toEqual([{ remote: { duration_hours: 2 } }]);
+    expect(world.userFolders).toEqual([".trees"]);
+    expect(world.breakMinutes).toBe(45);
+    await waitFor(() => expect(screen.getByLabelText("Remote hours (1 to 24)")).toHaveValue(2));
+  });
+
+  it.each(["0", "25", "1.5"])("shows the server's reason for %s Remote mode hours and keeps the stored number", async (typed) => {
+    renderPage(world);
+
+    const input = await screen.findByLabelText("Remote hours (1 to 24)");
+    await waitFor(() => expect(input).toHaveValue(8));
+    fireEvent.change(input, { target: { value: typed } });
+    fireEvent.click(screen.getByRole("button", { name: "Save remote hours" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("whole number from 1 to 24");
+    expect(screen.getByLabelText("Remote hours (1 to 24)")).toHaveValue(Number(typed));
+    expect(world.remoteHours).toBe(8);
   });
 
   it("shows the personal folder's path and asks the server to open it", async () => {
