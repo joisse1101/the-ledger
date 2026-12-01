@@ -86,14 +86,15 @@ Returns `{sessions: [...]}` from the shared `LiveSnapshot` (see `live_snapshot.p
   - That is its oldest pending prompt.
   - It is always `null` for a non-local request while Remote mode is off.
 - `auto_approve: bool`.
+- `auto_approve_by: string | null`, the name of the paired device that switched it on, or `null` for the PC, for off, or for a device no longer paired.
 - `last_auto_approved: {tool_name, at} | null`.
 - `terminal_id`, only on a session a portal terminal runs. It equals `session_id`. The route asks the session host only when `api/.ledger/terminal-host.json` exists, so it never starts the host, and any host error just leaves the field out.
 
-The `auto_approve` and `last_auto_approved` fields are visible to every client.
+The `auto_approve`, `auto_approve_by` and `last_auto_approved` fields are visible to every client.
 
 #### `POST /api/sessions/{id}/auto-approve`
 
-Body is `{enabled}`. Local requests only: 403 otherwise, token or not. 404 unless the session is live. Returns `{auto_approve}`.
+Body is `{enabled}`. A local request is taken as it is. Another device must send a valid `x-ledger-device` credential and Remote mode must be ready, else 403 (a token alone is not enough). The caller is recorded as the owner of the switch-on. 404 unless the session is live. Returns `{auto_approve}`.
 
 Turning it on also approves the session's already-pending plain prompts. See [Live sessions and prompts](Live-Sessions-And-Prompts.md).
 

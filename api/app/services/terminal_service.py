@@ -273,8 +273,14 @@ def _open_sessions(device_id: str) -> list[str]:
     return deps.terminal_connections.open_sessions(device_id)
 
 
+def _clear_device_auto_approve(device_id: str) -> None:
+    deps.decisions.clear_auto_approve_by(device_id)
+
+
 def connect_device_events() -> None:
-    """Wire the device list and revokes to the connection registry. Safe to call twice."""
+    """Wire the device list and revokes to the connection registry and to the auto-approve a device
+    set. Safe to call twice."""
     device_service.on_revoke(_close_device_connections)
+    device_service.on_revoke(_clear_device_auto_approve)
     device_service.set_open_sessions_provider(_open_sessions)
 

@@ -91,6 +91,11 @@ def list_devices() -> list[Device]:
     return sorted(_store().load(), key=lambda device: device.paired_at)
 
 
+def device_names() -> dict[str, str]:
+    """Paired device id -> name; a revoked device is absent."""
+    return {device.id: device.name for device in _store().load()}
+
+
 def sessions_open_by(device_id: str) -> list[str]:
     return _open_sessions(device_id)
 

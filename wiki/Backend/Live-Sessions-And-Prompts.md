@@ -72,11 +72,19 @@ It is purely an access gate on other devices. The hook always registers prompts 
 
 ### State
 
-Auto-approve is per-session state in the same `PendingDecisions`. It is memory only and off after a backend restart. It lasts **8 hours**. That length is fixed and is not the Remote mode duration setting. It is forgotten once the session leaves `/api/live`. The functions are `set_auto_approve`, `auto_approve_enabled`, `last_auto_approved` and `prune_auto_approve`.
+Auto-approve is per-session state in the same `PendingDecisions`. It is memory only and off after a backend restart. It lasts **8 hours**. That length is fixed and is not the Remote mode duration setting. It is forgotten once the session leaves `/api/live`. The functions are `set_auto_approve`, `auto_approve_enabled`, `auto_approve_owner`, `clear_auto_approve_by`, `last_auto_approved` and `prune_auto_approve`.
+
+Each entry has an owner: `None` when the PC switched it on, otherwise the id of the paired device that did. The latest switch-on owns the entry and restarts its 8 hours. Switching off clears it whoever owns it.
+
+### Who may switch it
+
+The PC always may. Another device may only with a valid `x-ledger-device` credential while Remote mode is ready; the route calls `terminal_service.authorize`, the same check as the terminal routes, so a bare token, an unknown device, or Remote mode being off is a 403.
+
+A device's entry lasts only as long as the Remote mode session that allowed it. It ends when Remote mode turns off or expires (`set_remote_mode` and the expiry check drop every device-owned entry), and when that device is revoked (`terminal_service.connect_device_events` registers `clear_auto_approve_by` with `device_service.on_revoke`). Entries the PC set are untouched by either.
 
 ### How it answers
 
-While it is on, `request_decision()` answers `allow` the moment a prompt registers. `auto_approve_service.set_enabled` also approves what is already pending (`approve_pending`). It serves `POST /api/sessions/{id}/auto-approve`. That route is local requests only, and 404 unless the session is live.
+While it is on, `request_decision()` answers `allow` the moment a prompt registers. `auto_approve_service.set_enabled` also approves what is already pending (`approve_pending`). It serves `POST /api/sessions/{id}/auto-approve`. That route is open to the PC or a proven paired device (see above), and 404 unless the session is live.
 
 ### Races
 
