@@ -214,3 +214,22 @@ def test_the_grade_moves_on_without_new_activity_once_the_ttl_passes():
     now[0] = datetime(2026, 1, 1, 9, 46).astimezone()
     clock.now = 2.0
     assert snapshot.get()[0]["compact"]["state"] == "should"
+
+
+def test_session_with_a_dead_process_is_absent_from_the_list_and_from_is_live_now(tmp_path, monkeypatch):
+    registry = tmp_path / "sessions"
+    registry.mkdir()
+    for pid, session_id in ((1, "dead"), (2, "alive")):
+        (registry / f"{pid}.json").write_text(
+            json.dumps({"pid": pid, "sessionId": session_id, "cwd": "/x/proj"}), encoding="utf-8"
+        )
+    monkeypatch.setattr(claude_sessions, "sessions_dir", lambda: registry)
+    monkeypatch.setattr(claude_sessions, "load_transcripts", lambda *_: [])
+
+    snapshot = LiveSnapshot(
+        is_running=lambda pid: pid == 2, live_context=lambda sid, cwd: None, git_branches=lambda ids: {}
+    )
+
+    assert [item["session_id"] for item in snapshot.get()] == ["alive"]
+    assert snapshot.is_live_now("alive")
+    assert not snapshot.is_live_now("dead")

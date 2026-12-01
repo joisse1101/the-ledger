@@ -6,7 +6,7 @@ import json
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from app.repositories.claude_transcripts import load_transcripts
 
@@ -29,6 +29,8 @@ class ClaudeSession:
     updated_at: Optional[datetime]
     status_updated_at: Optional[datetime]
     raw: dict[str, Any] = field(repr=False)
+    # A pre-started idle worker, not a conversation anyone opened.
+    spare: bool = False
     # Set in load_sessions() from the transcripts table, not just this field.
     project: str = ""
     title: str = ""
@@ -64,6 +66,7 @@ def _parse_session_file(path: Path) -> Optional[ClaudeSession]:
         updated_at=_parse_timestamp(data.get("updatedAt")),
         status_updated_at=_parse_timestamp(data.get("statusUpdatedAt")),
         raw=data,
+        spare=data.get("spare") is True,
         project=Path(data.get("cwd", "")).name,
     )
 
@@ -72,8 +75,30 @@ def _parse_session_file(path: Path) -> Optional[ClaudeSession]:
 _cache: dict[Path, tuple[float, ClaudeSession]] = {}
 
 
-def load_sessions(directory: Optional[Path] = None) -> list[ClaudeSession]:
-    """Every live session, newest-updated first (unchanged files are served from a cache)."""
+def _recency(session: ClaudeSession) -> tuple[datetime, int]:
+    """Merge rank: the later `updatedAt` (else `startedAt`) wins, then the higher pid."""
+    return (session.updated_at or session.started_at or datetime.min, session.pid)
+
+
+def _merge_by_session_id(sessions: list[ClaudeSession]) -> list[ClaudeSession]:
+    newest: dict[str, ClaudeSession] = {}
+    for session in sessions:
+        best = newest.get(session.session_id)
+        if best is None or _recency(session) > _recency(best):
+            newest[session.session_id] = session
+    return list(newest.values())
+
+
+def load_sessions(
+    directory: Optional[Path] = None,
+    is_running: Optional[Callable[[int], bool]] = None,
+) -> list[ClaudeSession]:
+    """Every live session, newest-updated first (unchanged files are served from a cache).
+
+    Files whose process `is_running` says is gone, spare workers, and the older files of a
+    session ID that has several are left out, in that order. `is_running` is checked on every
+    call, cached parse or not.
+    """
     directory = directory or sessions_dir()
     if not directory.is_dir():
         _cache.clear()
@@ -104,6 +129,10 @@ def load_sessions(directory: Optional[Path] = None) -> list[ClaudeSession]:
 
     for stale_path in _cache.keys() - seen_paths:
         del _cache[stale_path]
+
+    if is_running is not None:
+        sessions = [session for session in sessions if is_running(session.pid)]
+    sessions = _merge_by_session_id([session for session in sessions if not session.spare])
 
     # Only the live sessions' rows: this runs on every live poll, and the full table is every
     # session ever recorded.
