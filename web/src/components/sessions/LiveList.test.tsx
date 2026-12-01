@@ -24,6 +24,7 @@ function session(id: string, autoApprove: boolean): LiveSession {
     compact: null,
     pending_decision: null,
     auto_approve: autoApprove,
+    auto_approve_by: null,
     last_auto_approved: null,
   };
 }

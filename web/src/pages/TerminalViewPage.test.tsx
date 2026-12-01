@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createQueryClient } from "../api/queryClient";
+import type { LiveSession } from "../api/types";
 import { TerminalViewPage } from "./TerminalViewPage";
 
 // jsdom has no IndexedDB: an in-memory stand-in for the device key store (nothing paired).
@@ -69,6 +70,11 @@ const REMOTE_OFF = { enabled: false, expires_at: null, state: "off", step: null,
 
 let ticketStatus = 200;
 let resize: (() => void) | null = null;
+// The Claude session the terminals row names (null until known) and the sessions /api/live lists.
+let claudeSessionId: string | null = null;
+let liveSessions: Partial<LiveSession>[] = [];
+
+const liveRow = (): Partial<LiveSession> => ({ session_id: "claude-1", auto_approve: false, auto_approve_by: null });
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -96,8 +102,12 @@ function stubEnvironment(narrow: boolean) {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: string) => {
-      if (input === "/api/meta") return json({ refreshed_at: null, is_local: true, remote_mode: REMOTE_OFF });
-      if (input === "/api/terminals") return json({ sessions: [{ id: "s1", label: "ledger" }] });
+      if (input === "/api/meta") {
+        return json({ refreshed_at: null, is_local: true, remote_mode: REMOTE_OFF, relay_hook_seen: true });
+      }
+      if (input === "/api/terminals") return json({ sessions: [{ id: "s1", label: "ledger", session_id: claudeSessionId }] });
+      if (input === "/api/live") return json({ sessions: liveSessions });
+      if (input === "/api/sessions/claude-1/auto-approve") return json({ detail: "Remote mode is not ready" }, 403);
       if (input === "/api/terminals/s1/ticket") {
         return ticketStatus === 200 ? json({ ticket: "tick", expires_at: 1 }) : json({ detail: "no such terminal session" }, 404);
       }
@@ -131,6 +141,8 @@ const sentFrames = (socket: FakeSocket) => socket.send.mock.calls.map(([text]) =
 
 beforeEach(() => {
   ticketStatus = 200;
+  claudeSessionId = null;
+  liveSessions = [];
   resize = null;
   FakeSocket.all = [];
   terminals.FakeTerminal.all = [];
@@ -427,6 +439,46 @@ describe("TerminalViewPage", () => {
       await openSocket();
 
       expect(screen.queryByLabelText(BOX)).not.toBeInTheDocument();
+    });
+  });
+
+  describe("the auto-approve switch", () => {
+    it("shows in the header for a session that is live", async () => {
+      claudeSessionId = "claude-1";
+      liveSessions = [liveRow()];
+      renderView();
+
+      expect(await screen.findByRole("switch", { name: /Auto-approve/ })).toBeInTheDocument();
+    });
+
+    it("is absent when the terminals row has no session id yet", async () => {
+      claudeSessionId = null;
+      liveSessions = [liveRow()];
+      renderView();
+      await openSocket();
+
+      await waitFor(() => expect(fetch).toHaveBeenCalledWith("/api/live", expect.anything()));
+      expect(screen.queryByRole("switch")).not.toBeInTheDocument();
+    });
+
+    it("is absent for a session that is not in the live list (it has exited)", async () => {
+      claudeSessionId = "claude-1";
+      liveSessions = [];
+      renderView();
+      await openSocket();
+
+      await waitFor(() => expect(fetch).toHaveBeenCalledWith("/api/live", expect.anything()));
+      expect(screen.queryByRole("switch")).not.toBeInTheDocument();
+    });
+
+    it("shows the server's message when the switch is refused", async () => {
+      claudeSessionId = "claude-1";
+      liveSessions = [liveRow()];
+      renderView();
+
+      fireEvent.click(await screen.findByRole("switch", { name: /Auto-approve/ }));
+
+      expect(await screen.findByText("Remote mode is not ready")).toBeInTheDocument();
     });
   });
 });

@@ -153,6 +153,8 @@ export interface LiveSession {
   compact: CompactGrade | null;
   pending_decision: PendingDecision | null;
   auto_approve: boolean;
+  /** The paired device's name that switched auto-approve on; null for the PC or when it is off. */
+  auto_approve_by: string | null;
   last_auto_approved: AutoApproved | null;
   /** Present, and equal to `session_id`, only when a portal terminal runs this session. */
   terminal_id?: string;
