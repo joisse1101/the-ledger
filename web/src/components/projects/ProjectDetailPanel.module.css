@@ -20,8 +20,9 @@
   gap: 0.5rem;
 }
 
-/* Clear space between Delete project and the safe Open project link beside it. */
-.danger {
+/* Clear space between Delete project and the safe Open project link before it.
+   Applies only when Delete project follows another item in the row. */
+.actions > * + .danger {
   margin-inline-start: 1.5rem;
 }
 

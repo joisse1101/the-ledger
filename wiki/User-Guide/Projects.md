@@ -29,8 +29,8 @@ Only a browser on the PC that runs the Ledger shows this button.
 
 1. Open a project's panel.
 2. Click **Delete project**.
-3. Read the confirmation. It names the project and says it removes the project from `~/.claude.json` and deletes its session transcripts.
-4. Click **Delete** to confirm, or **Cancel** to keep everything.
+3. Read the confirmation, titled "Delete <project name>?". It says it removes the project from `~/.claude.json` and deletes its session transcripts.
+4. Click **Delete project** to confirm, or **Cancel** (listed first) to keep everything. If the delete fails, the confirm button reads **Retry**.
 5. Know that deleting cannot be undone.
 
 ## Checked and unchecked
