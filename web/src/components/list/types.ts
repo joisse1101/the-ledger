@@ -48,6 +48,9 @@ export interface ResponsiveListProps<T> {
    *  say what selecting does (e.g. "Select project X"). Table only: a card's button
    *  already names itself from all its fields, which a label here would replace. */
   rowLabel?: (row: T) => string;
+  /** Key of the column whose table cell holds the row's select button. Table only. Defaults to
+   *  the first visible column, also when that column is hidden at the current width. */
+  selectColumn?: string;
   /** Row ids currently expanded; paired with `renderExpanded` to show inline content directly
    *  beneath that row/card. Any number of rows can be expanded at once. */
   expandedIds?: Set<string>;

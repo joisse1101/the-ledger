@@ -221,7 +221,10 @@ export function AllList({ onSelect }: AllListProps) {
         sort={{ field: sortField, dir: sortDir, onChange: handleSortChange }}
         rowClassName={(t) => (t.live ? "row-live" : undefined)}
         rowBadge={(t) => (t.live ? <span className="live-badge">Live</span> : null)}
+        selectColumn="title"
       />
+
+      {rows.length > 0 && <p className="detail-caption">* Estimated cost.</p>}
 
       {rows.length > 0 && (
         <div className="sessions-load-more">

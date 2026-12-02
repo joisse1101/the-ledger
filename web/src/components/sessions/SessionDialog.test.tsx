@@ -86,6 +86,22 @@ describe("SessionDialog session id", () => {
   });
 });
 
+describe("SessionDialog recap", () => {
+  it("does not repeat the title: it appears once, as the heading", () => {
+    open(false, "My session");
+
+    expect(screen.queryByText("Session title")).not.toBeInTheDocument();
+    expect(screen.getAllByText("My session")).toHaveLength(1);
+    expect(screen.getByRole("heading", { name: "My session" })).toBeInTheDocument();
+  });
+
+  it("does not call a recap with only a title empty", () => {
+    open(false, "My session");
+
+    expect(screen.queryByText(/No information available/)).not.toBeInTheDocument();
+  });
+});
+
 describe("SessionDialog context breakdown", () => {
   it("shows no panel until a bar is selected", () => {
     open(true);

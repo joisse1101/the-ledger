@@ -62,6 +62,43 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe("the All list's table", () => {
+  it("puts the row's select button in the Title cell, not the Project cell", async () => {
+    stubApi();
+    renderList();
+
+    const rows = await screen.findAllByRole("row");
+    const cells = within(rows[1]).getAllByRole("cell");
+    expect(within(cells[1]).getByRole("button", { name: "title-a" })).toBeInTheDocument();
+    expect(within(cells[0]).queryByRole("button")).toBeNull();
+  });
+
+  it("explains the asterisk with an estimated cost note", async () => {
+    stubApi();
+    renderList();
+
+    expect(await screen.findByText("* Estimated cost.")).toBeInTheDocument();
+  });
+
+  it("marks the default sort on the Updated header and none on the others", async () => {
+    stubApi();
+    renderList();
+
+    expect(await screen.findByRole("columnheader", { name: /Updated/ })).toHaveAttribute("aria-sort", "descending");
+    expect(screen.getByRole("columnheader", { name: /Project/ })).toHaveAttribute("aria-sort", "none");
+  });
+
+  it("shows the session ID in a code element whose title is the full id", async () => {
+    stubApi();
+    renderList();
+
+    await screen.findAllByRole("row");
+    const code = document.querySelector("code[title='a']");
+    expect(code).not.toBeNull();
+    expect(code).toHaveTextContent("a");
+  });
+});
+
 describe("the All list's Worktree column", () => {
   it("shows the worktree name, or -- when the session ran in none", async () => {
     stubApi();
