@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import { Tooltip } from "./Tooltip";
 
 /** Names the session a tile's figure came from, for a tooltip. */
@@ -20,27 +20,61 @@ export function sessionNote(ref: SessionRef): string | null {
   return ref.project && ref.session_id ? `${ref.project} — ${ref.session_id}` : null;
 }
 
-export interface StatGridProps {
+/** A titled set of quiet figures (no tile borders) shown below the headline tiles. */
+export interface StatGroup {
+  title: string;
   tiles: StatTile[];
 }
 
-/** A grid of labelled KPI tiles, shared by Overview's `SummaryStats` and the Projects panel's
- *  `ProjectSummaryStats`. A tile with `ref` carries a tooltip naming the session it came from. */
-export function StatGrid({ tiles }: StatGridProps) {
+export interface StatGridProps {
+  head: StatTile[];
+  groups: StatGroup[];
+}
+
+/** A tile's label, with a tooltip naming the session when the tile carries a `ref`. */
+function StatLabel({ label, ref }: Pick<StatTile, "label" | "ref">) {
+  const note = ref && sessionNote(ref);
   return (
-    <div className="stat-grid">
-      {tiles.map(({ label, value, ref }) => {
-        const note = ref && sessionNote(ref);
-        return (
+    <span className="stat-label">
+      {label}
+      {note && <Tooltip tooltip={note} size="sm" />}
+    </span>
+  );
+}
+
+/** Overview's `SummaryStats` and the Projects panel's `ProjectSummaryStats` share this layout: a row of
+ *  larger headline tiles (`head`), then quiet titled `groups` of the remaining figures. A tile with
+ *  `ref` carries a tooltip naming the session it came from. */
+export function StatGrid({ head, groups }: StatGridProps) {
+  const idPrefix = useId();
+  return (
+    <div className="stat-summary">
+      <div className="stat-grid stat-grid--head">
+        {head.map(({ label, value, ref }) => (
           <div key={label} className="stat-tile">
-            <span className="stat-label">
-              {label}
-              {note && <Tooltip tooltip={note} size="sm" />}
-            </span>
+            <StatLabel label={label} ref={ref} />
             <span className="stat-value">{value}</span>
           </div>
-        );
-      })}
+        ))}
+      </div>
+      <div className="stat-groups">
+        {groups.map(({ title, tiles }) => {
+          const titleId = `${idPrefix}-${title}`;
+          return (
+            <section key={title} className="stat-group" aria-labelledby={titleId}>
+              <p className="stat-group-title" id={titleId}>
+                {title}
+              </p>
+              {tiles.map(({ label, value, ref }) => (
+                <div key={label} className="stat-row">
+                  <StatLabel label={label} ref={ref} />
+                  <span className="stat-value">{value}</span>
+                </div>
+              ))}
+            </section>
+          );
+        })}
+      </div>
     </div>
   );
 }
