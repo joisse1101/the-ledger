@@ -240,7 +240,7 @@ export function TerminalViewPage() {
       {connection.kind === "closed" && (
         <p className={styles.notice} role="alert">
           <span>Disconnected: {connection.reason}</span>
-          <button type="button" className="button" onClick={() => setAttempt((n) => n + 1)}>
+          <button type="button" className="button button-primary" onClick={() => setAttempt((n) => n + 1)}>
             Reconnect
           </button>
         </p>
@@ -266,7 +266,13 @@ export function TerminalViewPage() {
         </div>
       )}
 
-      {narrow && <TerminalTextBox onSend={sendToSession} disabled={connection.kind !== "open"} />}
+      {narrow && (
+        <TerminalTextBox
+          onSend={sendToSession}
+          disabled={connection.kind !== "open"}
+          primary={connection.kind !== "closed"}
+        />
+      )}
     </section>
   );
 }

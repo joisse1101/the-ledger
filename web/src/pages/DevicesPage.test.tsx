@@ -132,6 +132,16 @@ describe("DevicesPage on the PC", () => {
     );
   });
 
+  it("makes Approve the primary button and Reject a plain one", async () => {
+    renderPage(world);
+    const pending = await screen.findByRole("list", { name: "Pairing requests" });
+
+    expect(within(pending).getByRole("button", { name: "Approve" })).toHaveClass("button-primary");
+    const reject = within(pending).getByRole("button", { name: "Reject" });
+    expect(reject).toHaveClass("button");
+    expect(reject).not.toHaveClass("button-danger");
+  });
+
   it("revokes a device only after confirmation", async () => {
     renderPage(world);
     const devices = await screen.findByRole("list", { name: "Paired devices" });
@@ -167,6 +177,16 @@ describe("DevicesPage on another device", () => {
     expect(await screen.findByLabelText("Pairing code")).toHaveTextContent("B3J2NK");
     expect(screen.getByText(/Waiting for the PC/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Approve" })).not.toBeInTheDocument();
+  });
+
+  it("keeps Request pairing primary while it is requesting", async () => {
+    renderPage(world);
+
+    fireEvent.change(await screen.findByLabelText("Device name"), { target: { value: "Pixel" } });
+    expect(screen.getByRole("button", { name: "Request pairing" })).toHaveClass("button-primary");
+    fireEvent.click(screen.getByRole("button", { name: "Request pairing" }));
+
+    expect(await screen.findByRole("button", { name: "Requesting…" })).toHaveClass("button-primary");
   });
 
   it("shows the device list with no approve or reject, and removes only itself", async () => {

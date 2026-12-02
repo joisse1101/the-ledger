@@ -7,12 +7,14 @@ interface TerminalTextBoxProps {
   /** Delivers one input frame to the session. */
   onSend: (data: string) => void;
   disabled: boolean;
+  /** Whether Send is styled as the view's primary action. Pass false while another primary button shows. */
+  primary?: boolean;
 }
 
 /** A phone's own keyboard, with its suggestions and corrections, types into this single-line box. Only
  *  the final text reaches the session: Send adds Enter as a separate frame (Claude Code reads one chunk
  *  ending in a carriage return as a pasted line break), Insert adds none. */
-export function TerminalTextBox({ onSend, disabled }: TerminalTextBoxProps) {
+export function TerminalTextBox({ onSend, disabled, primary = true }: TerminalTextBoxProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [text, setText] = useState("");
 
@@ -49,7 +51,7 @@ export function TerminalTextBox({ onSend, disabled }: TerminalTextBoxProps) {
       />
       <button
         type="submit"
-        className={`button button-primary ${styles.action}`}
+        className={`button ${primary ? "button-primary " : ""}${styles.action}`}
         disabled={disabled}
         // Keeps the input focused, so the phone keyboard stays up while a button is tapped.
         onPointerDown={(event) => event.preventDefault()}

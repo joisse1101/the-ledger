@@ -37,6 +37,8 @@ interface World {
   sessions: TerminalRow[];
   startError: { status: number; detail: string } | null;
   resumeError: { status: number; detail: string } | null;
+  /** When set, a start request waits for it before answering. */
+  holdStart: Promise<void> | null;
   calls: { method: string; url: string; body: unknown }[];
 }
 
@@ -58,6 +60,7 @@ function stubServer(world: World) {
       if (input === "/api/devices") return json({ devices: [{ id: "dev1", name: "Pixel", paired_at: 1, last_seen: 2, sessions: [] }], pending: [] });
       if (input === "/api/terminals" && method === "GET") return json({ sessions: world.sessions });
       if (input === "/api/terminals" && method === "POST") {
+        await world.holdStart;
         if (world.startError) return json({ detail: world.startError.detail }, world.startError.status);
         return json({ ...world.sessions[0], id: "new1" });
       }
@@ -162,6 +165,7 @@ beforeEach(() => {
     sessions: [running, exited],
     startError: null,
     resumeError: null,
+    holdStart: null,
     calls: [],
   };
 });
@@ -216,6 +220,21 @@ describe("TerminalsPage", () => {
 
     await screen.findByText("terminal view");
     expect(startBody()).toEqual({ target_id: "t1", mode: "new" });
+  });
+
+  it("keeps Start as the primary button, also while Starting…", async () => {
+    let release = () => {};
+    world.holdStart = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await ready();
+
+    expect(screen.getByRole("button", { name: "Start" })).toHaveClass("button-primary");
+    fireEvent.click(screen.getByRole("button", { name: "Start" }));
+
+    expect(await screen.findByRole("button", { name: "Starting…" })).toHaveClass("button-primary");
+    release();
+    await screen.findByText("terminal view");
   });
 
   it("offers a project's existing worktrees and starts in the chosen one", async () => {

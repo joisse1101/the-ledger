@@ -36,7 +36,7 @@ Selecting a row renders `LiveSessionPanel` under the list, not in a dialog. The 
 
 ### The pending prompt
 
-`LiveControl` shows the session's oldest pending prompt, drawn by `DecisionPrompt`. A permission prompt offers Approve and Deny with an optional reason. An `AskUserQuestion` offers the real options, multi-select and free text. The prompt logic is in `web/src/lib/prompt.ts`.
+`LiveControl` shows the session's oldest pending prompt, drawn by `DecisionPrompt`. A permission prompt offers Approve and Deny with an optional reason. Approve (and Send answer for a question) is the prompt's one primary action (`button-primary`, kept while it reads "Sending…"), and Deny stays the quiet red `button-danger`. An `AskUserQuestion` offers the real options, multi-select and free text. The prompt logic is in `web/src/lib/prompt.ts`.
 
 `usePendingDecision` polls while it is mounted. If a prompt vanishes without this view having answered it, the view says the session already moved on instead of going blank, and a 409 says the same. It shows nothing on a non-local device while Remote mode is off.
 
