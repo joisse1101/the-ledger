@@ -21,9 +21,9 @@
 
 ## 4. Role and version in meta and the dashboard
 
-- [ ] 4.1 Add `instance: {role, version, commit}` to the `/api/meta` response and its schema. Verify with a route test for each role.
-- [ ] 4.2 Show a "dev" pill beside the app name on every page when meta says dev, and the version in the app name's tooltip for stable (`web/src/components/Nav.tsx`, and the meta type in `web/src/api/`). Verify with Vitest tests in `Nav.test.tsx` for both roles. `cd web; npm test` and `npm run build` must pass.
-- [ ] 4.3 Update `wiki/Frontend/Shell-And-Theme.md` with the dev mark and the version tooltip. Verify with `python scripts/check_docs.py`.
+- [x] 4.1 Add `instance: {role, version, commit}` to the `/api/meta` response and its schema. Verify with a route test for each role.
+- [x] 4.2 Show a "dev" pill beside the app name on every page when meta says dev, and the version in the app name's tooltip for stable (`web/src/components/Nav.tsx`, and the meta type in `web/src/api/`). Verify with Vitest tests in `Nav.test.tsx` for both roles. `cd web; npm test` and `npm run build` must pass.
+- [x] 4.3 Update `wiki/Frontend/Shell-And-Theme.md` with the dev mark and the version tooltip. Verify with `python scripts/check_docs.py`.
 
 ## 5. Scripts: role, config root and port ranges
 
