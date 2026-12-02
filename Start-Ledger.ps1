@@ -10,7 +10,8 @@ chooses the ports, then starts the backend (`python -m app`), the frontend (a `v
 checks that each one is actually up, prints a summary, and exits non-zero if any is not.
 
 Backend and frontend each open in their own window so their logs and Ctrl+C stay independent. Their
-window PIDs are recorded to the root .ledger-run.json (gitignored) so the paired Stop-Ledger.ps1 can
+window PIDs are recorded to .ledger-run.json in the config root (the repo root for a checkout, the
+stable home for the installed stable copy; gitignored) so the paired Stop-Ledger.ps1 can
 stop exactly these windows (and their child processes) without touching any other window you have
 open. A backend that is already answering on the chosen port is reused, not started a second time.
 
@@ -37,10 +38,18 @@ either side. `--reload` re-imports the app fresh per restart, so the backend's o
 banner (see `app/cli.py`'s `main()`) is only ever accurate for the first start of a
 `-Mode dev` session.
 
+Which copy this is decides a few things. A copy with ledger-release.json at its root is the stable
+copy: its backend serves the built page, so it starts no frontend window (the frontend port is the
+backend port) and it picks ports from 8501-8509. A checkout is a dev copy. While a stable copy is
+installed (<stable home>\app\current\ledger-release.json, the stable home being LEDGER_STABLE_HOME
+or %LOCALAPPDATA%\Ledger), a dev start picks ports from 8510-8599, skips the relay hook check (the
+hook belongs to the stable copy) and starts no widget unless -Widget asks for it.
+
 Ports are chosen per BackendPort/FrontendPort/GatewayPort from the first of these that applies: an
-explicit -*Port parameter, the repo root's .env (see .env.example), the port saved by an earlier run
-(.ledger-ports.json, gitignored), or the first free port in 8501-8599, which is then saved so the
-next run, the widget and the install scripts use the same one. A saved backend port that is busy is
+explicit -*Port parameter, the config root's .env (see .env.example), the port saved by an earlier run
+(.ledger-ports.json in the config root, gitignored), or the first free port in the copy's range
+(8501-8599, or the slices above), which is then saved so the next run, the widget and the install
+scripts use the same one. A saved port outside the range is ignored. A saved backend port that is busy is
 reused when this app's backend holds it; any other saved port that is busy is replaced by a free one.
 
 The gateway needs Docker Desktop. Without -Remote the app is reachable from this machine only (see
@@ -56,7 +65,11 @@ Also turn Remote mode on: start Docker if needed and the gateway, and wait until
 the sign-in QR from the dashboard. Switch it off from the dashboard or the widget (or run Stop-Ledger.ps1).
 
 .PARAMETER NoWidget
-Don't start the desktop widget (and don't check its dependencies).
+Don't start the desktop widget (and don't check its dependencies). Wins over -Widget.
+
+.PARAMETER Widget
+Start this dev copy's widget even though a stable copy is installed (a dev start skips the widget
+then). Has no effect otherwise, since the widget starts by default.
 
 .PARAMETER Yes
 Answer yes to the offer to reinstall a relay hook that points at an old backend port.
@@ -110,6 +123,7 @@ param(
     [string]$Mode = 'build',
     [switch]$Remote,
     [switch]$NoWidget,
+    [switch]$Widget,
     [switch]$NoGateway,
     [switch]$Yes,
     [int]$BackendPort,
@@ -130,39 +144,52 @@ if ($Help) {
 
 if (-not (Test-Prerequisites -Remote:$Remote)) { exit 1 }
 
-$components = @('api', 'web')
-if (-not $NoWidget) { $components += 'widget' }
+$plan = Get-LedgerStartPlan -Root $PSScriptRoot -Widget:$Widget -NoWidget:$NoWidget
+if ($plan.Role -eq 'dev' -and -not $plan.StartWidget -and -not $NoWidget) {
+    Write-Host "A stable copy is installed, so the widget is not started. Pass -Widget to start this copy's own widget."
+}
 try {
-    Invoke-DependencyRepair -RepoRoot $PSScriptRoot -Component $components
+    Invoke-DependencyRepair -RepoRoot $PSScriptRoot -Component $plan.Components
 } catch {
     Write-Host "ERROR: $($_.Exception.Message)"
     exit 1
 }
 
-$envFileValues = Read-EnvFile -Path (Join-Path $PSScriptRoot '.env')
-$savedPorts = Get-SavedPorts
+$envFileValues = Read-EnvFile -Path (Get-LedgerEnvFile -Root $PSScriptRoot)
+$savedPorts = Get-SavedPorts -Path (Get-LedgerPortsFile -Root $PSScriptRoot)
+$portRange = Get-LedgerPortRange -Root $PSScriptRoot
 
 $backend = Resolve-LedgerPort -Explicit $BackendPort -Name 'BACKEND_PORT' -EnvFileValues $envFileValues `
-    -SavedPorts $savedPorts -ReuseWhen { param($port) Test-LedgerBackend -Port $port }
-$frontend = Resolve-LedgerPort -Explicit $FrontendPort -Name 'FRONTEND_PORT' -EnvFileValues $envFileValues `
-    -SavedPorts $savedPorts -Exclude @($backend.Port)
+    -SavedPorts $savedPorts -Range $portRange -ReuseWhen { param($port) Test-LedgerBackend -Port $port }
+# The stable backend serves the page itself, so its frontend port is its own port.
+$frontend = if ($plan.OwnFrontend) {
+    Resolve-LedgerPort -Explicit $FrontendPort -Name 'FRONTEND_PORT' -EnvFileValues $envFileValues `
+        -SavedPorts $savedPorts -Range $portRange -Exclude @($backend.Port)
+} else {
+    [PSCustomObject]@{ Port = $backend.Port; Source = 'backend' }
+}
 $gateway = Resolve-LedgerPort -Explicit $GatewayPort -Name 'GATEWAY_PORT' -EnvFileValues $envFileValues `
-    -SavedPorts $savedPorts -Exclude @($backend.Port, $frontend.Port)
+    -SavedPorts $savedPorts -Range $portRange -Exclude @($backend.Port, $frontend.Port)
 
 $chosenPorts = [ordered]@{ BACKEND_PORT = $backend; FRONTEND_PORT = $frontend; GATEWAY_PORT = $gateway }
 foreach ($name in $chosenPorts.Keys) {
-    if ($chosenPorts[$name].Source -eq 'scanned') { Save-Port -Name $name -Port $chosenPorts[$name].Port }
+    if ($chosenPorts[$name].Source -eq 'scanned') {
+        Save-Port -Name $name -Port $chosenPorts[$name].Port -Path (Get-LedgerPortsFile -Root $PSScriptRoot)
+    }
 }
 $BackendPort = $backend.Port
 $FrontendPort = $frontend.Port
 $GatewayPort = $gateway.Port
 
-try {
-    $relayInstaller = Join-Path $PSScriptRoot 'hooks\Install-ClaudeHooks.ps1'
-    Update-StaleRelayHook -BackendPort $BackendPort -Yes:$Yes `
-        -Reinstall { param($port) & $relayInstaller -IncludeSessionControl -SkipToastHooks -BackendPort $port } | Out-Null
-} catch {
-    Write-Warning "Could not check the relay hook: $($_.Exception.Message)"
+# The relay hook belongs to the stable copy while one is installed, so a dev start never touches it.
+if ($plan.CheckRelayHook) {
+    try {
+        $relayInstaller = Join-Path $PSScriptRoot 'hooks\Install-ClaudeHooks.ps1'
+        Update-StaleRelayHook -BackendPort $BackendPort -Yes:$Yes `
+            -Reinstall { param($port) & $relayInstaller -IncludeSessionControl -SkipToastHooks -BackendPort $port } | Out-Null
+    } catch {
+        Write-Warning "Could not check the relay hook: $($_.Exception.Message)"
+    }
 }
 
 $venvPython = Join-Path $PSScriptRoot 'api\.venv\Scripts\python.exe'
@@ -175,7 +202,7 @@ if ($NoGateway) {
 # The backend reads these when Remote mode starts the gateway.
 $env:GATEWAY_PORT = $GatewayPort
 
-$stateFile = Join-Path $PSScriptRoot '.ledger-run.json'
+$stateFile = Get-LedgerRunFile -Root $PSScriptRoot
 $previousState = if (Test-Path $stateFile) { Get-Content $stateFile -Raw | ConvertFrom-Json } else { $null }
 
 $backendPid = $null
@@ -190,13 +217,16 @@ if (Test-LedgerBackend -Port $BackendPort) {
     $backendPid = (Start-Process powershell -ArgumentList '-NoExit', '-Command', $backendCommand -PassThru).Id
 }
 
-Write-Host "Starting frontend on port $FrontendPort in $Mode mode (new window)..."
-if ($Mode -eq 'dev') {
-    $frontendCommand = "`$Host.UI.RawUI.WindowTitle = 'Ledger: frontend'; Set-Location '$PSScriptRoot\web'; `$env:BACKEND_PORT = '$BackendPort'; npm run dev -- --port $FrontendPort"
-} else {
-    $frontendCommand = "`$Host.UI.RawUI.WindowTitle = 'Ledger: frontend'; Set-Location '$PSScriptRoot\web'; `$env:BACKEND_PORT = '$BackendPort'; npm run build; if (`$LASTEXITCODE -eq 0) { npm run preview -- --port $FrontendPort } else { Read-Host 'Build failed - press Enter to close' }"
+$frontendProc = $null
+if ($plan.OwnFrontend) {
+    Write-Host "Starting frontend on port $FrontendPort in $Mode mode (new window)..."
+    if ($Mode -eq 'dev') {
+        $frontendCommand = "`$Host.UI.RawUI.WindowTitle = 'Ledger: frontend'; Set-Location '$PSScriptRoot\web'; `$env:BACKEND_PORT = '$BackendPort'; npm run dev -- --port $FrontendPort"
+    } else {
+        $frontendCommand = "`$Host.UI.RawUI.WindowTitle = 'Ledger: frontend'; Set-Location '$PSScriptRoot\web'; `$env:BACKEND_PORT = '$BackendPort'; npm run build; if (`$LASTEXITCODE -eq 0) { npm run preview -- --port $FrontendPort } else { Read-Host 'Build failed - press Enter to close' }"
+    }
+    $frontendProc = Start-Process powershell -ArgumentList '-NoExit', '-Command', $frontendCommand -PassThru
 }
-$frontendProc = Start-Process powershell -ArgumentList '-NoExit', '-Command', $frontendCommand -PassThru
 
 $widgetDir = Join-Path $PSScriptRoot 'widget'
 $widgetPid = $null
@@ -205,7 +235,7 @@ $widgetPid = $null
 function Save-RunState {
     [PSCustomObject]@{
         BackendPid  = $backendPid
-        FrontendPid = $frontendProc.Id
+        FrontendPid = if ($frontendProc) { $frontendProc.Id } else { $null }
         WidgetPid   = $widgetPid
         StartedAt   = (Get-Date).ToString('o')
     } | ConvertTo-Json | Set-Content -Path $stateFile -Encoding utf8
@@ -217,7 +247,7 @@ Write-Host "Waiting for the backend..."
 $backendUp = Wait-Until -Condition { Test-LedgerBackend -Port $BackendPort } -TimeoutSeconds $StartupTimeoutSeconds
 
 $widgetState = 'skipped'
-if (-not $NoWidget -and $backendUp) {
+if ($plan.StartWidget -and $backendUp) {
     $runningWidgets = @(Get-RunningWidget -WidgetDir $widgetDir)
     if ($runningWidgets.Count -gt 0) {
         Write-Host "The widget is already running - leaving it alone."
@@ -240,15 +270,18 @@ if (-not $NoWidget -and $backendUp) {
 
 Save-RunState
 
-Write-Host "Waiting for the frontend..."
-$frontendUp = Wait-Until -Condition { Test-HttpUp -Url "http://127.0.0.1:$FrontendPort/" } -TimeoutSeconds $StartupTimeoutSeconds
+$frontendUp = $true
+if ($plan.OwnFrontend) {
+    Write-Host "Waiting for the frontend..."
+    $frontendUp = Wait-Until -Condition { Test-HttpUp -Url "http://127.0.0.1:$FrontendPort/" } -TimeoutSeconds $StartupTimeoutSeconds
+}
 
 Write-Host ""
-$summary = @(
-    [PSCustomObject]@{ Name = 'backend'; State = $(if ($backendUp) { 'running' } else { 'failed' }); Address = "http://localhost:$BackendPort" }
-    [PSCustomObject]@{ Name = 'frontend'; State = $(if ($frontendUp) { 'running' } else { 'failed' }); Address = "http://localhost:$FrontendPort" }
-    [PSCustomObject]@{ Name = 'widget'; State = $widgetState; Address = $null }
-)
+$summary = @([PSCustomObject]@{ Name = 'backend'; State = $(if ($backendUp) { 'running' } else { 'failed' }); Address = "http://localhost:$BackendPort" })
+if ($plan.OwnFrontend) {
+    $summary += [PSCustomObject]@{ Name = 'frontend'; State = $(if ($frontendUp) { 'running' } else { 'failed' }); Address = "http://localhost:$FrontendPort" }
+}
+$summary += [PSCustomObject]@{ Name = 'widget'; State = $widgetState; Address = $null }
 if (-not (Write-StartSummary -Result $summary)) { exit 1 }
 
 if (-not $Remote) {

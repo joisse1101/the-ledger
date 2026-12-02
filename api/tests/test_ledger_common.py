@@ -464,3 +464,188 @@ def test_install_choice_ask_without_a_console_is_a_no_with_a_notice():
 
     assert lines[0].startswith("No console to ask on, so not installing: Do it?")
     assert lines[1:] == ["False", "asked=False"]
+
+
+# --- role, config root and port ranges ----------------------------------------------------------
+
+
+@pytest.fixture
+def checkout(tmp_path):
+    """A dev copy: a folder with no release manifest."""
+    folder = tmp_path / "checkout"
+    folder.mkdir()
+    return folder
+
+
+@pytest.fixture
+def stable_copy(tmp_path):
+    """A stable copy's folder: holds a release manifest."""
+    folder = tmp_path / "stable-copy"
+    folder.mkdir()
+    (folder / "ledger-release.json").write_text('{"version": "1.0.0"}', encoding="utf-8")
+    return folder
+
+
+def _install_stable(home: Path) -> None:
+    """Make `<home>\\app\\current\\ledger-release.json` exist, which is what 'stable installed' means."""
+    current = home / "app" / "current"
+    current.mkdir(parents=True)
+    (current / "ledger-release.json").write_text('{"version": "1.0.0"}', encoding="utf-8")
+
+
+def test_role_is_dev_without_a_manifest_and_stable_with_one(checkout, stable_copy):
+    assert _ps(f"Get-LedgerRole -Root '{checkout}'") == "dev"
+    assert _ps(f"Get-LedgerRole -Root '{stable_copy}'") == "stable"
+
+
+def test_stable_home_is_the_variable_when_set(tmp_path):
+    assert _ps("Get-LedgerStableHome", env={"LEDGER_STABLE_HOME": str(tmp_path / "h")}) == str(tmp_path / "h")
+
+
+def test_stable_home_defaults_to_ledger_in_local_app_data_when_unset():
+    expected = _ps("Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Ledger'")
+    assert _ps("Get-LedgerStableHome", env={"LEDGER_STABLE_HOME": ""}) == expected
+
+
+def test_stable_is_installed_only_when_the_current_version_holds_a_manifest(tmp_path):
+    home = tmp_path / "stable-home"
+    env = {"LEDGER_STABLE_HOME": str(home)}
+    assert _ps("Test-LedgerStableInstalled", env=env) == "False"
+    (home / "app" / "current").mkdir(parents=True)
+    assert _ps("Test-LedgerStableInstalled", env=env) == "False"
+
+    _install_stable(tmp_path / "other-home")
+
+    assert _ps("Test-LedgerStableInstalled", env={"LEDGER_STABLE_HOME": str(tmp_path / "other-home")}) == "True"
+
+
+def test_config_root_is_the_repo_root_for_dev_and_the_stable_home_for_stable(tmp_path, checkout, stable_copy):
+    env = {"LEDGER_STABLE_HOME": str(tmp_path / "h")}
+    assert _ps(f"Get-LedgerConfigRoot -Root '{checkout}'", env=env) == str(checkout)
+    assert _ps(f"Get-LedgerConfigRoot -Root '{stable_copy}'", env=env) == str(tmp_path / "h")
+
+
+def test_env_ports_and_run_files_live_in_the_config_root(tmp_path, checkout, stable_copy):
+    env = {"LEDGER_STABLE_HOME": str(tmp_path / "h")}
+    snippet = "(Get-LedgerEnvFile -Root '{r}'), (Get-LedgerPortsFile -Root '{r}'), (Get-LedgerRunFile -Root '{r}') -join '|'"
+
+    assert _ps(snippet.format(r=checkout), env=env) == f"{checkout}\\.env|{checkout}\\.ledger-ports.json|{checkout}\\.ledger-run.json"
+    home = tmp_path / "h"
+    assert _ps(snippet.format(r=stable_copy), env=env) == f"{home}\\.env|{home}\\.ledger-ports.json|{home}\\.ledger-run.json"
+
+
+def test_saving_a_stable_port_creates_the_stable_home(tmp_path, stable_copy):
+    home = tmp_path / "h"
+
+    _ps(f"Save-Port -Name 'BACKEND_PORT' -Port 8505 -Path (Get-LedgerPortsFile -Root '{stable_copy}')", env={"LEDGER_STABLE_HOME": str(home)})
+
+    assert json.loads((home / ".ledger-ports.json").read_text(encoding="utf-8-sig")) == {"BACKEND_PORT": 8505}
+
+
+def test_state_dir_follows_the_data_dir_variable_then_the_role(tmp_path, checkout, stable_copy):
+    env = {"LEDGER_STABLE_HOME": str(tmp_path / "h"), "LEDGER_DATA_DIR": ""}
+    assert _ps(f"Get-LedgerStateDir -Root '{checkout}'", env=env) == f"{checkout}\\api\\.ledger"
+    assert _ps(f"Get-LedgerStateDir -Root '{stable_copy}'", env=env) == f"{tmp_path / 'h'}\\data\\.ledger"
+    assert _ps(f"Get-LedgerStateDir -Root '{checkout}'", env={**env, "LEDGER_DATA_DIR": str(tmp_path / "d")}) == f"{tmp_path / 'd'}\\.ledger"
+
+
+def _range(root: Path, home: Path) -> str:
+    return _ps(f"$r = Get-LedgerPortRange -Root '{root}'; \"$($r[0])-$($r[-1])\"", env={"LEDGER_STABLE_HOME": str(home)})
+
+
+def test_port_range_is_the_whole_span_for_dev_when_no_stable_copy_is_installed(tmp_path, checkout):
+    assert _range(checkout, tmp_path / "h") == "8501-8599"
+
+
+def test_port_range_is_the_upper_slice_for_dev_while_a_stable_copy_is_installed(tmp_path, checkout):
+    _install_stable(tmp_path / "h")
+    assert _range(checkout, tmp_path / "h") == "8510-8599"
+
+
+def test_port_range_is_the_lower_slice_for_stable_with_or_without_the_install_record(tmp_path, stable_copy):
+    assert _range(stable_copy, tmp_path / "h") == "8501-8509"
+    _install_stable(tmp_path / "h")
+    assert _range(stable_copy, tmp_path / "h") == "8501-8509"
+
+
+def _resolve_in(range_expr: str, saved: str = "@{}", extra: str = "") -> str:
+    return _ps(
+        f"$r = Resolve-LedgerPort -Name 'BACKEND_PORT' -SavedPorts {saved} -Range ({range_expr}) "
+        f"-IsFree {{ param($p) $true }} {extra}; \"$($r.Port) $($r.Source)\""
+    )
+
+
+def test_resolve_ledger_port_scans_the_given_range():
+    assert _resolve_in("8510..8599") == "8510 scanned"
+
+
+def test_resolve_ledger_port_drops_a_saved_port_outside_the_range_in_dev_beside_stable(tmp_path, checkout):
+    _install_stable(tmp_path / "h")
+    output = _ps(
+        "$r = Resolve-LedgerPort -Name 'BACKEND_PORT' -SavedPorts @{ BACKEND_PORT = 8501 } "
+        f"-Range (Get-LedgerPortRange -Root '{checkout}') -IsFree {{ param($p) $true }}; \"$($r.Port) $($r.Source)\"",
+        env={"LEDGER_STABLE_HOME": str(tmp_path / "h")},
+    )
+    assert output == "8510 scanned"
+
+
+def test_resolve_ledger_port_keeps_a_saved_port_inside_the_range():
+    assert _resolve_in("8510..8599", saved="@{ BACKEND_PORT = 8520 }") == "8520 saved"
+
+
+def test_resolve_ledger_port_uses_explicit_and_env_ports_even_outside_the_range():
+    assert _resolve_in("8510..8599", extra="-Explicit 8501") == "8501 parameter"
+    assert _resolve_in("8510..8599", extra="-EnvFileValues @{ BACKEND_PORT = '8502' }") == "8502 env"
+
+
+def test_resolve_ledger_port_names_the_range_when_it_is_full():
+    result = _run_ps("Resolve-LedgerPort -Name 'BACKEND_PORT' -Range (8501..8509) -IsFree { $false }")
+
+    assert result.returncode != 0
+    assert "No free port left in 8501-8509" in result.stderr + result.stdout
+
+
+def test_default_range_follows_the_role_of_the_copy_in_use(tmp_path):
+    _install_stable(tmp_path / "h")
+    env = {"LEDGER_STABLE_HOME": str(tmp_path / "h")}
+
+    assert _ps("(Resolve-LedgerPort -Name 'BACKEND_PORT' -IsFree { $true }).Port", env=env) == "8510"
+    assert _ps("(Resolve-LedgerPort -Name 'BACKEND_PORT' -IsFree { $true }).Port") == "8501"
+
+
+def _plan_of(root: Path, home: Path, switches: str = "") -> dict[str, str]:
+    output = _ps(
+        f"$p = Get-LedgerStartPlan -Root '{root}' {switches}; "
+        "\"role=$($p.Role) frontend=$($p.OwnFrontend) widget=$($p.StartWidget) relay=$($p.CheckRelayHook) components=$($p.Components -join ',')\"",
+        env={"LEDGER_STABLE_HOME": str(home)},
+    )
+    return dict(pair.split("=") for pair in output.split())
+
+
+def test_start_plan_for_dev_without_stable_runs_everything_and_checks_the_relay_hook(tmp_path, checkout):
+    assert _plan_of(checkout, tmp_path / "h") == {
+        "role": "dev", "frontend": "True", "widget": "True", "relay": "True", "components": "api,web,widget"}
+
+
+def test_start_plan_for_dev_beside_stable_skips_the_relay_check_and_the_widget(tmp_path, checkout):
+    _install_stable(tmp_path / "h")
+    assert _plan_of(checkout, tmp_path / "h") == {
+        "role": "dev", "frontend": "True", "widget": "False", "relay": "False", "components": "api,web"}
+
+
+def test_start_plan_for_dev_beside_stable_starts_the_widget_when_asked_but_still_skips_the_relay_check(tmp_path, checkout):
+    _install_stable(tmp_path / "h")
+    plan = _plan_of(checkout, tmp_path / "h", "-Widget")
+    assert (plan["widget"], plan["relay"], plan["components"]) == ("True", "False", "api,web,widget")
+
+
+def test_start_plan_no_widget_beats_widget(tmp_path, checkout):
+    _install_stable(tmp_path / "h")
+    assert _plan_of(checkout, tmp_path / "h", "-Widget -NoWidget")["widget"] == "False"
+    assert _plan_of(checkout, tmp_path / "other", "-NoWidget")["components"] == "api,web"
+
+
+def test_start_plan_for_stable_has_no_frontend_and_keeps_the_widget_and_relay_check(tmp_path, stable_copy):
+    _install_stable(tmp_path / "h")
+    assert _plan_of(stable_copy, tmp_path / "h") == {
+        "role": "stable", "frontend": "False", "widget": "True", "relay": "True", "components": "api,widget"}

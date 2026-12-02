@@ -93,15 +93,75 @@ function Write-Stamp {
     Set-Content -Path $StampPath -Value $Value -Encoding ascii
 }
 
-# Ports the app picks from when nothing is configured or saved.
-$script:LedgerPortRange = 8501..8599
-# Chosen ports survive between runs here (gitignored); .ledger-run.json is deleted on stop.
-$script:LedgerPortsFile = Join-Path (Split-Path $PSScriptRoot -Parent) '.ledger-ports.json'
+# The folder that holds api/, web/ and (in a stable copy) the release manifest. Functions take -Root
+# so tests can point elsewhere.
+$script:LedgerRepoRoot = Split-Path $PSScriptRoot -Parent
+$script:LedgerManifestName = 'ledger-release.json'
+$script:LedgerStableHomeVariable = 'LEDGER_STABLE_HOME'
+
+# Port ranges: the stable copy's slice, the dev slice used while stable is installed, and the whole
+# span when there is no stable copy.
+$script:LedgerStablePortRange = 8501..8509
+$script:LedgerDevPortRange = 8510..8599
+$script:LedgerFullPortRange = 8501..8599
+
+function Get-LedgerRole {
+    # 'stable' when ledger-release.json sits at the copy's root, else 'dev' (same rule as app/core/instance.py).
+    param([string]$Root = $script:LedgerRepoRoot)
+    if (Test-Path -LiteralPath (Join-Path $Root $script:LedgerManifestName) -PathType Leaf) { return 'stable' }
+    return 'dev'
+}
+
+function Get-LedgerStableHome {
+    # LEDGER_STABLE_HOME, else the Ledger folder in LOCALAPPDATA.
+    $configured = [Environment]::GetEnvironmentVariable($script:LedgerStableHomeVariable)
+    if ($configured) { return $configured }
+    return (Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Ledger')
+}
+
+function Test-LedgerStableInstalled {
+    # True when <stable home>\app\current holds a release manifest.
+    $manifest = Join-Path (Get-LedgerStableHome) "app\current\$($script:LedgerManifestName)"
+    return (Test-Path -LiteralPath $manifest -PathType Leaf)
+}
+
+function Get-LedgerConfigRoot {
+    # The folder that holds .env, .ledger-ports.json and .ledger-run.json: the stable home for the
+    # stable copy (so they survive upgrades), the repo root for a dev copy.
+    param([string]$Root = $script:LedgerRepoRoot)
+    if ((Get-LedgerRole -Root $Root) -eq 'stable') { return (Get-LedgerStableHome) }
+    return $Root
+}
+
+function Get-LedgerPortsFile {
+    # Chosen ports survive between runs here (gitignored in a checkout).
+    param([string]$Root = $script:LedgerRepoRoot)
+    Join-Path (Get-LedgerConfigRoot -Root $Root) '.ledger-ports.json'
+}
+
+function Get-LedgerRunFile {
+    # The PIDs of what the last start launched; deleted on stop.
+    param([string]$Root = $script:LedgerRepoRoot)
+    Join-Path (Get-LedgerConfigRoot -Root $Root) '.ledger-run.json'
+}
+
+function Get-LedgerEnvFile {
+    param([string]$Root = $script:LedgerRepoRoot)
+    Join-Path (Get-LedgerConfigRoot -Root $Root) '.env'
+}
+
+function Get-LedgerPortRange {
+    # The ports this copy picks from when nothing is configured or saved.
+    param([string]$Root = $script:LedgerRepoRoot)
+    if ((Get-LedgerRole -Root $Root) -eq 'stable') { return $script:LedgerStablePortRange }
+    if (Test-LedgerStableInstalled) { return $script:LedgerDevPortRange }
+    return $script:LedgerFullPortRange
+}
 
 function Get-SavedPorts {
     # The saved choice as a hashtable of name -> port; a missing file is no choice yet, an
     # unreadable one is an error for the caller to see.
-    param([string]$Path = $script:LedgerPortsFile)
+    param([string]$Path = (Get-LedgerPortsFile))
     $saved = @{}
     if (-not (Test-Path $Path)) { return $saved }
     $parsed = Get-Content $Path -Raw | ConvertFrom-Json
@@ -110,9 +170,11 @@ function Get-SavedPorts {
 }
 
 function Save-Port {
-    param([string]$Name, [int]$Port, [string]$Path = $script:LedgerPortsFile)
+    param([string]$Name, [int]$Port, [string]$Path = (Get-LedgerPortsFile))
     $saved = Get-SavedPorts -Path $Path
     $saved[$Name] = $Port
+    $folder = Split-Path $Path -Parent
+    if (-not (Test-Path -LiteralPath $folder)) { New-Item -ItemType Directory -Path $folder | Out-Null }
     $saved | ConvertTo-Json | Set-Content -Path $Path -Encoding utf8
 }
 
@@ -146,6 +208,7 @@ function Test-LedgerBackend {
 
 function Resolve-LedgerPort {
     # Explicit parameter, then .env, then the saved port, then the first free port in the range.
+    # A saved port outside -Range is ignored (a checkout saved 8501 before stable took 8501-8509).
     # Returns the port and where it came from; Source 'scanned' means the caller should save it.
     # A saved port that is busy stays when -ReuseWhen says what holds it is ours (the backend).
     # -Exclude keeps services of one start from being handed the same scanned port.
@@ -155,6 +218,7 @@ function Resolve-LedgerPort {
         [hashtable]$EnvFileValues = @{},
         [hashtable]$SavedPorts = @{},
         [int[]]$Exclude = @(),
+        [int[]]$Range = (Get-LedgerPortRange),
         [scriptblock]$IsFree = { param($port) Test-PortFree -Port $port },
         [scriptblock]$ReuseWhen = { param($port) $false }
     )
@@ -163,17 +227,17 @@ function Resolve-LedgerPort {
 
     if ($SavedPorts.ContainsKey($Name)) {
         $saved = [int]$SavedPorts[$Name]
-        if (($saved -notin $Exclude) -and ((& $IsFree $saved) -or (& $ReuseWhen $saved))) {
+        if (($saved -in $Range) -and ($saved -notin $Exclude) -and ((& $IsFree $saved) -or (& $ReuseWhen $saved))) {
             return [PSCustomObject]@{ Port = $saved; Source = 'saved' }
         }
     }
 
-    foreach ($candidate in $script:LedgerPortRange) {
+    foreach ($candidate in $Range) {
         if (($candidate -notin $Exclude) -and (& $IsFree $candidate)) {
             return [PSCustomObject]@{ Port = $candidate; Source = 'scanned' }
         }
     }
-    throw "No free port left in $($script:LedgerPortRange[0])-$($script:LedgerPortRange[-1]) for $Name."
+    throw "No free port left in $($Range[0])-$($Range[-1]) for $Name."
 }
 
 # Stamps live inside the folder they describe, so deleting the folder resets the stamp.
@@ -411,11 +475,13 @@ function Resolve-InstallChoice {
 
 function Resolve-BackendPort {
     # The backend port by the shared rules (parameter, .env, saved, first free); a scanned port is saved.
+    # .env and the saved ports come from the copy's config root.
     param([string]$RepoRoot, [int]$Explicit)
+    $portsFile = Get-LedgerPortsFile -Root $RepoRoot
     $port = Resolve-LedgerPort -Explicit $Explicit -Name 'BACKEND_PORT' `
-        -EnvFileValues (Read-EnvFile -Path (Join-Path $RepoRoot '.env')) -SavedPorts (Get-SavedPorts) `
-        -ReuseWhen { param($candidate) Test-LedgerBackend -Port $candidate }
-    if ($port.Source -eq 'scanned') { Save-Port -Name 'BACKEND_PORT' -Port $port.Port }
+        -EnvFileValues (Read-EnvFile -Path (Get-LedgerEnvFile -Root $RepoRoot)) -SavedPorts (Get-SavedPorts -Path $portsFile) `
+        -Range (Get-LedgerPortRange -Root $RepoRoot) -ReuseWhen { param($candidate) Test-LedgerBackend -Port $candidate }
+    if ($port.Source -eq 'scanned') { Save-Port -Name 'BACKEND_PORT' -Port $port.Port -Path $portsFile }
     return $port.Port
 }
 
@@ -465,4 +531,37 @@ function Update-StaleRelayHook {
     & $Reinstall $BackendPort | Out-Null
     Write-Host "Reinstalled the relay hook for port $BackendPort."
     return 'reinstalled'
+}
+
+function Get-LedgerStartPlan {
+    # What Start-Ledger.ps1 does, decided from the copy's role and whether a stable copy is installed:
+    # which components to repair, whether a frontend runs of its own, whether the widget starts and
+    # whether the relay hook is checked. -NoWidget beats -Widget. A dev copy beside an installed
+    # stable copy leaves the relay hook (stable's) alone and starts no widget unless -Widget asks.
+    param([string]$Root = $script:LedgerRepoRoot, [switch]$Widget, [switch]$NoWidget)
+    $role = Get-LedgerRole -Root $Root
+    $beside = ($role -eq 'dev') -and (Test-LedgerStableInstalled)
+    $startWidget = (-not $NoWidget) -and ($Widget -or -not $beside)
+    $ownFrontend = ($role -ne 'stable')
+    $components = @('api')
+    if ($ownFrontend) { $components += 'web' }
+    if ($startWidget) { $components += 'widget' }
+    return [PSCustomObject]@{
+        Role           = $role
+        OwnFrontend    = $ownFrontend
+        StartWidget    = $startWidget
+        CheckRelayHook = (-not $beside)
+        Components     = $components
+    }
+}
+
+function Get-LedgerStateDir {
+    # The backend's .ledger folder, found the way app/core/data_dir.py does: LEDGER_DATA_DIR, else
+    # <stable home>\data for the stable copy, else api\ in a checkout.
+    param([string]$Root = $script:LedgerRepoRoot)
+    $dataDir = [Environment]::GetEnvironmentVariable('LEDGER_DATA_DIR')
+    if (-not $dataDir) {
+        $dataDir = if ((Get-LedgerRole -Root $Root) -eq 'stable') { Join-Path (Get-LedgerStableHome) 'data' } else { Join-Path $Root 'api' }
+    }
+    return (Join-Path $dataDir '.ledger')
 }

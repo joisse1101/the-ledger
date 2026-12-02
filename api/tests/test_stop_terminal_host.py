@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 
+from fake_release import make_release, stable_home  # noqa: F401  (fixture)
 from test_ledger_common import HELPER, _ps
 
 pytestmark = pytest.mark.skipif(
@@ -182,3 +183,18 @@ def test_stop_ledger_script_parses_and_calls_the_helper():
     )
     assert _ps(parse) == ""
     assert "Stop-TerminalHost -LedgerDir" in STOP_SCRIPT.read_text(encoding="utf-8")
+
+
+def test_stop_script_of_the_stable_copy_reads_its_run_file_from_the_stable_home(stable_home):
+    current = make_release(stable_home, ["Stop-Ledger.ps1", "scripts/Ledger-Common.ps1"])
+    run_file = stable_home / ".ledger-run.json"
+    run_file.write_text(json.dumps({"BackendPid": None, "FrontendPid": None, "WidgetPid": None}), encoding="utf-8")
+
+    result = subprocess.run(
+        ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(current / "Stop-Ledger.ps1"), "-NoGateway"],
+        stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60, check=False,
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "backend wasn't started by Start-Ledger.ps1" in result.stdout
+    assert not run_file.exists()
