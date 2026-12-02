@@ -12,16 +12,20 @@
 .stat-summary {
   display: grid;
   gap: 1rem;
+  /* The columns below follow this block's own width, not the viewport: the Projects panel
+     gives the figures a much narrower column than the window. */
+  container-type: inline-size;
 }
 
-/* The four headline tiles: 2x2 on a phone, one row of four from medium up. */
+/* The four headline tiles: 2x2 until the block is wide enough for a ten-character value at
+   1.75rem in each tile (about 11.5rem per tile), then one row of four. */
 .stat-grid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
   gap: 0.625rem;
 }
 
-@media (--medium-up) {
+@container (min-width: 46rem) {
   .stat-grid {
     grid-template-columns: repeat(4, 1fr);
   }
@@ -69,7 +73,7 @@
   gap: 1rem 1.25rem;
 }
 
-@media (--medium-up) {
+@container (min-width: 40rem) {
   .stat-groups {
     grid-template-columns: repeat(4, 1fr);
   }
