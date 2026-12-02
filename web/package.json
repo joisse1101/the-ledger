@@ -8,6 +8,7 @@
     "dev:force": "vite --force",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
+    "design-system": "vite build -c vite.design-system.config.ts && node build/design-system/assemble.mjs",
     "test": "vitest run"
   },
   "dependencies": {
