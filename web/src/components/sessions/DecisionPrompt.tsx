@@ -37,6 +37,7 @@ function PermissionPrompt({ decision, busy, onAnswer }: DecisionPromptProps) {
               type="text"
               value={reason}
               maxLength={200}
+              placeholder="Claude sees this as the denial message"
               autoFocus
               onChange={(event) => setReason(event.target.value)}
               onKeyDown={(event) => {

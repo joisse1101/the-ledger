@@ -29,10 +29,10 @@ A [pending decision](../Glossary.md#pending-decision) is a prompt a session is b
 2. Click the session's row. A control panel opens below the list, headed by the session's title.
 3. For a permission prompt, read the tool name and its input.
 4. Click **Approve** to allow it, or **Deny** to refuse it.
-5. After **Deny**, type an optional reason, then click **Confirm deny**. Click **Back** to change your mind.
+5. After **Deny**, type an optional reason (the field's hint says Claude sees it as the denial message), then click **Confirm deny**. Click **Back** to change your mind.
 6. For a question, tick or pick an option for each question. Choose **Other** to type your own answer.
 7. Click **Send answer**. It stays disabled until every question has an answer.
-8. Read "Answer sent." when it worked.
+8. Read "Answer sent." when it worked. It appears at the top of the panel, above the "Nothing is waiting on you" line.
 9. If you see "This session already moved on", the prompt was answered somewhere else first. The terminal and the dashboard both work, and the first answer wins.
 10. If the panel says "Nothing is waiting on you", no prompt is pending, or the relay hook is not installed.
 
