@@ -5,6 +5,7 @@ export const CHANNELS = {
   collapsed: 'widget:collapsed',
   openSession: 'widget:open-session',
   openLedger: 'widget:open-ledger',
+  getRole: 'widget:get-role',
   toggleCollapse: 'widget:toggle-collapse',
   opacity: 'widget:opacity',
   setOpacity: 'widget:set-opacity',

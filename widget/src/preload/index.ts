@@ -1,9 +1,10 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { AfkState, BreakCountdown, LiveState, OpenRepoResult, RemoteStatus, WidgetBridge } from '../shared/types'
+import type { AfkState, BreakCountdown, LiveState, OpenRepoResult, RemoteStatus, Role, WidgetBridge } from '../shared/types'
 
 // A sandboxed preload cannot require local files, so the channel names are repeated here from
 // shared/ipc.ts; tests/ipc.test.ts fails if they drift.
 const bridge: WidgetBridge = {
+  getRole: (): Promise<Role> => ipcRenderer.invoke('widget:get-role'),
   onState: (callback) => {
     ipcRenderer.on('widget:state', (_event, state: LiveState) => callback(state))
   },

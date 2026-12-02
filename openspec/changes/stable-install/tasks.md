@@ -36,11 +36,11 @@
 
 ## 6. Widget: separate dev instance and stable launch
 
-- [ ] 6.1 Add `role` to `widget/src/main/config.ts`, read from `ledger-release.json` at the repo root. In stable, set `frontendPort = backendPort`. Verify with Vitest config tests for both roles.
-- [ ] 6.2 For dev, set the app name and `userData` to `Ledger Widget (dev)` before `requestSingleInstanceLock` (`widget/src/main/index.ts`), so a dev widget runs beside the stable one. Verify with a unit test on the identity chosen per role.
-- [ ] 6.3 In stable, make the supervisor start only the backend, and make "Open Ledger" open the backend's address with no vite. Verify with `supervisor` Vitest tests: stable starts no frontend process, and dev behaves as before.
-- [ ] 6.4 Show the dev mark in the widget header and tray tooltip when the role is dev. Verify with renderer and tray tests. `cd widget; npm test; npm run build` must pass.
-- [ ] 6.5 Update `wiki/Services/Widget.md` with the dev instance and the stable launch. Verify with `python scripts/check_docs.py`.
+- [x] 6.1 Add `role` to `widget/src/main/config.ts`, read from `ledger-release.json` at the repo root. In stable, set `frontendPort = backendPort`. Verify with Vitest config tests for both roles.
+- [x] 6.2 For dev, set the app name and `userData` to `Ledger Widget (dev)` before `requestSingleInstanceLock` (`widget/src/main/index.ts`), so a dev widget runs beside the stable one. Verify with a unit test on the identity chosen per role.
+- [x] 6.3 In stable, make the supervisor start only the backend, and make "Open Ledger" open the backend's address with no vite. Verify with `supervisor` Vitest tests: stable starts no frontend process, and dev behaves as before.
+- [x] 6.4 Show the dev mark in the widget header and tray tooltip when the role is dev. Verify with renderer and tray tests. `cd widget; npm test; npm run build` must pass.
+- [x] 6.5 Update `wiki/Services/Widget.md` with the dev instance and the stable launch. Verify with `python scripts/check_docs.py`.
 
 ## 7. Release package build
 

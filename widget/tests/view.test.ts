@@ -9,12 +9,13 @@ import type { BreakCountdown, WidgetBridge } from '../src/shared/types'
 function setup() {
   document.body.className = ''
   document.body.innerHTML = `
-    <span id="summary"></span><span class="actions"><span id="countdown"></span><button id="afk"></button></span>
+    <span id="summary"></span><span id="dev-mark" hidden></span><span class="actions"><span id="countdown"></span><button id="afk"></button></span>
     <button id="remote"></button><button id="ledger"></button><button id="collapse"></button><button id="fade"></button><button id="solid"></button>
     <main id="body"></main><footer id="note"></footer>`
   let push!: (c: BreakCountdown) => void
   let setCollapsed!: (c: boolean) => void
   const bridge: WidgetBridge = {
+    getRole: vi.fn(async () => 'stable' as const),
     onState: vi.fn(),
     onCollapsed: (cb) => (setCollapsed = cb),
     onOpacity: vi.fn(),

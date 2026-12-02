@@ -131,9 +131,19 @@ The widget's main process starts the backend, in `widget/src/main/supervisor.ts`
 
 If `/api/meta` answers, the backend is adopted and never stopped by the widget. Otherwise the widget spawns `api\.venv\Scripts\python.exe -m app --port <p> --frontend-port <f>`. It is spawned hidden, with `api/` as its working directory.
 
+### Stable and dev copies
+
+The widget works out its copy's role in `widget/src/main/config.ts`. A copy is stable when `ledger-release.json` sits at the repo root, and dev otherwise. Only the release build writes that file. In a stable copy the backend serves the page, so `frontendPort` equals `backendPort`.
+
+A dev widget changes its app name and its `userData` folder to `Ledger Widget (dev)` before it takes the single-instance lock. That is `widgetIdentity` in `widget/src/main/identity.ts`, a pure function that returns nothing for stable. A dev widget therefore runs beside the stable one, each with its own saved position, and neither brings the other forward.
+
+A dev widget shows a small "dev" mark in the header (`#dev-mark`) and ends its tray tooltip with "(dev)". The renderer asks the main process for the role over the `getRole` channel, so the mark is right while the backend is offline. A stable widget shows neither.
+
 ### Open Ledger
 
-It is in the tray and as the header button. It starts the frontend only if the frontend is not already up. It runs `npm run build` first if `web/dist` is missing or older than `web/src`, `web/index.html` or `web/package.json`. It then runs `npm run preview -- --port <f>` hidden. Then it opens the browser. The widget never starts Docker or the gateway itself.
+It is in the tray and as the header button. In a stable copy it starts only the backend, if the backend is not up, waits for it to answer and opens the backend's address. It starts no frontend and runs no build. The rest of this section is the dev copy.
+
+It starts the frontend only if the frontend is not already up. It runs `npm run build` first if `web/dist` is missing or older than `web/src`, `web/index.html` or `web/package.json`. It then runs `npm run preview -- --port <f>` hidden. Then it opens the browser. The widget never starts Docker or the gateway itself.
 
 ### Quit
 

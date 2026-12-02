@@ -65,6 +65,7 @@ export function createDeps(config: Config): Deps {
     openBrowser: (url) => void shell.openExternal(url),
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     paths: { apiDir, webDir, python: fs.existsSync(venvPython) ? venvPython : 'python' },
+    role: config.role,
     backendPort: config.backendPort,
     frontendPort: config.frontendPort,
   }

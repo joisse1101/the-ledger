@@ -27,6 +27,7 @@ function fake(overrides: Partial<Deps> = {}) {
     openBrowser: (url) => void log.opened.push(url),
     sleep: async () => {},
     paths: { apiDir: 'C:/r/api', webDir: 'C:/r/web', python: 'py.exe' },
+    role: 'dev',
     backendPort: 8501,
     frontendPort: 4173,
     ...overrides,
@@ -132,5 +133,35 @@ describe('openLedger', () => {
     expect(await sup.openLedger()).toBe('failed')
     expect(await sup.openLedger()).toBe('failed')
     expect(log.spawned).toHaveLength(1)
+  })
+})
+
+describe('openLedger in the stable copy', () => {
+  const stable = (overrides: Partial<Deps> = {}) =>
+    fake({ role: 'stable', frontendPort: 8501, ...overrides })
+
+  it('opens the backend address without starting anything when the backend is up', async () => {
+    const { deps, log } = stable({ backendUp: async () => true })
+    expect(await new Supervisor(deps).openLedger()).toBe('already-running')
+    expect(log.spawned).toEqual([])
+    expect(log.opened).toEqual(['http://localhost:8501'])
+  })
+
+  it('starts only the backend, with no frontend process or build, then opens its address', async () => {
+    let calls = 0
+    const { deps, log } = stable({ backendUp: async () => ++calls > 2, webBuildStale: () => true })
+    const sup = new Supervisor(deps)
+    expect(await sup.openLedger()).toBe('started')
+    expect(log.ran).toEqual([])
+    expect(log.spawned).toHaveLength(1)
+    expect(log.spawned[0]).toMatchObject({ command: 'py.exe', args: ['-m', 'app', '--port', '8501', '--frontend-port', '8501'] })
+    expect(log.opened).toEqual(['http://localhost:8501'])
+    expect(sup.ownedNames()).toEqual(['backend'])
+  })
+
+  it('fails without opening the browser when the backend never answers', async () => {
+    const { deps, log } = stable()
+    expect(await new Supervisor(deps).openLedger()).toBe('failed')
+    expect(log.opened).toEqual([])
   })
 })
