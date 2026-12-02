@@ -10,6 +10,19 @@ import { capitalize, chartColors, FONT_STACK, groupColorMap, groupColorScale, gr
 /** Which measure sizes the arcs and the center total: session count, or summed context tokens. */
 export type DonutMetric = "sessions" | "tokens";
 
+/** Each row's share (0-100) of the *chosen* metric, not the server's session-based `share`, so the
+ *  tooltip's and legend's percentages always add up to 100 for whatever the arcs are sized by. */
+export function groupShares(groups: GroupTotals[], metric: DonutMetric): number[] {
+  const total = groups.reduce((sum, row) => sum + row[metric], 0);
+  return groups.map((row) => (total ? (100 * row[metric]) / total : 0));
+}
+
+/** A share as a whole percent for the legend and aria label; a non-zero share under 0.5% reads "<1%". */
+export function formatShare(share: number): string {
+  if (share > 0 && share < 0.5) return "<1%";
+  return `${Math.round(share)}%`;
+}
+
 export function buildSpec(
   groups: GroupTotals[],
   order: string[],
@@ -17,13 +30,12 @@ export function buildSpec(
   metric: DonutMetric,
   scaled: Scaled,
 ) {
-  const { hues, muted, surface, text, text2 } = chartColors();
+  const { hues, muted, surface, text, text2, heading1Px } = chartColors();
   const { domain, range } = groupColorScale(order, hues, muted);
   const total = groups.reduce((sum, row) => sum + row[metric], 0);
   const totalLabel = metric === "tokens" ? humanizeTokens(total) : total.toLocaleString();
-  // Share of the *chosen* metric, not the server's session-based `share`, so the tooltip's
-  // percentages always add up to 100 for whatever the arcs are actually sized by.
-  const values = groups.map((row) => ({ ...row, _share: total ? (100 * row[metric]) / total : 0 }));
+  const shares = groupShares(groups, metric);
+  const values = groups.map((row, index) => ({ ...row, _share: shares[index] }));
 
   return {
     $schema: "https://vega.github.io/schema/vega-lite/v5.json",
@@ -52,7 +64,7 @@ export function buildSpec(
       },
       {
         data: { values: [{ label: totalLabel }] },
-        mark: { type: "text", fontSize: scaled(26), fontWeight: 600, color: text },
+        mark: { type: "text", fontSize: scaled(heading1Px), fontWeight: 600, color: text },
         encoding: { text: { field: "label", type: "nominal" } },
       },
       {
@@ -64,15 +76,21 @@ export function buildSpec(
   };
 }
 
-function GroupLegend({ groups, groupOrder }: Pick<GroupDonutChartProps, "groups" | "groupOrder">) {
+function GroupLegend({
+  groups,
+  groupOrder,
+  metric,
+}: Pick<GroupDonutChartProps, "groups" | "groupOrder"> & { metric: DonutMetric }) {
   const { hues, muted } = chartColors();
   const colors = groupColorMap(groupOrder, hues, muted);
+  const shares = groupShares(groups, metric);
   return (
     <ul className="donut-legend">
-      {groups.map((row) => (
+      {groups.map((row, index) => (
         <li key={row.group} className="donut-legend-item" title={row.group}>
           <span className="donut-legend-dot" style={{ background: colors.get(row.group) }} />
           <span className="donut-legend-label">{row.group}</span>
+          <span className="donut-legend-value">{formatShare(shares[index])}</span>
         </li>
       ))}
     </ul>
@@ -106,15 +124,18 @@ export function GroupDonutChart({ groups, groupOrder, groupLabel, metric = "sess
 
   if (groups.length === 0) return null;
 
+  const shares = groupShares(groups, metric);
+  const sliceList = groups.map((row, index) => `${row.group} ${formatShare(shares[index])}`).join(", ");
+
   return (
     <div className="donut-chart-wrap">
       <div
         ref={containerRef}
         className="donut-chart"
         role="img"
-        aria-label={`${capitalize(metric)} by ${groupNoun(groupLabel)}`}
+        aria-label={`${capitalize(metric)} by ${groupNoun(groupLabel)}: ${sliceList}`}
       />
-      <GroupLegend groups={groups} groupOrder={groupOrder} />
+      <GroupLegend groups={groups} groupOrder={groupOrder} metric={metric} />
     </div>
   );
 }

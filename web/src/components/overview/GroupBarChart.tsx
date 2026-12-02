@@ -1,4 +1,4 @@
-import { useMemo, useRef } from "react";
+import { useId, useMemo, useRef } from "react";
 import type { GroupTotals } from "../../api/types";
 import { useVegaEmbed } from "../../hooks/useVegaEmbed";
 import { useTheme } from "../../theme/theme";
@@ -26,11 +26,63 @@ function records(groups: GroupTotals[]): Record_[] {
   return rows;
 }
 
-export function buildSpec(groups: GroupTotals[], order: string[], groupLabel: GroupLabel, scaled: Scaled) {
+const DEFAULT_HATCH_ID = "cost-hatch";
+const LABEL_MAX_CHARS = 12;
+const LABEL_MAX_LINES = 3;
+/** Characters after which a group name may break onto a new line (a space at a line end is trimmed). */
+const BREAK_AFTER = new Set([" ", "/", "-", "_"]);
+
+/** Wraps a group name into at most LABEL_MAX_LINES lines of maxChars: breaks after spaces, "/", "-"
+ *  and "_", hard-cuts a token longer than a line, and ends the last line with "…" when text is cut. */
+export function wrapLabel(text: string, maxChars: number = LABEL_MAX_CHARS): string[] {
+  const tokens: string[] = [];
+  let current = "";
+  for (const char of text) {
+    current += char;
+    if (BREAK_AFTER.has(char)) {
+      tokens.push(current);
+      current = "";
+    }
+  }
+  if (current) tokens.push(current);
+
+  const lines: string[] = [];
+  let line = "";
+  for (let token of tokens) {
+    while (token.trimEnd().length > maxChars) {
+      if (line) lines.push(line.trimEnd());
+      lines.push(token.slice(0, maxChars));
+      line = "";
+      token = token.slice(maxChars);
+    }
+    if (line && (line + token).trimEnd().length > maxChars) {
+      lines.push(line.trimEnd());
+      line = "";
+    }
+    line += token;
+  }
+  if (line.trim()) lines.push(line.trimEnd());
+
+  if (lines.length <= LABEL_MAX_LINES) return lines;
+  const kept = lines.slice(0, LABEL_MAX_LINES);
+  const last = kept[LABEL_MAX_LINES - 1];
+  kept[LABEL_MAX_LINES - 1] = `${last.length >= maxChars ? last.slice(0, maxChars - 1) : last}…`;
+  return kept;
+}
+
+export function buildSpec(
+  groups: GroupTotals[],
+  order: string[],
+  groupLabel: GroupLabel,
+  scaled: Scaled,
+  hatchId: string = DEFAULT_HATCH_ID,
+) {
   const { hues, text2, grid } = chartColors();
   // "Messages" stays on categorical slot 0 everywhere it appears on this page (also the hourly
-  // chart below), so that measure's color is consistent across both charts.
-  const colors = [hues[0], hues[1]];
+  // chart below), so that measure's color is consistent across both charts. Cost is hatched (a
+  // pattern defined by CostHatchDefs) so the two measures differ without relying on color.
+  const colors = [hues[0], `url(#${hatchId})`];
+  const labelLines = Object.fromEntries(order.map((group) => [group, wrapLabel(group)]));
 
   return {
     $schema: "https://vega.github.io/schema/vega-lite/v5.json",
@@ -55,29 +107,39 @@ export function buildSpec(groups: GroupTotals[], order: string[], groupLabel: Gr
           ticks: false,
           labelColor: text2,
           labelFontSize: Math.max(scaled(11), MIN_CHART_TEXT_PX),
-          labelAngle: -25,
-          labelLimit: scaled(110),
+          labelAngle: 0,
+          labelLimit: { expr: "bandwidth('x')" },
+          labelLineHeight: Math.max(scaled(11), MIN_CHART_TEXT_PX) + 2,
+          labelPadding: scaled(6),
+          labelExpr: `${JSON.stringify(labelLines)}[datum.value] || datum.value`,
         },
       },
       xOffset: { field: "metric", sort: METRICS },
       y: {
         field: "pct",
         type: "quantitative",
-        title: `% of top ${groupNoun(groupLabel)}`,
+        title: null,
         scale: { domain: [0, 115] },
         axis: {
           domain: false,
           gridColor: grid,
           labelColor: text2,
           labelFontSize: Math.max(scaled(10), MIN_CHART_TEXT_PX),
-          titleColor: text2,
-          values: [0, 25, 50, 75, 100],
+          values: [0, 50, 100],
+          labelExpr: "datum.value === 0 ? '0' : datum.value + '%'",
         },
       },
       color: {
         field: "metric",
         type: "nominal",
         scale: { domain: METRICS, range: colors },
+        legend: { title: null, orient: "top" },
+      },
+      // Cost's hatch has no solid colour of its own, so its outline carries the Cost hue.
+      stroke: {
+        field: "metric",
+        type: "nominal",
+        scale: { domain: METRICS, range: [hues[0], hues[1]] },
         legend: { title: null, orient: "top" },
       },
       tooltip: [
@@ -98,6 +160,19 @@ export interface GroupBarChartProps {
   headingLevel?: 2 | 3;
 }
 
+/** Hidden SVG that defines the diagonal-line pattern the Cost bars and legend swatch are filled with. */
+function CostHatchDefs({ id }: { id: string }) {
+  return (
+    <svg className="chart-pattern-defs" width="0" height="0" aria-hidden="true" focusable="false">
+      <defs>
+        <pattern id={id} width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+          <line x1="1.5" y1="0" x2="1.5" y2="6" strokeWidth="3" style={{ stroke: "var(--cat-1)" }} />
+        </pattern>
+      </defs>
+    </svg>
+  );
+}
+
 /** Messages and cost per group (a project, or a git branch / worktree) as grouped bars, each normalized to %
  *  of its own top group so the two independently-scaled measures can share one axis instead of a
  *  dual-axis chart. */
@@ -106,10 +181,12 @@ export function GroupBarChart({ groups, groupOrder, groupLabel, headingLevel = 2
   const { theme } = useTheme();
   const scaled = useScaled();
   const noun = groupNoun(groupLabel);
+  // useId contains colons, which a url(#...) reference cannot carry.
+  const hatchId = `cost-hatch-${useId().replace(/[^A-Za-z0-9_-]/g, "")}`;
   const spec = useMemo(
-    () => buildSpec(groups, groupOrder, groupLabel, scaled),
+    () => buildSpec(groups, groupOrder, groupLabel, scaled, hatchId),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- theme drives a rebuild for new colors
-    [groups, groupOrder, groupLabel, theme, scaled],
+    [groups, groupOrder, groupLabel, theme, scaled, hatchId],
   );
   useVegaEmbed(containerRef, spec);
 
@@ -127,6 +204,7 @@ export function GroupBarChart({ groups, groupOrder, groupLabel, headingLevel = 2
         />
       </Heading>
       <p className="chart-caption">Each metric is a % of its own top {noun}.</p>
+      <CostHatchDefs id={hatchId} />
       <div ref={containerRef} className="bar-chart" role="img" aria-label={`Messages and cost by ${noun}`} />
     </div>
   );

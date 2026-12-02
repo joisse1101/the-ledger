@@ -86,7 +86,8 @@ npm test          # Vitest (jsdom, see web/src/test-setup.ts): api/client, api/q
                    # marked), sessions/TokensChart (tooltip markup escapes names), lib/contextBreakdown
                    # (shares of a response's own context), hooks/useDebouncedValue,
                    # hooks/useViewportClass, lib/format, lib/tokens, lib/activityTrend,
-                   # components/overview/ActivityLineChart (compiles the chart spec: one shared legend)
+                   # components/overview/ActivityLineChart (one shared legend, dashed/solid/dotted lines),
+                   # GroupBarChart (hatched Cost, wrapped labels), GroupDonutChart (legend shares)
                    # overview/SummaryStats + projects/ProjectSummaryStats (headline row, groups, tooltips kept)
                    # components/Nav (Settings only on the local machine), pages/SettingsPage (add, remove,
                    # refused folder, built-in row, pending state, non-local redirect)

@@ -166,6 +166,14 @@
   white-space: nowrap;
 }
 
+/* The share never ellipsizes: only the name gives way. */
+.donut-legend-value {
+  flex: none;
+  color: var(--text-main);
+  font-size: var(--font-sm);
+  font-variant-numeric: tabular-nums;
+}
+
 /* ---- bar charts */
 
 .overview-chart {
@@ -193,6 +201,12 @@
 
 .bar-chart {
   min-height: 16.25rem;
+}
+
+.chart-pattern-defs {
+  position: absolute;
+  width: 0;
+  height: 0;
 }
 
 .bar-chart .vega-embed {
