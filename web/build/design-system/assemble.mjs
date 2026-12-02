@@ -31,6 +31,16 @@ function extractButtonCss(appCss) {
   return appCss.slice(start, end);
 }
 
+/** The app's base typography: font families, sizes and heading weights come from rules on
+ *  body, h1-h6 and code in app.css, not from the components, so previews need them too. */
+function extractBaseTypeCss(appCss) {
+  const css = appCss.replace(/\r\n/g, "\n"); // a Windows checkout has \r\n
+  const start = css.indexOf("body {");
+  const end = css.indexOf("\ncode {", start);
+  if (start < 0 || end < 0) throw new Error("app.css: the body/heading/code rules moved; update extractBaseTypeCss");
+  return css.slice(start, end);
+}
+
 /** Pulls the :root { --font-family-... } stylesheet link out of index.html so a font change
  *  there fails this build instead of silently diverging. */
 function checkFontLink(indexHtml) {
@@ -66,7 +76,7 @@ if (/<\/script|<!--/.test(bundleJs)) throw new Error("bundle.js contains </scrip
 await writeOut("tokens.json", JSON.stringify(buildTokens(tokensCss), null, 1));
 await writeOut("README.md", brandBook);
 await writeOut("components/bundle.js", header + bundleJs);
-await writeOut("components/bundle.css", `${extractButtonCss(appCss)}\n${bundleCss}`);
+await writeOut("components/bundle.css", `${extractBaseTypeCss(appCss)}\n${extractButtonCss(appCss)}\n${bundleCss}`);
 await writeOut("components/Cover/preview.html", cover.replace("__FONT_LINK__", FONT_LINK));
 for (const name of COMPONENT_NAMES) {
   const [group, height, script] = PREVIEWS[name];
