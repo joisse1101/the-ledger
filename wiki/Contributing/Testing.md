@@ -8,7 +8,7 @@ This page lists how to run the Python, frontend and widget tests, and what each 
 cd api
 pip install -r requirements-dev.txt  # requirements.txt + pytest + httpx
 pytest
-pytest ../scripts/tests   # the docs checker and wiki builder; a plain `pytest` does not collect them
+pytest ../scripts/tests   # the docs checker, wiki builder and release builder; a plain `pytest` does not collect them
 ```
 
 Run pytest from `api/`, because that is where `pyproject.toml` lives. It sets `pythonpath = ["."]` and `testpaths = ["tests"]`. The first means `from app import deps` and the root scripts import under pytest the same way they do under `python -m app` run from `api/`, which puts the cwd on `sys.path`.

@@ -65,6 +65,7 @@ python scripts/check_docs.py    # docs check, from the repo root: links, code pa
 |---|---|
 | Running, ports, `.env`, scheduled backup task | [Setup and run](wiki/Contributing/Setup-And-Run.md) |
 | Tests | [Testing](wiki/Contributing/Testing.md) |
+| Release package, tagging, PR build downloads | [Install and release](wiki/Contributing/Install-And-Release.md) |
 | SQLite snapshot, `api/app/repositories/` modules | [Backend: data layer](wiki/Backend/Data-Layer.md) |
 | `history.db`, `backup_history.py` | [Backend: history store](wiki/Backend/History-Store.md) |
 | `/api/*` routes | [Backend: API routes](wiki/Backend/API-Routes.md) |

@@ -1,0 +1,105 @@
+name: release-package
+
+# Builds the installable release zip. A pull request gets it as a downloadable artifact on its run;
+# a `v*` tag publishes it on the GitHub release for that tag. See wiki/Contributing/Install-And-Release.md.
+on:
+  pull_request:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+env:
+  # The widget build needs electron's types only, not the Electron binary.
+  ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: |
+            web/package-lock.json
+            widget/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Work out the version and commit
+        id: version
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          REF_NAME: ${{ github.ref_name }}
+          PUSH_SHA: ${{ github.sha }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            commit="$PR_HEAD_SHA"
+            version="pr-${PR_NUMBER}-${commit:0:7}"
+          else
+            commit="$PUSH_SHA"
+            version="${REF_NAME#v}"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+      - name: Build the web page
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+      - name: Build the widget
+        working-directory: widget
+        run: |
+          npm ci
+          npm run build
+      - name: Build the release package
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          COMMIT: ${{ steps.version.outputs.commit }}
+        run: python scripts/build_release.py --version "$VERSION" --commit "$COMMIT" --out release
+      # The folder, not the zip: the artifact download is itself one zip that the installer takes directly.
+      - name: Upload the package (pull request)
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ledger-${{ steps.version.outputs.version }}
+          path: release/ledger-${{ steps.version.outputs.version }}
+          if-no-files-found: error
+      - name: Keep the zip for the release job (tag)
+        if: github.event_name == 'push'
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-zip
+          path: release/ledger-${{ steps.version.outputs.version }}.zip
+          if-no-files-found: error
+
+  publish:
+    # Only a tag publishes, and only this job may write to the repository's releases.
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-zip
+          path: release
+      - name: Attach the zip to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TAG" --generate-notes
+          fi
+          gh release upload "$TAG" "release/ledger-${VERSION}.zip" --repo "$GITHUB_REPOSITORY" --clobber

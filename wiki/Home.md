@@ -32,6 +32,7 @@ Docs conventions are in [Coding standards](Contributing/Coding-Standards.md).
 ### Set up
 
 - [Setup and run](Contributing/Setup-And-Run.md): install, start, ports, history backup task
+- [Install and release](Contributing/Install-And-Release.md): the release package, tagging a release, downloading a pull request build
 - [Testing](Contributing/Testing.md): running the Python and frontend suites
 - [Repository layout](Contributing/Repository-Layout.md): folders, gitignored state, OpenSpec, how the wiki is organized
 - [Coding standards](Contributing/Coding-Standards.md): what "human-understandable" means here

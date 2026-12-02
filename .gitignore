@@ -16,4 +16,5 @@ widget/workouts/mine/
 .ledger-ports.json
 # Scratch and worktree folders
 .scratch/
-.trees/
+.trees/# Release builds (scripts/build_release.py --out default)
+release/
