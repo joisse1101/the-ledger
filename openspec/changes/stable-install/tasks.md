@@ -14,10 +14,10 @@
 
 ## 3. Backend: serve the built page in stable
 
-- [ ] 3.1 In `api/app/main.py`, when the role is stable and `web/dist/index.html` exists, serve the built files after all routers. Any non-API GET that matches no file returns `index.html`, and `/api/*` never falls through. Verify with `test_main.py` tests that use a fake `dist` folder: a deep link returns the page, an unknown `/api/x` returns 404, and a dev role serves no page.
-- [ ] 3.2 In `api/app/core/security.py`, let GET and HEAD requests outside `/api/` through without the token, while keeping the loopback-Host and CSRF checks. Verify with tests that a non-local page GET succeeds, that a non-local `/api/meta` without the token still gets 401, and that a non-local POST to a page path is refused.
-- [ ] 3.3 In stable, make the frontend port equal the backend port, so Remote mode's `frontend_up()` holds and `start_frontend` is never called. Verify with a remote-gateway test that stable Remote mode starts no frontend process.
-- [ ] 3.4 Update `wiki/Backend/Security.md` and `wiki/Backend/API-Routes.md` with the page exemption and the stable page serving. Change CLAUDE.md's "API-only FastAPI backend" line to say the installed backend also serves the built page. Verify with `python scripts/check_docs.py`.
+- [x] 3.1 In `api/app/main.py`, when the role is stable and `web/dist/index.html` exists, serve the built files after all routers. Any non-API GET that matches no file returns `index.html`, and `/api/*` never falls through. Verify with `test_main.py` tests that use a fake `dist` folder: a deep link returns the page, an unknown `/api/x` returns 404, and a dev role serves no page.
+- [x] 3.2 In `api/app/core/security.py`, let GET and HEAD requests outside `/api/` through without the token, while keeping the loopback-Host and CSRF checks. Verify with tests that a non-local page GET succeeds, that a non-local `/api/meta` without the token still gets 401, and that a non-local POST to a page path is refused.
+- [x] 3.3 In stable, make the frontend port equal the backend port, so Remote mode's `frontend_up()` holds and `start_frontend` is never called. Verify with a remote-gateway test that stable Remote mode starts no frontend process.
+- [x] 3.4 Update `wiki/Backend/Security.md` and `wiki/Backend/API-Routes.md` with the page exemption and the stable page serving. Change CLAUDE.md's "API-only FastAPI backend" line to say the installed backend also serves the built page. Verify with `python scripts/check_docs.py`.
 
 ## 4. Role and version in meta and the dashboard
 

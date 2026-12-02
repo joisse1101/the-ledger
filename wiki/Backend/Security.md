@@ -48,7 +48,7 @@ There is no `?token=` query handling or cookie on the API side at all. Turning a
 
 ### The `X-Requested-With` header
 
-Every non-GET request additionally needs an `X-Requested-With: ledger` header. A page on another origin cannot add that header without a CORS preflight. There is no `CORSMiddleware` at all now, so that preflight always fails.
+Every request that is not a `GET` or `HEAD` additionally needs an `X-Requested-With: ledger` header. A page on another origin cannot add that header without a CORS preflight. There is no `CORSMiddleware` at all now, so that preflight always fails.
 
 So that header is what stops a blind cross-site `POST` or `DELETE`, even from a page that could otherwise read the API.
 
@@ -66,15 +66,21 @@ While the token is `None` (Remote mode off, or the backend just started), every 
 
 ## The requests that need no token
 
-A non-local device may make two kinds of request without the bearer header. The first is a **file-drop download link**: a **file-drop download link**, `GET /api/files/download/<ticket>`. `security.py` only matches that path shape (`_DOWNLOAD_LINK`, GET only).
+A non-local device may make three kinds of request without the bearer header. The first is a **file-drop download link**: `GET /api/files/download/<ticket>`. `security.py` only matches that path shape (`_DOWNLOAD_LINK`, GET only).
 
 The route redeems the ticket, which is single-use, 60 seconds and one file. The route still refuses while Remote mode is off. So the ticket, not the middleware, is the credential.
 
 A browser download cannot carry the bearer header, which is why this exists. See [API routes](API-Routes.md).
 
+### The built page
+
+The second is the page itself. A `GET` or `HEAD` for any path outside `/api` needs no token, whether it comes from this machine or another device. The page is only static files, with no data in it. Its script is what attaches the token to API calls, so a device has to get the page before it can sign in. A dev copy serves no page, so there such a request is a plain 404.
+
+The other checks still apply. A local page request must name a loopback `Host`, or it gets a 403. A `POST`, `PUT` or `DELETE` to a page path gets no exemption: a non-local one without the token is a 401, and one without the `X-Requested-With` header is a 403. `/api` itself and every path under it, including one no route serves, still needs the token. `GET` and `HEAD` are the safe methods, so neither needs the `X-Requested-With` header. See [API routes](API-Routes.md) for how the page is served.
+
 ### The terminal WebSocket
 
-The second is the one WebSocket the app serves, `/api/terminals/<id>/ws`. Every other WebSocket path is closed with code 1008 before it is accepted, as before. A browser cannot set headers on a WebSocket, so the middleware only matches the path shape (`_TERMINAL_SOCKET`) and the route checks the credential, a ticket in the `ticket` query parameter.
+The third is the one WebSocket the app serves, `/api/terminals/<id>/ws`. Every other WebSocket path is closed with code 1008 before it is accepted, as before. A browser cannot set headers on a WebSocket, so the middleware only matches the path shape (`_TERMINAL_SOCKET`) and the route checks the credential, a ticket in the `ticket` query parameter.
 
 The middleware still applies two rules. A local connection must name a loopback `Host`. A non-local connection is refused while there is no access token, that is while Remote mode is off. The route then does the rest:
 

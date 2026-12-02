@@ -36,7 +36,9 @@ The services raise the domain errors in `api/app/services/errors.py`. `api/app/r
 
 ### What it serves
 
-It serves `/api/*` only: no HTML, no static assets. The frontend is a wholly separate process. See [Frontend API layer](../Frontend/Api-Layer.md). There is no static-file serving or SPA fallback here; that is `vite preview`'s job in `web/`.
+A dev copy serves `/api/*` only: no HTML, no static assets. The frontend is a separate process (`vite dev` or `vite preview`). See [Frontend API layer](../Frontend/Api-Layer.md).
+
+The installed (stable) copy also serves the built page. `create_app()` in `api/app/main.py` builds the app. When the role is stable and `web/dist/index.html` exists, it mounts `BuiltPage` at `/` after every router. A request for a built file gets that file, and any other GET or HEAD gets `index.html`, so a client-side route such as `/sessions/abc` reloads correctly. `/api` and everything under it never falls through to the page: an unknown API path is a 404. A stable copy without a build, and every dev copy, serves no page. The role comes from `api/app/core/instance.py`. `create_app` takes `stable` and `dist_dir` so tests can use a fake `dist` folder.
 
 ## Middleware
 

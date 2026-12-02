@@ -132,3 +132,60 @@ def test_lifespan_seeds_the_snapshot(isolated_db, monkeypatch):
     monkeypatch.setattr(snapshot.atexit, "register", lambda *a: None)
     with _client() as started:
         assert started.get("/api/meta").json()["refreshed_at"] is not None
+
+
+# ------------------------------------------------ the built page in a stable copy
+
+
+@pytest.fixture
+def dist(tmp_path):
+    folder = tmp_path / "dist"
+    (folder / "assets").mkdir(parents=True)
+    (folder / "index.html").write_text("<html>the page</html>", encoding="utf-8")
+    (folder / "assets" / "app.js").write_text("console.log(1)", encoding="utf-8")
+    return folder
+
+
+def _page_client(stable, dist_dir, **kwargs):
+    app = app_main.create_app(stable=stable, dist_dir=dist_dir)
+    return TestClient(app, base_url="http://localhost", client=("127.0.0.1", 50000), **kwargs)
+
+
+def test_stable_serves_the_page_at_the_root(isolated_db, dist):
+    response = _page_client(True, dist).get("/")
+    assert response.status_code == 200
+    assert "the page" in response.text
+
+
+def test_stable_serves_a_built_file(isolated_db, dist):
+    response = _page_client(True, dist).get("/assets/app.js")
+    assert response.status_code == 200
+    assert response.text == "console.log(1)"
+
+
+def test_stable_returns_the_page_for_a_deep_link(isolated_db, dist):
+    response = _page_client(True, dist).get("/sessions/abc123")
+    assert response.status_code == 200
+    assert "the page" in response.text
+
+
+def test_stable_keeps_api_routes_working(isolated_db, dist):
+    assert _page_client(True, dist).get("/api/meta").status_code == 200
+
+
+@pytest.mark.parametrize("path", ["/api/nope", "/api/nope/deeper", "/api"])
+def test_stable_never_serves_the_page_for_an_unknown_api_path(isolated_db, dist, path):
+    response = _page_client(True, dist).get(path)
+    assert response.status_code == 404
+    assert "the page" not in response.text
+
+
+def test_stable_without_a_built_page_serves_none(isolated_db, tmp_path):
+    assert _page_client(True, tmp_path / "missing").get("/").status_code == 404
+
+
+def test_dev_serves_no_page_even_with_a_build(isolated_db, dist):
+    client = _page_client(False, dist)
+    assert client.get("/").status_code == 404
+    assert client.get("/sessions/abc123").status_code == 404
+    assert client.get("/api/meta").status_code == 200

@@ -5,8 +5,9 @@ for the area you're touching (routing table below) rather than guessing from the
 
 ## Project
 
-A dashboard for your local Claude Code sessions and projects (Overview, Sessions, Projects): an
-API-only FastAPI backend (`api/`) plus a React + Vite frontend (`web/`), readable from other devices
+A dashboard for your local Claude Code sessions and projects (Overview, Sessions, Projects): a
+FastAPI backend (`api/`; API-only in a checkout, while the installed copy also serves the built
+page) plus a React + Vite frontend (`web/`), readable from other devices
 on the network through a containerized Nginx gateway (`gateway/`) and a shared access token.
 
 ## Layout

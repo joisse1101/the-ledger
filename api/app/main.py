@@ -5,11 +5,16 @@ from __future__ import annotations
 import asyncio
 import logging
 from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Optional
 
 from fastapi import FastAPI
+from starlette.exceptions import HTTPException
 from starlette.middleware.gzip import GZipMiddleware
+from starlette.staticfiles import StaticFiles
 
 from app import deps, refresh
+from app.core import instance
 from app.core.config import parse_settings
 from app.core.security import SecurityMiddleware
 from app.routers.errors import register_error_handlers
@@ -39,17 +44,51 @@ async def lifespan(app: FastAPI):
         task.cancel()
 
 
-app = FastAPI(
-    title="The Ledger",
-    docs_url=None,
-    redoc_url=None,
-    openapi_url=None,
-    lifespan=lifespan,
-)
+_ROUTERS = (meta, remote_mode, live, transcripts, sessions, decisions, auto_approve, devices, files, projects, overview, settings, terminals, widget)
 
-app.add_middleware(GZipMiddleware, minimum_size=1024)
-app.add_middleware(SecurityMiddleware, token=lambda: deps.access_token)
 
-register_error_handlers(app)
-for module in (meta, remote_mode, live, transcripts, sessions, decisions, auto_approve, devices, files, projects, overview, settings, terminals, widget):
-    app.include_router(module.router)
+class BuiltPage(StaticFiles):
+    """The built web interface: a file when one matches, else `index.html`, so a deep link reloads.
+
+    `/api` and everything under it never falls through to the page, so an unknown API path is a 404."""
+
+    async def get_response(self, path: str, scope):
+        # StaticFiles hands over an OS-normalised path, so on Windows the separator is a backslash.
+        url_path = path.replace("\\", "/")
+        if url_path == "api" or url_path.startswith("api/"):
+            raise HTTPException(status_code=404)
+        try:
+            return await super().get_response(path, scope)
+        except HTTPException as err:
+            if err.status_code != 404:
+                raise
+            return await super().get_response("index.html", scope)
+
+
+def create_app(*, stable: Optional[bool] = None, dist_dir: Optional[Path] = None) -> FastAPI:
+    """The app. A stable copy that has a built `web/dist/index.html` also serves that page, mounted
+    after every router; a dev copy never does. Both arguments default from the repo and are only
+    passed by tests."""
+    app = FastAPI(
+        title="The Ledger",
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+        lifespan=lifespan,
+    )
+
+    app.add_middleware(GZipMiddleware, minimum_size=1024)
+    app.add_middleware(SecurityMiddleware, token=lambda: deps.access_token)
+
+    register_error_handlers(app)
+    for module in _ROUTERS:
+        app.include_router(module.router)
+
+    is_stable = instance.is_stable() if stable is None else stable
+    dist = instance.REPO_ROOT / "web" / "dist" if dist_dir is None else dist_dir
+    if is_stable and (dist / "index.html").is_file():
+        app.mount("/", BuiltPage(directory=dist, html=True), name="web")
+    return app
+
+
+app = create_app()

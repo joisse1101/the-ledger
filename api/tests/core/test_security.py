@@ -314,3 +314,55 @@ def test_only_a_get_of_the_download_link_shape_skips_the_token(token):
     assert remote().post(link, headers=HEADER).status_code == 401
     assert remote().get("/api/files/download/short").status_code == 401
     assert remote().get("/api/files/download/" + "a" * 32 + "/x").status_code == 401
+
+
+# ------------------------------------------------ the built page needs no token
+
+
+def _page_app(tmp_path):
+    dist = tmp_path / "dist"
+    dist.mkdir(exist_ok=True)
+    (dist / "index.html").write_text("<html>the page</html>", encoding="utf-8")
+    return app_main.create_app(stable=True, dist_dir=dist)
+
+
+def _remote_page(tmp_path):
+    return TestClient(
+        _page_app(tmp_path),
+        base_url="http://192.168.1.20:8501",
+        client=("192.168.1.50", 5000),
+        follow_redirects=False,
+    )
+
+
+def test_a_remote_page_get_needs_no_token(tmp_path):
+    client = _remote_page(tmp_path)
+    assert deps.access_token is None
+    assert client.get("/").status_code == 200
+    assert client.get("/sessions/abc").status_code == 200
+    assert client.head("/").status_code == 200
+
+
+def test_a_remote_api_request_still_needs_the_token_in_a_stable_copy(tmp_path, token):
+    client = _remote_page(tmp_path)
+    assert client.get("/api/meta").status_code == 401
+    assert client.get("/api/nope").status_code == 401
+    assert client.get("/api").status_code == 401
+    assert client.get("/api/meta", headers=BEARER).status_code == 200
+
+
+def test_a_remote_post_to_a_page_path_is_refused(tmp_path, token):
+    client = _remote_page(tmp_path)
+    assert client.post("/").status_code == 401
+    assert client.post("/", headers=BEARER).status_code == 403  # no CSRF header
+    assert client.post("/", headers={**BEARER, **HEADER}).status_code == 405  # nothing there takes it
+
+
+def test_a_local_page_get_still_needs_a_loopback_host(tmp_path):
+    client = TestClient(
+        _page_app(tmp_path),
+        base_url="http://localhost",
+        client=("127.0.0.1", 50000),
+        headers={"Host": "evil.example"},
+    )
+    assert client.get("/").status_code == 403
