@@ -61,6 +61,8 @@ export function TerminalTextBox({ onSend, disabled, primary = true }: TerminalTe
       <button
         type="button"
         className={`button ${styles.action}`}
+        aria-label="Insert without Enter"
+        title="Insert the text without pressing Enter"
         disabled={disabled}
         onPointerDown={(event) => event.preventDefault()}
         onClick={insert}

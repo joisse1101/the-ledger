@@ -1,5 +1,5 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createQueryClient } from "../api/queryClient";
@@ -326,13 +326,18 @@ describe("TerminalViewPage", () => {
       ["Tab", "\t"],
       ["Shift-Tab", "\x1b[Z"],
       ["Ctrl-C", "\x03"],
-      ["Up", "\x1b[A"],
-      ["Down", "\x1b[B"],
-      ["Right", "\x1b[C"],
       ["Left", "\x1b[D"],
+      ["Down", "\x1b[B"],
+      ["Up", "\x1b[A"],
+      ["Right", "\x1b[C"],
       ["Page Up", "\x1b[5~"],
       ["Page Down", "\x1b[6~"],
     ];
+    const group = screen.getByRole("group", { name: "Extra keys" });
+    const order = within(group)
+      .getAllByRole("button")
+      .map((button) => button.getAttribute("aria-label"));
+    expect(order).toEqual(keys.map(([name]) => name));
     for (const [name] of keys) fireEvent.click(screen.getByRole("button", { name }));
 
     const inputs = sentFrames(socket).filter((frame) => frame.type === "input");
@@ -390,17 +395,27 @@ describe("TerminalViewPage", () => {
       const box = screen.getByLabelText(BOX);
 
       fireEvent.change(box, { target: { value: "src/" } });
-      fireEvent.click(screen.getByRole("button", { name: "Insert" }));
+      fireEvent.click(screen.getByRole("button", { name: "Insert without Enter" }));
 
       expect(inputFrames(socket)).toEqual([{ type: "input", data: "src/" }]);
       expect(box).toHaveValue("");
+    });
+
+    it("gives the Insert button a tooltip saying it does not press Enter", async () => {
+      renderView(true);
+      await openSocket();
+
+      expect(screen.getByRole("button", { name: "Insert without Enter" })).toHaveAttribute(
+        "title",
+        "Insert the text without pressing Enter",
+      );
     });
 
     it("Insert does nothing when the box is empty", async () => {
       renderView(true);
       const socket = await openSocket();
 
-      fireEvent.click(screen.getByRole("button", { name: "Insert" }));
+      fireEvent.click(screen.getByRole("button", { name: "Insert without Enter" }));
 
       expect(inputFrames(socket)).toEqual([]);
     });
@@ -413,7 +428,7 @@ describe("TerminalViewPage", () => {
       fireEvent.change(box, { target: { value: "tesst" } });
       fireEvent.change(box, { target: { value: "tess" } });
       fireEvent.change(box, { target: { value: "test" } });
-      fireEvent.click(screen.getByRole("button", { name: "Insert" }));
+      fireEvent.click(screen.getByRole("button", { name: "Insert without Enter" }));
 
       expect(inputFrames(socket)).toEqual([{ type: "input", data: "test" }]);
     });
@@ -448,7 +463,7 @@ describe("TerminalViewPage", () => {
 
       expect(screen.getByLabelText(BOX)).toBeDisabled();
       expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
-      expect(screen.getByRole("button", { name: "Insert" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Insert without Enter" })).toBeDisabled();
 
       act(() => FakeSocket.all[0].open());
 
@@ -464,7 +479,7 @@ describe("TerminalViewPage", () => {
 
       await waitFor(() => expect(screen.getByLabelText(BOX)).toBeDisabled());
       expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
-      expect(screen.getByRole("button", { name: "Insert" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Insert without Enter" })).toBeDisabled();
     });
 
     it("disables the box and its buttons after a disconnect", async () => {

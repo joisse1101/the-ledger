@@ -19,23 +19,23 @@ type Connection =
   | { kind: "closed"; reason: string };
 
 /** Keys a phone's keyboard lacks, sent as the bytes a terminal would send for them. */
-const EXTRA_KEYS: { label: string; data: string }[] = [
+const EXTRA_KEYS: { label: string; data: string; wide?: boolean }[] = [
   { label: "Esc", data: "\x1b" },
   { label: "Tab", data: "\t" },
-  { label: "Shift-Tab", data: "\x1b[Z" }, // switches Claude's permission mode
+  { label: "Shift-Tab", data: "\x1b[Z", wide: true }, // switches Claude's permission mode
   { label: "Ctrl-C", data: "\x03" },
-  { label: "↑", data: "\x1b[A" },
-  { label: "↓", data: "\x1b[B" },
-  { label: "→", data: "\x1b[C" },
   { label: "←", data: "\x1b[D" },
+  { label: "↓", data: "\x1b[B" },
+  { label: "↑", data: "\x1b[A" },
+  { label: "→", data: "\x1b[C" },
   { label: "PgUp", data: "\x1b[5~" },
   { label: "PgDn", data: "\x1b[6~" },
 ];
 const KEY_ARIA: Record<string, string> = {
-  "↑": "Up",
-  "↓": "Down",
-  "→": "Right",
   "←": "Left",
+  "↓": "Down",
+  "↑": "Up",
+  "→": "Right",
   PgUp: "Page Up",
   PgDn: "Page Down",
 };
@@ -230,7 +230,9 @@ export function TerminalViewPage() {
       style={{ "--keyboard-inset": `${keyboardInset}px` } as CSSProperties}
     >
       <header className={styles.header}>
-        <Link to="/terminals">← Terminals</Link>
+        <Link to="/terminals" className={styles.back}>
+          ← Terminals
+        </Link>
         <h1 className={styles.title}>{label}</h1>
         <span className={styles.state} role="status">
           {connectionText(connection)}
@@ -263,11 +265,11 @@ export function TerminalViewPage() {
 
       {narrow && (
         <div className={styles.keys} role="group" aria-label="Extra keys">
-          {EXTRA_KEYS.map(({ label: keyLabel, data }) => (
+          {EXTRA_KEYS.map(({ label: keyLabel, data, wide }) => (
             <button
               key={keyLabel}
               type="button"
-              className={`button ${styles.key}`}
+              className={wide ? `button ${styles.key} ${styles.wide}` : `button ${styles.key}`}
               aria-label={KEY_ARIA[keyLabel] ?? keyLabel}
               // Keeps the terminal focused, so the phone's keyboard stays up while a key is tapped.
               onPointerDown={(event) => event.preventDefault()}
