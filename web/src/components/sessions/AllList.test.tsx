@@ -5,7 +5,7 @@ import { createQueryClient } from "../../api/queryClient";
 import type { TranscriptItem } from "../../api/types";
 import { AllList } from "./AllList";
 
-function item(id: string, worktree: string): TranscriptItem {
+function item(id: string, worktree: string, costSource: TranscriptItem["cost_source"] = "exact"): TranscriptItem {
   return {
     session_id: id,
     project: "the-ledger",
@@ -14,7 +14,7 @@ function item(id: string, worktree: string): TranscriptItem {
     updated_at: null,
     message_count: 1,
     cost: 0,
-    cost_source: "exact",
+    cost_source: costSource,
     unpriced_models: [],
     cost_state_flagged: false,
     context: null,
@@ -28,7 +28,7 @@ function item(id: string, worktree: string): TranscriptItem {
 }
 
 /** jsdom has no matchMedia; every query "matches", so the list renders as the wide table. */
-function stubApi() {
+function stubApi(items: TranscriptItem[] = [item("a", "add-wiki-docs", "estimated"), item("b", "")]) {
   vi.stubGlobal("matchMedia", (query: string) => ({
     matches: true,
     media: query,
@@ -39,8 +39,8 @@ function stubApi() {
     "fetch",
     vi.fn(async () => {
       const body = {
-        items: [item("a", "add-wiki-docs"), item("b", "")],
-        total: 2,
+        items,
+        total: items.length,
         options: { projects: ["the-ledger"], versions: [], branches: ["main"], worktrees: ["add-wiki-docs"] },
       };
       return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
@@ -78,6 +78,14 @@ describe("the All list's table", () => {
     renderList();
 
     expect(await screen.findByText("* Estimated cost.")).toBeInTheDocument();
+  });
+
+  it("omits the estimated cost note when no listed session has an estimated cost", async () => {
+    stubApi([item("a", "add-wiki-docs"), item("b", "")]);
+    renderList();
+
+    await screen.findAllByRole("row");
+    expect(screen.queryByText("* Estimated cost.")).toBeNull();
   });
 
   it("marks the default sort on the Updated header and none on the others", async () => {

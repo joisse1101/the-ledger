@@ -157,6 +157,7 @@ export function AllList({ onSelect }: AllListProps) {
 
   const pages = transcripts.data?.pages ?? [];
   const rows = pages.flatMap((page) => page.items);
+  const hasEstimatedCost = rows.some((row) => row.cost_source === "estimated");
   const total = pages[0]?.total ?? 0;
   const options = pages[0]?.options ?? { projects: [], versions: [], branches: [], worktrees: [] };
 
@@ -224,7 +225,7 @@ export function AllList({ onSelect }: AllListProps) {
         selectColumn="title"
       />
 
-      {rows.length > 0 && <p className="detail-caption">* Estimated cost.</p>}
+      {hasEstimatedCost && <p className="detail-caption">* Estimated cost.</p>}
 
       {rows.length > 0 && (
         <div className="sessions-load-more">
