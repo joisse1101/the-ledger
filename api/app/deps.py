@@ -9,7 +9,7 @@ from __future__ import annotations
 import pathlib
 from typing import Callable, Optional
 
-from app.core import security
+from app.core import instance, security
 from app.domain.device_pairing import Challenges, DeviceCredentials, PairRequests
 from app.domain.live_snapshot import LiveSnapshot
 from app.domain.pending_decisions import PendingDecisions
@@ -61,9 +61,14 @@ def make_remote(backend_port: int, frontend_port: int, lifetime_seconds: Callabl
     (the entry point passes the saved Remote mode duration, since deps cannot import services); turning off closes
     the gate again and discards the token."""
     global gateway_port
-    gateway_port = remote_system.gateway_port(REPO_ROOT)
+    stable = instance.is_stable(REPO_ROOT)
+    gateway_port = remote_system.gateway_port(remote_system.config_root(REPO_ROOT, stable))
     system = remote_system.RealSystem(
-        repo_root=REPO_ROOT, backend_port=backend_port, frontend_port=frontend_port, gateway_port=gateway_port
+        repo_root=REPO_ROOT,
+        backend_port=backend_port,
+        frontend_port=frontend_port,
+        gateway_port=gateway_port,
+        stable=stable,
     )
     return RemoteGateway(
         system,

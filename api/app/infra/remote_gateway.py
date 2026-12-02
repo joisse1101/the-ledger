@@ -53,6 +53,7 @@ class System(Protocol):
     def compose_down(self) -> bool: ...
     def gateway_container_exists(self) -> bool: ...
     def gateway_up(self) -> bool: ...
+    def stop_legacy_gateway(self) -> None: ...
     def sleep(self, seconds: float) -> None: ...
 
 
@@ -160,7 +161,9 @@ class RemoteGateway:
 
     def stop_leftovers(self) -> None:
         """At backend startup: Remote mode is off, so close a gateway an earlier backend left up.
-        Never starts Docker for this, and leaves a running web interface alone."""
+        Never starts Docker for this, and leaves a running web interface alone. Only this copy's own
+        compose project is touched; a stable copy also clears the pre-per-copy `gateway` project once."""
+        self._system.stop_legacy_gateway()
         if self._system.docker_ready() and self._system.gateway_container_exists():
             self._system.compose_down()
 

@@ -22,6 +22,7 @@ class FakeSystem:
         self.calls: list[str] = []
         self.now = 0.0
         self.on_sleep = None
+        self.legacy_cleanups = 0
         self._polls = {"docker": 0, "frontend": 0, "gateway": 0}
 
     def _poll(self, name, running, after):
@@ -75,6 +76,9 @@ class FakeSystem:
             return False
         self.gateway_running = self._poll("gateway", False, self.gateway_after)
         return self.gateway_running
+
+    def stop_legacy_gateway(self):
+        self.legacy_cleanups += 1
 
     def sleep(self, seconds):
         self.now += seconds
@@ -306,6 +310,12 @@ def test_leftover_gateway_is_stopped_at_startup():
     gateway, _ = _gateway(system)
     gateway.stop_leftovers()
     assert system.calls == ["compose_down"]
+
+
+def test_startup_cleanup_also_asks_for_the_legacy_gateway_cleanup():
+    system = FakeSystem()
+    _gateway(system)[0].stop_leftovers()
+    assert system.legacy_cleanups == 1
 
 
 def test_nothing_to_stop_at_startup_when_docker_is_down_or_no_container():

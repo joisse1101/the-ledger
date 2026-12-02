@@ -42,6 +42,17 @@ It signs no device in. Without Remote mode, every request from another device is
 
 Windows prompts to allow Docker or the gateway through the firewall the first time. Allow it on Private networks.
 
+### Compose project names
+
+Each copy of the app runs the gateway as its own Docker Compose project. Every `docker compose` call in `remote_system.py` carries `-p <name>`:
+
+- `ledger-stable` for the installed copy.
+- `ledger-dev-<8 hex>` for a dev copy (a checkout or worktree). The hex is the start of the SHA-1 of the repo root path, resolved and case-folded on Windows, so two worktrees never share a project and one folder always gets the same name.
+
+So a dev copy's Remote mode cannot stop or replace the stable gateway. At backend start, `stop_leftovers` closes only the copy's own project. The installed copy also brings down the old project named `gateway`, from before this naming, so a container from that time does not keep holding the gateway port. It does that once: it writes a `.legacy-gateway-down` file in the stable home when it finds no such container or has stopped it. A start with Docker off retries next time. A dev copy never names `ledger-stable` or `gateway`.
+
+`gateway_port` reads `.env` from the copy's config root: the stable home for the installed copy, the repo root for a dev copy. In the installed copy the backend serves the built page itself, so the gateway's `FRONTEND_PORT` equals `BACKEND_PORT` and Remote mode starts no frontend process. The `Start-Gateway.ps1` and `Stop-Gateway.ps1` scripts below use compose's default project name.
+
 ### Script details
 
 `Start-Gateway.ps1` loads the root `.env` (see [Setup and run](../Contributing/Setup-And-Run.md)). It then runs `docker compose up -d --build`. `Stop-Gateway.ps1` runs `docker compose down` and touches nothing else.

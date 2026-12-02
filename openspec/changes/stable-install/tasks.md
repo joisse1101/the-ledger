@@ -8,9 +8,9 @@
 
 ## 2. Backend: per-copy gateway project
 
-- [ ] 2.1 Make `remote_system` pass `-p ledger-stable`, or `-p ledger-dev-<8 hex of sha1(repo root)>` for dev, on every `docker compose` call. Have it read `.env` from the copy's config root (the stable home for stable). Verify with tests on the built command line and the `.env` lookup, using a fake process runner.
-- [ ] 2.2 Make `stop_leftovers` touch only the copy's own project. In stable it also brings down the old `gateway` project once. Verify with a test that a dev copy's cleanup never names `ledger-stable` or `gateway`.
-- [ ] 2.3 Update `wiki/Services/Gateway.md` with the per-copy project names. Verify with `python scripts/check_docs.py`.
+- [x] 2.1 Make `remote_system` pass `-p ledger-stable`, or `-p ledger-dev-<8 hex of sha1(repo root)>` for dev, on every `docker compose` call. Have it read `.env` from the copy's config root (the stable home for stable). Verify with tests on the built command line and the `.env` lookup, using a fake process runner.
+- [x] 2.2 Make `stop_leftovers` touch only the copy's own project. In stable it also brings down the old `gateway` project once. Verify with a test that a dev copy's cleanup never names `ledger-stable` or `gateway`.
+- [x] 2.3 Update `wiki/Services/Gateway.md` with the per-copy project names. Verify with `python scripts/check_docs.py`.
 
 ## 3. Backend: serve the built page in stable
 
