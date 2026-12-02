@@ -1,4 +1,5 @@
 import os
+from pathlib import Path
 
 import pytest
 
@@ -12,7 +13,7 @@ def folder(tmp_path):
 
 def test_drop_dir_uses_the_environment_variable_else_the_default(tmp_path):
     assert file_drop.drop_dir({"LEDGER_TRANSFER_DIR": str(tmp_path)}) == tmp_path
-    assert file_drop.drop_dir({}) == file_drop.DEFAULT_DIR
+    assert file_drop.drop_dir({}) == Path(file_drop.__file__).resolve().parents[2] / ".ledger" / "transfer"
 
 
 def test_list_files_creates_the_folder_and_is_empty(folder):

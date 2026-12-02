@@ -6,16 +6,17 @@ import re
 from pathlib import Path
 from typing import Iterable, Optional
 
+from app.core import data_dir
 from app.core.worktrees import BUILT_IN_FOLDER, parse_worktree
 from app.repositories import settings_store
 
 
 def db_path() -> Path:
-    return Path(__file__).resolve().parents[3] / ".ledger" / "ledger.db"
+    return data_dir.ledger_dir() / "ledger.db"
 
 
 def history_db_path() -> Path:
-    return Path(__file__).resolve().parents[3] / ".history" / "history.db"
+    return data_dir.history_dir() / "history.db"
 
 
 def config_path() -> Path:

@@ -2,9 +2,9 @@
 
 ## 1. Backend: role and data folder
 
-- [ ] 1.1 Add `api/app/core/instance.py`. It reads `ledger-release.json` at the repo root to work out the role (stable or dev), version and commit. It also works out the stable home (`LEDGER_STABLE_HOME`, else `%LOCALAPPDATA%\Ledger`) and whether a stable copy is installed. Verify with new tests in `api/tests/core/` that use manifests under pytest's temp folder, and with `test_layers.py` passing.
-- [ ] 1.2 Add `api/app/core/data_dir.py`. It returns the folder in this order: `LEDGER_DATA_DIR`, then `<stable home>\data` for stable, then `api/`. Build every state path from it: `repositories/db/paths.py`, `settings_store.py`, `device_store.py`, `infra/file_drop.py` and `core/terminal_host.py`. Keep the per-file env overrides winning. Verify with tests that a given folder receives every state file, that nothing lands under `api/`, and that unset behaves as before. The existing `cd api; pytest` must pass.
-- [ ] 1.3 Update `wiki/Backend/Data-Layer.md` and `wiki/Backend/History-Store.md` with the data folder setting and its defaults. Verify with `python scripts/check_docs.py`.
+- [x] 1.1 Add `api/app/core/instance.py`. It reads `ledger-release.json` at the repo root to work out the role (stable or dev), version and commit. It also works out the stable home (`LEDGER_STABLE_HOME`, else `%LOCALAPPDATA%\Ledger`) and whether a stable copy is installed. Verify with new tests in `api/tests/core/` that use manifests under pytest's temp folder, and with `test_layers.py` passing.
+- [x] 1.2 Add `api/app/core/data_dir.py`. It returns the folder in this order: `LEDGER_DATA_DIR`, then `<stable home>\data` for stable, then `api/`. Build every state path from it: `repositories/db/paths.py`, `settings_store.py`, `device_store.py`, `infra/file_drop.py` and `core/terminal_host.py`. Keep the per-file env overrides winning. Verify with tests that a given folder receives every state file, that nothing lands under `api/`, and that unset behaves as before. The existing `cd api; pytest` must pass.
+- [x] 1.3 Update `wiki/Backend/Data-Layer.md` and `wiki/Backend/History-Store.md` with the data folder setting and its defaults. Verify with `python scripts/check_docs.py`.
 
 ## 2. Backend: per-copy gateway project
 

@@ -39,7 +39,19 @@ This is the only place disk gets rescanned. It runs in three ways:
 
 `startup()` treats the database as a pure derived cache. It deletes any leftover db file from a previous run. It calls `refresh()` to rebuild it from disk. It registers an `atexit` handler to delete it again on exit, best-effort. `startup()` and its `atexit` hook also clean up the `-wal` and `-shm` files.
 
-`db_path()` returns `api/.ledger/ledger.db` (gitignored).
+`db_path()` returns `ledger.db` inside the `.ledger` folder of the data folder (see below). By default that is `api/.ledger/ledger.db` (gitignored).
+
+### The data folder
+
+`api/app/core/data_dir.py` names the one folder that holds the backend's `.ledger` and `.history` folders. It picks the first of these that applies:
+
+- The `LEDGER_DATA_DIR` environment variable, when it is set.
+- `<stable home>/data`, when this copy is the stable (installed) copy.
+- The `api/` folder, as before. This is what a checkout gets when nothing is set.
+
+The stable home is `LEDGER_STABLE_HOME`, else `%LOCALAPPDATA%\Ledger`. A copy is stable when `ledger-release.json` sits at its repo root. `api/app/core/instance.py` reads that file and reports the role, version and commit.
+
+Everything is built from the data folder, so setting it moves all of it together: `ledger.db`, `history.db`, `settings.json`, `devices.json`, the dropped files in `transfer/` and the terminal host's `terminal-host.json` and `terminals/`. The per-file overrides (`LEDGER_SETTINGS_PATH`, `LEDGER_DEVICES_PATH`, `LEDGER_TRANSFER_DIR`) still win for their own file. The default is worked out each time a path is asked for, not at import, so a test can set the variable with `monkeypatch`.
 
 ### Connections
 
@@ -103,7 +115,7 @@ Both look up the affected path or paths via `queries`. Both remove the real file
 
 ### Where settings live
 
-It keeps the user's worktree folders in `api/.ledger/settings.json` (gitignored). `LEDGER_SETTINGS_PATH` overrides the path. The test suite points it at a temp file. Only user folders are stored; `.claude/worktrees` is built in. <!-- docs-check: ignore -->
+It keeps the user's worktree folders in `settings.json` inside the data folder's `.ledger` folder, which is `api/.ledger/settings.json` (gitignored) by default. `LEDGER_SETTINGS_PATH` overrides the path. The test suite points it at a temp file. Only user folders are stored; `.claude/worktrees` is built in. <!-- docs-check: ignore -->
 
 ### Reading
 
