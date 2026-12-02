@@ -56,6 +56,14 @@ describe("GroupBarChart spec", () => {
     expect(() => compile(spec as never)).not.toThrow();
   });
 
+  it("looks up the wrapped lines of a group named like an Object member", () => {
+    const spec = buildSpec([], ["constructor", "main"], "project", (n) => n) as unknown as BarSpec;
+    const label = (value: string) => new Function("datum", `return ${spec.encoding.x.axis.labelExpr};`)({ value });
+    expect(label("constructor")).toEqual(["constructor"]);
+    expect(label("main")).toEqual(["main"]);
+    expect(label("toString")).toBe("toString");
+  });
+
   it("hatches Cost, keeps Messages solid, and keeps a single legend", () => {
     const spec = buildSpec(groups, order, "project", (n) => n, "hatch-1") as unknown as BarSpec;
     const { domain, range } = spec.encoding.color.scale;

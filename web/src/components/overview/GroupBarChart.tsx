@@ -29,6 +29,8 @@ function records(groups: GroupTotals[]): Record_[] {
 const DEFAULT_HATCH_ID = "cost-hatch";
 const LABEL_MAX_CHARS = 12;
 const LABEL_MAX_LINES = 3;
+// Keys of the label lookup get this prefix so a group named "constructor" never hits Object.prototype.
+const LABEL_KEY_PREFIX = "g:";
 /** Characters after which a group name may break onto a new line (a space at a line end is trimmed). */
 const BREAK_AFTER = new Set([" ", "/", "-", "_"]);
 
@@ -82,7 +84,7 @@ export function buildSpec(
   // chart below), so that measure's color is consistent across both charts. Cost is hatched (a
   // pattern defined by CostHatchDefs) so the two measures differ without relying on color.
   const colors = [hues[0], `url(#${hatchId})`];
-  const labelLines = Object.fromEntries(order.map((group) => [group, wrapLabel(group)]));
+  const labelLines = Object.fromEntries(order.map((group) => [`${LABEL_KEY_PREFIX}${group}`, wrapLabel(group)]));
 
   return {
     $schema: "https://vega.github.io/schema/vega-lite/v5.json",
@@ -111,7 +113,7 @@ export function buildSpec(
           labelLimit: { expr: "bandwidth('x')" },
           labelLineHeight: Math.max(scaled(11), MIN_CHART_TEXT_PX) + 2,
           labelPadding: scaled(6),
-          labelExpr: `${JSON.stringify(labelLines)}[datum.value] || datum.value`,
+          labelExpr: `${JSON.stringify(labelLines)}['${LABEL_KEY_PREFIX}' + datum.value] || datum.value`,
         },
       },
       xOffset: { field: "metric", sort: METRICS },
