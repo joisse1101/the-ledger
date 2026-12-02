@@ -37,7 +37,7 @@
 
 .address {
   margin: 0;
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-family-mono);
   overflow-wrap: anywhere;
 }
 
