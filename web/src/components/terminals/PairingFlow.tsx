@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { deviceAuth } from "../../api/deviceAuth";
 import styles from "../../pages/Terminals.module.css";
 
@@ -21,6 +21,8 @@ function isAbort(error: unknown): boolean {
 /** Pairs this device: names it, makes its key, and waits while the PC compares the short code and
  *  approves. `onPaired` runs once the PC approves. */
 export function PairingFlow({ onPaired }: { onPaired: () => void }) {
+  const nameId = useId();
+  const codeCaptionId = useId();
   const [name, setName] = useState("");
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
   const controller = useRef<AbortController | null>(null);
@@ -54,9 +56,12 @@ export function PairingFlow({ onPaired }: { onPaired: () => void }) {
           Waiting for the PC. Open <strong>Terminals → Devices</strong> on the PC and check that it shows this code,
           then approve.
         </p>
-        <p className={styles.code} aria-label="Pairing code">
-          {phase.code}
-        </p>
+        <figure className={styles.codeBlock} aria-labelledby={codeCaptionId}>
+          <figcaption id={codeCaptionId} className={styles.codeCaption}>
+            Pairing code
+          </figcaption>
+          <p className={styles.code}>{phase.code}</p>
+        </figure>
         <p className={styles.hint}>The request expires after ten minutes.</p>
       </div>
     );
@@ -68,10 +73,13 @@ export function PairingFlow({ onPaired }: { onPaired: () => void }) {
         This device isn't paired yet. Pair it once and the PC remembers it. Name it so you can tell it apart from your
         other devices.
       </p>
+      <label className={styles.label} htmlFor={nameId}>
+        Device name
+      </label>
       <div className={styles.form}>
         <input
+          id={nameId}
           className={styles.field}
-          aria-label="Device name"
           placeholder="Phone"
           value={name}
           onChange={(event) => setName(event.target.value)}

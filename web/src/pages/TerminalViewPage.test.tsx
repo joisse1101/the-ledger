@@ -232,6 +232,25 @@ describe("TerminalViewPage", () => {
     expect(sentFrames(socket).some((frame) => frame.type === "input")).toBe(false);
   });
 
+  it("announces the exit notice as a status", async () => {
+    renderView();
+    const socket = await openSocket();
+
+    act(() => socket.receive(JSON.stringify({ type: "exit", code: 0, ended_at: "2026-11-23T10:30:00" })));
+
+    const notices = await screen.findAllByRole("status");
+    expect(notices.some((node) => node.textContent?.includes("The session ended"))).toBe(true);
+  });
+
+  it("labels the terminal output as a focusable log", async () => {
+    renderView();
+    await openSocket();
+
+    const screenNode = screen.getByRole("log", { name: "Terminal output" });
+    expect(screenNode).toHaveAttribute("tabindex", "0");
+    expect(screenNode).toBe(screen.getByTestId("terminal-screen"));
+  });
+
   it("shows the server's reason on a closed frame and reconnects with a new ticket", async () => {
     renderView();
     const socket = await openSocket();

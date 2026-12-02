@@ -232,7 +232,7 @@ export function TerminalViewPage() {
       </header>
 
       {connection.kind === "exited" && (
-        <p className={styles.notice}>
+        <p className={styles.notice} role="status">
           The session ended{connection.code === null ? "" : ` (exit code ${connection.code})`}. It no longer accepts
           keystrokes.
         </p>
@@ -246,7 +246,14 @@ export function TerminalViewPage() {
         </p>
       )}
 
-      <div ref={containerRef} className={styles.screen} data-testid="terminal-screen" />
+      <div
+        ref={containerRef}
+        className={styles.screen}
+        data-testid="terminal-screen"
+        role="log"
+        aria-label="Terminal output"
+        tabIndex={0}
+      />
 
       {narrow && (
         <div className={styles.keys} role="group" aria-label="Extra keys">

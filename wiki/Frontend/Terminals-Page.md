@@ -72,7 +72,7 @@ On mount (and on each Reconnect) the view:
 
 A session has one size, so the device in use sets it. The view sends a resize frame again when its container gets focus (`focusin`) and before each keystroke. The host skips an unchanged size, except each viewer's first resize, so these repeats cost nothing. When a phone opens a session the PC's view turns phone-sized until someone uses the PC again.
 
-Binary frames are written to xterm as `Uint8Array`. Text frames are parsed by `parseTerminalFrame`: `exit` shows the exit code and stops sending, and `closed` shows the server's reason with a Reconnect button, which is the view's primary button (the text box's Send drops its primary style while Reconnect shows). A bare socket drop shows "The connection was lost." A `ResizeObserver` on the container calls `fit()` and sends a resize frame. Unmounting closes the socket and disposes the terminal.
+Binary frames are written to xterm as `Uint8Array`. Text frames are parsed by `parseTerminalFrame`: `exit` shows the exit code and stops sending, and `closed` shows the server's reason with a Reconnect button, which is the view's primary button (the text box's Send drops its primary style while Reconnect shows). A bare socket drop shows "The connection was lost." A `ResizeObserver` on the container calls `fit()` and sends a resize frame. Unmounting closes the socket and disposes the terminal. The terminal container is a focusable `role="log"` named "Terminal output", and the exit notice is a `role="status"`.
 
 The view stays above a phone's on-screen keyboard. `index.html` sets `interactive-widget=resizes-content`, so Android Chrome shrinks the page for the keyboard and the terminal refits. Safari ignores that, so `useKeyboardInset` measures how much of the window the keyboard covers from `visualViewport` and the view subtracts it (`--keyboard-inset`).
 
@@ -88,6 +88,8 @@ A swipe scrolls the terminal on a touch screen. Claude Code turns on mouse repor
 
 On the PC the tab lists pending requests with their short codes (Approve is the primary button; Reject is a plain one, not red, since a rejected device can just ask again) and the paired devices (Revoke, confirmed). On a paired device it lists the devices without those controls and offers "Remove this device" on its own row, confirmed. A device with nothing paired sees `PairingFlow`: a name field with a primary Request pairing button, then the short code while it waits.
 
+The short code shows under a visible "Pairing code" caption, large and bold, both on the PC's request rows and on the waiting device. The device name field has a visible "Device name" label. Each Revoke button is named "Revoke" plus the device's name for screen readers, while its visible text stays "Revoke".
+
 ## Live list link
 
 `LiveControl` shows an "Open terminal" link to `/terminals/<id>` when the live item has `terminal_id`. When it has none, it shows a Resume button instead. The button asks first, because the session still runs outside the portal, then calls the same resume route and opens the new terminal.
@@ -99,7 +101,7 @@ On the PC the tab lists pending requests with their short codes (Approve is the 
 - `TerminalViewPage.test.tsx`: fake xterm, fit add-on and WebSocket. Output, input, resize, exit, closed, reconnect, extra keys, and the text box (Send, Enter, Insert, empty box, editing before sending, resize first, focus kept, disabled until open and after exit or disconnect, absent on a wide screen), and the header's auto-approve switch (live, no session id, exited, refused).
 - `touchScroll.test.ts`: no step under the tap threshold, one step per three rows each way, leftover carried to the next move.
 - `useTouchScroll.test.ts`: a downward swipe dispatches wheel-up events, an upward swipe wheel-down, a tap dispatches none, mouse reporting off scrolls the history with `scrollLines` instead, and unmount removes the listeners.
-- `DevicesPage.test.tsx`: the PC view, the paired-device view, pairing.
+- `DevicesPage.test.tsx`: the PC view, the paired-device view, pairing, and the accessible names (Revoke buttons, "Pairing code" figure, "Device name" label).
 - `Nav.test.tsx` and `LiveControl.test.tsx`: the nav entry, the open-terminal button and the Resume button.
 
 The IndexedDB code in `deviceStorage.ts` has no test, because jsdom has no IndexedDB. The tests replace it with an in-memory fake.

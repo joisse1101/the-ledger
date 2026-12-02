@@ -118,6 +118,21 @@ describe("DevicesPage on the PC", () => {
     expect(pending).toHaveTextContent("ABC234");
   });
 
+  it("names each Revoke button after its device", async () => {
+    renderPage(world);
+    const devices = await screen.findByRole("list", { name: "Paired devices" });
+
+    expect(within(devices).getByRole("button", { name: "Revoke Pixel" })).toHaveTextContent("Revoke");
+    expect(within(devices).getByRole("button", { name: "Revoke Tablet" })).toHaveTextContent("Revoke");
+  });
+
+  it("shows a pending request's short code under a Pairing code caption", async () => {
+    renderPage(world);
+    const pending = await screen.findByRole("list", { name: "Pairing requests" });
+
+    expect(within(pending).getByRole("figure", { name: "Pairing code" })).toHaveTextContent("ABC234");
+  });
+
   it("approves and rejects a pending request", async () => {
     renderPage(world);
     const pending = await screen.findByRole("list", { name: "Pairing requests" });
@@ -146,7 +161,7 @@ describe("DevicesPage on the PC", () => {
     renderPage(world);
     const devices = await screen.findByRole("list", { name: "Paired devices" });
 
-    fireEvent.click(within(devices).getAllByRole("button", { name: "Revoke" })[0]);
+    fireEvent.click(within(devices).getByRole("button", { name: "Revoke Pixel" }));
     expect(world.calls.some((c) => c.method === "DELETE")).toBe(false);
     const confirm = (await screen.findAllByRole("button", { name: "Revoke", hidden: true })).at(-1) as HTMLElement;
     fireEvent.click(confirm);
@@ -174,7 +189,7 @@ describe("DevicesPage on another device", () => {
     fireEvent.change(await screen.findByLabelText("Device name"), { target: { value: "Pixel" } });
     fireEvent.click(screen.getByRole("button", { name: "Request pairing" }));
 
-    expect(await screen.findByLabelText("Pairing code")).toHaveTextContent("B3J2NK");
+    expect(await screen.findByRole("figure", { name: "Pairing code" })).toHaveTextContent("B3J2NK");
     expect(screen.getByText(/Waiting for the PC/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Approve" })).not.toBeInTheDocument();
   });
@@ -189,6 +204,14 @@ describe("DevicesPage on another device", () => {
     expect(await screen.findByRole("button", { name: "Requesting…" })).toHaveClass("button-primary");
   });
 
+  it("shows a visible Device name label that names the input", async () => {
+    renderPage(world);
+
+    const input = await screen.findByLabelText("Device name");
+    expect(input).toBe(screen.getByRole("textbox", { name: "Device name" }));
+    expect(screen.getByText("Device name").tagName).toBe("LABEL");
+  });
+
   it("shows the device list with no approve or reject, and removes only itself", async () => {
     memory.set({ key: { publicKey: {}, privateKey: {} }, deviceId: "dev1" });
     renderPage(world);
@@ -196,7 +219,7 @@ describe("DevicesPage on another device", () => {
     const devices = await screen.findByRole("list", { name: "Paired devices" });
     expect(screen.queryByText("Pairing requests")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Approve" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Revoke" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Revoke/ })).not.toBeInTheDocument();
     const [own, other] = within(devices).getAllByRole("listitem");
     expect(own).toHaveTextContent("Pixel (this device)");
     expect(within(own).getByRole("button", { name: "Remove this device" })).toBeInTheDocument();

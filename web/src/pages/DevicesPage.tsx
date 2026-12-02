@@ -74,10 +74,13 @@ export function DevicesPage() {
                 <li key={request.id} className={styles.row}>
                   <div className={styles.meta}>
                     <span className={styles.name}>{request.name}</span>
-                    <span className={styles.detail}>
-                      Code <span className={styles.codeInline}>{request.short_code}</span>. Approve only if the device
-                      shows the same code.
-                    </span>
+                    <figure className={styles.codeBlock} aria-labelledby={`pairing-code-${request.id}`}>
+                      <figcaption id={`pairing-code-${request.id}`} className={styles.codeCaption}>
+                        Pairing code
+                      </figcaption>
+                      <p className={styles.code}>{request.short_code}</p>
+                    </figure>
+                    <span className={styles.detail}>Approve only if the device shows the same code.</span>
                   </div>
                   <div className={styles.actions}>
                     <button
@@ -136,7 +139,12 @@ export function DevicesPage() {
                 </div>
                 <div className={styles.actions}>
                   {isLocal && (
-                    <button type="button" className="button button-danger" onClick={() => setToRevoke(device)}>
+                    <button
+                      type="button"
+                      className="button button-danger"
+                      aria-label={`Revoke ${device.name}`}
+                      onClick={() => setToRevoke(device)}
+                    >
                       Revoke
                     </button>
                   )}
