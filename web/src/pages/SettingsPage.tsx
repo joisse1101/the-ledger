@@ -263,7 +263,7 @@ export function SettingsPage() {
           {saveBreak.isError && <p role="alert">{messageOf(saveBreak.error)}</p>}
 
           <p className={`${styles.hint} ${styles.folderHint}`}>Your own workout videos or image folders go here and join the starter workouts.</p>
-          <div className={styles.addRow}>
+          <div className={`${styles.addRow} ${styles.folderRow}`}>
             <code className={styles.path}>{PERSONAL_WORKOUTS_FOLDER}</code>
             <button
               type="button"

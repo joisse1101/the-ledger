@@ -60,7 +60,7 @@
 .grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 1rem;
+  gap: 1.5rem;
   margin-top: 1rem;
 }
 
@@ -105,4 +105,14 @@
 
 .folderHint {
   margin-top: 1rem;
+}
+
+/* The folder path takes the free width and wraps; the button drops below it when there is no room. */
+.folderRow {
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.folderRow .path {
+  flex: 1 1 12rem;
 }
