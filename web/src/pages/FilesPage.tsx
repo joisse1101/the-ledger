@@ -12,7 +12,7 @@ interface UploadItem {
   id: number;
   name: string;
   fraction: number;
-  state: "uploading" | "done" | "failed";
+  state: "waiting" | "uploading" | "done" | "failed";
   error?: string;
 }
 
@@ -54,11 +54,12 @@ export function FilesPage() {
     event.target.value = ""; // so picking the same file again still fires
     const items = picked.map((file) => ({
       file,
-      item: { id: nextId.current++, name: file.name, fraction: 0, state: "uploading" } as UploadItem,
+      item: { id: nextId.current++, name: file.name, fraction: 0, state: "waiting" } as UploadItem,
     }));
     setUploads((current) => [...current, ...items.map(({ item }) => item)]);
     // One at a time: on a hotspot, parallel uploads just slow each other down.
     for (const { file, item } of items) {
+      patch(item.id, { state: "uploading" });
       try {
         await upload.mutateAsync({ file, onProgress: (fraction) => patch(item.id, { fraction }) });
         patch(item.id, { state: "done", fraction: 1 });
@@ -84,63 +85,74 @@ export function FilesPage() {
         A shared folder on the PC. Anything uploaded here lands in it; anything in it can be downloaded.
       </p>
 
-      <label className={`button button-primary ${styles.pick}`}>
-        Upload files
-        <input type="file" multiple className={styles.input} onChange={(event) => void onPick(event)} />
-      </label>
+      <section className={styles.group} aria-labelledby="files-uploads-heading">
+        <h2 id="files-uploads-heading">Uploads</h2>
+        <label className={`button button-primary ${styles.pick}`}>
+          Upload files
+          <input type="file" multiple className={styles.input} onChange={(event) => void onPick(event)} />
+        </label>
 
-      {uploads.length > 0 && (
-        <ul className={styles.uploads} aria-label="Uploads">
-          {uploads.map((item) => (
-            <li key={item.id} className={styles.upload}>
-              <span className={styles.name}>{item.name}</span>
-              {item.state === "uploading" && (
-                <progress value={item.fraction} max={1} aria-label={`Uploading ${item.name}`} />
-              )}
-              {item.state === "done" && <span className={styles.ok}>Uploaded</span>}
-              {item.state === "failed" && (
-                <span role="alert" className={styles.failed}>
-                  Failed: {item.error}
-                </span>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
-
-      {files.isError && !refused && <p role="alert">Couldn't load the folder: {messageOf(files.error)}</p>}
-      {files.isSuccess && entries.length === 0 && <p className={styles.empty}>The folder is empty.</p>}
-      {entries.length > 0 && (
-        <ul className={styles.list} aria-label="Files in the folder">
-          {entries.map((entry) => (
-            <li key={entry.name} className={styles.row}>
-              <div className={styles.meta}>
-                <span className={styles.name}>{entry.name}</span>
-                <span className={styles.detail}>
-                  {formatBytes(entry.size)} · {formatDateTime(entry.modified)}
-                </span>
-              </div>
-              <div className={styles.actions}>
-                <button
-                  type="button"
-                  className="button"
-                  disabled={download.isPending}
-                  onClick={() =>
-                    download.mutate(entry.name, { onError: () => void files.refetch() })
-                  }
-                >
-                  Download
-                </button>
-                {isLocal && (
-                  <button type="button" className="button button-danger" onClick={() => setToDelete(entry)}>
-                    Delete
-                  </button>
+        {uploads.length > 0 && (
+          <ul className={styles.uploads} aria-label="Uploads">
+            {uploads.map((item) => (
+              <li key={item.id} className={styles.upload}>
+                <span className={styles.name}>{item.name}</span>
+                {(item.state === "waiting" || item.state === "uploading") && (
+                  <span className={styles.progress}>
+                    <progress value={item.fraction} max={1} aria-label={`Uploading ${item.name}`} />
+                    <span className={styles.percent}>
+                      {item.state === "waiting" ? "Waiting" : `${Math.round(item.fraction * 100)}%`}
+                    </span>
+                  </span>
                 )}
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
+                {item.state === "done" && <span className={styles.ok}>Uploaded</span>}
+                {item.state === "failed" && (
+                  <span role="alert" className={styles.failed}>
+                    Failed: {item.error}
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section className={styles.group} aria-labelledby="files-folder-heading">
+        <h2 id="files-folder-heading">In the folder</h2>
+        {files.isError && !refused && <p role="alert">Couldn't load the folder: {messageOf(files.error)}</p>}
+        {files.isSuccess && entries.length === 0 && <p className={styles.empty}>The folder is empty.</p>}
+        {entries.length > 0 && (
+          <ul className={styles.list} aria-label="Files in the folder">
+            {entries.map((entry) => (
+              <li key={entry.name} className={styles.row}>
+                <div className={styles.meta}>
+                  <span className={styles.name}>{entry.name}</span>
+                  <span className={styles.detail}>
+                    {formatBytes(entry.size)} · {formatDateTime(entry.modified)}
+                  </span>
+                </div>
+                <div className={styles.actions}>
+                  <button
+                    type="button"
+                    className="button"
+                    disabled={download.isPending}
+                    onClick={() =>
+                      download.mutate(entry.name, { onError: () => void files.refetch() })
+                    }
+                  >
+                    Download
+                  </button>
+                  {isLocal && (
+                    <button type="button" className="button button-danger" onClick={() => setToDelete(entry)}>
+                      Delete
+                    </button>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
       {download.isError && <p role="alert">Couldn't download: {messageOf(download.error)}</p>}
 
       <ConfirmDialog

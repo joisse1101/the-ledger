@@ -112,12 +112,32 @@ describe("FilesPage", () => {
     const bar = await screen.findByRole("progressbar", { name: "Uploading clip.mp4" });
     FakeXhr.last.upload.onprogress?.({ lengthComputable: true, loaded: 1, total: 4 });
     await waitFor(() => expect(bar).toHaveValue(0.25));
+    expect(screen.getByText("25%")).toBeInTheDocument();
 
     FakeXhr.last.status = 200;
     FakeXhr.last.responseText = JSON.stringify({ name: "clip.mp4", size: 3, modified: "2026-10-17T09:05:00" });
     FakeXhr.last.onload?.();
 
     expect(await screen.findByText("Uploaded")).toBeInTheDocument();
+  });
+
+  it("shows the Uploads and In the folder groups as headings", async () => {
+    renderPage(world);
+    await screen.findByText("photo.jpg");
+
+    expect(screen.getByRole("heading", { level: 2, name: "Uploads" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "In the folder" })).toBeInTheDocument();
+  });
+
+  it("shows a queued upload as waiting while the first one uploads", async () => {
+    renderPage(world);
+    await screen.findByText("photo.jpg");
+
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.change(input, { target: { files: [new File(["abc"], "a.mp4"), new File(["abc"], "b.mp4")] } });
+
+    expect(await screen.findByRole("progressbar", { name: "Uploading b.mp4" })).toHaveValue(0);
+    expect(screen.getByText("Waiting")).toBeInTheDocument();
   });
 
   it("shows why an upload failed", async () => {
