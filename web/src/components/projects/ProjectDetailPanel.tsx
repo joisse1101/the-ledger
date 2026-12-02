@@ -64,7 +64,7 @@ export function ProjectDetailPanel({ project, onDeleted }: ProjectDetailPanelPro
             </a>
           )}
           {isLocal && (
-            <button type="button" className="button button-danger" onClick={() => setConfirming(true)}>
+            <button type="button" className={`button button-danger ${styles.danger}`} onClick={() => setConfirming(true)}>
               Delete project
             </button>
           )}
@@ -102,8 +102,8 @@ export function ProjectDetailPanel({ project, onDeleted }: ProjectDetailPanelPro
 
       <ConfirmDialog
         open={confirming}
-        title="Delete project"
-        confirmLabel={deleteProject.isPending ? "Deleting…" : "Delete"}
+        title={`Delete ${project.name}?`}
+        confirmLabel={deleteProject.isPending ? "Deleting…" : "Delete project"}
         pending={deleteProject.isPending}
         error={deleteProject.isError ? deleteProject.error.message : null}
         onConfirm={confirmDelete}

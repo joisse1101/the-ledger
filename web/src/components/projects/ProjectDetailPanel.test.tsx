@@ -1,9 +1,10 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createQueryClient } from "../../api/queryClient";
 import type { Project, ProjectRepo } from "../../api/types";
 import { ProjectDetailPanel } from "./ProjectDetailPanel";
+import styles from "./ProjectDetailPanel.module.css";
 
 // The real charts lazy-load vega-embed, which has nothing to draw on in jsdom; what matters here is
 // which data each one is handed.
@@ -276,6 +277,18 @@ describe("ProjectDetailPanel delete", () => {
     client.clear();
   });
 
+  it("titles the confirmation with the project name and lists Cancel before Delete project", async () => {
+    stubApi();
+    const { client, dialog } = renderPanel();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Delete project" }));
+
+    expect(within(dialog).getByRole("heading", { name: "Delete demo?" })).toBeInTheDocument();
+    const labels = Array.from(dialog.querySelectorAll("button")).map((button) => button.textContent);
+    expect(labels).toEqual(["Cancel", "Delete project"]);
+    client.clear();
+  });
+
   it("closes without deleting when cancelled", async () => {
     stubApi();
     const { client, dialog, onDeleted } = renderPanel();
@@ -294,7 +307,7 @@ describe("ProjectDetailPanel delete", () => {
     const { client, dialog, onDeleted } = renderPanel();
     fireEvent.click(await screen.findByRole("button", { name: "Delete project" }));
 
-    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete project" }));
 
     await waitFor(() => expect(onDeleted).toHaveBeenCalledTimes(1));
     const [url, init] = calls("/api/projects").find(([, i]) => i?.method === "DELETE")!;
@@ -309,11 +322,18 @@ describe("ProjectDetailPanel delete", () => {
     const { client, dialog, onDeleted } = renderPanel();
     fireEvent.click(await screen.findByRole("button", { name: "Delete project" }));
 
-    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete project" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Deleting a project needs a local request.");
     expect(dialog.open).toBe(true);
     expect(onDeleted).not.toHaveBeenCalled();
+
+    // The failed action is offered again as Retry, which sends a second DELETE.
+    fireEvent.click(await within(dialog).findByRole("button", { name: "Retry" }));
+    await waitFor(() =>
+      expect(calls("/api/projects").filter(([, init]) => init?.method === "DELETE")).toHaveLength(2),
+    );
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
 
     // Cancelling clears the stale error, so the next attempt doesn't open on it.
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
@@ -328,7 +348,7 @@ describe("ProjectDetailPanel delete", () => {
     const { client, dialog } = renderPanel();
     fireEvent.click(await screen.findByRole("button", { name: "Delete project" }));
 
-    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete project" }));
 
     const busy = await screen.findByRole("button", { name: "Deleting…" });
     expect(busy).toBeDisabled();
@@ -355,14 +375,16 @@ describe("ProjectDetailPanel Open project", () => {
     client.clear();
   });
 
-  it("sits immediately to the left of Delete project", async () => {
+  it("comes before Delete project, which carries the separating class", async () => {
     stubApi({ isLocal: true });
     const { client } = renderPanel();
 
     const open = await screen.findByRole("link", { name: "Open project" });
     const del = await screen.findByRole("button", { name: "Delete project" });
 
-    expect(open.nextElementSibling).toBe(del);
+    expect(open.compareDocumentPosition(del) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(styles.danger).toBeTruthy();
+    expect(del).toHaveClass(styles.danger);
     client.clear();
   });
 

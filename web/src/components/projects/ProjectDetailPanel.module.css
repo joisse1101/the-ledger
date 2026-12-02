@@ -20,6 +20,11 @@
   gap: 0.5rem;
 }
 
+/* Clear space between Delete project and the safe Open project link beside it. */
+.danger {
+  margin-inline-start: 1.5rem;
+}
+
 .heading {
   min-width: 0; /* let a long path wrap instead of widening the panel */
 }

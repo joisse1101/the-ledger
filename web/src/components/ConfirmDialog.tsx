@@ -19,7 +19,8 @@ export interface ConfirmDialogProps {
  *  (an effect syncs `open` to `showModal()`/`close()`, as `SessionDialog` does), so the browser
  *  supplies the focus trap and inert background. Esc, a backdrop click and Cancel all call
  *  `onCancel` - the parent closes it by flipping `open` - except while `pending`, when none of them
- *  can dismiss it. The confirm button is styled as dangerous: this is for deletes. */
+ *  can dismiss it. Cancel comes first, then the confirm button, styled as dangerous: this is for
+ *  deletes. A failed action (`error` set, not `pending`) turns the confirm button into "Retry". */
 export function ConfirmDialog({
   open,
   title,
@@ -45,6 +46,7 @@ export function ConfirmDialog({
       ref={dialogRef}
       className={styles.root}
       aria-labelledby={titleId}
+      aria-modal="true"
       onCancel={(event) => {
         // Never let the browser close it itself: `open` is the parent's to change.
         event.preventDefault();
@@ -73,11 +75,11 @@ export function ConfirmDialog({
           </p>
         )}
         <div className={styles.actions}>
-          <button type="button" className="button button-danger" disabled={pending} onClick={onConfirm}>
-            {confirmLabel}
-          </button>
           <button type="button" className="button" disabled={pending} onClick={onCancel}>
             Cancel
+          </button>
+          <button type="button" className="button button-danger" disabled={pending} onClick={onConfirm}>
+            {error && !pending ? "Retry" : confirmLabel}
           </button>
         </div>
       </div>

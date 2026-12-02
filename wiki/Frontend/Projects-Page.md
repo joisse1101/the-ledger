@@ -51,10 +51,10 @@ When the most expensive or cheapest session has an estimated cost, a short note 
 
 The panel title is an h2, so the panel passes `headingLevel={3}` to `GroupBarChart` and `ActivityLineChart`. Their titles are h3 headings under it.
 
-The panel's "Open project" link uses the same URL as Source. It sits left of Delete and, unlike Delete, shows on every device.
+The panel's "Open project" link uses the same URL as Source. It sits left of Delete, with clear space between them, and, unlike Delete, shows on every device.
 
 ## Delete
 
-The panel owns delete. A "Delete project" button, shown only when `useMeta().is_local` (the API refuses remote deletes anyway), opens a `ConfirmDialog` naming the exact path and that it cannot be undone.
+The panel owns delete. A "Delete project" button, shown only when `useMeta().is_local` (the API refuses remote deletes anyway), opens a `ConfirmDialog` naming the exact path and that it cannot be undone. The dialog is titled "Delete <project name>?" and its confirm button says "Delete project".
 
-Confirming calls `useDeleteProject`. Its `onSuccess` already invalidates the `projects`, `transcripts` and `overview` queries, and the panel's `["overview", ...]` query key shares that prefix. On success the page clears `?project=`. On failure the error stays in the dialog.
+Confirming calls `useDeleteProject`. Its `onSuccess` already invalidates the `projects`, `transcripts` and `overview` queries, and the panel's `["overview", ...]` query key shares that prefix. On success the page clears `?project=`. On failure the error stays in the dialog and the confirm button becomes "Retry".
