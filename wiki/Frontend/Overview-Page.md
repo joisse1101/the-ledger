@@ -19,6 +19,8 @@ This page explains how the Overview page and its charts are built. Read it befor
 
 Both charts take `groups`, `groupOrder` and a `groupLabel`. The label is `"project"` on Overview and `"worktree"` in the Projects panel, worded "branch / worktree". It drives their headings, aria labels, tooltip titles and captions.
 
+`GroupBarChart` and `ActivityLineChart` also take an optional `headingLevel` prop (`2` or `3`, default `2`) that picks the tag of the chart title. Overview keeps the default h2. The Projects panel passes `3`, so the titles sit under the panel's h2 title without skipping a level.
+
 ## The charts
 
 ### `GroupDonutChart`
@@ -44,3 +46,9 @@ It adds a grey "Activity trend" layer from `web/src/lib/activityTrend.ts`. The l
 `SummaryStats` renders the KPI tiles. The four extreme figures are buttons that toggle an inline disclosure naming their project or session, plus a `title` attribute for hover on pointer devices. Buttons are used because a touchscreen has no hover-only affordance.
 
 At wide widths the KPI stat grid is 4 tiles across, so the 16 tiles fill whole rows.
+
+An estimated cost shows as `$0.23*` (see `CostFigure`). When the most expensive or cheapest session has an estimated cost, `CostEstimateNote` prints one sentence under the stat grid that explains the asterisk. It prints nothing when both figures are exact. `OverviewPage` and `ProjectDetailPanel` each wrap the stats and the note in a plain `div`, so the `overview-top` grid keeps two children. The note wraps like normal text.
+
+## Empty state
+
+When a range has no sessions, the page says so instead of drawing charts. For "All time" it reads "No Claude session transcripts found." For any other range it names the range and adds a hint, for example "No sessions found for today. Pick a longer time range above."

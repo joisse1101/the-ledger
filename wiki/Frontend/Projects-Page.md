@@ -22,9 +22,9 @@ The `/projects` route in `web/src/App.tsx` is wrapped in `web/src/components/Des
 - Trust.
 - Last session.
 - Version.
-- Last cost.
+- Last cost (right-aligned).
 - Last start.
-- Lines +/-.
+- Lines +/- (right-aligned).
 - MCP servers.
 
 It is a selection-only list (`selectedPath`/`onSelect`, `row-selected` class). A row click selects on every device and never deletes.
@@ -46,6 +46,10 @@ The page renders `ProjectDetailPanel` under the list with `key={project.path}`. 
 The panel feeds `useOverview(range, {project, groupBy: "worktree"})` into `GroupDonutChart`, `GroupBarChart` (both `groupLabel="worktree"`) and `ActivityLineChart`. For an empty range it says no sessions were found. These charts are described in [Frontend overview](Overview-Page.md).
 
 A session counts under its worktree (`wt <name>`) when it ran in a Claude Code worktree, and otherwise under the last branch recorded in its transcript. The stat grid shows Branches and Worktrees counts.
+
+When the most expensive or cheapest session has an estimated cost, a short note under the stat grid explains the asterisk (`CostEstimateNote`, described in [Frontend overview](Overview-Page.md)).
+
+The panel title is an h2, so the panel passes `headingLevel={3}` to `GroupBarChart` and `ActivityLineChart`. Their titles are h3 headings under it.
 
 The panel's "Open project" link uses the same URL as Source. It sits left of Delete and, unlike Delete, shows on every device.
 

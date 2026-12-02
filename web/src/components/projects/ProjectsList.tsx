@@ -99,7 +99,15 @@ const otherColumns: ListColumn<Project>[] = [
     cardPriority: "secondary",
     render: (p) => formatDateTime(p.last_start_time),
   },
-  { key: "lines", header: "Lines +/-", priority: "low", weight: 0.9, cardPriority: "secondary", render: linesChanged },
+  {
+    key: "lines",
+    header: "Lines +/-",
+    priority: "low",
+    weight: 0.9,
+    align: "end",
+    cardPriority: "secondary",
+    render: linesChanged,
+  },
   {
     key: "mcp_servers",
     header: "MCP Servers",

@@ -15,10 +15,25 @@ vi.mock("../overview/GroupDonutChart", () => ({
   ),
 }));
 vi.mock("../overview/GroupBarChart", () => ({
-  GroupBarChart: (props: { groupLabel: string }) => <div data-testid="bars">{props.groupLabel}</div>,
+  GroupBarChart: (props: { groupLabel: string; headingLevel?: 2 | 3 }) => {
+    const Heading = props.headingLevel === 3 ? "h3" : "h2";
+    return (
+      <div data-testid="bars">
+        <Heading>Messages &amp; Cost by Worktree</Heading>
+        {props.groupLabel}
+      </div>
+    );
+  },
 }));
 vi.mock("../overview/ActivityLineChart", () => ({
-  ActivityLineChart: () => <div data-testid="activity" />,
+  ActivityLineChart: (props: { headingLevel?: 2 | 3 }) => {
+    const Heading = props.headingLevel === 3 ? "h3" : "h2";
+    return (
+      <div data-testid="activity">
+        <Heading>Activity by Hour of Day</Heading>
+      </div>
+    );
+  },
 }));
 
 const project: Project = {
@@ -150,6 +165,40 @@ describe("ProjectDetailPanel charts", () => {
 
     expect(screen.getByText("Branches").nextElementSibling).toHaveTextContent("3");
     expect(screen.getByText("Worktrees").nextElementSibling).toHaveTextContent("2");
+    client.clear();
+  });
+
+  it("nests the chart titles as level-3 headings under the level-2 panel title", async () => {
+    stubApi();
+    const { client } = renderPanel();
+    await screen.findByTestId("donut");
+
+    expect(screen.getByRole("heading", { level: 2, name: project.name })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 3, name: /Messages & Cost by Worktree/ })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 3, name: /Activity by Hour of Day/ })).toBeInTheDocument();
+    client.clear();
+  });
+
+  it("explains the asterisk beside the stats when an extreme session's cost is estimated", async () => {
+    const estimated = { cost_source: "estimated", unpriced_models: [], cost_state_flagged: false };
+    const estimatedSummary = {
+      ...summary,
+      cost: { ...summary.cost, most_expensive: { ...summary.cost.most_expensive, ...estimated } },
+    };
+    stubApi({ overview: { ...populated, summary: estimatedSummary } });
+    const { client } = renderPanel();
+    await screen.findByTestId("donut");
+
+    expect(screen.getByText(/An estimated cost: this app's own sum of the session's priced messages/)).toBeInTheDocument();
+    client.clear();
+  });
+
+  it("shows no estimate note when no extreme session's cost is estimated", async () => {
+    stubApi();
+    const { client } = renderPanel();
+    await screen.findByTestId("donut");
+
+    expect(screen.queryByText(/An estimated cost:/)).not.toBeInTheDocument();
     client.clear();
   });
 

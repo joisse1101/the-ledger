@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useOverview } from "../api/queries";
 import type { TimeRange } from "../api/types";
+import { CostEstimateNote } from "../components/CostEstimateNote";
 import { ActivityLineChart } from "../components/overview/ActivityLineChart";
 import { GroupBarChart } from "../components/overview/GroupBarChart";
 import { GroupDonutChart } from "../components/overview/GroupDonutChart";
@@ -21,7 +22,10 @@ export function OverviewPage() {
         <>
           <div className="overview-top">
             <GroupDonutChart groups={data.groups} groupOrder={data.group_order} groupLabel="project" />
-            <SummaryStats summary={data.summary} />
+            <div>
+              <SummaryStats summary={data.summary} />
+              <CostEstimateNote summary={data.summary} />
+            </div>
           </div>
           <GroupBarChart groups={data.groups} groupOrder={data.group_order} groupLabel="project" />
           <ActivityLineChart activity={data.activity} />
@@ -32,7 +36,7 @@ export function OverviewPage() {
         <p className="muted">
           {range === "All time"
             ? "No Claude session transcripts found."
-            : `No sessions found for ${range.toLowerCase()}.`}
+            : `No sessions found for ${range.toLowerCase()}. Pick a longer time range above.`}
         </p>
       )}
     </section>
