@@ -1,0 +1,24 @@
+<!-- @dsCard height=288 -->
+<link rel="stylesheet" href="__FONT_LINK__">
+<style>html,body{margin:0;background:var(--bg-main)}svg{display:block;width:960px;height:288px}
+.ground{fill:var(--bg-main)}.rose{fill:var(--brand-accent);rx:var(--radius)}.pink{fill:var(--cat-0);rx:var(--radius)}
+.ink{fill:var(--text-main);rx:var(--radius)}.teal{fill:var(--cat-1);rx:var(--radius)}.tint{fill:var(--brand-border-muted);rx:var(--radius)}
+.rule{stroke:var(--bg-main);stroke-width:1}
+.name{fill:var(--text-main);font-family:var(--font-family-display);font-weight:700;font-size:72px}
+.tag{fill:var(--text-muted);font-family:var(--font-family-body);font-size:14px}</style>
+<svg viewBox="0 0 960 288" xmlns="http://www.w3.org/2000/svg">
+<!-- blocks: brand-accent 160x240 slab, cat-0 104x116, text-main 104x108, cat-1 104x116, brand-border-muted 104x68 (space tokens x radius).
+ arrangement: one tall rosewood slab with a staggered column pair beside it, bleeding to the right edge.
+ pattern: four ground-coloured hairlines like ledger rules; a ledger is ruled paper and the app is a record of sessions.
+ steps: 16px gaps, radius 0.625rem on every block. -->
+<rect class="ground" width="960" height="288"/>
+<rect class="rose" x="520" y="24" width="160" height="240"/>
+<rect class="pink" x="696" y="24" width="104" height="116"/>
+<rect class="ink" x="696" y="156" width="104" height="108"/>
+<rect class="teal" x="816" y="64" width="104" height="116"/>
+<rect class="tint" x="816" y="196" width="104" height="68"/>
+<line class="rule" x1="496" x2="960" y1="72" y2="72"/><line class="rule" x1="496" x2="960" y1="120" y2="120"/>
+<line class="rule" x1="496" x2="960" y1="168" y2="168"/><line class="rule" x1="496" x2="960" y1="216" y2="216"/>
+<text class="name" x="32" y="204">The Ledger</text>
+<text class="tag" x="32" y="236">A dashboard for your Claude Code sessions.</text>
+</svg>
