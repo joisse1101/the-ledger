@@ -129,12 +129,14 @@ export function GroupDonutChart({ groups, groupOrder, groupLabel, metric = "sess
 
   return (
     <div className="donut-chart-wrap">
+      {/* The label sits on a wrapper vega-embed does not own: it overwrites role and aria-label on its target. */}
       <div
-        ref={containerRef}
         className="donut-chart"
         role="img"
         aria-label={`${capitalize(metric)} by ${groupNoun(groupLabel)}: ${sliceList}`}
-      />
+      >
+        <div ref={containerRef} aria-hidden="true" />
+      </div>
       <GroupLegend groups={groups} groupOrder={groupOrder} metric={metric} />
     </div>
   );

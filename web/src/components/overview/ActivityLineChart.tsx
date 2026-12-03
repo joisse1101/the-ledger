@@ -211,7 +211,10 @@ export function ActivityLineChart({ activity, bucketMinutes = 30, headingLevel =
           tooltip={`For each ${blockName}, Sessions and Messages are each turned into a share of their own busiest block (0–100%), then the two shares are averaged so both count equally. That series is then smoothed with a moving average over three neighbouring blocks (${trendSpan} hours). It's drawn on its own 0–100 scale, so read it as "how busy this time of day is compared with the busiest, across both measures", not as a count. Its value shows in the chart tooltip.`}
         />
       </p>
-      <div ref={containerRef} className="bar-chart" role="img" aria-label="Sessions and messages by time of day" />
+      {/* The label sits on a wrapper vega-embed does not own: it overwrites role and aria-label on its target. */}
+      <div className="bar-chart" role="img" aria-label="Sessions and messages by time of day">
+        <div ref={containerRef} aria-hidden="true" />
+      </div>
     </div>
   );
 }

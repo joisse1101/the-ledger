@@ -207,7 +207,10 @@ export function GroupBarChart({ groups, groupOrder, groupLabel, headingLevel = 2
       </Heading>
       <p className="chart-caption">Each metric is a % of its own top {noun}.</p>
       <CostHatchDefs id={hatchId} />
-      <div ref={containerRef} className="bar-chart" role="img" aria-label={`Messages and cost by ${noun}`} />
+      {/* The label sits on a wrapper vega-embed does not own: it overwrites role and aria-label on its target. */}
+      <div className="bar-chart" role="img" aria-label={`Messages and cost by ${noun}`}>
+        <div ref={containerRef} aria-hidden="true" />
+      </div>
     </div>
   );
 }

@@ -25,7 +25,7 @@ Both charts take `groups`, `groupOrder` and a `groupLabel`. The label is `"proje
 
 ### `GroupDonutChart`
 
-It draws its own color key as a plain HTML list (`GroupLegend`) instead of a Vega-Lite legend, so long group names wrap instead of clipping. Each legend entry ends with the slice's share of the chosen metric as a whole percent ("<1%" for a sliver), and the chart's aria label lists every slice with that share. The centre total uses the `--font-heading-1` size token (1.4rem, the page title size).
+It draws its own color key as a plain HTML list (`GroupLegend`) instead of a Vega-Lite legend, so long group names wrap instead of clipping. Each legend entry ends with the slice's share of the chosen metric as a whole percent ("<1%" for a sliver), and the chart's aria label lists every slice with that share. The label sits on a `role="img"` wrapper around the Vega target (vega-embed overwrites `role` and `aria-label` on its own target, so the target is `aria-hidden`). The bar and activity charts label their wrappers the same way. The centre total uses the `--font-heading-1` size token (1.4rem, the page title size).
 
 ### `GroupBarChart`
 

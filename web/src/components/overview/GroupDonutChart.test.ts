@@ -6,7 +6,18 @@ import type { GroupTotals } from "../../api/types";
 import { buildSpec, formatShare, GroupDonutChart, groupShares } from "./GroupDonutChart";
 
 // vega-embed has nothing to draw on in jsdom; these tests only look at the HTML around the chart.
-vi.mock("../../hooks/useVegaEmbed", () => ({ useVegaEmbed: () => undefined }));
+// The mock does what vega-embed does to its target: overwrite role and aria-label.
+vi.mock("../../hooks/useVegaEmbed", async () => {
+  const { useEffect } = await import("react");
+  return {
+    useVegaEmbed: (ref: { current: HTMLElement | null }) => {
+      useEffect(() => {
+        ref.current?.setAttribute("role", "graphics-document");
+        ref.current?.setAttribute("aria-label", "Vega visualization");
+      });
+    },
+  };
+});
 
 const groups: GroupTotals[] = [
   { group: "main", sessions: 3, messages: 30, cost: 3, tokens: 1000, share: 75, messages_pct: 100, cost_pct: 100 },
@@ -99,5 +110,15 @@ describe("GroupDonutChart markup", () => {
     expect(screen.getByRole("img").getAttribute("aria-label")).toBe(
       "Tokens by branch / worktree: main 25%, dev 75%",
     );
+    expect(screen.getByRole("img", { name: "Tokens by branch / worktree: main 25%, dev 75%" })).toBeTruthy();
+  });
+
+  it("keeps the label on an element the embed does not own", () => {
+    const { container } = renderChart();
+    const labelled = screen.getByRole("img");
+    const target = container.querySelector("[aria-hidden='true']") as HTMLElement;
+    expect(target.getAttribute("aria-label")).toBe("Vega visualization");
+    expect(labelled).not.toBe(target);
+    expect(labelled.contains(target)).toBe(true);
   });
 });
