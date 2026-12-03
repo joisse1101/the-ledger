@@ -117,7 +117,14 @@ export function TerminalViewPage() {
     let live = true;
     setConnection({ kind: "connecting" });
 
-    const term = new Terminal({ fontSize: FONT_SIZE, cursorBlink: true, theme: themeFromTokens() });
+    // screenReaderMode gives xterm its own accessibility tree, so screen readers read new output
+    // without announcing every redraw.
+    const term = new Terminal({
+      fontSize: FONT_SIZE,
+      cursorBlink: true,
+      screenReaderMode: true,
+      theme: themeFromTokens(),
+    });
     const fit = new FitAddon();
     term.loadAddon(fit);
     term.open(container);
@@ -250,9 +257,8 @@ export function TerminalViewPage() {
         ref={containerRef}
         className={styles.screen}
         data-testid="terminal-screen"
-        role="log"
+        role="group"
         aria-label="Terminal output"
-        tabIndex={0}
       />
 
       {narrow && (

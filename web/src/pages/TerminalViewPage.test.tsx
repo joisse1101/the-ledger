@@ -23,7 +23,7 @@ const terminals = vi.hoisted(() => {
     dispose = vi.fn();
     loadAddon = vi.fn();
     typed: ((data: string) => void) | null = null;
-    constructor() {
+    constructor(readonly options: Record<string, unknown> = {}) {
       FakeTerminal.all.push(this);
     }
     onData(callback: (data: string) => void) {
@@ -242,13 +242,21 @@ describe("TerminalViewPage", () => {
     expect(notices.some((node) => node.textContent?.includes("The session ended"))).toBe(true);
   });
 
-  it("labels the terminal output as a focusable log", async () => {
+  it("names the terminal container as a group that is not a tab stop", async () => {
     renderView();
     await openSocket();
 
-    const screenNode = screen.getByRole("log", { name: "Terminal output" });
-    expect(screenNode).toHaveAttribute("tabindex", "0");
+    const screenNode = screen.getByRole("group", { name: "Terminal output" });
     expect(screenNode).toBe(screen.getByTestId("terminal-screen"));
+    expect(screenNode).not.toHaveAttribute("tabindex");
+    expect(screen.queryByRole("log")).toBeNull();
+  });
+
+  it("turns on xterm's screen reader mode", async () => {
+    renderView();
+    await openSocket();
+
+    expect(terminals.FakeTerminal.all[0].options.screenReaderMode).toBe(true);
   });
 
   it("shows the server's reason on a closed frame and reconnects with a new ticket", async () => {
