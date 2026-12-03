@@ -18,6 +18,8 @@ If Remote mode ends while the page is open, the next request the server refuses 
 
 ## Upload
 
+The page is two titled groups, "Uploads" and "In the folder". Each upload shows its percentage beside its bar, or "Waiting" while it is queued behind another. A failure is announced to screen readers (`role="alert"`). The Upload label shows a focus ring through `:focus-within`, because the hidden file input inside it takes the focus, and it is full width on a phone.
+
 The upload control is a file input (`multiple`) styled as a button. Files go one at a time, because parallel uploads only slow each other down on a hotspot. Each is sent as a raw `PUT /api/files?name=` body through `web/src/api/upload.ts`.
 
 `fetch` cannot report how much of a body has been sent, so that file uses `XMLHttpRequest` for per-file progress. The token, CSRF header and base URL come from the same helpers as `apiFetch`. A failure shows the server's message next to that file, for example that the PC's disk is full.

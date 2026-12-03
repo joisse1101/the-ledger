@@ -10,6 +10,35 @@
   cursor: pointer;
 }
 
+/* The hidden input inside the label takes focus, so the ring goes on the label. */
+.pick:focus-within {
+  outline: 2px solid var(--brand-accent);
+  outline-offset: 2px;
+}
+
+@media (--narrow) {
+  .pick {
+    display: flex;
+    width: 100%;
+    justify-content: center;
+  }
+}
+
+.group + .group {
+  margin-top: 2rem;
+}
+
+.progress {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.percent {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
 /* Visually hidden but still focusable, so the label stays the button and the keyboard works. */
 .input {
   position: absolute;
