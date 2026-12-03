@@ -37,6 +37,13 @@ describe("a permission prompt", () => {
     expect(onAnswer).toHaveBeenCalledWith({ decision: "deny", reason: "not that dir" });
   });
 
+  it("hints in the reason field that Claude sees it as the denial message", () => {
+    render(<DecisionPrompt decision={bash} busy={false} onAnswer={vi.fn()} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Deny" }));
+    expect(screen.getByPlaceholderText("Claude sees this as the denial message")).toBeInTheDocument();
+  });
+
   it("Deny with no reason sends no reason", () => {
     const onAnswer = vi.fn();
     render(<DecisionPrompt decision={bash} busy={false} onAnswer={onAnswer} />);

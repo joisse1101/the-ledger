@@ -70,6 +70,42 @@ describe("LiveControl auto-approve line", () => {
   });
 });
 
+describe("LiveControl answer note", () => {
+  it("announces 'Answer sent.' as a status above the idle text once the prompt is gone", async () => {
+    let answered = false;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        let body: unknown = { refreshed_at: null, is_local: true, remote_mode: REMOTE_OFF, relay_hook_seen: true };
+        if (url.endsWith("/pending-decision")) {
+          body = {
+            pending_decision: answered ? null : { id: "p1", tool_name: "Bash", tool_input: { command: "ls" } },
+          };
+        } else if (init?.method === "POST") {
+          answered = true;
+          body = { answered: "p1" };
+        }
+        return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+      }),
+    );
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <MemoryRouter>
+          <LiveControl sessionId="abc" session={session(null)} liveLoaded />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Approve" }));
+
+    // The answer, then the refetch that clears the prompt: two round trips, so allow more than the 1 s default.
+    const status = await screen.findByRole("status", {}, { timeout: 5000 });
+    expect(status).toHaveTextContent("Answer sent.");
+    const idle = await screen.findByText(/Nothing is waiting on you/);
+    expect(status.compareDocumentPosition(idle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});
+
 describe("LiveControl open-terminal button", () => {
   it("links to the terminal when a portal session runs this session", async () => {
     renderControl({ ...session(null), terminal_id: "abc" });

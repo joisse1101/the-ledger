@@ -107,6 +107,11 @@ export function LiveControl({ sessionId, session, liveLoaded, onAnswered }: Live
       {pending.isError && !decision && (
         <p className="detail-caption">Couldn't check for a pending prompt. Retrying…</p>
       )}
+      {answer.isSuccess && !decision && (
+        <p className="detail-caption" role="status">
+          Answer sent.
+        </p>
+      )}
       {decision ? (
         <DecisionPrompt
           key={decision.id}
@@ -128,7 +133,6 @@ export function LiveControl({ sessionId, session, liveLoaded, onAnswered }: Live
         <p className="detail-caption">This session already moved on{tooLate ? ", so your answer wasn't used" : ""}.</p>
       )}
       {answer.isError && !tooLate && <p className="detail-caption">{answer.error.message}</p>}
-      {answer.isSuccess && !decision && <p className="detail-caption">Answer sent.</p>}
 
       <div className="detail-actions">
         {/* Only a session a portal terminal runs has one to open (a terminal-started session has none). */}
