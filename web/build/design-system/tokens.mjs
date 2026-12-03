@@ -73,6 +73,7 @@ export function buildTokens(rawCss) {
     radius: { tokens: [{ name: "radius-md", value: "0.5rem", usage: "Buttons, inputs, chips." }, { name: "radius", value: "0.625rem", usage: "Cards and panels." }] },
     // Variables the components read (var(--font-sm)); the wide-screen rem bump is in the usage note.
     fontSize: { tokens: [
+      { name: "font-heading-1", value: "1.4rem", usage: "Page title (h1)." },
       { name: "font-xs", value: "0.75rem", usage: "Smallest text floor. 0.9375rem on wide screens." },
       { name: "font-sm", value: "0.8125rem", usage: "Small text floor. 1rem on wide screens." } ] },
     shadow: { tokens: shadows },

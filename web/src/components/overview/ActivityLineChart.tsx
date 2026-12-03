@@ -39,14 +39,35 @@ export function buildSpec(activity: ActivityBucket[], scaled: Scaled) {
   const sessionsColor = hues[1];
   const messagesColor = hues[0];
 
-  // Every layer names its line with a constant, and all three carry this same scale and legend
-  // so they merge into one shared legend. (One layer saying `legend: null` would disable it for
-  // all of them.)
-  const lineColor = (name: string) => ({
-    datum: name,
+  // Every layer names its line in a constant `measure` field, and all three carry this same scale
+  // and legend so they merge into one shared legend. (One layer saying `legend: null` would
+  // disable it for all of them.) A field, not `datum`, because Vega-Lite only merges the colour
+  // and dash legends when both encode the same field.
+  const nameLine = (name: string) => [{ calculate: JSON.stringify(name), as: "measure" }];
+  // Colour and dash share one legend config so they merge; the "stroke" symbols draw each
+  // line's dash in the legend instead of a point circle.
+  const legend = {
+    title: null,
+    orient: "top",
+    labelColor: text2,
+    labelFontSize: Math.max(scaled(12), MIN_CHART_TEXT_PX),
+    symbolType: "stroke",
+    symbolSize: scaled(600),
+    symbolStrokeWidth: scaled(2),
+  };
+  const lineColor = () => ({
+    field: "measure",
     type: "nominal",
     scale: { domain: MEASURES, range: [sessionsColor, messagesColor, text2] },
-    legend: { title: null, orient: "top", labelColor: text2, labelFontSize: Math.max(scaled(12), MIN_CHART_TEXT_PX) },
+    legend,
+  });
+  // Dash patterns make each line identifiable without colour: Sessions dashed, Messages
+  // solid, Activity trend dotted.
+  const lineDash = () => ({
+    field: "measure",
+    type: "nominal",
+    scale: { domain: MEASURES, range: [[scaled(6), scaled(4)], [1, 0], [1, scaled(3)]] },
+    legend,
   });
 
   const axisBase = {
@@ -62,8 +83,10 @@ export function buildSpec(activity: ActivityBucket[], scaled: Scaled) {
   // right. Only the left axis draws gridlines, since the two scales' ticks don't line up.
   const measureLayer = (field: "sessions" | "messages", title: string, color: string, orient: "left" | "right") => ({
     mark: { type: "line", interpolate: "monotone", strokeWidth: scaled(2), point: { filled: true, size: scaled(24) } },
+    transform: nameLine(title),
     encoding: {
-      color: lineColor(title),
+      color: lineColor(),
+      strokeDash: lineDash(),
       y: {
         field,
         type: "quantitative",
@@ -92,9 +115,11 @@ export function buildSpec(activity: ActivityBucket[], scaled: Scaled) {
   // No `opacity` here: a mark's opacity is copied onto every swatch of the merged legend, which
   // washed out the Sessions and Messages swatches so they no longer matched their lines.
   const trendLayer = {
-    mark: { type: "line", interpolate: "monotone", strokeWidth: scaled(2) },
+    mark: { type: "line", interpolate: "monotone", strokeWidth: scaled(2), strokeCap: "round" },
+    transform: nameLine("Activity trend"),
     encoding: {
-      color: lineColor("Activity trend"),
+      color: lineColor(),
+      strokeDash: lineDash(),
       y: { field: "trend", type: "quantitative", axis: null, scale: { domain: [0, 100] } },
     },
   };
@@ -176,11 +201,9 @@ export function ActivityLineChart({ activity, bucketMinutes = 30, headingLevel =
         />
       </Heading>
       <p className="chart-caption">
-        Sessions (left axis) and Messages (right axis) per {blockName}.
-      </p>
-      <p className="chart-caption">
         <span>
-          <strong>Activity trend</strong>: how busy each {blockName} is, on a 0–100 scale.
+          Sessions (dashed, left axis) and Messages (solid, right axis) per {blockName}; the dotted{" "}
+          <strong>Activity trend</strong> shows how busy each {blockName} is, on a 0–100 scale.
         </span>
         <Tooltip
           label="how the activity trend is calculated"
@@ -188,7 +211,10 @@ export function ActivityLineChart({ activity, bucketMinutes = 30, headingLevel =
           tooltip={`For each ${blockName}, Sessions and Messages are each turned into a share of their own busiest block (0–100%), then the two shares are averaged so both count equally. That series is then smoothed with a moving average over three neighbouring blocks (${trendSpan} hours). It's drawn on its own 0–100 scale, so read it as "how busy this time of day is compared with the busiest, across both measures", not as a count. Its value shows in the chart tooltip.`}
         />
       </p>
-      <div ref={containerRef} className="bar-chart" role="img" aria-label="Sessions and messages by time of day" />
+      {/* The label sits on a wrapper vega-embed does not own: it overwrites role and aria-label on its target. */}
+      <div className="bar-chart" role="img" aria-label="Sessions and messages by time of day">
+        <div ref={containerRef} aria-hidden="true" />
+      </div>
     </div>
   );
 }

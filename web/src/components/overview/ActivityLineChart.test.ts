@@ -18,6 +18,24 @@ describe("ActivityLineChart spec", () => {
     expect(JSON.stringify(scale.domain)).toContain("Activity trend");
   });
 
+  it("gives Sessions a dashed, Messages a solid and Activity trend a dotted line", () => {
+    const { spec } = compile(buildSpec(activity, (n) => n) as never);
+    const legends = (spec.legends ?? []) as { stroke?: string; strokeDash?: string }[];
+    expect(legends).toHaveLength(1);
+    const scales = (spec.scales ?? []) as { name: string; domain: string[]; range: number[][] }[];
+    const dash = scales.find((s) => s.name === legends[0].strokeDash);
+    expect(dash?.domain).toEqual(["Sessions", "Messages", "Activity trend"]);
+    const [sessions, messages, trend] = dash!.range;
+    expect(messages).toEqual([1, 0]);
+    expect(new Set([sessions, messages, trend].map((d) => JSON.stringify(d))).size).toBe(3);
+  });
+
+  it("draws the legend symbols as strokes so they show the dash", () => {
+    const { spec } = compile(buildSpec(activity, (n) => n) as never);
+    const legends = (spec.legends ?? []) as { symbolType?: string }[];
+    expect(legends[0].symbolType).toBe("stroke");
+  });
+
   it("leaves the legend swatches at full strength so they match the lines", () => {
     // A layer's mark opacity leaks into the merged legend's symbols and dims every swatch.
     const { spec } = compile(buildSpec(activity, (n) => n) as never);

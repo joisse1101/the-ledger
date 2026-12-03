@@ -25,17 +25,21 @@ Both charts take `groups`, `groupOrder` and a `groupLabel`. The label is `"proje
 
 ### `GroupDonutChart`
 
-It draws its own color key as a plain HTML list (`GroupLegend`) instead of a Vega-Lite legend, so long group names wrap instead of clipping.
+It draws its own color key as a plain HTML list (`GroupLegend`) instead of a Vega-Lite legend, so long group names wrap instead of clipping. Each legend entry ends with the slice's share of the chosen metric as a whole percent ("<1%" for a sliver), and the chart's aria label lists every slice with that share. The label sits on a `role="img"` wrapper around the Vega target (vega-embed overwrites `role` and `aria-label` on its own target, so the target is `aria-hidden`). The bar and activity charts label their wrappers the same way. The centre total uses the `--font-heading-1` size token (1.4rem, the page title size).
 
 ### `GroupBarChart`
 
 Chart headings are 1.125rem bold, a clear step below the page title. The bars read `messages_pct` and `cost_pct` as 0 to 100 (not fractions) on a 0 to 115 axis. Its heading is "Messages & Cost by Project", or "…by Branch / Worktree" in the Projects panel. It normalizes each measure to a percent of its own peak. This is a non-dual-axis choice, so two differently scaled measures can share one axis.
 
+The two measures differ by more than colour: Cost bars, and their legend swatch, are filled with a diagonal hatch (an SVG `<pattern>` the component renders hidden, drawn in `--cat-1`) and outlined in the Cost hue, while Messages bars are solid. The x labels are horizontal and wrap onto up to three lines (`wrapLabel`), each line clipped to its bar group's width. When the chart gives each group under 90 px (`MIN_HORIZONTAL_LABEL_PX_PER_GROUP`, so a phone with many groups), `chooseLabelLayout` switches them to labels tilted -40 degrees, right-aligned to the tick and cut with an ellipsis at 80 px. The choice follows the chart's own measured width (`useElementWidth`), not the window. The y axis has no rotated title; its ticks read 100%, 50% and 0, and the caption explains the normalization.
+
 ### `ActivityLineChart`
 
 Its heading is "Activity by Hour of Day". It is a layered dual-axis line chart of absolute counts, in 30-minute blocks with smoothed lines. Sessions sit on the left axis and Messages on the right (`resolve.scale.y: "independent"`), with gridlines on the left only.
 
-It adds a grey "Activity trend" layer from `web/src/lib/activityTrend.ts`. The layer takes each measure as a share of its own peak, averages them, then applies a 3-block moving average. It sits on its own hidden 0-100 scale, and a short caption names it. The full explanation of the calculation, like the explanations of the other two charts, sits in a `Tooltip` "?" beside the heading or caption, not in a paragraph.
+The lines differ by dash as well as colour: Sessions is dashed, Messages solid and the Activity trend dotted, and the single legend draws each swatch as a short line in the same style. One caption under the heading names all three.
+
+It adds a grey "Activity trend" layer from `web/src/lib/activityTrend.ts`. The layer takes each measure as a share of its own peak, averages them, then applies a 3-block moving average. It sits on its own hidden 0-100 scale. The full explanation of the calculation, like the explanations of the other two charts, sits in a `Tooltip` "?" beside the heading or caption, not in a paragraph.
 
 ### Shared behavior
 

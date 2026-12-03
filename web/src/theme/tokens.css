@@ -22,6 +22,8 @@
   /* Small text floors: 12px and 13px on a phone, and still 12px and ~13px under the 80% desktop root. */
   --font-xs: 0.75rem;
   --font-sm: 0.8125rem;
+  /* Page title (h1) size; the donut's centre total uses it too. */
+  --font-heading-1: 1.4rem;
 
   --radius-md: 0.5rem;
 }

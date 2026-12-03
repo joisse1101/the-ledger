@@ -20,12 +20,25 @@ export function capitalize(text: string): string {
 
 export const FONT_STACK = "system-ui, -apple-system, 'Segoe UI', sans-serif";
 
+/** The rem values in tokens.css are written against the browser's default 16px root. */
+const DEFAULT_ROOT_PX = 16;
+
+/** `--font-heading-1` (1.4rem) in default-root px; used when the variable is empty (jsdom). */
+const HEADING_1_FALLBACK_PX = 1.4 * DEFAULT_ROOT_PX;
+
+/** A rem token value ("1.4rem") in default-root px, or `fallback` when it isn't one. */
+function readRemAsPx(value: string, fallback: number): number {
+  const rem = value.endsWith("rem") ? parseFloat(value) : NaN;
+  return Number.isFinite(rem) ? rem * DEFAULT_ROOT_PX : fallback;
+}
+
 /** Reads the categorical/text/grid colors straight from tokens.css, so charts stay in sync
  *  with the theme without duplicating any hex values (mirrors TokensChart.tsx's themeColors). */
 export function chartColors() {
   const style = getComputedStyle(document.documentElement);
   const read = (name: string) => style.getPropertyValue(name).trim();
   return {
+    heading1Px: readRemAsPx(read("--font-heading-1"), HEADING_1_FALLBACK_PX),
     hues: Array.from({ length: 8 }, (_, i) => read(`--cat-${i}`)),
     muted: read("--muted-ink"),
     surface: read("--bg-surface"),
