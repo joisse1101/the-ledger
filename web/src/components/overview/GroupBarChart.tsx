@@ -3,6 +3,7 @@ import type { GroupTotals } from "../../api/types";
 import { useVegaEmbed } from "../../hooks/useVegaEmbed";
 import { useTheme } from "../../theme/theme";
 import { useScaled } from "../../hooks/useScaled";
+import { useElementWidth } from "../../hooks/useElementWidth";
 import { MIN_CHART_TEXT_PX, type Scaled } from "../../lib/uiScale";
 import { formatCost, formatCount } from "../../lib/format";
 import { Tooltip } from "../Tooltip";
@@ -72,12 +73,46 @@ export function wrapLabel(text: string, maxChars: number = LABEL_MAX_CHARS): str
   return kept;
 }
 
+/** Fewer pixels per group than this and a horizontal label wraps to a few letters per line. */
+export const MIN_HORIZONTAL_LABEL_PX_PER_GROUP = 90;
+const TILTED_LABEL_ANGLE = -40;
+/** Longest a tilted label gets (px along its own length) before it ends in an ellipsis. */
+const TILTED_LABEL_LIMIT_PX = 80;
+
+export type LabelLayout = "horizontal" | "tilted";
+
+/** Horizontal wrapped labels while each group has room for them, tilted ones once it does not.
+ *  An unmeasured chart (`null` width) or an empty one keeps the horizontal layout. */
+export function chooseLabelLayout(chartWidth: number | null, groupCount: number): LabelLayout {
+  if (chartWidth === null || groupCount === 0) return "horizontal";
+  return chartWidth / groupCount < MIN_HORIZONTAL_LABEL_PX_PER_GROUP ? "tilted" : "horizontal";
+}
+
+/** Axis label settings for a layout; a tilted label keeps the whole name and is cut by `labelLimit`. */
+function labelAxis(layout: LabelLayout, labelLines: Record<string, string[]>, fontPx: number, scaled: Scaled) {
+  if (layout === "tilted") {
+    return {
+      labelAngle: TILTED_LABEL_ANGLE,
+      labelAlign: "right",
+      labelBaseline: "middle",
+      labelLimit: scaled(TILTED_LABEL_LIMIT_PX),
+    };
+  }
+  return {
+    labelAngle: 0,
+    labelLimit: { expr: "bandwidth('x')" },
+    labelLineHeight: fontPx + 2,
+    labelExpr: `${JSON.stringify(labelLines)}['${LABEL_KEY_PREFIX}' + datum.value] || datum.value`,
+  };
+}
+
 export function buildSpec(
   groups: GroupTotals[],
   order: string[],
   groupLabel: GroupLabel,
   scaled: Scaled,
   hatchId: string = DEFAULT_HATCH_ID,
+  labelLayout: LabelLayout = "horizontal",
 ) {
   const { hues, text2, grid } = chartColors();
   // "Messages" stays on categorical slot 0 everywhere it appears on this page (also the hourly
@@ -109,11 +144,8 @@ export function buildSpec(
           ticks: false,
           labelColor: text2,
           labelFontSize: Math.max(scaled(11), MIN_CHART_TEXT_PX),
-          labelAngle: 0,
-          labelLimit: { expr: "bandwidth('x')" },
-          labelLineHeight: Math.max(scaled(11), MIN_CHART_TEXT_PX) + 2,
           labelPadding: scaled(6),
-          labelExpr: `${JSON.stringify(labelLines)}['${LABEL_KEY_PREFIX}' + datum.value] || datum.value`,
+          ...labelAxis(labelLayout, labelLines, Math.max(scaled(11), MIN_CHART_TEXT_PX), scaled),
         },
       },
       xOffset: { field: "metric", sort: METRICS },
@@ -185,10 +217,12 @@ export function GroupBarChart({ groups, groupOrder, groupLabel, headingLevel = 2
   const noun = groupNoun(groupLabel);
   // useId contains colons, which a url(#...) reference cannot carry.
   const hatchId = `cost-hatch-${useId().replace(/[^A-Za-z0-9_-]/g, "")}`;
+  const chartWidth = useElementWidth(containerRef);
+  const labelLayout = chooseLabelLayout(chartWidth, groups.length);
   const spec = useMemo(
-    () => buildSpec(groups, groupOrder, groupLabel, scaled, hatchId),
+    () => buildSpec(groups, groupOrder, groupLabel, scaled, hatchId, labelLayout),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- theme drives a rebuild for new colors
-    [groups, groupOrder, groupLabel, theme, scaled, hatchId],
+    [groups, groupOrder, groupLabel, theme, scaled, hatchId, labelLayout],
   );
   useVegaEmbed(containerRef, spec);
 

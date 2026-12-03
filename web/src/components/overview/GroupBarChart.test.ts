@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { compile } from "vega-lite";
 import type { GroupTotals } from "../../api/types";
-import { buildSpec, wrapLabel } from "./GroupBarChart";
+import { buildSpec, chooseLabelLayout, MIN_HORIZONTAL_LABEL_PX_PER_GROUP, wrapLabel } from "./GroupBarChart";
 
 const groups: GroupTotals[] = [
   { group: "wt fix", sessions: 3, messages: 30, cost: 3, tokens: 1000, share: 75, messages_pct: 100, cost_pct: 100 },
@@ -72,6 +72,42 @@ describe("GroupBarChart spec", () => {
     expect(range[0]).not.toContain("url(");
     const vega = compile(spec as never).spec;
     expect(vega.legends).toHaveLength(1);
+  });
+});
+
+describe("label layout", () => {
+  it("is horizontal on a wide chart with 8 groups", () => {
+    expect(chooseLabelLayout(1214, 8)).toBe("horizontal");
+  });
+
+  it("is tilted on a phone-width chart with 8 groups", () => {
+    expect(chooseLabelLayout(343, 8)).toBe("tilted");
+  });
+
+  it("stays horizontal on a phone-width chart with few groups", () => {
+    expect(chooseLabelLayout(343, 3)).toBe("horizontal");
+  });
+
+  it("switches exactly at the minimum pixels per group", () => {
+    expect(chooseLabelLayout(MIN_HORIZONTAL_LABEL_PX_PER_GROUP * 8, 8)).toBe("horizontal");
+    expect(chooseLabelLayout(MIN_HORIZONTAL_LABEL_PX_PER_GROUP * 8 - 1, 8)).toBe("tilted");
+  });
+
+  it("stays horizontal before the chart is measured or with no groups", () => {
+    expect(chooseLabelLayout(null, 8)).toBe("horizontal");
+    expect(chooseLabelLayout(343, 0)).toBe("horizontal");
+  });
+
+  it("builds a tilted, right-aligned, length-limited axis that still compiles", () => {
+    const spec = buildSpec(groups, order, "project", (n) => n, "hatch-1", "tilted") as unknown as {
+      encoding: { x: { axis: Record<string, unknown> } };
+    };
+    const axis = spec.encoding.x.axis;
+    expect(axis.labelAngle).toBeLessThan(0);
+    expect(axis.labelAlign).toBe("right");
+    expect(typeof axis.labelLimit).toBe("number");
+    expect(axis.labelExpr).toBeUndefined();
+    expect(() => compile(spec as never)).not.toThrow();
   });
 });
 
