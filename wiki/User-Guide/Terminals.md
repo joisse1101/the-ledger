@@ -30,7 +30,7 @@ The app creates the folder `.trees/<name>` inside the project, on a new branch c
 Type as you would in any terminal. Slash commands, menus and control keys work.
 
 - The terminal resizes with the window.
-- A phone shows a row of extra keys: Esc, Tab, Shift-Tab, Ctrl-C and the arrows. Shift-Tab switches Claude's permission mode.
+- A phone shows a row of extra keys: Esc, Tab, Ctrl-C and a keyboard button. The keyboard button opens a box for typing or pasting longer text: **Send** types it and presses Enter, **Insert** types it without Enter, and **Cancel** keeps what you wrote for next time.
 - If the page shows "Disconnected" with a reason, click **Reconnect**. The recent output comes back.
 - If Claude exits, the page shows the exit code and the terminal stops taking keystrokes.
 

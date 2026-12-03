@@ -4,7 +4,8 @@ import { Terminal } from "@xterm/xterm";
 import { type CSSProperties, useCallback, useEffect, useRef, useState } from "react";
 import { Link, Navigate, useParams } from "react-router-dom";
 import { fetchTerminalTicket, useLive, useTerminals } from "../api/queries";
-import { TerminalTextBox } from "../components/terminals/TerminalTextBox";
+import { KeyboardIcon } from "../components/icons";
+import { TerminalTextDialog } from "../components/terminals/TerminalTextDialog";
 import { parseTerminalFrame, terminalSocketUrl } from "../api/terminalSocket";
 import { AutoApproveControl } from "../components/sessions/AutoApproveControl";
 import { useTerminalAccess } from "../hooks/useTerminalAccess";
@@ -19,26 +20,11 @@ type Connection =
   | { kind: "closed"; reason: string };
 
 /** Keys a phone's keyboard lacks, sent as the bytes a terminal would send for them. */
-const EXTRA_KEYS: { label: string; data: string; wide?: boolean }[] = [
+const EXTRA_KEYS: { label: string; data: string }[] = [
   { label: "Esc", data: "\x1b" },
   { label: "Tab", data: "\t" },
-  { label: "Shift-Tab", data: "\x1b[Z", wide: true }, // switches Claude's permission mode
   { label: "Ctrl-C", data: "\x03" },
-  { label: "←", data: "\x1b[D" },
-  { label: "↓", data: "\x1b[B" },
-  { label: "↑", data: "\x1b[A" },
-  { label: "→", data: "\x1b[C" },
-  { label: "PgUp", data: "\x1b[5~" },
-  { label: "PgDn", data: "\x1b[6~" },
 ];
-const KEY_ARIA: Record<string, string> = {
-  "←": "Left",
-  "↓": "Down",
-  "↑": "Up",
-  "→": "Right",
-  PgUp: "Page Up",
-  PgDn: "Page Down",
-};
 const FONT_SIZE = 14;
 const LOST_MESSAGE = "The connection was lost.";
 
@@ -106,6 +92,7 @@ export function TerminalViewPage() {
   const sendInput = useRef<(data: string) => void>(() => {});
   const [connection, setConnection] = useState<Connection>({ kind: "connecting" });
   const [attempt, setAttempt] = useState(0);
+  const [textDialogOpen, setTextDialogOpen] = useState(false);
   const keyboardInset = useKeyboardInset();
 
   useEffect(() => {
@@ -265,12 +252,11 @@ export function TerminalViewPage() {
 
       {narrow && (
         <div className={styles.keys} role="group" aria-label="Extra keys">
-          {EXTRA_KEYS.map(({ label: keyLabel, data, wide }) => (
+          {EXTRA_KEYS.map(({ label: keyLabel, data }) => (
             <button
               key={keyLabel}
               type="button"
-              className={wide ? `button ${styles.key} ${styles.wide}` : `button ${styles.key}`}
-              aria-label={KEY_ARIA[keyLabel] ?? keyLabel}
+              className={`button ${styles.key}`}
               // Keeps the terminal focused, so the phone's keyboard stays up while a key is tapped.
               onPointerDown={(event) => event.preventDefault()}
               onClick={() => pressKey(data)}
@@ -278,15 +264,21 @@ export function TerminalViewPage() {
               {keyLabel}
             </button>
           ))}
+          <button
+            type="button"
+            className={`button ${styles.key}`}
+            aria-label="Type text to send"
+            aria-haspopup="dialog"
+            disabled={connection.kind !== "open"}
+            onClick={() => setTextDialogOpen(true)}
+          >
+            <KeyboardIcon />
+          </button>
         </div>
       )}
 
       {narrow && (
-        <TerminalTextBox
-          onSend={sendToSession}
-          disabled={connection.kind !== "open"}
-          primary={connection.kind !== "closed"}
-        />
+        <TerminalTextDialog open={textDialogOpen} onSend={sendToSession} onClose={() => setTextDialogOpen(false)} />
       )}
     </section>
   );
