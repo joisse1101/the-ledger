@@ -142,12 +142,14 @@ export interface ActivityLineChartProps {
   activity: ActivityBucket[];
   /** Block size the server bucketed `activity` by (30 or 60); only affects the captions. */
   bucketMinutes?: 30 | 60;
+  /** Heading tag for the chart title: h2 on a page, h3 when nested under another h2. */
+  headingLevel?: 2 | 3;
 }
 
 /** Sessions (left axis) and messages (right axis) by local time of day in 30- or 60-minute blocks, as
  *  absolute counts on two independent y scales. The server already trims `activity` to the span
  *  between the first and last block that had any activity. */
-export function ActivityLineChart({ activity, bucketMinutes = 30 }: ActivityLineChartProps) {
+export function ActivityLineChart({ activity, bucketMinutes = 30, headingLevel = 2 }: ActivityLineChartProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const { theme } = useTheme();
   const scaled = useScaled();
@@ -162,16 +164,17 @@ export function ActivityLineChart({ activity, bucketMinutes = 30 }: ActivityLine
 
   const blockName = bucketMinutes === 60 ? "hour" : "30-minute block";
   const trendSpan = (TREND_WINDOW * bucketMinutes) / 60;
+  const Heading = headingLevel === 3 ? "h3" : "h2";
 
   return (
     <div className="overview-chart">
-      <h2 className="chart-heading">
+      <Heading className="chart-heading">
         Activity by Hour of Day
         <Tooltip
           label="activity by hour of day"
           tooltip={`Absolute counts per ${blockName}, by the time a session started: Sessions read against the left axis, Messages against the right. The two axes have different scales, so compare the shapes of the lines rather than their heights.`}
         />
-      </h2>
+      </Heading>
       <p className="chart-caption">
         Sessions (left axis) and Messages (right axis) per {blockName}.
       </p>

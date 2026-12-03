@@ -97,6 +97,11 @@ a:hover {
   gap: 0.125rem;
 }
 
+.cost-estimate-note {
+  margin: 0.5rem 0 0;
+  font-size: var(--font-sm);
+}
+
 /* iOS Safari zooms the page when a field under 1rem is focused. */
 input,
 select,

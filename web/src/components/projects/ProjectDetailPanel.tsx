@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useDeleteProject, useMeta, useOverview, useProjectRepos } from "../../api/queries";
 import type { Project, TimeRange } from "../../api/types";
 import { ConfirmDialog } from "../ConfirmDialog";
+import { CostEstimateNote } from "../CostEstimateNote";
 import { ActivityLineChart } from "../overview/ActivityLineChart";
 import { GroupBarChart } from "../overview/GroupBarChart";
 import { GroupDonutChart } from "../overview/GroupDonutChart";
@@ -81,10 +82,13 @@ export function ProjectDetailPanel({ project, onDeleted }: ProjectDetailPanelPro
               groupLabel="worktree"
               metric="tokens"
             />
-            <ProjectSummaryStats summary={data.summary} />
+            <div>
+              <ProjectSummaryStats summary={data.summary} />
+              <CostEstimateNote summary={data.summary} />
+            </div>
           </div>
-          <GroupBarChart groups={data.groups} groupOrder={data.group_order} groupLabel="worktree" />
-          <ActivityLineChart activity={data.activity} bucketMinutes={BUCKET_MINUTES} />
+          <GroupBarChart groups={data.groups} groupOrder={data.group_order} groupLabel="worktree" headingLevel={3} />
+          <ActivityLineChart activity={data.activity} bucketMinutes={BUCKET_MINUTES} headingLevel={3} />
         </>
       )}
 

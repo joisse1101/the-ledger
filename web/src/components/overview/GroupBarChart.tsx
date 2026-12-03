@@ -94,12 +94,14 @@ export interface GroupBarChartProps {
   groupOrder: string[];
   /** What a row is: words the heading, caption, aria label and tooltip. */
   groupLabel: GroupLabel;
+  /** Heading tag for the chart title: h2 on a page, h3 when nested under another h2. */
+  headingLevel?: 2 | 3;
 }
 
 /** Messages and cost per group (a project, or a git branch / worktree) as grouped bars, each normalized to %
  *  of its own top group so the two independently-scaled measures can share one axis instead of a
  *  dual-axis chart. */
-export function GroupBarChart({ groups, groupOrder, groupLabel }: GroupBarChartProps) {
+export function GroupBarChart({ groups, groupOrder, groupLabel, headingLevel = 2 }: GroupBarChartProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const { theme } = useTheme();
   const scaled = useScaled();
@@ -113,15 +115,17 @@ export function GroupBarChart({ groups, groupOrder, groupLabel }: GroupBarChartP
 
   if (groups.length === 0) return null;
 
+  const Heading = headingLevel === 3 ? "h3" : "h2";
+
   return (
     <div className="overview-chart">
-      <h2 className="chart-heading">
+      <Heading className="chart-heading">
         Messages &amp; Cost by {capitalize(noun)}
         <Tooltip
           label={`messages and cost by ${noun}`}
           tooltip={`Each metric is shown as a % of its own top ${noun} (e.g. a Cost bar at 50% means that ${noun} cost half as much as the priciest ${noun}). Messages and Cost are scaled independently.`}
         />
-      </h2>
+      </Heading>
       <p className="chart-caption">Each metric is a % of its own top {noun}.</p>
       <div ref={containerRef} className="bar-chart" role="img" aria-label={`Messages and cost by ${noun}`} />
     </div>
