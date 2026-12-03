@@ -7,11 +7,15 @@ This page explains how to install, start and stop the Ledger, how its ports are 
 .\Start-Ledger.ps1     # every time: checks, repairs, starts and verifies
 ```
 
+## Install a release
+
+`Install-Ledger.ps1 -Release <zip|folder>` installs a release package as the stable copy, in `%LOCALAPPDATA%\Ledger` (or `LEDGER_STABLE_HOME`). It keeps the previous version, `-Rollback` switches back to it, and `-ImportDataFrom <checkout>` copies a checkout's history and settings on the first install. Running the installer from an extracted package installs that package. [Install and release](Install-And-Release.md#install-the-stable-copy) has the steps, the failure behavior and the move from running out of a checkout.
+
 ## Install the extras
 
 `Install-Ledger.ps1` offers each extra one at a time and says first what it does, what it changes on the machine and what declining means. It installs only what you accept. Accepting the widget shortcut also installs the widget's packages up front.
 
-Running it again updates what is installed in place and duplicates nothing. See [Hooks](../Services/Hooks.md) and [Widget](../Services/Widget.md) for the extras themselves.
+Running it again updates what is installed in place and duplicates nothing. When a stable copy is installed, a run from a checkout hands the extras to the stable copy's installer (`app\current\Install-Ledger.ps1`), so the shortcut, the startup entry, the backup task and the relay hook target the stable copy. They point through the `app\current` junction, so an upgrade or rollback needs no reinstall. See [Hooks](../Services/Hooks.md) and [Widget](../Services/Widget.md) for the extras themselves.
 
 Each extra has its own switch, and each takes `ask`, `yes` or `no`:
 

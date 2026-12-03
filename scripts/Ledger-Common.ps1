@@ -304,6 +304,13 @@ function Get-DependencyStepText {
     }
 }
 
+function Get-RequirementsFile {
+    # requirements-dev.txt in a checkout; a release package ships only requirements.txt.
+    param([string]$ApiDir)
+    if (Test-Path -LiteralPath (Join-Path $ApiDir 'requirements-dev.txt')) { return 'requirements-dev.txt' }
+    return 'requirements.txt'
+}
+
 function Invoke-DependencyStep {
     # Runs one repair step for real; $true when its command succeeded.
     param($Step)
@@ -311,7 +318,7 @@ function Invoke-DependencyStep {
     try {
         switch ($Step.Action) {
             'venv'     { & python -m venv .venv }
-            'pip'      { & (Join-Path $Step.Directory '.venv\Scripts\python.exe') -m pip install -r requirements-dev.txt }
+            'pip'      { & (Join-Path $Step.Directory '.venv\Scripts\python.exe') -m pip install -r (Get-RequirementsFile -ApiDir $Step.Directory) }
             'npm'      { & npm ci }
             'electron' { & node (Join-Path $Step.Directory 'node_modules\electron\install.js') }
         }

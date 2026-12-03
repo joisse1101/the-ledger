@@ -649,3 +649,13 @@ def test_start_plan_for_stable_has_no_frontend_and_keeps_the_widget_and_relay_ch
     _install_stable(tmp_path / "h")
     assert _plan_of(stable_copy, tmp_path / "h") == {
         "role": "stable", "frontend": "False", "widget": "True", "relay": "True", "components": "api,widget"}
+
+
+def test_requirements_file_is_the_dev_one_in_a_checkout_and_the_plain_one_in_a_package(tmp_path):
+    (tmp_path / "package").mkdir()
+    (tmp_path / "package" / "requirements.txt").write_text("fastapi\n", encoding="utf-8")
+    (tmp_path / "checkout").mkdir()
+    (tmp_path / "checkout" / "requirements-dev.txt").write_text("-r requirements.txt\n", encoding="utf-8")
+
+    assert _ps(f"Get-RequirementsFile -ApiDir '{tmp_path / 'package'}'") == "requirements.txt"
+    assert _ps(f"Get-RequirementsFile -ApiDir '{tmp_path / 'checkout'}'") == "requirements-dev.txt"

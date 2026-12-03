@@ -139,6 +139,8 @@ A dev widget changes its app name and its `userData` folder to `Ledger Widget (d
 
 A dev widget shows a small "dev" mark in the header (`#dev-mark`) and ends its tray tooltip with "(dev)". The renderer asks the main process for the role over the `getRole` channel, so the mark is right while the backend is offline. A stable widget shows neither.
 
+The stable copy is put on the machine by the installer. See [Install and release](../Contributing/Install-And-Release.md#install-the-stable-copy) for how it is installed, upgraded and rolled back, and why the widget shortcut points through `app\current`.
+
 ### Open Ledger
 
 It is in the tray and as the header button. In a stable copy it starts only the backend, if the backend is not up, waits for it to answer and opens the backend's address. It starts no frontend and runs no build. The rest of this section is the dev copy.

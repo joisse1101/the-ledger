@@ -52,3 +52,81 @@ git push origin v1.4.0
 ```
 
 The workflow builds the package, creates the GitHub release for the tag when it does not exist, and attaches `ledger-1.4.0.zip` with `gh release upload --clobber`, so pushing the same tag again replaces the zip. Only the publish job has `contents: write`; the build job, which runs the repo's code, is read-only.
+
+## Install the stable copy
+
+`Install-Ledger.ps1` installs a release package as the **stable copy**, the one that runs from outside every checkout. The stable home is `LEDGER_STABLE_HOME`, or `%LOCALAPPDATA%\Ledger` when that is unset. See [Setup and run](Setup-And-Run.md#stable-and-dev-copies) for the roles.
+
+The stable home holds these folders and files:
+
+- `app\<version>\` is one installed release, with its own `api\.venv` and `widget\node_modules`.
+- `app\current` is a directory junction (a folder link that needs no admin rights) to the version in use.
+- `app\previous.txt` names the kept previous version.
+- `data\` holds `.ledger` and `.history`, the backend's state. The installer never deletes it.
+- `.env`, `.ledger-ports.json` and `.ledger-run.json` sit in the stable home itself, so they survive upgrades and rollbacks.
+
+Give the installer the zip, or the folder you extracted it to:
+
+```powershell
+.\Install-Ledger.ps1 -Release C:\Users\me\Downloads\ledger-1.4.0.zip
+```
+
+Running `Install-Ledger.ps1` from an extracted package with no arguments installs that package the same way. The installer needs Python and Node, like `Start-Ledger.ps1`, because it prepares the backend's environment and the widget's packages.
+
+The steps, in order:
+
+1. It reads `ledger-release.json` from the package. The `version` must be present and usable as a folder name (letters, digits, `.`, `_` and `-`, and not `current`). Nothing is changed until this passes.
+2. It warns when a backend started from a checkout holds a port in 8501-8509.
+3. It stops the stable copy that is running, with that version's `Stop-Ledger.ps1`, and closes a stable widget that a shortcut started.
+4. It extracts the package into `app\<version>`, emptying that folder first if it exists.
+5. It runs the dependency repair in that folder for `api` and `widget`.
+6. On success it points `app\current` at the new folder, records the old current version in `previous.txt`, and deletes every other version folder.
+7. On the first install it offers the data import (below).
+8. It starts the stable copy.
+9. It asks the extras questions, run from `app\current`.
+
+If step 4 or 5 fails, the installer says what failed, deletes the new folder (never the one `current` points at), restarts the old current version and exits with code 1. A failed first install leaves no stable copy.
+
+## Upgrade, reinstall and roll back
+
+An upgrade is the same command with a newer package. The version that was current becomes the kept previous version, and the one before it is deleted, so at most two versions are on disk. Installing 1.6.0 over 1.5.0 with 1.4.0 kept removes 1.4.0.
+
+Reinstalling the version that is already current rebuilds it in place: its folder is emptied, extracted again and repaired. Because that folder is the one `current` points at, a failed rebuild cannot keep it. The installer then points `current` at the kept previous version, deletes the broken folder, clears `previous.txt` and restarts the previous version. With no previous version it says so and exits with code 1, and `current` is left as it was.
+
+`-Rollback` stops the stable copy, makes the kept previous version current, records the version it left as the new previous one, and starts it. Run it again to go forward. It uses the same data. With no previous version, or no stable copy, it says so, changes nothing and exits with code 1.
+
+```powershell
+.\Install-Ledger.ps1 -Rollback
+```
+
+## Import data from a checkout
+
+On the first install the stable data folder is empty, so a stable dashboard would show no history. `-ImportDataFrom <checkout>` copies that checkout's `api\.ledger` and `api\.history` into `<stable home>\data`:
+
+```powershell
+.\Install-Ledger.ps1 -Release ledger-1.4.0.zip -ImportDataFrom C:\Users\me\repos\the-ledger
+```
+
+The import copies and never moves, so the checkout is unchanged. It skips `terminal-host.json`, which holds the pid and secret of a host process that belongs to the checkout. It runs only while `data\.ledger` and `data\.history` hold no files, so a data folder with data is never touched and a second run offers nothing.
+
+With a console and no `-ImportDataFrom`, the installer asks for a checkout folder, and an empty answer skips the import. With `-Yes` or with no console, nothing is imported unless `-ImportDataFrom` is given. Stop the checkout's backend first, so its databases are not being written while they are copied.
+
+## Extras follow upgrades
+
+The extras (widget shortcut, sign-in startup entry, backup task, relay hook) run from `app\current`. The shortcut, the startup entry and the backup task therefore point through the junction and keep working after an upgrade or rollback without being reinstalled. The relay hook is installed for the stable copy's backend port.
+
+When a stable copy is installed and the installer runs from a checkout with no `-Release`, it hands the extras to `<stable home>\app\current\Install-Ledger.ps1` and passes its switches on, so the extras always target the stable copy.
+
+## Move from running out of the main checkout
+
+These steps are for the person who has been running the app from the main checkout.
+
+1. Run `Stop-Ledger.ps1` in the main checkout. The installer warns when a backend from a checkout still holds 8501-8509.
+2. Run `Install-Ledger.ps1 -Release <zip> -ImportDataFrom <main checkout>` and accept the extras you want. Shortcuts, hook entries and the backup task are updated in place and now point at `app\current`.
+3. A checkout that saved port 8501 moves to 8510 or above the next time it starts, because a stable copy is installed.
+
+To go back to running from a checkout only, run `Install-Ledger.ps1` from the checkout after deleting `<stable home>\app`, then reinstall the extras. Delete `<stable home>\data` only if you no longer want that history.
+
+## Test hooks
+
+`-StubsFile <script>` is for the tests. The script is dot-sourced after the installer's helpers, so it can replace `Invoke-StableStop`, `Invoke-StableStart`, `Invoke-InstallerDependencyRepair`, `Get-CheckoutBackendPorts` and `Read-ImportSource`. The tests in `api/tests/test_install_release.py` use it, with a mock package built by `build_release.py`, so nothing is installed, started or stopped.
