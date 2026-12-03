@@ -206,7 +206,8 @@ describe("ProjectsPage", () => {
     const alphaPanel = await screen.findByRole("region", { name: "Charts for alpha" });
 
     fireEvent.click(await within(alphaPanel).findByRole("button", { name: "Delete project" }));
-    fireEvent.click(within(alphaPanel).getByRole("button", { name: "Delete" }));
+    const dialog = alphaPanel.querySelector("dialog") as HTMLDialogElement;
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete project" }));
 
     await waitFor(() => expect(openProjects()).toEqual([beta.path]));
     await waitFor(() => expect(screen.queryByRole("region", { name: "Charts for alpha" })).not.toBeInTheDocument(), {

@@ -54,6 +54,8 @@ Its props are:
 
 While `pending`, both buttons are disabled and Esc and backdrop clicks are ignored. Otherwise all three call `onCancel`.
 
+The buttons are ordered Cancel, then the action, and the `<dialog>` carries `aria-modal="true"`. When `error` is set and the action is not `pending`, the action button reads "Retry" instead of `confirmLabel` and calls `onConfirm` again.
+
 `test-setup.ts` stubs `showModal` and `close` where jsdom lacks them. Tests therefore cannot check native behavior such as focus trapping, and that is verified by hand.
 
 ## Formatting helpers

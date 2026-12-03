@@ -8,8 +8,8 @@ function setup(props: Partial<ConfirmDialogProps> = {}) {
   const view = render(
     <ConfirmDialog
       open
-      title="Delete project"
-      confirmLabel="Delete"
+      title="Delete photo-sorter?"
+      confirmLabel="Delete project"
       onConfirm={onConfirm}
       onCancel={onCancel}
       {...props}
@@ -29,13 +29,19 @@ describe("ConfirmDialog", () => {
 
     const again = (open: boolean) =>
       rerender(
-        <ConfirmDialog open={open} title="Delete project" confirmLabel="Delete" onConfirm={onConfirm} onCancel={onCancel}>
+        <ConfirmDialog
+          open={open}
+          title="Delete photo-sorter?"
+          confirmLabel="Delete project"
+          onConfirm={onConfirm}
+          onCancel={onCancel}
+        >
           <p>C:\code\app</p>
         </ConfirmDialog>,
       );
     again(true);
     expect(dialog.open).toBe(true);
-    expect(screen.getByRole("dialog", { name: "Delete project" })).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Delete photo-sorter?" })).toBeInTheDocument();
     expect(screen.getByText("C:\\code\\app")).toBeInTheDocument();
 
     again(false);
@@ -47,7 +53,7 @@ describe("ConfirmDialog", () => {
   it("confirms and cancels through its buttons", () => {
     const { onConfirm, onCancel } = setup();
 
-    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete project" }));
     expect(onConfirm).toHaveBeenCalledTimes(1);
     expect(onCancel).not.toHaveBeenCalled();
 
@@ -73,7 +79,7 @@ describe("ConfirmDialog", () => {
   it("disables both buttons and ignores Esc and the backdrop while pending", () => {
     const { dialog, onConfirm, onCancel } = setup({ pending: true });
 
-    expect(screen.getByRole("button", { name: "Delete" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Delete project" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
 
     const esc = new Event("cancel", { cancelable: true });
@@ -103,6 +109,35 @@ describe("ConfirmDialog", () => {
 
     expect(screen.getByRole("alert")).toHaveTextContent("Deleting a project needs a local request.");
     expect(dialog.open).toBe(true);
+  });
+
+  it("orders the buttons Cancel, then the action", () => {
+    const { dialog } = setup();
+
+    const labels = Array.from(dialog.querySelectorAll("button")).map((button) => button.textContent);
+    expect(labels).toEqual(["Cancel", "Delete project"]);
+  });
+
+  it("marks the dialog aria-modal", () => {
+    const { dialog } = setup();
+    expect(dialog).toHaveAttribute("aria-modal", "true");
+  });
+
+  it("offers Retry in place of the action label after a failure, and Retry confirms again", () => {
+    const { onConfirm } = setup({ error: "Could not delete." });
+
+    expect(screen.queryByRole("button", { name: "Delete project" })).not.toBeInTheDocument();
+    const retry = screen.getByRole("button", { name: "Retry" });
+    expect(retry).toBeEnabled();
+    fireEvent.click(retry);
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the action label, disabled, while pending even with an error", () => {
+    setup({ error: "Could not delete.", pending: true });
+
+    expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Delete project" })).toBeDisabled();
   });
 
   it("shows no alert without an error", () => {
