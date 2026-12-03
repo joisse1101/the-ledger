@@ -243,43 +243,51 @@ On a touch screen, a vertical swipe on a portal terminal SHALL scroll it as a mo
 - **WHEN** the user taps the terminal without moving their finger
 - **THEN** the terminal takes focus and the view does not move
 
-### Requirement: The phone's extra keys include Page Up and Page Down
-On a narrow screen, the extra-keys row SHALL offer PgUp and PgDn beside its other keys, and SHALL send each as the bytes a terminal sends for that key.
+### Requirement: The phone's extra keys are Esc, Tab, Ctrl-C and a keyboard button
+On a narrow screen, the extra-keys row SHALL hold exactly four controls in one row of a four-column grid, each at least 2.75rem tall: Esc, Tab, Ctrl-C and an icon-only keyboard button named "Type text to send". Esc, Tab and Ctrl-C SHALL each send the bytes a terminal sends for that key. Shift-Tab, the arrow keys, PgUp and PgDn SHALL NOT be offered; swiping the terminal still scrolls it.
 
-#### Scenario: PgUp scrolls the conversation
-- **WHEN** a phone shows a portal session whose conversation is longer than the screen, and the user taps PgUp
-- **THEN** the session receives the Page Up key and Claude Code shows earlier lines
+#### Scenario: A key sends its bytes
+- **WHEN** the user taps Ctrl-C
+- **THEN** the session receives the Ctrl-C byte
 
-#### Scenario: PgDn sends Page Down
-- **WHEN** the user taps PgDn
-- **THEN** the session receives the Page Down key
+#### Scenario: Removed keys are absent
+- **WHEN** a portal terminal is shown on a phone
+- **THEN** no Shift-Tab, arrow, PgUp or PgDn key is shown
 
-### Requirement: A phone can type into a portal terminal through a text box
-On a narrow screen, a text box under a portal terminal SHALL let the user type with the device's own keyboard, including its suggestions and corrections. Sending SHALL deliver the box's whole text to the session as typed input and then empty the box. The user SHALL be able to send it with Enter after the text or without Enter. Typing straight into the terminal SHALL still work.
+### Requirement: A phone can type into a portal terminal through a text dialog
+On a narrow screen, the keyboard button SHALL open a modal dialog titled "Send text to the terminal" with a multi-line text box, so the user can type or paste with the device's own keyboard, including its suggestions and corrections. The dialog SHALL offer Cancel, Insert and Send. Send SHALL deliver the text (if any) and then Enter to the session as separate input frames; Insert SHALL deliver the text without Enter and do nothing but close when the text is empty; Cancel and Escape SHALL close the dialog without sending. Send and Insert SHALL close the dialog and clear the text; Cancel SHALL keep the text for the next time. Opening the dialog SHALL focus the text box, and closing it SHALL return focus to the keyboard button. Enter in the text box SHALL add a new line. Typing straight into the terminal SHALL still work.
 
 #### Scenario: Send with Enter
-- **WHEN** the user types "fix the tests" in the text box and sends it with Enter
-- **THEN** the session receives "fix the tests" followed by Enter, and the text box is empty
+- **WHEN** the user types "fix the tests" in the dialog and taps Send
+- **THEN** the session receives "fix the tests" followed by Enter, and the dialog closes
 
 #### Scenario: Insert without Enter
-- **WHEN** the user types "src/" in the text box and sends it without Enter
-- **THEN** the session receives "src/" with no Enter after it, and the text box is empty
+- **WHEN** the user types "src/" in the dialog and taps Insert
+- **THEN** the session receives "src/" with no Enter after it, and the dialog closes
 
 #### Scenario: Editing in the box does not reach the session
 - **WHEN** the user types a word, deletes part of it with Backspace and retypes it before sending
 - **THEN** the session receives only the final text, once
 
-#### Scenario: Empty box sends Enter
-- **WHEN** the text box is empty and the user sends with Enter
+#### Scenario: Empty text with Send sends Enter
+- **WHEN** the text box is empty and the user taps Send
 - **THEN** the session receives Enter alone, so a menu choice can be confirmed
+
+#### Scenario: Empty text with Insert sends nothing
+- **WHEN** the text box is empty and the user taps Insert
+- **THEN** nothing is sent and the dialog closes
+
+#### Scenario: Cancel keeps the draft
+- **WHEN** the user types text, taps Cancel and opens the dialog again
+- **THEN** nothing was sent and the text is still in the text box
 
 #### Scenario: Nothing is sent after the session ends
 - **WHEN** the session has exited or the viewer was disconnected
-- **THEN** the text box and its send controls are disabled
+- **THEN** the keyboard button is disabled
 
-#### Scenario: Wide screens have no text box
+#### Scenario: Wide screens have no extra keys or dialog
 - **WHEN** a portal terminal is shown on a wide screen
-- **THEN** no text box is shown
+- **THEN** no extra-keys row and no text dialog is shown
 
 ### Requirement: A session run by two processes stays linked to its portal terminal
 When a session runs both in a portal terminal and in another process, its single Live row SHALL be linked to the portal terminal, so its control view offers to open that terminal.
