@@ -2,7 +2,7 @@ import { Outlet } from "react-router-dom";
 import { useServerProblem } from "../api/serverStatus";
 import { useViewportClass } from "../hooks/useViewportClass";
 import { useTheme } from "../theme/theme";
-import { Nav } from "./Nav";
+import { Brand, Nav } from "./Nav";
 import { RefreshControl } from "./RefreshControl";
 import { ServerBanner, SignInNeeded } from "./ServerBanner";
 import { ThemeToggle } from "./ThemeToggle";
@@ -19,7 +19,7 @@ export function AppShell() {
     <div className="app" data-viewport={viewport}>
       <header className="topbar">
         <div className="topbar-inner">
-          <span className="brand">The Ledger</span>
+          <Brand />
           {viewport !== "narrow" && <Nav viewport={viewport} />}
           <span className="spacer" />
           <RefreshControl />

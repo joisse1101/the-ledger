@@ -7,11 +7,15 @@ This page explains how to install, start and stop the Ledger, how its ports are 
 .\Start-Ledger.ps1     # every time: checks, repairs, starts and verifies
 ```
 
+## Install a release
+
+`Install-Ledger.ps1 -Release <zip|folder>` installs a release package as the stable copy, in `%LOCALAPPDATA%\Ledger` (or `LEDGER_STABLE_HOME`). It keeps the previous version, `-Rollback` switches back to it, and `-ImportDataFrom <checkout>` copies a checkout's history and settings on the first install. Running the installer from an extracted package installs that package. [Install and release](Install-And-Release.md#install-the-stable-copy) has the steps, the failure behavior and the move from running out of a checkout.
+
 ## Install the extras
 
 `Install-Ledger.ps1` offers each extra one at a time and says first what it does, what it changes on the machine and what declining means. It installs only what you accept. Accepting the widget shortcut also installs the widget's packages up front.
 
-Running it again updates what is installed in place and duplicates nothing. See [Hooks](../Services/Hooks.md) and [Widget](../Services/Widget.md) for the extras themselves.
+Running it again updates what is installed in place and duplicates nothing. When a stable copy is installed, a run from a checkout hands the extras to the stable copy's installer (`app\current\Install-Ledger.ps1`), so the shortcut, the startup entry, the backup task and the relay hook target the stable copy. They point through the `app\current` junction, so an upgrade or rollback needs no reinstall. See [Hooks](../Services/Hooks.md) and [Widget](../Services/Widget.md) for the extras themselves.
 
 Each extra has its own switch, and each takes `ask`, `yes` or `no`:
 
@@ -23,6 +27,25 @@ Each extra has its own switch, and each takes `ask`, `yes` or `no`:
 - `-BackupTask`
 
 `-Yes` accepts the rest. With no console to ask on, an unanswered extra is skipped.
+
+## Stable and dev copies
+
+A copy of the app is either the stable copy or a dev copy. The role comes from one file:
+
+- A folder with `ledger-release.json` at its root is the **stable** copy (the installed release).
+- Any other folder, such as a checkout or a worktree, is a **dev** copy.
+
+The **stable home** is `LEDGER_STABLE_HOME`, or `%LOCALAPPDATA%\Ledger` when that is unset. A stable copy counts as **installed** when `<stable home>\app\current\ledger-release.json` exists. `scripts\Ledger-Common.ps1` has the helpers (`Get-LedgerRole`, `Get-LedgerStableHome`, `Test-LedgerStableInstalled`, `Get-LedgerConfigRoot`), and `api/app/core/instance.py` applies the same rules in Python.
+
+Each copy has a **config root** that holds `.env`, `.ledger-ports.json` and `.ledger-run.json`. For a dev copy it is the repo root. For the stable copy it is the stable home, so saved ports, the stop record and `.env` survive an upgrade or rollback. `Start-Ledger.ps1`, `Stop-Ledger.ps1` and `widget\Start-Widget.ps1` all read and write them there.
+
+While a stable copy is installed, a dev start stays out of its way:
+
+- It picks ports from 8510-8599 (see [Ports](#ports)).
+- It does not check or reinstall the relay hook. The hook points at one backend port and belongs to the stable copy, so a dev start would otherwise move it onto the dev backend.
+- It starts no widget. `-Widget` asks for this copy's own widget, and `-NoWidget` still skips it (and wins over `-Widget`).
+
+In the stable copy the backend serves the built page, so `Start-Ledger.ps1` opens no frontend window. The frontend port is the backend port, and the backend is started with `--frontend-port <backend port>`.
 
 ## What the start script checks
 
@@ -75,13 +98,13 @@ Open the frontend's URL (http://localhost:8502 by default), not the API's. The A
 
 ## Start everything at once
 
-The root `Start-Ledger.ps1` runs the two processes above after the prerequisite and dependency checks. Each runs in its own window, so their logs and Ctrl+C stay independent. It then starts the desktop widget once the backend answers `/api/meta`.
+The root `Start-Ledger.ps1` runs the two processes above (one process in the stable copy) after the prerequisite and dependency checks. Each runs in its own window, so their logs and Ctrl+C stay independent. It then starts the desktop widget once the backend answers `/api/meta`.
 
 It then checks each piece, prints a summary with the addresses, and exits non-zero if the backend, frontend or widget is not up. `-StartupTimeoutSeconds` (default 180) is how long it waits.
 
 Two things are left alone. A backend already answering on the chosen port is reused, and a widget that is already running is left alone.
 
-`Stop-Ledger.ps1` stops exactly what the start launched. The backend, frontend and widget PIDs are recorded to the root `.ledger-run.json` (gitignored). A reused backend or already-running widget has no recorded PID, so it is left running. It also stops the terminal session host (below) and any gateway container, however they were started.
+`Stop-Ledger.ps1` stops exactly what the start launched. The backend, frontend and widget PIDs are recorded to the root `.ledger-run.json` in the config root (gitignored in a checkout). A reused backend or already-running widget has no recorded PID, so it is left running. It also stops the terminal session host (below) and any gateway container, however they were started.
 
 The gateway is not part of the default start. It comes up through **Remote mode** (the switch in the Ledger or the widget; see [Gateway](../Services/Gateway.md)), or with `-Remote` here:
 
@@ -89,6 +112,7 @@ The gateway is not part of the default start. It comes up through **Remote mode*
 .\Start-Ledger.ps1              # build mode (default) — matches normal local use
 .\Start-Ledger.ps1 -Mode dev    # backend + frontend as hot-reloading dev servers instead
 .\Start-Ledger.ps1 -NoWidget    # backend + frontend only
+.\Start-Ledger.ps1 -Widget      # dev copy beside an installed stable copy: also start this copy's widget
 .\Start-Ledger.ps1 -Remote      # also turn Remote mode on: Docker, the gateway, then the sign-in QR
 .\Stop-Ledger.ps1               # stop what the start launched, and the gateway
 ```
@@ -123,9 +147,11 @@ The host keeps up to four running sessions and exits ten minutes after its last 
 **Ports are chosen once and stay the same.** For each of the backend, frontend and gateway, the first of these that applies wins:
 
 1. An explicit `-BackendPort`/`-FrontendPort`/`-GatewayPort`.
-2. A value in the root `.env`.
-3. The port saved by an earlier run (`.ledger-ports.json` at the repo root, gitignored).
-4. The first free port in 8501-8599, which is then saved.
+2. A value in the config root's `.env`.
+3. The port saved by an earlier run (`.ledger-ports.json` in the config root, gitignored). A saved port outside the copy's range is ignored.
+4. The first free port in the copy's range, which is then saved.
+
+The range depends on the role. The stable copy uses 8501-8509. A dev copy uses 8510-8599 while a stable copy is installed, and 8501-8599 otherwise. An explicit port or a `.env` value is used as given, even outside the range. A checkout that saved 8501 before stable was installed moves to a port from 8510 up the next time it starts.
 
 The widget and the install scripts read the same saved ports.
 

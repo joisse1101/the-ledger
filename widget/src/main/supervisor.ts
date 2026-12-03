@@ -5,6 +5,8 @@
  * and Docker are deliberately absent from this module.
  */
 
+import type { Role } from '../shared/types'
+
 export interface Child {
   pid: number | undefined
   onExit(callback: () => void): void
@@ -33,6 +35,8 @@ export interface Deps {
   sleep(ms: number): Promise<void>
   /** Where to find things; see config.ts. */
   paths: { apiDir: string; webDir: string; python: string }
+  /** In `stable` the backend serves the page, so no frontend process is ever started. */
+  role: Role
   backendPort: number
   frontendPort: number
 }
@@ -70,6 +74,7 @@ export class Supervisor {
   /** Makes sure the frontend answers, building first if there is no build or it is stale, then opens it. */
   async openLedger(): Promise<EnsureResult> {
     const { deps } = this
+    if (deps.role === 'stable') return this.openStable()
     const url = `http://localhost:${deps.frontendPort}`
     if (await deps.frontendUp()) {
       deps.openBrowser(url)
@@ -94,6 +99,25 @@ export class Supervisor {
     }
     for (let attempt = 0; attempt < FRONTEND_WAIT_ATTEMPTS; attempt++) {
       if (await deps.frontendUp()) {
+        deps.openBrowser(url)
+        return 'started'
+      }
+      await deps.sleep(FRONTEND_WAIT_MS)
+    }
+    return 'failed'
+  }
+
+  /** Stable: the backend serves the page, so start only it and open its address. */
+  private async openStable(): Promise<EnsureResult> {
+    const { deps } = this
+    const url = `http://localhost:${deps.backendPort}`
+    const ensured = await this.ensureBackend()
+    if (ensured === 'already-running') {
+      deps.openBrowser(url)
+      return ensured
+    }
+    for (let attempt = 0; attempt < FRONTEND_WAIT_ATTEMPTS; attempt++) {
+      if (await deps.backendUp()) {
         deps.openBrowser(url)
         return 'started'
       }

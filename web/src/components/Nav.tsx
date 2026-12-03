@@ -21,6 +21,22 @@ const PAGES = [
   { to: "/settings", label: "Settings", icon: <SettingsIcon />, end: false, localOnly: true },
 ];
 
+/** The app name. A dev copy gets a small "dev" pill beside it; the stable copy shows its
+ *  version in the tooltip. */
+export function Brand() {
+  const instance = useMeta().data?.instance;
+  const isDev = instance?.role === "dev";
+  const version = instance?.role === "stable" ? instance.version : null;
+  return (
+    <>
+      <span className="brand" title={version ? `Version ${version}` : undefined}>
+        The Ledger
+      </span>
+      {isDev && <span className="dev-pill">dev</span>}
+    </>
+  );
+}
+
 /** The same links either way: inline in the top bar (medium, wide) or a tab
  *  bar fixed to the bottom of the screen where a thumb can reach it (narrow). */
 export function Nav({ viewport }: { viewport: ViewportClass }) {

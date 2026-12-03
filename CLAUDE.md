@@ -5,8 +5,9 @@ for the area you're touching (routing table below) rather than guessing from the
 
 ## Project
 
-A dashboard for your local Claude Code sessions and projects (Overview, Sessions, Projects): an
-API-only FastAPI backend (`api/`) plus a React + Vite frontend (`web/`), readable from other devices
+A dashboard for your local Claude Code sessions and projects (Overview, Sessions, Projects): a
+FastAPI backend (`api/`; API-only in a checkout, while the installed copy also serves the built
+page) plus a React + Vite frontend (`web/`), readable from other devices
 on the network through a containerized Nginx gateway (`gateway/`) and a shared access token.
 
 ## Layout
@@ -65,6 +66,7 @@ python scripts/check_docs.py    # docs check, from the repo root: links, code pa
 |---|---|
 | Running, ports, `.env`, scheduled backup task | [Setup and run](wiki/Contributing/Setup-And-Run.md) |
 | Tests | [Testing](wiki/Contributing/Testing.md) |
+| Release package, tagging, PR build downloads | [Install and release](wiki/Contributing/Install-And-Release.md) |
 | SQLite snapshot, `api/app/repositories/` modules | [Backend: data layer](wiki/Backend/Data-Layer.md) |
 | `history.db`, `backup_history.py` | [Backend: history store](wiki/Backend/History-Store.md) |
 | `/api/*` routes | [Backend: API routes](wiki/Backend/API-Routes.md) |

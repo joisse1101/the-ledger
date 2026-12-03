@@ -77,6 +77,9 @@ body {
 
 .summary { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
+/* Marks a dev copy's widget; never shown in the stable copy. */
+.dev-mark { margin-right: auto; padding: 0 5px; border: 1px solid var(--brand-border-strong); border-radius: 8px; font-size: 0.85em; color: var(--brand-text); white-space: nowrap; }
+
 .actions { display: flex; align-items: center; gap: 4px; -webkit-app-region: no-drag; }
 
 /* Time to the next break; dimmed while AFK holds it. */

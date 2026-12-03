@@ -120,8 +120,13 @@ export interface BreakBridge {
   finished(): void
 }
 
+/** Which copy this widget belongs to: the installed release or a checkout. */
+export type Role = 'stable' | 'dev'
+
 /** What the preload bridge exposes to the renderer as `window.widget`. */
 export interface WidgetBridge {
+  /** The copy's role, so the header can mark a dev widget. */
+  getRole(): Promise<Role>
   onState(callback: (state: LiveState) => void): void
   onAfk(callback: (afk: AfkState) => void): void
   onBreakCountdown(callback: (countdown: BreakCountdown) => void): void

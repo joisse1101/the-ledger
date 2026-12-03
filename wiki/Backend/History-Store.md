@@ -8,7 +8,7 @@ This page explains the durable history database, which keeps transcripts after C
 
 ### Where it lives
 
-`api/app/repositories/db/` also owns a second, durable store at `history_db_path()`. The file is `api/.history/history.db` (gitignored). It holds the same `transcripts` table shape as `ledger.db`'s. `_ensure_history_schema()` shares that shape, and also adds the `worktree` column to an older file.
+`api/app/repositories/db/` also owns a second, durable store at `history_db_path()`. The file is `history.db` inside the `.history` folder of the data folder, which is `api/.history/history.db` (gitignored) by default. `LEDGER_DATA_DIR` moves it, and the stable copy keeps it under its own data folder, so an upgrade never touches it. See [Data layer](Data-Layer.md). It holds the same `transcripts` table shape as `ledger.db`'s. `_ensure_history_schema()` shares that shape, and also adds the `worktree` column to an older file.
 
 ### It is never wiped
 
@@ -54,4 +54,4 @@ It is meant to be triggered daily by an OS-level scheduled task. See [Setup and 
 
 It is safe to run repeatedly. The upsert overwrites an unchanged session's row rather than growing it.
 
-Each run also appends to `backup.log`, which sits beside `history.db`: a `Ledger: Backing up history...` line, then a success or failure line. The scheduled task has no console, so this file is the only record of a run. A failure to write the log never fails the backup.
+Each run also appends to `backup.log`, which sits beside `history.db` (so it moves with the data folder): a `Ledger: Backing up history...` line, then a success or failure line. The scheduled task has no console, so this file is the only record of a run. A failure to write the log never fails the backup.

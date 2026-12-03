@@ -4,7 +4,9 @@ tooling; every external call goes through the injected `run` / `popen`, so tests
 
 from __future__ import annotations
 
+import hashlib
 import http.client
+import logging
 import os
 import re
 import shutil
@@ -15,8 +17,11 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Mapping, Optional
 
+from app.core import instance
 from app.infra.no_window import NO_WINDOW
 from app.infra.remote_gateway import RemoteStartError
+
+log = logging.getLogger("ledger.remote")
 
 DEFAULT_GATEWAY_PORT = 8503  # matches gateway/docker-compose.yml and .env.example
 DOCKER_INFO_TIMEOUT_SECONDS = 15
@@ -26,11 +31,32 @@ BUILD_TIMEOUT_SECONDS = 600
 PORT_PROBE_TIMEOUT_SECONDS = 1.0
 GATEWAY_PROBE_TIMEOUT_SECONDS = 3.0
 
+STABLE_PROJECT = "ledger-stable"
+LEGACY_PROJECT = "gateway"  # the compose project name from before each copy had its own
+LEGACY_DONE_MARKER = ".legacy-gateway-down"  # in the stable home; present once the old project was handled
 
-def gateway_port(repo_root: Path, environ: Mapping[str, str] = os.environ) -> int:
-    """The gateway's port with the launch scripts' precedence: the root .env, then GATEWAY_PORT."""
+
+def project_name(repo_root: Path, stable: bool) -> str:
+    """The compose project of this copy: `ledger-stable`, or `ledger-dev-<8 hex>` for a dev copy.
+
+    The hex is the start of the SHA-1 of the repo root as `os.path.normcase(str(root.resolve()))`
+    in UTF-8: resolved so a relative path or a link gives the same name, and case-folded on Windows
+    (where paths ignore case) so one folder never gets two projects."""
+    if stable:
+        return STABLE_PROJECT
+    key = os.path.normcase(str(repo_root.resolve())).encode("utf-8")
+    return f"ledger-dev-{hashlib.sha1(key).hexdigest()[:8]}"
+
+
+def config_root(repo_root: Path, stable: bool, environ: Mapping[str, str] = os.environ) -> Path:
+    """The folder with this copy's `.env`: the stable home for stable, the repo root for dev."""
+    return instance.stable_home(environ) if stable else repo_root
+
+
+def gateway_port(config_dir: Path, environ: Mapping[str, str] = os.environ) -> int:
+    """The gateway's port with the launch scripts' precedence: the config root's .env, then GATEWAY_PORT."""
     try:
-        text = (repo_root / ".env").read_text(encoding="utf-8")
+        text = (config_dir / ".env").read_text(encoding="utf-8")
     except OSError:
         text = ""
     match = re.search(r"^\s*GATEWAY_PORT\s*=\s*(\d+)\s*$", text, re.MULTILINE)
@@ -78,11 +104,16 @@ class RealSystem:
         popen: Callable[..., Any] = subprocess.Popen,
         probe_gateway: Optional[Callable[[], bool]] = None,
         environ: Mapping[str, str] = os.environ,
+        stable: Optional[bool] = None,
     ) -> None:
+        self._stable = instance.is_stable(repo_root) if stable is None else stable
+        self._project = project_name(repo_root, self._stable)
+        self._config_root = config_root(repo_root, self._stable, environ)
         self._gateway_dir = repo_root / "gateway"
         self._web_dir = repo_root / "web"
         self._backend_port = backend_port
-        self._frontend_port = frontend_port
+        # The stable backend serves the built page itself, so the "frontend" is the backend's own port.
+        self._frontend_port = backend_port if self._stable else frontend_port
         self._gateway_port = gateway_port
         self._run = run
         self._popen = popen
@@ -154,9 +185,9 @@ class RealSystem:
             "FRONTEND_PORT": str(self._frontend_port),
         }
 
-    def _compose(self, *args: str, timeout: int) -> subprocess.CompletedProcess:
+    def _compose(self, *args: str, timeout: int, project: Optional[str] = None) -> subprocess.CompletedProcess:
         return self._run(
-            ["docker", "compose", *args],
+            ["docker", "compose", "-p", project or self._project, *args],
             cwd=self._gateway_dir,
             env=self._compose_env(),
             capture_output=True,
@@ -185,6 +216,27 @@ class RealSystem:
         except subprocess.TimeoutExpired:
             return False
         return result.returncode == 0 and bool(result.stdout.strip())
+
+    def stop_legacy_gateway(self) -> None:
+        """Stable only, once: bring down the `gateway` project an older version started, so it does
+        not keep holding the gateway port. Done when the marker file exists in the stable home; the
+        marker is written after a run that reached Docker, and not when Docker was off, so that
+        run is retried."""
+        marker = self._config_root / LEGACY_DONE_MARKER
+        if not self._stable or marker.exists() or not self.docker_ready():
+            return
+        try:
+            listed = self._compose("ps", "-q", timeout=COMPOSE_TIMEOUT_SECONDS, project=LEGACY_PROJECT)
+            if listed.returncode == 0 and listed.stdout.strip():
+                if self._compose("down", timeout=COMPOSE_TIMEOUT_SECONDS, project=LEGACY_PROJECT).returncode != 0:
+                    return
+        except subprocess.TimeoutExpired:
+            return
+        try:
+            marker.parent.mkdir(parents=True, exist_ok=True)
+            marker.write_text("", encoding="utf-8")
+        except OSError:
+            log.warning("could not record the legacy gateway cleanup", extra={"marker": str(marker)}, exc_info=True)
 
     def gateway_up(self) -> bool:
         return self._probe_gateway()

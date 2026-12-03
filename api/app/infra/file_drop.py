@@ -19,7 +19,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import AsyncIterable, Callable, Iterable, Mapping, Optional
 
-DEFAULT_DIR = Path(__file__).resolve().parents[2] / ".ledger" / "transfer"
+from app.core import data_dir
+
 INCOMING_DIR = ".incoming"
 MAX_NAME_LENGTH = 200
 DOWNLOAD_TICKET_TTL_SECONDS = 60.0
@@ -45,9 +46,9 @@ class FileEntry:
 
 
 def drop_dir(environ: Mapping[str, str]) -> Path:
-    """The folder from `LEDGER_TRANSFER_DIR`, else the default under `api/.ledger/`."""
+    """The folder from `LEDGER_TRANSFER_DIR`, else `transfer/` in the data folder's `.ledger/`."""
     configured = environ.get("LEDGER_TRANSFER_DIR")
-    return Path(configured) if configured else DEFAULT_DIR
+    return Path(configured) if configured else data_dir.ledger_dir(environ) / "transfer"
 
 
 def list_files(folder: Path) -> list[FileEntry]:

@@ -7,7 +7,7 @@ const MIN_OPACITY = 0.1
 const MAX_ROWS = 10
 const BODY_BORDER = 2 // the 1px border above and below, which offsetHeight of the children excludes
 
-/** Wires the page to the preload bridge. `doc` must contain #summary, #body, #note, #ledger, #afk, #countdown, #remote, #collapse, #fade, #solid. */
+/** Wires the page to the preload bridge. `doc` must contain #summary, #dev-mark, #body, #note, #ledger, #afk, #countdown, #remote, #collapse, #fade, #solid. */
 export function mount(doc: Document, bridge: WidgetBridge): void {
   const byId = (id: string) => doc.getElementById(id) as HTMLElement
   const summary = byId('summary')
@@ -53,6 +53,10 @@ export function mount(doc: Document, bridge: WidgetBridge): void {
     reportHeight()
   }
 
+  // Only a dev copy shows the mark; the role comes from the main process, so it is right offline.
+  void bridge.getRole().then((role) => {
+    byId('dev-mark').hidden = role !== 'dev'
+  })
   bridge.onState((next) => {
     state = next
     render()

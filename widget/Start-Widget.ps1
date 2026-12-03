@@ -10,8 +10,9 @@ Ledger" starts the frontend on demand. Quitting the widget stops only the proces
 started. A second launch just brings the running widget forward.
 
 Ports are the ones Start-Ledger.ps1 chose and saved (scripts\Ledger-Common.ps1 has the rules):
-for the backend an explicit parameter, then the repo root's .env, then the saved port, then the
-first free port in 8501-8599, which is saved. The frontend port is the explicit parameter, .env, an
+for the backend an explicit parameter, then the config root's .env (the repo root, or the stable
+home for the stable copy), then the saved port, then the first free port in the copy's range
+(8501-8599, narrowed by the role), which is saved. The frontend port is the explicit parameter, .env, an
 already-set FRONTEND_PORT, the saved port, then 8502; it is never scanned because this script does
 not start the frontend.
 
@@ -63,12 +64,13 @@ $repoRoot = Split-Path $widgetDir -Parent
 . (Join-Path $repoRoot 'scripts\Ledger-Common.ps1')
 
 $defaultFrontendPort = 8502
-$envFileValues = Read-EnvFile -Path (Join-Path $repoRoot '.env')
-$savedPorts = Get-SavedPorts
+$portsFile = Get-LedgerPortsFile -Root $repoRoot
+$envFileValues = Read-EnvFile -Path (Get-LedgerEnvFile -Root $repoRoot)
+$savedPorts = Get-SavedPorts -Path $portsFile
 
 $backend = Resolve-LedgerPort -Explicit $BackendPort -Name 'BACKEND_PORT' -EnvFileValues $envFileValues `
-    -SavedPorts $savedPorts -ReuseWhen { param($port) Test-LedgerBackend -Port $port }
-if ($backend.Source -eq 'scanned') { Save-Port -Name 'BACKEND_PORT' -Port $backend.Port }
+    -SavedPorts $savedPorts -Range (Get-LedgerPortRange -Root $repoRoot) -ReuseWhen { param($port) Test-LedgerBackend -Port $port }
+if ($backend.Source -eq 'scanned') { Save-Port -Name 'BACKEND_PORT' -Port $backend.Port -Path $portsFile }
 $env:BACKEND_PORT = $backend.Port
 
 $savedFrontend = if ($savedPorts.ContainsKey('FRONTEND_PORT')) { $savedPorts['FRONTEND_PORT'] } else { $defaultFrontendPort }

@@ -89,3 +89,10 @@ def isolated_settings(tmp_path, monkeypatch):
     path = tmp_path / "settings.json"
     monkeypatch.setenv("LEDGER_SETTINGS_PATH", str(path))
     return path
+
+
+@pytest.fixture(autouse=True)
+def _no_real_stable_home(tmp_path, monkeypatch):
+    """Point LEDGER_STABLE_HOME at an empty folder so no test (or PowerShell script a test runs)
+    sees the user's real LOCALAPPDATA Ledger folder. A test that needs a stable home sets its own."""
+    monkeypatch.setenv("LEDGER_STABLE_HOME", str(tmp_path / "no-stable-home"))

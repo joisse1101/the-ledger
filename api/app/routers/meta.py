@@ -4,16 +4,25 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Request
 
+from app.core import instance
 from app.core.security import is_local
 from app.schemas.common import iso
+from app.schemas.meta import InstanceInfo
 from app.services import project_repo_service, prompt_service, remote_service, snapshot_service
 
 router = APIRouter()
 
 
+def _instance_info() -> dict:
+    # Tests point `instance.REPO_ROOT` elsewhere to stand in for a stable or a dev copy.
+    current = instance.current(instance.REPO_ROOT)
+    return InstanceInfo(role=current.role, version=current.version, commit=current.commit).model_dump()
+
+
 @router.get("/api/meta")
 def get_meta(request: Request) -> dict:
     return {
+        "instance": _instance_info(),
         "refreshed_at": iso(snapshot_service.refreshed_at()),
         "is_local": is_local(request),
         "remote_mode": remote_service.remote_mode_status(),

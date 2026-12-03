@@ -23,7 +23,7 @@ from app.core.terminal_host import (
     ATTACH_PATH_SUFFIX,
     CONTROL_PATH,
     DEFAULT_COLS,
-    DEFAULT_LEDGER_DIR,
+    default_ledger_dir,
     DEFAULT_ROWS,
     ERROR_LIMIT,
     ERROR_NOT_FOUND,
@@ -113,14 +113,14 @@ Connector = Callable[..., Awaitable[ClientConnection]]
 class TerminalHostClient:
     def __init__(
         self,
-        ledger_dir: Path = DEFAULT_LEDGER_DIR,
+        ledger_dir: Optional[Path] = None,
         spawn=subprocess.Popen,
         pid_alive: Callable[[int], bool] = pid_is_alive,
         connector: Connector = connect,
         start_timeout: float = HOST_START_TIMEOUT_SECONDS,
         poll_seconds: float = HOST_POLL_SECONDS,
     ) -> None:
-        self._host_file = ledger_dir / HOST_FILE_NAME
+        self._host_file = (ledger_dir or default_ledger_dir()) / HOST_FILE_NAME
         self._spawn = spawn
         self._pid_alive = pid_alive
         self._connector = connector

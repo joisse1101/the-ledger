@@ -4,7 +4,7 @@ Stops what Start-Ledger.ps1 started: backend, frontend, widget and gateway.
 
 .DESCRIPTION
 Stops the backend and frontend windows and the widget (found via the PIDs Start-Ledger.ps1 recorded
-to the root .ledger-run.json, removed once used) and the gateway container (`docker compose down`,
+to .ledger-run.json in the config root - the repo root, or the stable home for the stable copy - removed once used) and the gateway container (`docker compose down`,
 same as gateway\Stop-Gateway.ps1) - all in one call. The gateway is stopped however it was started
 (Remote mode from the dashboard or widget, -Remote, or gateway\Start-Gateway.ps1); when Docker isn't
 running there is no gateway, so that step is skipped quietly.
@@ -74,7 +74,7 @@ if ($UninstallBackupTask) {
     }
 }
 
-$stateFile = Join-Path $PSScriptRoot '.ledger-run.json'
+$stateFile = Get-LedgerRunFile -Root $PSScriptRoot
 
 if (Test-Path $stateFile) {
     $state = Get-Content $stateFile -Raw | ConvertFrom-Json
@@ -102,7 +102,7 @@ if (Test-Path $stateFile) {
 }
 
 # The terminal session host outlives the backend, so it is stopped here whoever started it.
-Stop-TerminalHost -LedgerDir (Join-Path $PSScriptRoot 'api\.ledger')
+Stop-TerminalHost -LedgerDir (Get-LedgerStateDir -Root $PSScriptRoot)
 
 if ($NoGateway) {
     Write-Host "Leaving the gateway running (-NoGateway)."

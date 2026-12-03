@@ -19,12 +19,11 @@ from app.core.widget_settings import (
     validate_break_minutes,
     validate_max_projects,
 )
+from app.core import data_dir
 from app.core.worktrees import normalize_folder
 from app.repositories.json_file import write_json_atomic
 
 logger = logging.getLogger(__name__)
-
-DEFAULT_PATH = Path(__file__).resolve().parents[2] / ".ledger" / "settings.json"
 
 WORKTREE_FOLDERS_KEY = "worktree_folders"
 MAX_PROJECTS_KEY = "widget_max_projects"
@@ -53,9 +52,9 @@ _write_lock = threading.Lock()
 
 
 def settings_path() -> Path:
-    """The file from `LEDGER_SETTINGS_PATH`, else the default under `api/.ledger/`."""
+    """The file from `LEDGER_SETTINGS_PATH`, else `settings.json` in the data folder's `.ledger/`."""
     configured = os.environ.get("LEDGER_SETTINGS_PATH")
-    return Path(configured) if configured else DEFAULT_PATH
+    return Path(configured) if configured else data_dir.ledger_dir() / "settings.json"
 
 
 class SettingsUnreadable(Exception):

@@ -4,7 +4,7 @@ import { resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '../src/renderer/app'
 import { afkTitle, remoteTitle, summaryText, trimSparkline } from '../src/renderer/view'
-import type { AfkState, LiveSession, LiveState, OpenRepoResult, RemoteStatus, WidgetBridge } from '../src/shared/types'
+import type { AfkState, LiveSession, LiveState, OpenRepoResult, RemoteStatus, Role, WidgetBridge } from '../src/shared/types'
 
 const session = (over: Partial<LiveSession> = {}): LiveSession => ({
   session_id: 's1',
@@ -19,10 +19,10 @@ const session = (over: Partial<LiveSession> = {}): LiveSession => ({
   ...over,
 })
 
-function setup(openResult: OpenRepoResult = 'opened', autoApproveResult = true, afkResult = true) {
+function setup(openResult: OpenRepoResult = 'opened', autoApproveResult = true, afkResult = true, role: Role = 'stable') {
   document.body.className = ''
   document.body.innerHTML = `
-    <span id="summary"></span><span id="countdown"></span><button id="afk" hidden><span class="dot"></span>AFK</button><button id="remote"></button><button id="ledger"></button><button id="collapse"></button><button id="fade"></button><button id="solid"></button>
+    <span id="summary"></span><span id="dev-mark" hidden>dev</span><span id="countdown"></span><button id="afk" hidden><span class="dot"></span>AFK</button><button id="remote"></button><button id="ledger"></button><button id="collapse"></button><button id="fade"></button><button id="solid"></button>
     <main id="body"></main><footer id="note"></footer>`
   let push!: (s: LiveState) => void
   let setCollapsed!: (c: boolean) => void
@@ -30,6 +30,7 @@ function setup(openResult: OpenRepoResult = 'opened', autoApproveResult = true, 
   let pushRemote!: (s: RemoteStatus) => void
   let pushAfk!: (a: AfkState) => void
   const bridge: WidgetBridge = {
+    getRole: vi.fn(async () => role),
     onState: (cb) => (push = cb),
     onCollapsed: (cb) => (setCollapsed = cb),
     openSession: vi.fn(async () => openResult),
@@ -54,6 +55,22 @@ function setup(openResult: OpenRepoResult = 'opened', autoApproveResult = true, 
 const text = (selector: string) => document.querySelector(selector)?.textContent
 beforeEach(() => vi.useFakeTimers())
 afterEach(() => vi.useRealTimers())
+
+describe('dev mark', () => {
+  const mark = () => document.getElementById('dev-mark') as HTMLElement
+
+  it('shows the mark in the header when the role is dev', async () => {
+    setup('opened', true, true, 'dev')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(mark().hidden).toBe(false)
+  })
+
+  it('shows no mark when the role is stable', async () => {
+    setup('opened', true, true, 'stable')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(mark().hidden).toBe(true)
+  })
+})
 
 describe('window height', () => {
   const rowsOf = (n: number) => Array.from({ length: n }, (_, i) => session({ session_id: `s${i}` }))

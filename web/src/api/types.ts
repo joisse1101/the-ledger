@@ -45,7 +45,16 @@ export interface RemoteQr {
   addresses: RemoteQrAddress[];
 }
 
+/** Which copy of the app answered: the installed stable copy or a dev copy (a checkout or worktree). */
+export interface InstanceInfo {
+  role: "stable" | "dev";
+  /** From the release manifest; null for a dev copy. */
+  version: string | null;
+  commit: string | null;
+}
+
 export interface Meta {
+  instance: InstanceInfo;
   refreshed_at: string | null;
   /** True only when this request comes from the machine running the app; the delete controls and
    *  the Remote mode switch key off it. */

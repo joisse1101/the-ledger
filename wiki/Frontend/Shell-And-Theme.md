@@ -38,7 +38,9 @@ Files: `web/src/pages/SettingsPage.tsx`, route `/settings`.
 
 `Nav` entries can be `remoteOnly` (Files), `desktopOnly` (Projects, Sessions) or `localOnly`. Settings is `localOnly`, so it shows only while `useMeta().data.is_local` is true, meaning a browser on the machine running the app, with or without Remote mode. The page renders `<Navigate to="/">` for any other device, without asking for the settings. The server refuses the routes regardless, so hiding is only UX.
 
-### Worktree folders
+### Which copy this is
+
+`/api/meta` reports `instance: {role, version, commit}`, read from the release manifest by `api/app/core/instance.py`. Version and commit are `null` for a dev copy (a checkout or worktree). `Brand` in `web/src/components/Nav.tsx` draws the app name in the header from `useMeta().data.instance`. A dev copy gets a small `dev` pill (`.dev-pill` in `app.css`) beside the name on every page, so it cannot be mistaken for the installed stable copy. The stable copy has no pill; its version shows as the app name's tooltip (`Version 1.4.0`), and the tooltip is left out when the manifest records no version.
 
 The page's main part is the worktree-folder list. The built-in `.claude/worktrees` is listed with a "Built in" label and no Remove button. User folders each have Remove, and an input adds one. <!-- docs-check: ignore -->
 

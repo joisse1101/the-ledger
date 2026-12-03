@@ -7,6 +7,7 @@ import { BREAK_MINUTES_POLL_MS, BreakTimer, breakCountdown, DEFAULT_BREAK_MINUTE
 import { createBreakWindow } from './breakWindow'
 import { loadConfig } from './config'
 import { CHANNELS } from '../shared/ipc'
+import { trayTooltip, widgetIdentity } from './identity'
 import { startPoller } from './poller'
 import { loadProjects, PROJECTS_POLL_MS, ProjectsTooltip } from './projectsTooltip'
 import { RemoteTooltip } from './remoteTooltip'
@@ -22,6 +23,14 @@ import { discoverWorkouts, workoutFolders } from './workouts'
 
 const BREAK_TICK_MS = 1000
 
+const config = loadConfig()
+// A dev widget gets its own name and userData folder, so its lock below is not stable's.
+const identity = widgetIdentity(config.role, app.getPath('appData'))
+if (identity) {
+  app.setName(identity.name)
+  app.setPath('userData', identity.userData)
+}
+
 // One widget per user session: a second launch just brings the first one forward.
 if (!app.requestSingleInstanceLock()) {
   app.quit()
@@ -32,7 +41,6 @@ if (!app.requestSingleInstanceLock()) {
   registerWorkoutScheme(protocol)
 
   void app.whenReady().then(() => {
-    const config = loadConfig()
     const api = createApi(config.backendPort)
     const supervisor = new Supervisor(createDeps(config))
     const stateFile = path.join(app.getPath('userData'), 'widget-state.json')
@@ -134,6 +142,7 @@ if (!app.requestSingleInstanceLock()) {
     ipcMain.on(CHANNELS.ledgerHover, (_event, hovering: unknown) => {
       if (typeof hovering === 'boolean') projects.setHover(hovering)
     })
+    ipcMain.handle(CHANNELS.getRole, () => config.role)
     ipcMain.on(CHANNELS.openLedger, () => void supervisor.openLedger())
     ipcMain.on(CHANNELS.setOpacity, (_event, value: unknown) => {
       if (typeof value === 'number') win.setOpacity(value)
@@ -148,7 +157,7 @@ if (!app.requestSingleInstanceLock()) {
     ipcMain.on(CHANNELS.breakFinished, () => breaks.finished())
 
     const tray = new Tray(nativeImage.createFromPath(path.join(__dirname, '..', '..', 'assets', 'tray.png')))
-    tray.setToolTip('Ledger live sessions')
+    tray.setToolTip(trayTooltip(config.role))
     const buildMenu = () =>
       Menu.buildFromTemplate([
         { label: 'Open Ledger', click: () => void supervisor.openLedger() },

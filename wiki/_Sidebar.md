@@ -19,6 +19,7 @@
 
 - Set up
   - [Setup and run](Contributing/Setup-And-Run.md)
+  - [Install and release](Contributing/Install-And-Release.md)
   - [Testing](Contributing/Testing.md)
   - [Repository layout](Contributing/Repository-Layout.md)
   - [Coding standards](Contributing/Coding-Standards.md)

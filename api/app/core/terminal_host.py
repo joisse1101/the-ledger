@@ -2,7 +2,14 @@
 
 from pathlib import Path
 
-DEFAULT_LEDGER_DIR = Path(__file__).resolve().parents[2] / ".ledger"
+from app.core import data_dir
+
+
+def default_ledger_dir() -> Path:
+    """The folder for terminal-host.json and the terminals folder: `.ledger/` in the data folder."""
+    return data_dir.ledger_dir()
+
+
 HOST_FILE_NAME = "terminal-host.json"
 TERMINALS_DIR_NAME = "terminals"
 SECRET_HEADER = "x-ledger-host-secret"

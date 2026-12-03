@@ -1,18 +1,22 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createQueryClient } from "../api/queryClient";
+import type { InstanceInfo } from "../api/types";
 import type { ViewportClass } from "../hooks/useViewportClass";
-import { Nav } from "./Nav";
+import { Brand, Nav } from "./Nav";
 
-function stubMeta(enabled: boolean, isLocal = true) {
+const DEV_INSTANCE: InstanceInfo = { role: "dev", version: null, commit: null };
+
+function stubMeta(enabled: boolean, isLocal = true, instance: InstanceInfo = DEV_INSTANCE) {
   vi.stubGlobal(
     "fetch",
     vi.fn(
       async () =>
         new Response(
           JSON.stringify({
+            instance,
             refreshed_at: null,
             is_local: isLocal,
             remote_mode: { enabled, expires_at: null, state: enabled ? "ready" : "off", step: null, reason: null },
@@ -34,6 +38,41 @@ function renderNav(viewport: ViewportClass = "wide") {
 }
 
 afterEach(() => vi.unstubAllGlobals());
+
+describe("Brand", () => {
+  function renderBrand() {
+    return render(
+      <QueryClientProvider client={createQueryClient()}>
+        <Brand />
+      </QueryClientProvider>,
+    );
+  }
+
+  it("shows a dev pill beside the app name for a dev copy", async () => {
+    stubMeta(false, true, DEV_INSTANCE);
+    renderBrand();
+
+    expect(await screen.findByText("dev")).toBeInTheDocument();
+    expect(screen.getByText("The Ledger")).not.toHaveAttribute("title");
+  });
+
+  it("shows the version in the app name's tooltip and no pill for the stable copy", async () => {
+    stubMeta(false, true, { role: "stable", version: "1.4.0", commit: "abc1234" });
+    renderBrand();
+
+    await waitFor(() => expect(screen.getByText("The Ledger")).toHaveAttribute("title", "Version 1.4.0"));
+    expect(screen.queryByText("dev")).not.toBeInTheDocument();
+  });
+
+  it("shows neither a pill nor a tooltip for a stable copy with no recorded version", async () => {
+    stubMeta(false, true, { role: "stable", version: null, commit: null });
+    renderBrand();
+
+    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalled());
+    expect(screen.queryByText("dev")).not.toBeInTheDocument();
+    expect(screen.getByText("The Ledger")).not.toHaveAttribute("title");
+  });
+});
 
 describe("Nav", () => {
   it("hides the Files page while Remote mode is off", async () => {

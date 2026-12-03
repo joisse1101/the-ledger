@@ -13,6 +13,8 @@ from pathlib import Path
 
 import pytest
 
+from fake_release import make_release, stable_home  # noqa: F401  (fixture)
+
 pytestmark = pytest.mark.skipif(
     sys.platform != "win32" or shutil.which("powershell.exe") is None,
     reason="the installer is a Windows PowerShell script that registers a Windows scheduled task",
@@ -75,3 +77,22 @@ def test_the_task_falls_back_to_python_with_a_warning_when_pythonw_is_missing(tm
     assert result.returncode == 0, result.stdout + result.stderr
     assert _task_executable(task_name) == str(scripts / "python.exe")
     assert "pythonw.exe not found" in result.stdout + result.stderr
+
+
+def test_the_task_keeps_the_path_it_was_run_from_instead_of_resolving_the_current_junction(tmp_path, task_name, stable_home):
+    current = make_release(stable_home, ["hooks/ledgerScripts/Install-HistoryBackupTask.ps1"])
+    scripts = _scripts_dir(tmp_path, "python.exe", "pythonw.exe")
+    installer = current / "hooks" / "ledgerScripts" / "Install-HistoryBackupTask.ps1"
+
+    result = subprocess.run(
+        ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(installer),
+         "-TaskName", task_name, "-ScriptsDir", str(scripts)],
+        stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120, check=False,
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    working_directory = subprocess.run(
+        ["powershell.exe", "-NoProfile", "-Command", f"(Get-ScheduledTask -TaskName '{task_name}').Actions[0].WorkingDirectory"],
+        capture_output=True, text=True, timeout=60, check=False,
+    ).stdout.strip()
+    assert working_directory == str(current / "api")

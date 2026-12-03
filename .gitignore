@@ -17,3 +17,6 @@ widget/workouts/mine/
 # Scratch and worktree folders
 .scratch/
 .trees/
+
+# Release builds (scripts/build_release.py --out default)
+release/
