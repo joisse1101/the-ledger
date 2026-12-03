@@ -5,7 +5,7 @@ import { createQueryClient } from "../../api/queryClient";
 import type { TranscriptItem } from "../../api/types";
 import { AllList } from "./AllList";
 
-function item(id: string, worktree: string): TranscriptItem {
+function item(id: string, worktree: string, costSource: TranscriptItem["cost_source"] = "exact"): TranscriptItem {
   return {
     session_id: id,
     project: "the-ledger",
@@ -14,7 +14,7 @@ function item(id: string, worktree: string): TranscriptItem {
     updated_at: null,
     message_count: 1,
     cost: 0,
-    cost_source: "exact",
+    cost_source: costSource,
     unpriced_models: [],
     cost_state_flagged: false,
     context: null,
@@ -28,7 +28,7 @@ function item(id: string, worktree: string): TranscriptItem {
 }
 
 /** jsdom has no matchMedia; every query "matches", so the list renders as the wide table. */
-function stubApi() {
+function stubApi(items: TranscriptItem[] = [item("a", "add-wiki-docs", "estimated"), item("b", "")]) {
   vi.stubGlobal("matchMedia", (query: string) => ({
     matches: true,
     media: query,
@@ -39,8 +39,8 @@ function stubApi() {
     "fetch",
     vi.fn(async () => {
       const body = {
-        items: [item("a", "add-wiki-docs"), item("b", "")],
-        total: 2,
+        items,
+        total: items.length,
         options: { projects: ["the-ledger"], versions: [], branches: ["main"], worktrees: ["add-wiki-docs"] },
       };
       return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
@@ -60,6 +60,51 @@ const lastUrl = () => new URL(vi.mocked(fetch).mock.calls.at(-1)![0] as string, 
 
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+describe("the All list's table", () => {
+  it("puts the row's select button in the Title cell, not the Project cell", async () => {
+    stubApi();
+    renderList();
+
+    const rows = await screen.findAllByRole("row");
+    const cells = within(rows[1]).getAllByRole("cell");
+    expect(within(cells[1]).getByRole("button", { name: "title-a" })).toBeInTheDocument();
+    expect(within(cells[0]).queryByRole("button")).toBeNull();
+  });
+
+  it("explains the asterisk with an estimated cost note", async () => {
+    stubApi();
+    renderList();
+
+    expect(await screen.findByText("* Estimated cost.")).toBeInTheDocument();
+  });
+
+  it("omits the estimated cost note when no listed session has an estimated cost", async () => {
+    stubApi([item("a", "add-wiki-docs"), item("b", "")]);
+    renderList();
+
+    await screen.findAllByRole("row");
+    expect(screen.queryByText("* Estimated cost.")).toBeNull();
+  });
+
+  it("marks the default sort on the Updated header and none on the others", async () => {
+    stubApi();
+    renderList();
+
+    expect(await screen.findByRole("columnheader", { name: /Updated/ })).toHaveAttribute("aria-sort", "descending");
+    expect(screen.getByRole("columnheader", { name: /Project/ })).toHaveAttribute("aria-sort", "none");
+  });
+
+  it("shows the session ID in a code element whose title is the full id", async () => {
+    stubApi();
+    renderList();
+
+    await screen.findAllByRole("row");
+    const code = document.querySelector("code[title='a']");
+    expect(code).not.toBeNull();
+    expect(code).toHaveTextContent("a");
+  });
 });
 
 describe("the All list's Worktree column", () => {

@@ -18,7 +18,7 @@ export interface ListTableProps<T> extends ResponsiveListProps<T> {
 
 /** Table renderer: sortable headers (when `sort` is given and a column has a `sortKey`), one row
  *  per item. The whole row is clickable for pointer users, but the row keeps its table semantics:
- *  keyboard and screen-reader users select it through a real button in its first visible cell. */
+ *  keyboard and screen-reader users select it through a real button in its `selectColumn` cell (default: the first visible one). */
 export function ListTable<T>({
   columns,
   rows,
@@ -31,9 +31,12 @@ export function ListTable<T>({
   rowLabel,
   expandedIds,
   renderExpanded,
+  selectColumn,
   showAllColumns,
 }: ListTableProps<T>) {
   const visible = columns.filter((column) => showAllColumns || column.priority === "high");
+  const foundSelectIndex = visible.findIndex((column) => column.key === selectColumn);
+  const selectIndex = foundSelectIndex === -1 ? 0 : foundSelectIndex;
   const widths = columnWidths(visible);
   const { isClosing, onClosed } = useClosingIds(expandedIds);
 
@@ -92,7 +95,7 @@ export function ListTable<T>({
                     return (
                     // A text cell that is cut short with an ellipsis shows its whole value on hover.
                     <td key={column.key} data-align={column.align ?? "start"} title={typeof cell === "string" ? cell : undefined}>
-                      {index === 0 ? (
+                      {index === selectIndex ? (
                         <button
                           type="button"
                           className="row-select"

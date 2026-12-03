@@ -53,7 +53,7 @@ function historyRows(turns: Turn[], compactions: Compaction[]): HistoryRow[] {
 }
 
 function Recap({ recap }: { recap: SessionRecap }) {
-  const hasSummary = recap.title || recap.last_message || recap.first_prompt;
+  const hasSummary = recap.last_message || recap.first_prompt;
   const stats: [string, ReactNode][] = [];
   if (recap.started_at) stats.push(["Started", formatDateTime(recap.started_at)]);
   if (recap.updated_at) stats.push(["Last updated", formatDateTime(recap.updated_at)]);
@@ -75,12 +75,6 @@ function Recap({ recap }: { recap: SessionRecap }) {
     <div className="session-recap">
       {hasSummary ? (
         <>
-          {recap.title && (
-            <>
-              <p className="detail-caption">Session title</p>
-              <p>{recap.title}</p>
-            </>
-          )}
           {recap.last_message ? (
             <>
               <p className="detail-caption">Last message from Claude</p>
@@ -94,7 +88,8 @@ function Recap({ recap }: { recap: SessionRecap }) {
           ) : null}
         </>
       ) : (
-        <p className="muted">No information available for this session yet.</p>
+        // The title is the dialog heading, so a recap with only a title still has something to show.
+        !recap.title && <p className="muted">No information available for this session yet.</p>
       )}
       {stats.length > 0 && (
         <dl className="session-recap-stats">

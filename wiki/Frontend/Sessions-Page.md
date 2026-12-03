@@ -60,6 +60,8 @@ Once Remote mode is `ready`, a **Show QR** button opens `RemoteQrDialog`. The di
 
 Its columns include `Model` and `Worktree` (`--` when none), and all of them are sortable.
 
+In the table, the row's select button sits in the Title cell (`AllList` passes `selectColumn="title"`), so the Project cell holds no button. The Session ID is cut with an ellipsis to keep each row on one line, and its full value is in the hover title. Under the list, a "* Estimated cost." note explains the asterisk on a cost figure. It shows only when a listed session's cost is an estimate.
+
 ## Session detail
 
 A row opens `SessionDialog`, a native `<dialog>`. It opens with `showModal()`, so Esc, focus-trapping and an inert background come for free. CSS turns it into a full-screen sheet under 640px. It stays mounted across selections, so a poll updates it in place without losing scroll position.
@@ -67,7 +69,7 @@ A row opens `SessionDialog`, a native `<dialog>`. It opens with `showModal()`, s
 The dialog shows these, top to bottom:
 
 - The session ID under the title. The list's Session ID column is wide-layout only.
-- The recap block.
+- The recap block. It leaves out the session title, because the dialog heading already shows it.
 - The `Detail` section.
 - `DeleteControls`, described under [Delete](#delete).
 

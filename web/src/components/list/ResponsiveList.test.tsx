@@ -101,6 +101,29 @@ describe("ListTable and ListCards", () => {
     }
   });
 
+  it("puts the select button in the selectColumn cell instead of the first", () => {
+    render(
+      <ListTable columns={columns} rows={rows} rowId={(r) => r.id} onSelect={vi.fn()} emptyMessage="none" ariaLabel="Rows" showAllColumns selectColumn="detail" />,
+    );
+    const buttons = screen.getAllByRole("button");
+    expect(buttons).toHaveLength(rows.length);
+    for (const [index, button] of buttons.entries()) {
+      const cells = button.closest("tr")!.querySelectorAll("td");
+      expect(button).toHaveTextContent(rows[index].detail);
+      expect(button.closest("td")).toBe(cells[1]);
+      expect(cells[0].querySelector("button")).toBeNull();
+    }
+  });
+
+  it("falls back to the first visible column when selectColumn is hidden", () => {
+    render(
+      <ListTable columns={columns} rows={rows} rowId={(r) => r.id} onSelect={vi.fn()} emptyMessage="none" ariaLabel="Rows" showAllColumns={false} selectColumn="detail" />,
+    );
+    const buttons = screen.getAllByRole("button");
+    expect(buttons).toHaveLength(rows.length);
+    expect(buttons[0]).toHaveTextContent("Beta");
+  });
+
   it("selects exactly once whether the button or another part of the row is clicked", () => {
     const onSelect = vi.fn();
     render(

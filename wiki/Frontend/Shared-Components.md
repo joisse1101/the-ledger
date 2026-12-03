@@ -15,6 +15,8 @@ A `ListColumn` carries these settings:
 - `weight`, optional (default 1), the column's relative width in `ListTable`. The table uses `table-layout: fixed` with a `<colgroup>`; each visible column gets its weight divided by the sum of the visible weights, as a percentage, so hiding low-priority columns at medium width re-shares the space. Long text overflows with an ellipsis (full text in the cell's `title`) and the table never scrolls sideways. A header also ellipsizes, but its sort arrow always stays visible; give a column with a long header enough weight to show it whole.
 - `sortKey`, optional, which makes `ListTable`'s header clickable and sortable.
 
+`ResponsiveList` also takes an optional `selectColumn`, the key of the column whose table cell holds the row's select button. It defaults to the first visible column, also when that column is hidden at the current width, and `ListCards` ignores it.
+
 Cards have no headers, so on narrow screens `AllList` offers a "Sort by" `<select>` instead.
 
 ## `ButtonSelector`
