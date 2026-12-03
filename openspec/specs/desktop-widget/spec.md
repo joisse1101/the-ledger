@@ -7,7 +7,7 @@ Keeps the user's live Claude Code sessions, with each session's context size and
 ## Requirements
 
 ### Requirement: Widget floats above other windows
-The widget SHALL be a small frameless window that stays above other application windows, can be dragged to any position, and has a single instance per user session. Its last position SHALL be restored the next time it starts. The widget SHALL provide a way to collapse it to a compact form and expand it again.
+The widget SHALL be a small frameless window that stays above other application windows, can be dragged to any position, and has a single instance per user session. Its last position SHALL be restored the next time it starts. The widget SHALL provide a way to collapse it to a compact form and expand it again. The stable copy's widget and a dev copy's widget SHALL count as separate instances, so one of each can run at the same time.
 
 #### Scenario: Always visible
 - **WHEN** the user focuses another application's window
@@ -20,6 +20,10 @@ The widget SHALL be a small frameless window that stays above other application 
 #### Scenario: Second launch
 - **WHEN** the widget is already running and the user launches it again
 - **THEN** no second widget appears and the existing one is brought forward
+
+#### Scenario: Stable and dev widgets together
+- **WHEN** the stable copy's widget is running and a dev copy's widget is launched
+- **THEN** both widgets run, each showing its own copy's backend, and the stable widget is not brought forward or closed
 
 ### Requirement: Widget lists live sessions
 The widget SHALL list the live sessions the backend reports, one row each, showing the project name and branch, and SHALL keep the list current without user action. A session that stops being live SHALL leave the list. When there are no live sessions the widget SHALL say so.
@@ -93,7 +97,7 @@ When the backend cannot be reached, the widget SHALL show an offline state in pl
 - **THEN** the widget shows the live sessions again without being restarted
 
 ### Requirement: Tray menu provides secondary actions
-The widget SHALL have a system tray icon whose menu offers: open the Ledger dashboard, start the backend, show or hide the widget, and quit. Opening the dashboard SHALL start the frontend if it is not already running and then open the dashboard in the browser, and SHALL NOT start the gateway. Quitting SHALL close the widget and stop only the processes the widget itself started.
+The widget SHALL have a system tray icon whose menu offers: open the Ledger dashboard, start the backend, show or hide the widget, and quit. Opening the dashboard SHALL start the frontend if it is not already running and then open the dashboard in the browser, and SHALL NOT start the gateway. In the stable copy, where the backend serves the page, opening the dashboard SHALL start only the backend if it is not running and open the backend's address. Quitting SHALL close the widget and stop only the processes the widget itself started.
 
 #### Scenario: Open the dashboard on demand
 - **WHEN** the user chooses "Open Ledger" while the frontend is not running
@@ -102,6 +106,10 @@ The widget SHALL have a system tray icon whose menu offers: open the Ledger dash
 #### Scenario: Frontend already running
 - **WHEN** the user chooses "Open Ledger" while the frontend is already running
 - **THEN** the dashboard opens in the browser and no second frontend is started
+
+#### Scenario: Open the dashboard in the stable copy
+- **WHEN** the user chooses "Open Ledger" in the stable copy's widget
+- **THEN** the dashboard opens at the backend's address and no separate frontend process is started
 
 #### Scenario: Quit leaves foreign processes alone
 - **WHEN** the backend was already running before the widget started and the user quits the widget
@@ -446,3 +454,15 @@ A widget row for a background session SHALL show a small "bg" pill after the pro
 #### Scenario: Interactive session
 - **WHEN** a live session's kind is interactive
 - **THEN** its row shows no pill and its name stays aligned with the other rows
+
+### Requirement: A dev copy's widget is marked as dev
+A dev copy's widget SHALL show a visible dev mark in its window and its tray tooltip, so it can't be
+mistaken for the stable copy's widget. The stable copy's widget SHALL show no such mark.
+
+#### Scenario: Dev widget
+- **WHEN** a dev copy's widget is running
+- **THEN** its window and tray tooltip both show that it is a dev copy
+
+#### Scenario: Stable widget
+- **WHEN** the stable copy's widget is running
+- **THEN** it shows no dev mark
