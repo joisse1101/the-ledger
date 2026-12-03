@@ -23,7 +23,7 @@ const terminals = vi.hoisted(() => {
     dispose = vi.fn();
     loadAddon = vi.fn();
     typed: ((data: string) => void) | null = null;
-    constructor() {
+    constructor(readonly options: Record<string, unknown> = {}) {
       FakeTerminal.all.push(this);
     }
     onData(callback: (data: string) => void) {
@@ -230,6 +230,33 @@ describe("TerminalViewPage", () => {
 
     expect(await screen.findByText(/The session ended \(exit code 3\)/)).toBeInTheDocument();
     expect(sentFrames(socket).some((frame) => frame.type === "input")).toBe(false);
+  });
+
+  it("announces the exit notice as a status", async () => {
+    renderView();
+    const socket = await openSocket();
+
+    act(() => socket.receive(JSON.stringify({ type: "exit", code: 0, ended_at: "2026-11-23T10:30:00" })));
+
+    const notices = await screen.findAllByRole("status");
+    expect(notices.some((node) => node.textContent?.includes("The session ended"))).toBe(true);
+  });
+
+  it("names the terminal container as a group that is not a tab stop", async () => {
+    renderView();
+    await openSocket();
+
+    const screenNode = screen.getByRole("group", { name: "Terminal output" });
+    expect(screenNode).toBe(screen.getByTestId("terminal-screen"));
+    expect(screenNode).not.toHaveAttribute("tabindex");
+    expect(screen.queryByRole("log")).toBeNull();
+  });
+
+  it("turns on xterm's screen reader mode", async () => {
+    renderView();
+    await openSocket();
+
+    expect(terminals.FakeTerminal.all[0].options.screenReaderMode).toBe(true);
   });
 
   it("shows the server's reason on a closed frame and reconnects with a new ticket", async () => {

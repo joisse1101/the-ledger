@@ -117,7 +117,14 @@ export function TerminalViewPage() {
     let live = true;
     setConnection({ kind: "connecting" });
 
-    const term = new Terminal({ fontSize: FONT_SIZE, cursorBlink: true, theme: themeFromTokens() });
+    // screenReaderMode gives xterm its own accessibility tree, so screen readers read new output
+    // without announcing every redraw.
+    const term = new Terminal({
+      fontSize: FONT_SIZE,
+      cursorBlink: true,
+      screenReaderMode: true,
+      theme: themeFromTokens(),
+    });
     const fit = new FitAddon();
     term.loadAddon(fit);
     term.open(container);
@@ -232,7 +239,7 @@ export function TerminalViewPage() {
       </header>
 
       {connection.kind === "exited" && (
-        <p className={styles.notice}>
+        <p className={styles.notice} role="status">
           The session ended{connection.code === null ? "" : ` (exit code ${connection.code})`}. It no longer accepts
           keystrokes.
         </p>
@@ -246,7 +253,13 @@ export function TerminalViewPage() {
         </p>
       )}
 
-      <div ref={containerRef} className={styles.screen} data-testid="terminal-screen" />
+      <div
+        ref={containerRef}
+        className={styles.screen}
+        data-testid="terminal-screen"
+        role="group"
+        aria-label="Terminal output"
+      />
 
       {narrow && (
         <div className={styles.keys} role="group" aria-label="Extra keys">
