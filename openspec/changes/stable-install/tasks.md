@@ -59,8 +59,8 @@
 
 ## 9. Integration check
 
-- [ ] 9.1 Run every suite CLAUDE.md names and confirm each exits 0: `cd api; pytest`, `cd api; pytest ../scripts/tests`, `cd web; npm test`, `cd web; npm run build`, `cd widget; npm test; npm run build`, and `python scripts/check_docs.py`.
-- [ ] 9.2 End-to-end on mock state:
+- [x] 9.1 Run every suite CLAUDE.md names and confirm each exits 0: `cd api; pytest`, `cd api; pytest ../scripts/tests`, `cd web; npm test`, `cd web; npm run build`, `cd widget; npm test; npm run build`, and `python scripts/check_docs.py`.
+- [x] 9.2 End-to-end on mock state:
   - Build a package with `build_release.py`.
   - Install it with `LEDGER_STABLE_HOME` under `.scratch/` and `-ImportDataFrom` a mock checkout's `.ledger` and `.history`.
   - Start the stable copy and a dev copy from this worktree.
