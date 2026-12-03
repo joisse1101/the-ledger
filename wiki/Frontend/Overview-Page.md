@@ -45,7 +45,7 @@ It adds a grey "Activity trend" layer from `web/src/lib/activityTrend.ts`. The l
 
 `SummaryStats` renders the KPI tiles. The four extreme figures are buttons that toggle an inline disclosure naming their project or session, plus a `title` attribute for hover on pointer devices. Buttons are used because a touchscreen has no hover-only affordance.
 
-At wide widths the KPI stat grid is 4 tiles across, so the 16 tiles fill whole rows.
+The figures lead with a headline row of four tiles (Sessions, Messages, Total cost, Total tokens) whose values are larger and set in the display font. The other twelve sit below as quiet groups titled Volume, Time, Cost and Tokens, without tile borders. Values use tabular figures so digits line up. The columns follow the width of the figures block (a CSS container query on `.stat-summary` in `web/src/styles/overview.css`), not the window, so the Projects panel's narrow column behaves like a phone. The headline tiles form a 2x2 grid until the block is 46rem wide (room for a ten-character value at 1.75rem in each tile), then one row of four. The groups run in two columns until the block is 40rem wide, then four. `StatGrid` takes `head` and `groups` and is shared with the Projects panel.
 
 An estimated cost shows as `$0.23*` (see `CostFigure`). When the most expensive or cheapest session has an estimated cost, `CostEstimateNote` prints one sentence under the stat grid that explains the asterisk. It prints nothing when both figures are exact. `OverviewPage` and `ProjectDetailPanel` each wrap the stats and the note in a plain `div`, so the `overview-top` grid keeps two children. The note wraps like normal text.
 

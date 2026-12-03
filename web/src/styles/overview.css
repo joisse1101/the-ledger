@@ -1,4 +1,4 @@
-/* The Overview page: time-range selector, KPI stat grid, and the three project/hour charts.
+/* The Overview page: time-range selector, summary figures, and the three project/hour charts.
    Colors come only from tokens.css. */
 
 /* ---- time range selector */
@@ -9,20 +9,23 @@
 
 /* ---- summary figures */
 
+.stat-summary {
+  display: grid;
+  gap: 1rem;
+  /* The columns below follow this block's own width, not the viewport: the Projects panel
+     gives the figures a much narrower column than the window. */
+  container-type: inline-size;
+}
+
+/* The four headline tiles: 2x2 until the block is wide enough for a ten-character value at
+   1.75rem in each tile (about 11.5rem per tile), then one row of four. */
 .stat-grid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
   gap: 0.625rem;
 }
 
-@media (--medium-up) {
-  .stat-grid {
-    grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
-  }
-}
-
-/* At wide, 16 tiles fit exactly 4 across (or 8), so no row ends with an orphan card. */
-@media (--wide-up) {
+@container (min-width: 46rem) {
   .stat-grid {
     grid-template-columns: repeat(4, 1fr);
   }
@@ -50,8 +53,52 @@
 }
 
 .stat-value {
-  font-size: 1.25rem;
+  font-size: 1rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.stat-grid--head .stat-value {
+  font-family: var(--font-family-display);
+  font-size: 1.75rem;
   font-weight: 700;
+  line-height: 1.1;
+}
+
+/* The remaining figures: quiet groups of label/value rows, no tile borders. */
+.stat-groups {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 1rem 1.25rem;
+}
+
+@container (min-width: 40rem) {
+  .stat-groups {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
+
+.stat-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.stat-group-title {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--font-xs);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.stat-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
 }
 
 /* ---- layout: donut beside the figures at wide, stacked below that */

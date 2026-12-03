@@ -45,7 +45,7 @@ The page renders `ProjectDetailPanel` under the list with `key={project.path}`. 
 
 The panel feeds `useOverview(range, {project, groupBy: "worktree"})` into `GroupDonutChart`, `GroupBarChart` (both `groupLabel="worktree"`) and `ActivityLineChart`. For an empty range it says no sessions were found. These charts are described in [Frontend overview](Overview-Page.md).
 
-A session counts under its worktree (`wt <name>`) when it ran in a Claude Code worktree, and otherwise under the last branch recorded in its transcript. The stat grid shows Branches and Worktrees counts.
+A session counts under its worktree (`wt <name>`) when it ran in a Claude Code worktree, and otherwise under the last branch recorded in its transcript. The Branches and Worktrees counts sit in the stat grid's Volume group.
 
 When the most expensive or cheapest session has an estimated cost, a short note under the stat grid explains the asterisk (`CostEstimateNote`, described in [Frontend overview](Overview-Page.md)).
 
