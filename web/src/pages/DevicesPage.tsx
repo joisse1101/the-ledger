@@ -82,7 +82,7 @@ export function DevicesPage() {
                   <div className={styles.actions}>
                     <button
                       type="button"
-                      className="button"
+                      className="button button-primary"
                       disabled={approve.isPending}
                       onClick={() => approve.mutate(request.id)}
                     >
@@ -90,7 +90,7 @@ export function DevicesPage() {
                     </button>
                     <button
                       type="button"
-                      className="button button-danger"
+                      className="button"
                       disabled={reject.isPending}
                       onClick={() => reject.mutate(request.id)}
                     >

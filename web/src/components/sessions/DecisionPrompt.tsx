@@ -56,7 +56,7 @@ function PermissionPrompt({ decision, busy, onAnswer }: DecisionPromptProps) {
         </>
       ) : (
         <div className="detail-actions">
-          <button type="button" className="button" disabled={busy} onClick={() => onAnswer({ decision: "allow" })}>
+          <button type="button" className="button button-primary" disabled={busy} onClick={() => onAnswer({ decision: "allow" })}>
             {busy ? "Sending…" : "Approve"}
           </button>
           <button type="button" className="button button-danger" disabled={busy} onClick={() => setDenying(true)}>
@@ -169,7 +169,7 @@ function QuestionPrompt({ decision, busy, onAnswer, questions }: DecisionPromptP
       <div className="detail-actions">
         <button
           type="button"
-          className="button"
+          className="button button-primary"
           disabled={busy || answers === null}
           onClick={() => answers && onAnswer({ decision: "answer", answers })}
         >

@@ -50,7 +50,7 @@ The start form has three controls and a Start button:
 - **Worktree** lists that project's own folder and its worktrees, then "+ new…". Choosing "+ new…" shows a Name field (60 characters) and a Type field (20 characters, `feat` by default). It is offered only when the project's own folder is a target, because the new worktree is created from it.
 - **Mode** is New, Continue or Resume (`ButtonSelector`). Resume shows a hint that Claude Code's own list of past sessions opens in the terminal. Continue on a target whose `has_live_session` flag is set asks first through `ConfirmDialog` ("Continue anyway"), because Continue may open the session that is already running there and two Claude Code processes would write to it. A failed start shows its error inside that dialog. Starting a new worktree never asks, since a new folder has no session to open.
 
-Start sends `{target_id, mode}`, plus `new_worktree: {name, type}` when "+ new…" is chosen, then opens the new session. It is disabled until a worktree name is typed. A 409 shows the limit message and any other refusal (a bad name, an existing folder, a git failure, an outdated session host) shows the server's message after "Couldn't start". The server names the kept worktree path when a start fails after the worktree was created.
+Start is the page's primary action (`button-primary`, kept while it reads "Starting…"). Start sends `{target_id, mode}`, plus `new_worktree: {name, type}` when "+ new…" is chosen, then opens the new session. It is disabled until a worktree name is typed. A 409 shows the limit message and any other refusal (a bad name, an existing folder, a git failure, an outdated session host) shows the server's message after "Couldn't start". The server names the kept worktree path when a start fails after the worktree was created.
 
 Each row shows the label, start time, and its status. A portal row adds who started it (this PC, the device's name from `useDevices`, or "a paired device") and its viewers, and an exited one shows the exit code. A terminal row says "in a terminal". The buttons follow the row:
 
@@ -72,7 +72,7 @@ On mount (and on each Reconnect) the view:
 
 A session has one size, so the device in use sets it. The view sends a resize frame again when its container gets focus (`focusin`) and before each keystroke. The host skips an unchanged size, except each viewer's first resize, so these repeats cost nothing. When a phone opens a session the PC's view turns phone-sized until someone uses the PC again.
 
-Binary frames are written to xterm as `Uint8Array`. Text frames are parsed by `parseTerminalFrame`: `exit` shows the exit code and stops sending, and `closed` shows the server's reason with a Reconnect button. A bare socket drop shows "The connection was lost." A `ResizeObserver` on the container calls `fit()` and sends a resize frame. Unmounting closes the socket and disposes the terminal.
+Binary frames are written to xterm as `Uint8Array`. Text frames are parsed by `parseTerminalFrame`: `exit` shows the exit code and stops sending, and `closed` shows the server's reason with a Reconnect button, which is the view's primary button (the text box's Send drops its primary style while Reconnect shows). A bare socket drop shows "The connection was lost." A `ResizeObserver` on the container calls `fit()` and sends a resize frame. Unmounting closes the socket and disposes the terminal.
 
 The view stays above a phone's on-screen keyboard. `index.html` sets `interactive-widget=resizes-content`, so Android Chrome shrinks the page for the keyboard and the terminal refits. Safari ignores that, so `useKeyboardInset` measures how much of the window the keyboard covers from `visualViewport` and the view subtracts it (`--keyboard-inset`).
 
@@ -86,7 +86,7 @@ A swipe scrolls the terminal on a touch screen. Claude Code turns on mouse repor
 
 ## Devices tab
 
-On the PC the tab lists pending requests with their short codes (Approve, Reject) and the paired devices (Revoke, confirmed). On a paired device it lists the devices without those controls and offers "Remove this device" on its own row, confirmed. A device with nothing paired sees `PairingFlow`: a name field, then the short code while it waits.
+On the PC the tab lists pending requests with their short codes (Approve is the primary button; Reject is a plain one, not red, since a rejected device can just ask again) and the paired devices (Revoke, confirmed). On a paired device it lists the devices without those controls and offers "Remove this device" on its own row, confirmed. A device with nothing paired sees `PairingFlow`: a name field with a primary Request pairing button, then the short code while it waits.
 
 ## Live list link
 

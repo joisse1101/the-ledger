@@ -241,10 +241,26 @@ describe("TerminalViewPage", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Disconnected: Remote mode turned off");
 
+    expect(screen.getByRole("button", { name: "Reconnect" })).toHaveClass("button-primary");
     fireEvent.click(screen.getByRole("button", { name: "Reconnect" }));
 
     await waitFor(() => expect(FakeSocket.all).toHaveLength(2));
     expect(terminals.FakeTerminal.all).toHaveLength(2);
+  });
+
+  it("has one primary button on a phone: Send while open, Reconnect once closed", async () => {
+    renderView(true);
+    const socket = await openSocket();
+
+    await waitFor(() => expect(screen.getByRole("button", { name: "Send" })).toHaveClass("button-primary"));
+    expect(document.querySelectorAll(".button-primary")).toHaveLength(1);
+
+    act(() => socket.receive(JSON.stringify({ type: "closed", reason: "Remote mode turned off" })));
+    act(() => socket.onclose?.());
+
+    expect(await screen.findByRole("button", { name: "Reconnect" })).toHaveClass("button-primary");
+    expect(screen.getByRole("button", { name: "Send" })).not.toHaveClass("button-primary");
+    expect(document.querySelectorAll(".button-primary")).toHaveLength(1);
   });
 
   it("says the connection was lost when the socket drops without a status frame", async () => {

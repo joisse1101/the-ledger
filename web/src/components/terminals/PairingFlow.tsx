@@ -76,7 +76,7 @@ export function PairingFlow({ onPaired }: { onPaired: () => void }) {
           value={name}
           onChange={(event) => setName(event.target.value)}
         />
-        <button type="submit" className="button" disabled={!name.trim() || phase.kind === "starting"}>
+        <button type="submit" className="button button-primary" disabled={!name.trim() || phase.kind === "starting"}>
           {phase.kind === "starting" ? "Requesting…" : "Request pairing"}
         </button>
       </div>

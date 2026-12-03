@@ -58,6 +58,18 @@ describe("a permission prompt", () => {
     expect(screen.getByRole("button", { name: "Sending…" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Deny" })).toBeDisabled();
   });
+
+  it("makes Approve the one primary action, and keeps it primary while sending", () => {
+    const { container, rerender } = render(<DecisionPrompt decision={bash} busy={false} onAnswer={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "Approve" })).toHaveClass("button-primary");
+    expect(screen.getByRole("button", { name: "Deny" })).not.toHaveClass("button-primary");
+    expect(container.querySelectorAll(".button-primary")).toHaveLength(1);
+
+    rerender(<DecisionPrompt decision={bash} busy onAnswer={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "Sending…" })).toHaveClass("button-primary");
+    expect(screen.getByRole("button", { name: "Deny" })).not.toHaveClass("button-primary");
+    expect(container.querySelectorAll(".button-primary")).toHaveLength(1);
+  });
 });
 
 describe("a question prompt", () => {
@@ -98,6 +110,16 @@ describe("a question prompt", () => {
       decision: "answer",
       answers: { "Which database?": "duckdb", "Which extras?": ["auth", "metrics"] },
     });
+  });
+
+  it("makes Send answer the one primary action, and keeps it primary while sending", () => {
+    const { container, rerender } = render(<DecisionPrompt decision={question} busy={false} onAnswer={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "Send answer" })).toHaveClass("button-primary");
+    expect(container.querySelectorAll(".button-primary")).toHaveLength(1);
+
+    rerender(<DecisionPrompt decision={question} busy onAnswer={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "Sending…" })).toHaveClass("button-primary");
+    expect(container.querySelectorAll(".button-primary")).toHaveLength(1);
   });
 
   it("says a question with no readable options must be answered in the terminal", () => {

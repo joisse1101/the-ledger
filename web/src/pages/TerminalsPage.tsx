@@ -240,7 +240,7 @@ export function TerminalsPage() {
           </>
         )}
         <ButtonSelector label="Mode" options={MODE_OPTIONS} value={mode} onChange={setMode} />
-        <button type="button" className="button" disabled={startDisabled} onClick={startSession}>
+        <button type="button" className="button button-primary" disabled={startDisabled} onClick={startSession}>
           {start.isPending ? "Starting…" : "Start"}
         </button>
       </div>
