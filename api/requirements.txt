@@ -4,3 +4,4 @@ qrcode
 pywinpty
 websockets
 cryptography
+mcp>=2.3,<2.4

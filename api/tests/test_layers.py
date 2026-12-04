@@ -20,6 +20,7 @@ ALLOWED = {
     "routers": {"core", "schemas", "services"},
     "deps": {"core", "domain", "infra"},
     "refresh": {"repositories"},
+    "mcp": {"core", "schemas", "services"},
 }
 # Layers that hold no web-framework code.
 FRAMEWORK_FREE = {"repositories", "domain", "infra", "services"}

@@ -1,0 +1,153 @@
+"""The read-only tools. Each calls the service its dashboard route calls and shapes the result
+with the same `schemas` helper, so a tool's output equals the route's JSON."""
+
+from __future__ import annotations
+
+import re
+from typing import Any, Callable, Literal, Optional, TypeVar
+
+from mcp.server.mcpserver import Context, MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
+from mcp.types import ToolAnnotations
+from starlette.requests import Request
+
+from app.core.security import is_local
+from app.schemas.common import SESSION_ID_PATTERN
+from app.schemas.projects import projects_json
+from app.schemas.sessions import session_json
+from app.schemas.transcripts import SortField, transcript_page_json
+from app.services import (
+    overview_service,
+    project_service,
+    prompt_service,
+    session_service,
+    transcript_service,
+)
+from app.services.errors import ServiceError
+
+MAX_LIMIT = 200
+_SESSION_ID = re.compile(SESSION_ID_PATTERN)
+READ_ONLY = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False)
+
+_T = TypeVar("_T")
+
+
+def check_limit(limit: int) -> None:
+    if limit > MAX_LIMIT:
+        raise ToolError(f"limit is too large: {limit} (the most allowed is {MAX_LIMIT})")
+    if limit < 1:
+        raise ToolError(f"limit must be at least 1, got {limit}")
+
+
+def check_offset(offset: int) -> None:
+    if offset < 0:
+        raise ToolError(f"offset must not be negative, got {offset}")
+
+
+def check_session_id(session_id: str) -> None:
+    if not _SESSION_ID.fullmatch(session_id):
+        raise ToolError("session_id is not well-formed: use letters, digits and dashes only (at most 64)")
+
+
+def _as_tool_error(call: Callable[[], _T]) -> _T:
+    """Run a service call, turning its domain errors into messages the client sees."""
+    try:
+        return call()
+    except ServiceError as err:
+        raise ToolError(str(err)) from err
+
+
+def list_projects() -> dict[str, Any]:
+    return projects_json(project_service.list_projects())
+
+
+def list_sessions(
+    project: Optional[str] = None,
+    branch: Optional[str] = None,
+    worktree: Optional[str] = None,
+    version: Optional[str] = None,
+    q: str = "",
+    sort: SortField = "updated_at",
+    direction: Literal["asc", "desc"] = "desc",
+    limit: int = transcript_service.DEFAULT_PAGE_SIZE,
+    offset: int = 0,
+) -> dict[str, Any]:
+    check_limit(limit)
+    check_offset(offset)
+    result = transcript_service.list_transcripts(
+        q,
+        [project] if project else [],
+        [version] if version else [],
+        [branch] if branch else [],
+        [worktree] if worktree else [],
+        sort,
+        direction == "asc",
+        limit,
+        offset,
+    )
+    return transcript_page_json(result.page, result.live_ids)
+
+
+def get_session(session_id: str) -> dict[str, Any]:
+    check_session_id(session_id)
+    return session_json(_as_tool_error(lambda: session_service.get_session(session_id)))
+
+
+def get_overview(
+    time_range: str = "All time",
+    project: Optional[str] = None,
+    group_by: str = "project",
+    bucket_minutes: int = overview_service.DEFAULT_BUCKET_MINUTES,
+) -> dict[str, Any]:
+    return _as_tool_error(
+        lambda: overview_service.get_overview(time_range, project, group_by, bucket_minutes)
+    )
+
+
+def list_live_sessions(ctx: Context) -> dict[str, Any]:
+    # Terminal linking is left out: terminals are not part of MCP. The caller's locality decides
+    # whether pending prompts are shown, as on the Live page; an unreadable request counts as remote.
+    request = ctx.request_context.request
+    local = isinstance(request, Request) and is_local(request)
+    return {"sessions": prompt_service.live_with_prompts(local)}
+
+
+_PROJECT_HELP = "the folder path exactly as list_projects returns it"
+
+
+def register(server: MCPServer) -> None:
+    """Add every tool to `server`."""
+    ranges = ", ".join(f"'{name}'" for name in overview_service.TIME_RANGES)
+    groups = ", ".join(f"'{name}'" for name in overview_service.GROUP_KEYS)
+    sizes = " or ".join(str(size) for size in overview_service.BUCKET_SIZES)
+
+    def add(fn: Callable[..., Any], description: str) -> None:
+        server.tool(name=fn.__name__, description=description, annotations=READ_ONLY)(fn)
+
+    add(list_projects, (
+        "List every project Claude Code has run in, with the figures the Projects page shows: path, name, "
+        "last session id, last version, last cost, last start time, last duration, lines added and removed, "
+        "and its MCP servers. Takes no parameters."
+    ))
+    add(list_sessions, (
+        "List recorded sessions, newest first by default, with the total number that match. Optional "
+        f"filters: project ({_PROJECT_HELP}), branch (git branch), worktree, version (Claude Code "
+        "version) and q (text search). sort is a session field such as updated_at, started_at, cost or "
+        "message_count; direction is 'asc' or 'desc'. Paged by offset (from 0) and limit (1 to "
+        f"{MAX_LIMIT}); a larger limit is an error."
+    ))
+    add(get_session, (
+        "Get one session's summary and details (the dashboard's session detail): title, first prompt, "
+        "cost, context use and breakdown. Parameter session_id: letters, digits and dashes only, as "
+        "list_sessions returns it. An unknown or malformed id is an error."
+    ))
+    add(get_overview, (
+        "Get the Overview page's stats: totals and chart series. Optional parameters: time_range, one of "
+        f"{ranges} (default 'All time'); project ({_PROJECT_HELP}), to count only that "
+        f"project; group_by, one of {groups} (default 'project'); bucket_minutes, {sizes} (the size of "
+        "the activity blocks)."
+    ))
+    add(list_live_sessions, (
+        "List the Claude Code sessions running now, with the state the Live page shows for each: status, "
+        "title, context size and any pending permission prompt. Takes no parameters."
+    ))
