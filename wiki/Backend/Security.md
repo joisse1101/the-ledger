@@ -66,7 +66,7 @@ While the token is `None` (Remote mode off, or the backend just started), every 
 
 ## The requests that need no token
 
-A non-local device may make three kinds of request without the bearer header. The first is a **file-drop download link**: `GET /api/files/download/<ticket>`. `security.py` only matches that path shape (`_DOWNLOAD_LINK`, GET only).
+A non-local device may make three kinds of request without the access token as the bearer header. (`/api/mcp` is different: it takes an MCP key instead, see [The MCP endpoint](#the-mcp-endpoint).) The first is a **file-drop download link**: `GET /api/files/download/<ticket>`. `security.py` only matches that path shape (`_DOWNLOAD_LINK`, GET only).
 
 The route redeems the ticket, which is single-use, 60 seconds and one file. The route still refuses while Remote mode is off. So the ticket, not the middleware, is the credential.
 
@@ -93,6 +93,28 @@ The middleware still applies two rules. A local connection must name a loopback 
 ### Closing connections
 
 `deps.terminal_connections` (a `ConnectionRegistry` in `api/app/domain/terminal_connections.py`) lists the open terminal connections with their device ids. `deps.end_remote_session` closes every non-local one, and a revoke closes that device's (`terminal_service.connect_device_events` hooks `device_service.on_revoke`). A closed viewer first gets a text frame `{"type": "closed", "reason": ...}`. Ending connections never ends the portal session, which keeps running in the session host.
+
+## The MCP endpoint
+
+`/api/mcp` and every path under it is the one place with its own rules, because it serves MCP clients such as Claude Code, not the browser page. `SecurityMiddleware._check` hands these paths to a separate branch before the token check. The match is exact (`/api/mcp` or `/api/mcp/...`), so `/api/mcp-keys` is an ordinary route with the usual rules. The route is in [API routes](API-Routes.md#mcp).
+
+### The MCP key as a path-scoped credential
+
+A non-local request to this path is served only when two things hold: Remote mode is on (the access token exists) and the bearer value resolves to an MCP key. The middleware takes the resolver as a constructor callable, `resolve_key`, because `core` may not import services. `create_app` passes `mcp_key_service.resolve`. With no resolver given, nothing resolves.
+
+The access token is not accepted here, and an MCP key is accepted nowhere else: sent to any other path it fails the token comparison and gets a 401. A failure here is a 401 with a short message that says an MCP key is needed and Remote mode must be on. The key is checked only after Remote mode is confirmed on, so a refused request does not touch `last_used`.
+
+A local request needs no key. It must still name a loopback `Host`, or it gets a 403.
+
+### The browser guard
+
+Before locality, any caller gets a 403 if the request carries an `Origin` header, or if it is a `POST` whose `Content-Type` is not `application/json`. Parameters such as `; charset=utf-8` are allowed and the check ignores case. A browser always sends `Origin` on a cross-site request, and it can send a cross-site `POST` without a preflight only for a few plain content types. With no CORS middleware the preflight always fails, so requiring JSON does the job `X-Requested-With` does elsewhere. Refusing `Origin` also meets the MCP transport's advice to validate it. <!-- docs-check: ignore -->
+
+For that reason this path skips the `X-Requested-With` check, and only this path. The MCP SDK, running stateless with JSON responses, answers other methods (`GET`, `DELETE`) itself, but they still need the key from a non-local caller and are refused with an `Origin` header.
+
+### Managing keys
+
+Creating, listing and revoking keys is `/api/mcp-keys`, which calls `is_local` in the route and refuses anything non-local with 403. So a token, a device credential or an MCP key never decides who holds a key; only the PC does. See [API routes](API-Routes.md#mcp-keys).
 
 ## Device pairing
 

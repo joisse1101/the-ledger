@@ -50,6 +50,10 @@ The Nginx container that is the only way another device reaches the app. It serv
 
 A secret that a remote device sends to prove it may use the API. It is made when Remote mode turns on, kept only in memory, and encoded in the sign-in QR code. See [Security](Backend/Security.md).
 
+### MCP key
+
+A secret a Claude Code on another device sends to use the dashboard's read-only MCP endpoint, `/api/mcp`. You make it in Settings on the PC, it is shown once, and it can be revoked one at a time. It works only at that path and only while Remote mode is on; it opens nothing else, and the access token does not work there. See [Security](Backend/Security.md#the-mcp-endpoint).
+
 ### Paired device
 
 A phone or other browser that has been approved on the PC and proves itself with a key it holds, so a stolen access token alone is not enough to use portal terminals. It is planned in the browser-terminal change and does not exist yet.

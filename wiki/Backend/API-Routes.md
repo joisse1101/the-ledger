@@ -331,6 +331,22 @@ Each number has its own range check:
 
 When the settings file exists but cannot be read, nothing is saved and the route returns a 500 whose `detail` names the file, so the user can fix or delete it. Saving folders runs `history.correct_worktree_rows()` and then `refresh()`, under the refresh lock. Saving any of the numbers does neither. It returns the same shape as `GET`, so the next read already reflects it.
 
+### MCP
+
+#### `/api/mcp`
+
+The Model Context Protocol endpoint, for MCP clients such as Claude Code. It takes JSON `POST`s only in practice (the SDK runs stateless, with JSON responses and no redirects). It serves six read-only tools: `list_projects`, `list_sessions`, `get_session`, `read_messages`, `get_overview` and `list_live_sessions`. The code is `api/app/mcp/`.
+
+Who may call it is decided by the middleware, not the routes. A local request needs no key. Another device needs Remote mode on and an MCP key as the bearer value, and any request with an `Origin` header or a non-JSON `POST` body is a 403. See [Security](Security.md#the-mcp-endpoint).
+
+#### `/api/mcp-keys`
+
+Every route here is local requests only: 403 otherwise, whatever the token, device credential or key. They are ordinary routes, so they keep the `X-Requested-With` check. The key value is never stored, only its hash.
+
+- `GET /api/mcp-keys` returns `{keys: [{id, name, created_at, last_used}]}`, oldest first. `last_used` is `null` until the key is used.
+- `POST /api/mcp-keys` takes `{name}` (1 to 64 characters, unique ignoring case) and returns the entry plus `key`, the value. It is shown this once and exists nowhere else afterwards. 422 for a bad or taken name.
+- `DELETE /api/mcp-keys/{key_id}` revokes the key at once and returns `{revoked}`. 404 for an unknown id.
+
 ### Widget workouts
 
 #### `POST /api/widget/workouts/open`

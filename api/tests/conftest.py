@@ -92,6 +92,12 @@ def isolated_settings(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def isolated_mcp_keys(tmp_path, monkeypatch):
+    """Point the MCP key file at tmp_path, so no test reads or writes the real api/.ledger/mcp-keys.json."""
+    monkeypatch.setenv("LEDGER_MCP_KEYS_PATH", str(tmp_path / "mcp-keys.json"))
+
+
+@pytest.fixture(autouse=True)
 def _no_real_stable_home(tmp_path, monkeypatch):
     """Point LEDGER_STABLE_HOME at an empty folder so no test (or PowerShell script a test runs)
     sees the user's real LOCALAPPDATA Ledger folder. A test that needs a stable home sets its own."""
