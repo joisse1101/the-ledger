@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import subprocess
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Optional
 from urllib.parse import quote
 
 from app import deps, refresh
-from app.domain.context import detail, models
+from app.domain.context import detail, models, tail
 from app.infra.no_window import NO_WINDOW
 from app.repositories import claude_transcripts
 from app.repositories.db import queries
@@ -48,6 +49,18 @@ def get_session(session_id: str) -> SessionView:
         live_item=live_item,
         detail=detail.load_detail(session_id, cwd),
     )
+
+
+def transcript_file(session_id: str) -> Optional[Path]:
+    """The path of the session's transcript file, from the app's own record of it, or None when the
+    session is known but has no file. Raises NotFound for a session the app has no record of."""
+    transcript = _find_transcript(session_id)
+    if transcript is not None:
+        return transcript.path
+    cwd = deps.live.cwd_for(session_id)
+    if cwd is None:
+        raise NotFound("unknown session")
+    return tail.transcript_path(session_id, cwd)
 
 
 def delete_session(session_id: str) -> None:

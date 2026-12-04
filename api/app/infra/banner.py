@@ -107,17 +107,24 @@ def render_qr_svg(text: str) -> Optional[str]:
     )
 
 
-def build_banner(*, frontend_port: int) -> str:
+def build_banner(*, frontend_port: int, backend_port: int, stable: bool) -> str:
     """The startup text for the API process. It prints a link to the *frontend*
     rather than to itself: this process only ever serves `/api/*`, and only ever binds
     loopback — a device on the network reaches the app through the separate gateway
     (its own sign-in banner/QR is built elsewhere, from this module's discovery/QR
-    helpers), not through anything printed here."""
+    helpers), not through anything printed here.
+
+    It also prints the local MCP address and the `claude mcp add` command for it, named
+    `ledger` for the stable copy and `ledger-dev` otherwise. The command carries no key."""
+    mcp_name = "ledger" if stable else "ledger-dev"
+    mcp_url = f"http://localhost:{backend_port}/api/mcp"
     return "\n".join(
         [
             "",
             f"The Ledger's frontend: http://localhost:{frontend_port}/",
             "The frontend runs as its own process - start it separately: cd web && npm run preview",
+            f"The Ledger's MCP server: {mcp_url}",
+            f"Connect Claude Code to it: claude mcp add --transport http {mcp_name} {mcp_url}",
             "",
         ]
     )

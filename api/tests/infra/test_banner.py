@@ -132,16 +132,36 @@ def test_render_qr_steps_aside_when_the_terminal_cannot_show_it(monkeypatch):
 
 
 def test_local_only_banner_has_one_address_no_token_talk_and_the_preview_reminder():
-    text = banner.build_banner(frontend_port=8501)
-    assert "http://localhost:8501/" in text
+    text = banner.build_banner(frontend_port=8502, backend_port=8501, stable=False)
+    assert "http://localhost:8502/" in text
     assert "token" not in text.lower()
     assert "HTTP" not in text
     assert "npm run preview" in text and "--host" not in text
 
 
 def test_banner_uses_the_given_frontend_port():
-    text = banner.build_banner(frontend_port=9000)
+    text = banner.build_banner(frontend_port=9000, backend_port=8501, stable=True)
     assert "http://localhost:9000/" in text
+
+
+def test_stable_banner_shows_the_mcp_address_and_a_ledger_command():
+    text = banner.build_banner(frontend_port=8502, backend_port=8501, stable=True)
+    assert "http://localhost:8501/api/mcp" in text
+    assert "claude mcp add --transport http ledger http://localhost:8501/api/mcp" in text
+    assert "ledger-dev" not in text
+
+
+def test_dev_banner_shows_its_own_address_and_a_ledger_dev_command():
+    text = banner.build_banner(frontend_port=8511, backend_port=8510, stable=False)
+    assert "http://localhost:8510/api/mcp" in text
+    assert "claude mcp add --transport http ledger-dev http://localhost:8510/api/mcp" in text
+
+
+def test_banner_never_prints_a_key():
+    for stable in (True, False):
+        text = banner.build_banner(frontend_port=8502, backend_port=8501, stable=stable)
+        assert "lk_" not in text
+        assert "Bearer" not in text
 
 
 def test_render_qr_svg_is_a_white_square_with_dark_modules():

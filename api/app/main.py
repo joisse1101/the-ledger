@@ -17,6 +17,7 @@ from app import deps, refresh
 from app.core import instance
 from app.core.config import parse_settings
 from app.core.security import SecurityMiddleware
+from app.mcp import server as mcp_server
 from app.routers.errors import register_error_handlers
 from app.services import settings_service, terminal_service
 from app.routers import auto_approve, decisions, devices, files, live, meta, overview, projects, remote_mode, sessions, settings, terminals, transcripts, widget
@@ -39,7 +40,9 @@ async def lifespan(app: FastAPI):
     await asyncio.to_thread(refresh.startup_snapshot)
     task = asyncio.create_task(refresh.refresh_loop())
     try:
-        yield
+        # The SDK's own app is not mounted, so nothing else would start its session manager.
+        async with app.state.mcp.running():
+            yield
     finally:
         task.cancel()
 
@@ -83,6 +86,10 @@ def create_app(*, stable: Optional[bool] = None, dist_dir: Optional[Path] = None
     register_error_handlers(app)
     for module in _ROUTERS:
         app.include_router(module.router)
+
+    # Before the built page below, so the page never shadows it.
+    app.state.mcp = mcp_server.McpEndpoint(mcp_server.build_server())
+    app.router.routes.append(app.state.mcp.route())
 
     is_stable = instance.is_stable() if stable is None else stable
     dist = instance.REPO_ROOT / "web" / "dist" if dist_dir is None else dist_dir

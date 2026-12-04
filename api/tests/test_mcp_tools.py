@@ -1,0 +1,331 @@
+"""The MCP tools over throwaway ~/.claude fixtures, called through `POST /api/mcp`."""
+
+import json
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import deps, main as app_main
+from app.repositories.db import paths, snapshot
+from app.services import message_service, session_service
+from app.services.session_service import detail as session_detail
+from test_api_data import _add_session, _live_session, _use_live
+from test_mcp_endpoint import HEADERS
+
+EXPECTED_TOOLS = {
+    "list_projects", "list_sessions", "get_session", "get_overview", "list_live_sessions", "read_messages",
+}
+
+
+@pytest.fixture
+def seeded(isolated_db, write_config, write_transcript, monkeypatch):
+    write_config(
+        isolated_db / "claude.json",
+        {"/h/alpha": {"hasTrustDialogAccepted": True, "lastSessionId": "bbb-2"}, "/h/beta": {}},
+    )
+    _add_session(isolated_db, write_transcript, "aaa-1", "/h/alpha", branch="main", ts="2024-01-01T10:00:00Z")
+    _add_session(isolated_db, write_transcript, "bbb-2", "/h/alpha", branch="dev", ts="2024-01-02T10:00:00Z")
+    _add_session(isolated_db, write_transcript, "ccc-3", "/h/beta", branch="main", ts="2024-01-03T10:00:00Z")
+    snapshot.refresh()
+    _use_live(monkeypatch, [_live_session("live-1")])
+    return isolated_db
+
+
+@pytest.fixture
+def client(seeded):
+    with TestClient(
+        app_main.create_app(),
+        base_url="http://localhost",
+        client=("127.0.0.1", 50000),
+    ) as running:
+        yield running
+
+
+_ids = iter(range(2, 10_000))
+
+
+def _rpc(client, method, params=None):
+    body = {"jsonrpc": "2.0", "id": next(_ids), "method": method, "params": params or {}}
+    response = client.post("/api/mcp", json=body, headers=HEADERS)
+    assert response.status_code == 200
+    return response.json()["result"]
+
+
+def call(client, name, **arguments):
+    """The tool's result: its parsed JSON, or the error text when the call failed."""
+    result = _rpc(client, "tools/call", {"name": name, "arguments": arguments})
+    text = result["content"][0]["text"]
+    if result.get("isError"):
+        return None, text
+    return json.loads(text), None
+
+
+def _route(client, path, **params):
+    return client.get(path, params=params, headers={"X-Requested-With": "ledger"}).json()
+
+
+def test_list_projects_equals_the_projects_route(client):
+    body, error = call(client, "list_projects")
+    assert error is None
+    assert body == _route(client, "/api/projects")
+    assert {p["path"] for p in body["projects"]} == {"/h/alpha", "/h/beta"}
+
+
+def test_list_sessions_equals_the_transcripts_route(client):
+    body, error = call(client, "list_sessions")
+    assert error is None
+    assert body == _route(client, "/api/transcripts")
+
+
+def test_list_sessions_project_and_branch_filter_returns_matches_and_total(client):
+    body, _ = call(client, "list_sessions", project="alpha", branch="main")
+    assert [s["session_id"] for s in body["items"]] == ["aaa-1"]
+    assert body["total"] == 1
+    assert body == _route(client, "/api/transcripts", project="alpha", branch="main")
+
+
+def test_list_sessions_pages_report_the_overall_total(client):
+    body, _ = call(client, "list_sessions", limit=1, offset=1, sort="session_id", direction="asc")
+    assert [s["session_id"] for s in body["items"]] == ["bbb-2"]
+    assert body["total"] == 3
+
+
+def test_list_sessions_accepts_the_largest_limit(client):
+    body, error = call(client, "list_sessions", limit=200)
+    assert error is None
+    assert body["total"] == 3
+
+
+def test_list_sessions_limit_201_errors_and_returns_no_sessions(client):
+    body, error = call(client, "list_sessions", limit=201)
+    assert body is None
+    assert "limit is too large" in error
+
+
+@pytest.mark.parametrize("arguments", [{"limit": 0}, {"offset": -1}, {"sort": "nonsense"}])
+def test_list_sessions_bad_arguments_error(client, arguments):
+    body, error = call(client, "list_sessions", **arguments)
+    assert body is None
+    assert error
+
+
+def test_get_session_equals_the_session_route(client):
+    body, error = call(client, "get_session", session_id="aaa-1")
+    assert error is None
+    assert body == _route(client, "/api/sessions/aaa-1")
+    assert body["session_id"] == "aaa-1"
+
+
+@pytest.mark.parametrize("session_id", ["../secrets", "a/b", "x" * 65, ""])
+def test_get_session_malformed_id_errors_without_reading_a_file(client, monkeypatch, session_id):
+    def forbidden(*args, **kwargs):
+        raise AssertionError("a file was read")
+
+    monkeypatch.setattr(session_service, "_find_transcript", forbidden)
+    monkeypatch.setattr(session_detail, "load_detail", forbidden)
+    body, error = call(client, "get_session", session_id=session_id)
+    assert body is None
+    assert "not well-formed" in error
+
+
+def test_get_session_unknown_id_errors_without_reading_a_transcript_file(client, monkeypatch):
+    def forbidden(*args, **kwargs):
+        raise AssertionError("a transcript file was read")
+
+    monkeypatch.setattr(session_detail, "load_detail", forbidden)
+    body, error = call(client, "get_session", session_id="no-such-session")
+    assert body is None
+    assert "unknown session" in error
+
+
+def test_get_overview_equals_the_overview_route(client):
+    body, error = call(client, "get_overview")
+    assert error is None
+    assert body == _route(client, "/api/overview")
+
+
+def test_get_overview_for_a_project_group_and_range_equals_the_route(client):
+    body, error = call(client, "get_overview", time_range="Past week", project="/h/alpha", group_by="branch")
+    assert error is None
+    assert body == _route(client, "/api/overview", range="Past week", project="/h/alpha", group_by="branch")
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [{"time_range": "Someday"}, {"group_by": "nonsense"}, {"project": "/h/unknown"}, {"bucket_minutes": 7}],
+)
+def test_get_overview_bad_choices_error(client, arguments):
+    body, error = call(client, "get_overview", **arguments)
+    assert body is None
+    assert error
+
+
+def test_list_live_sessions_equals_the_live_route(client):
+    body, error = call(client, "list_live_sessions")
+    assert error is None
+    assert [s["session_id"] for s in body["sessions"]] == ["live-1"]
+    assert body == _route(client, "/api/live")
+
+
+def test_the_tool_list_is_exactly_the_expected_read_only_tools(client):
+    tools = _rpc(client, "tools/list")["tools"]
+    assert {t["name"] for t in tools} == EXPECTED_TOOLS
+    assert len(tools) == len(EXPECTED_TOOLS)
+    for tool in tools:
+        assert tool["annotations"]["readOnlyHint"] is True, tool["name"]
+        assert tool["description"], tool["name"]
+
+
+def _stored_state(root):
+    return {str(path.relative_to(root)): path.read_bytes() for path in sorted(root.rglob("*")) if path.is_file()}
+
+
+def test_calling_every_tool_changes_no_state(client, seeded):
+    calls = {
+        "list_projects": {},
+        "list_sessions": {"project": "alpha"},
+        "get_session": {"session_id": "aaa-1"},
+        "get_overview": {},
+        "list_live_sessions": {},
+        "read_messages": {"session_id": "aaa-1", "include_tool_results": True},
+    }
+    assert set(calls) == EXPECTED_TOOLS
+    # Any first read of the sessions creates an empty history.db; that is the dashboard's doing, so
+    # it is made before the baseline is taken.
+    _route(client, "/api/transcripts")
+    stored_before = _stored_state(seeded)
+    live_before = deps.live.get()
+    prompts_before = deps.decisions.peek("live-1")
+
+    for name, arguments in calls.items():
+        _, error = call(client, name, **arguments)
+        assert error is None, name
+
+    assert _stored_state(seeded) == stored_before
+    assert deps.live.get() == live_before
+    assert deps.decisions.peek("live-1") == prompts_before
+
+
+# --- read_messages ---------------------------------------------------------------------------------
+
+def _entry(kind, content, **extra):
+    return {"type": kind, "timestamp": "2024-01-01T10:00:00Z", "message": {"content": content}, **extra}
+
+
+def _write_conversation(seeded, write_transcript, session_id="aaa-1", cwd="/h/alpha", extra=()):
+    folder = paths.sanitize_project_path(cwd)
+    write_transcript(
+        seeded / "projects" / folder / f"{session_id}.jsonl",
+        [
+            _entry("user", "question", cwd=cwd, sessionId=session_id),
+            _entry("assistant", [{"type": "thinking", "thinking": "hm"}, {"type": "tool_use", "name": "Bash", "input": {"command": "ls"}}]),
+            _entry("user", [{"type": "tool_result", "tool_use_id": "t", "content": "a.txt"}]),
+            _entry("assistant", [{"type": "text", "text": "answer"}]),
+            *extra,
+        ],
+    )
+    return seeded / "projects" / folder / f"{session_id}.jsonl"
+
+
+def test_read_messages_default_leaves_out_tool_activity(client, seeded, write_transcript):
+    _write_conversation(seeded, write_transcript)
+
+    body, error = call(client, "read_messages", session_id="aaa-1")
+
+    assert error is None
+    assert [(m["role"], m["kind"], m["text"]) for m in body["messages"]] == [
+        ("user", "text", "question"), ("assistant", "text", "answer"),
+    ]
+    assert body["has_more"] is False
+
+
+def test_read_messages_with_the_flag_returns_calls_and_results_in_order(client, seeded, write_transcript):
+    _write_conversation(seeded, write_transcript)
+
+    body, error = call(client, "read_messages", session_id="aaa-1", include_tool_results=True)
+
+    assert error is None
+    assert [m["kind"] for m in body["messages"]] == ["text", "tool_use", "tool_result", "text"]
+    assert body["messages"][1]["name"] == "Bash"
+    assert json.loads(body["messages"][1]["input"]) == {"command": "ls"}
+    assert body["messages"][2]["text"] == "a.txt"
+    assert body["messages"][2]["truncated"] is False
+
+
+def test_read_messages_pages_with_has_more(client, seeded, write_transcript):
+    _write_conversation(seeded, write_transcript)
+
+    first, _ = call(client, "read_messages", session_id="aaa-1", include_tool_results=True, limit=3)
+    last, _ = call(client, "read_messages", session_id="aaa-1", include_tool_results=True, limit=3, offset=3)
+    exact, _ = call(client, "read_messages", session_id="aaa-1", include_tool_results=True, limit=4)
+    beyond, _ = call(client, "read_messages", session_id="aaa-1", offset=10)
+
+    assert (len(first["messages"]), first["has_more"]) == (3, True)
+    assert ([m["text"] for m in last["messages"]], last["has_more"]) == (["answer"], False)
+    assert (len(exact["messages"]), exact["has_more"]) == (4, False)
+    assert (beyond["messages"], beyond["has_more"]) == ([], False)
+
+
+def test_read_messages_cuts_a_long_result_and_marks_it(client, seeded, write_transcript):
+    long_result = _entry("user", [{"type": "tool_result", "content": "x" * 20_001}])
+    _write_conversation(seeded, write_transcript, extra=[long_result])
+
+    body, _ = call(client, "read_messages", session_id="aaa-1", include_tool_results=True)
+
+    cut = body["messages"][-1]
+    assert (len(cut["text"]), cut["truncated"]) == (20_000, True)
+
+
+def test_read_messages_limit_201_and_bad_paging_error(client, seeded, write_transcript):
+    _write_conversation(seeded, write_transcript)
+
+    for arguments in ({"limit": 201}, {"limit": 0}, {"offset": -1}):
+        body, error = call(client, "read_messages", session_id="aaa-1", **arguments)
+        assert body is None and error, arguments
+
+
+def test_read_messages_unknown_session_errors(client):
+    body, error = call(client, "read_messages", session_id="no-such-session")
+
+    assert body is None
+    assert "unknown session" in error
+
+
+@pytest.mark.parametrize("session_id", ["../secrets", "a/b", "x" * 65, ""])
+def test_read_messages_malformed_id_errors_without_reading_a_file(client, monkeypatch, session_id):
+    def forbidden(*args, **kwargs):
+        raise AssertionError("a file was read")
+
+    monkeypatch.setattr(session_service, "_find_transcript", forbidden)
+    body, error = call(client, "read_messages", session_id=session_id)
+
+    assert body is None
+    assert "not well-formed" in error
+
+
+def test_read_messages_removed_transcript_says_no_longer_available(client, seeded, write_transcript):
+    path = _write_conversation(seeded, write_transcript)
+    path.unlink()
+
+    body, error = call(client, "read_messages", session_id="aaa-1")
+
+    assert body is None
+    assert "no longer available" in error
+
+
+def test_read_messages_stops_reading_after_the_page_and_one_more(client, seeded, write_transcript, monkeypatch):
+    path = _write_conversation(seeded, write_transcript, extra=[_entry("user", f"m{i}") for i in range(500)])
+    seen = []
+    real_parse = message_service.parse_messages
+
+    def counting(lines, include):
+        for line in lines:
+            seen.append(line)
+            yield line
+    monkeypatch.setattr(message_service, "parse_messages", lambda lines, include: real_parse(counting(lines, include), include))
+
+    body, _ = call(client, "read_messages", session_id="aaa-1", limit=1)
+
+    assert body["has_more"] is True
+    assert len(seen) < 10
+    assert path.is_file()

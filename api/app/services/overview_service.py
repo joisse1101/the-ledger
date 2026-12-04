@@ -11,6 +11,10 @@ from app.services.errors import InvalidInput, NotFound
 
 
 DEFAULT_BUCKET_MINUTES = overview_stats.BUCKET_MINUTES
+# The choices the Overview page offers, in its order.
+TIME_RANGES = tuple(overview_stats.TIME_RANGES)
+GROUP_KEYS = tuple(overview_stats.GROUP_KEYS)
+BUCKET_SIZES = overview_stats.BUCKET_SIZES
 
 
 def get_overview(range_: str, project: Optional[str], group_by: str, bucket_minutes: int) -> dict:
