@@ -194,8 +194,13 @@ hard resets, piping a download into a shell, disk formatting, or shutdown) SHALL
 person, as SHALL a shell command prompt whose command text cannot be read. Switching it on SHALL also approve the plain permission prompts that are already
 pending for that session. Auto-approve SHALL be off for a session by default, SHALL turn itself off
 when the session is no longer live, after 8 hours, and after the app's backend restarts. It SHALL NOT
-affect any other session. Only a request from the machine running the app SHALL be able to switch it;
-other devices SHALL be able to see its state but not change it, even with a valid token.
+affect any other session. A request from the machine running the app SHALL be able to switch it. A
+request from another device SHALL be able to switch it only while Remote mode is ready and only when it
+carries the access token and a valid proof of a paired device, as terminal requests do. Any other
+device SHALL be able to see its state but not change it, even with a valid token. Auto-approve that a
+paired device switched on SHALL also turn itself off when Remote mode turns off, whether switched off
+or expired, and when that device is revoked; auto-approve that the machine running the app switched
+on SHALL NOT.
 
 #### Scenario: Plain permission prompt is approved
 - **WHEN** auto-approve is on for a live session and it reaches a tool-permission dialog
@@ -233,10 +238,30 @@ other devices SHALL be able to see its state but not change it, even with a vali
 - **WHEN** a session with auto-approve on is no longer live, 8 hours pass, or the backend restarts
 - **THEN** auto-approve is off for that session
 
+#### Scenario: A paired device switches it
+- **WHEN** Remote mode is ready and a paired device sends the access token and a valid device proof
+  to switch auto-approve on for a live session
+- **THEN** auto-approve is on for that session, and prompts already pending are handled as when the
+  PC switches it on
+
 #### Scenario: Another device tries to switch it
-- **WHEN** a device other than the machine running the app tries to switch auto-approve, with or
-  without a valid token
-- **THEN** it is refused and the state is unchanged, and the switch is not shown on that device
+- **WHEN** a device other than the machine running the app tries to switch auto-approve without a
+  valid device proof, with or without a valid token
+- **THEN** it is refused and the state is unchanged
+
+#### Scenario: A device tries to switch it while Remote mode is off
+- **WHEN** a paired device tries to switch auto-approve while Remote mode is not ready
+- **THEN** it is refused and the state is unchanged
+
+#### Scenario: Remote mode ends a device's auto-approve
+- **WHEN** a paired device switched auto-approve on for a session and Remote mode is then switched
+  off or expires
+- **THEN** auto-approve is off for that session, and stays off when Remote mode is turned on again
+
+#### Scenario: Remote mode does not end the PC's auto-approve
+- **WHEN** the machine running the app switched auto-approve on for a session and Remote mode then
+  turns off
+- **THEN** auto-approve stays on for that session until one of its own limits ends it
 
 ### Requirement: Auto-approve is offered only once the relay hook has been seen
 The app SHALL offer the auto-approve switch only after at least one prompt has been relayed to it
@@ -261,7 +286,9 @@ the backend restarts.
 ### Requirement: Auto-approved prompts are visible
 The app SHALL show, for each live session, whether auto-approve is on, and SHALL show in the session's
 control view the most recent prompt it approved automatically (the tool name and when), so the user can
-see what was approved on their behalf.
+see what was approved on their behalf. When a paired device switched auto-approve on, the app SHALL
+also show that device's name beside the "on" state, so the user can see who let the session run
+unattended.
 
 #### Scenario: Last auto-approved prompt
 - **WHEN** a session with auto-approve on has had a prompt approved automatically
@@ -270,3 +297,11 @@ see what was approved on their behalf.
 #### Scenario: Nothing approved yet
 - **WHEN** auto-approve is on but nothing has been approved automatically
 - **THEN** no auto-approved line is shown
+
+#### Scenario: Switched on by a device
+- **WHEN** a paired device named "alice-phone" switched auto-approve on for a session
+- **THEN** wherever that session's auto-approve state is shown, it reads as on and names "alice-phone"
+
+#### Scenario: Switched on by the PC
+- **WHEN** the machine running the app switched auto-approve on for a session
+- **THEN** its state reads as on and names no device
