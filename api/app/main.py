@@ -20,7 +20,7 @@ from app.core.security import SecurityMiddleware
 from app.mcp import server as mcp_server
 from app.routers.errors import register_error_handlers
 from app.services import settings_service, terminal_service
-from app.routers import auto_approve, decisions, devices, files, live, meta, overview, projects, remote_mode, sessions, settings, terminals, transcripts, widget
+from app.routers import auto_approve, decisions, devices, files, live, mcp_keys, meta, overview, projects, remote_mode, sessions, settings, terminals, transcripts, widget
 
 log = logging.getLogger("ledger")
 
@@ -47,7 +47,7 @@ async def lifespan(app: FastAPI):
         task.cancel()
 
 
-_ROUTERS = (meta, remote_mode, live, transcripts, sessions, decisions, auto_approve, devices, files, projects, overview, settings, terminals, widget)
+_ROUTERS = (meta, remote_mode, live, transcripts, sessions, decisions, auto_approve, devices, mcp_keys, files, projects, overview, settings, terminals, widget)
 
 
 class BuiltPage(StaticFiles):
