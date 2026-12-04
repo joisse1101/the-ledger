@@ -25,3 +25,7 @@ def project_item(project: claude_projects.ClaudeProject) -> dict:
         "lines_removed": project.lines_removed,
         "mcp_servers": project.mcp_servers,
     }
+
+
+def projects_json(projects: list[claude_projects.ClaudeProject]) -> dict:
+    return {"projects": [project_item(p) for p in projects]}

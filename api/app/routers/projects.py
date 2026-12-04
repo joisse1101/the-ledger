@@ -5,7 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException, Request
 
 from app.core.security import is_local
-from app.schemas.projects import project_item, project_repo_item
+from app.schemas.projects import project_repo_item, projects_json
 from app.services import project_repo_service, project_service
 
 router = APIRouter()
@@ -13,7 +13,7 @@ router = APIRouter()
 
 @router.get("/api/projects")
 def get_projects() -> dict:
-    return {"projects": [project_item(p) for p in project_service.list_projects()]}
+    return projects_json(project_service.list_projects())
 
 
 @router.get("/api/projects/repos")

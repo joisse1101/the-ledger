@@ -109,3 +109,14 @@ def recap_json(transcript: Optional[claude_transcripts.ClaudeTranscript], live_i
     recap["context"] = context
     recap["avg_tokens_per_message"] = round(context / messages) if context and messages else None
     return recap
+
+
+def session_json(view) -> dict:
+    """One session's body: `view` is a `session_service.SessionView`."""
+    return {
+        "session_id": view.session_id,
+        "live": view.live,
+        "recap": recap_json(view.transcript, view.live_item),
+        "readable": view.detail is not None,
+        "detail": detail_json(view.detail) if view.detail is not None else None,
+    }
