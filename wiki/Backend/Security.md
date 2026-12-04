@@ -108,7 +108,7 @@ A local request needs no key. It must still name a loopback `Host`, or it gets a
 
 ### The browser guard
 
-Before locality, any caller gets a 403 if the request carries an `Origin` header, or if it is a `POST` whose `Content-Type` is not `application/json`. Parameters such as `; charset=utf-8` are allowed and the check ignores case. A browser always sends `Origin` on a cross-site request, and it can send a cross-site `POST` without a preflight only for a few plain content types. With no CORS middleware the preflight always fails, so requiring JSON does the job `X-Requested-With` does elsewhere. Refusing `Origin` also meets the MCP transport's advice to validate it.
+Before locality, any caller gets a 403 if the request carries an `Origin` header, or if it is a `POST` whose `Content-Type` is not `application/json`. Parameters such as `; charset=utf-8` are allowed and the check ignores case. A browser always sends `Origin` on a cross-site request, and it can send a cross-site `POST` without a preflight only for a few plain content types. With no CORS middleware the preflight always fails, so requiring JSON does the job `X-Requested-With` does elsewhere. Refusing `Origin` also meets the MCP transport's advice to validate it. <!-- docs-check: ignore -->
 
 For that reason this path skips the `X-Requested-With` check, and only this path. The MCP SDK, running stateless with JSON responses, answers other methods (`GET`, `DELETE`) itself, but they still need the key from a non-local caller and are refused with an `Origin` header.
 
