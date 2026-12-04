@@ -48,7 +48,7 @@ Every add or remove sends the whole user list to `PUT /api/settings` (`useSaveSe
 
 ### Desktop widget section
 
-The page is a single column of full-width cards (one per topic: Worktree folders, Desktop widget, Break workouts, Remote mode), the same at every screen size. Each heading or field label carries a `Tooltip` "?" with the longer explanation, so the card shows at most one short sentence. The tooltip text is plain (no inline code), with folder names in quotes.
+The page is a single column of full-width cards (one per topic: Worktree folders, Desktop widget, Break workouts, Remote mode, MCP keys), the same at every screen size. Each heading or field label carries a `Tooltip` "?" with the longer explanation, so the card shows at most one short sentence. The tooltip text is plain (no inline code), with folder names in quotes.
 
 Next to the folders, a "Desktop widget" card holds the widget's settings. Each Save sends only its own field, and the server saves it without re-filing sessions, so nothing else is reloaded. Each form is `noValidate`, so a rejected number shows the server's reason inline (same as a refused folder) and the typed value stays.
 
@@ -64,7 +64,17 @@ Below the break input, the "Break workouts" block shows the personal workouts fo
 
 ### Remote mode section
 
-A "Remote mode" card, the last one, holds "Remote hours (1 to 24)", 8 until set: how long Remote mode stays on once it becomes ready. Save sends `{remote: {duration_hours}}` to `PUT /api/settings` (`useSaveRemoteDuration`) and reloads nothing. Like the widget fields, the form is `noValidate`, so a rejected number shows the server's reason inline and the stored number stays as it was. The tooltip says a new number applies the next time Remote mode is turned on, because a Remote mode already on keeps its original expiry.
+A "Remote mode" card holds "Remote hours (1 to 24)", 8 until set: how long Remote mode stays on once it becomes ready. Save sends `{remote: {duration_hours}}` to `PUT /api/settings` (`useSaveRemoteDuration`) and reloads nothing. Like the widget fields, the form is `noValidate`, so a rejected number shows the server's reason inline and the stored number stays as it was. The tooltip says a new number applies the next time Remote mode is turned on, because a Remote mode already on keeps its original expiry.
+
+### MCP keys section
+
+The last card, "MCP keys", manages the keys that let an MCP client on another device read sessions through the gateway. The routes are local-only, so `useMcpKeys(isLocal)` asks only on the PC. The list shows each key's name, created time and last used time (`never` when null). Revoke opens a `ConfirmDialog`, and `useRevokeMcpKey` (`DELETE /api/mcp-keys/{id}`) runs only after the user confirms.
+
+A "Key name" field and a Create key button send `useCreateMcpKey` (`POST /api/mcp-keys`). An empty name is refused in the page with "Give the key a name." and sends nothing. A duplicate name comes back as a 422, and its reason shows inline. Nothing is added in either case.
+
+On success `McpKeyDialog` (`web/src/components/McpKeyDialog.tsx`) shows the key once, with a copy button (`navigator.clipboard.writeText`; the codebase has no clipboard helper). It also shows the command `claude mcp add --transport http ledger <gateway>/api/mcp --header "Authorization: Bearer <key>"`, a note that the key won't be shown again, a note that network use needs Remote mode on, and a note that the other device must trust the gateway's certificate. The gateway address is the first address of `useRemoteQr`, read only while the dialog is open and Remote mode is on. Otherwise the command carries the placeholder `https://<this PC's address>:<gateway port>`.
+
+The new key's value lives only in the page's `useState`. It is not in the query cache (`useCreateMcpKey` reloads only the list, which never holds a value), and it is not written to storage. Dismissing the dialog (Done, Esc or a backdrop click) clears it and unmounts the dialog body, so the page cannot show it again.
 
 ## Theme
 

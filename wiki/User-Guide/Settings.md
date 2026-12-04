@@ -1,6 +1,6 @@
 # Guide: Settings
 
-Change how the dashboard groups worktree sessions and how the desktop widget behaves.
+Change how the dashboard groups worktree sessions, how the desktop widget behaves and which MCP keys exist.
 The Settings page appears only in a browser on the PC that runs the Ledger. On any other device it is hidden and the address sends you home.
 
 ## Open the page
@@ -50,6 +50,25 @@ AFK is a widget switch that makes the chime sounds play even while you are at th
 2. Click **Open folder**. It opens in your file manager and is created first if it is missing.
 3. Put your own workout videos, or folders of images, in it. They join the starter workouts.
 4. If it fails, a message appears.
+
+## Make an MCP key for another device
+
+An MCP key lets an MCP client on another device read your sessions through the gateway, only while Remote mode is on.
+
+1. Find the **MCP keys** section.
+2. Type a name in **Key name**, for example `laptop`. An empty name, or one another key already has, is refused with a message.
+3. Click **Create key**.
+4. Click **Copy** beside the key or the command. The key is shown only now, and the window says so.
+5. Run the command on the other device. It needs Remote mode on and a device that trusts the gateway's certificate.
+6. Click **Done**. The key can no longer be shown.
+
+See [MCP server](MCP-Server.md) for connecting Claude Code, trusting the certificate and what to ask.
+
+## Revoke an MCP key
+
+1. In the **MCP keys** list, read each key's created time and last used time. A key never used says `never`.
+2. Click **Revoke** beside the key.
+3. Confirm in the window. The key is revoked only then, and its client is refused from its next request.
 
 ## Checked and unchecked
 

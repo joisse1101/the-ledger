@@ -14,7 +14,9 @@ import type {
   Device,
   DevicesResponse,
   FilesResponse,
+  CreatedMcpKey,
   LiveResponse,
+  McpKeysResponse,
   Meta,
   OverviewGroupBy,
   OverviewResponse,
@@ -61,6 +63,7 @@ export const keys = {
   projectRepos: ["project-repos"] as const,
   files: ["files"] as const,
   settings: ["settings"] as const,
+  mcpKeys: ["mcp-keys"] as const,
   terminals: ["terminals"] as const,
   terminalTargets: ["terminal-targets"] as const,
   devices: ["devices"] as const,
@@ -468,6 +471,42 @@ export function useSaveRemoteDuration() {
         body: JSON.stringify({ remote: { duration_hours: durationHours } }),
       }),
     onSuccess: (settings) => client.setQueryData(keys.settings, settings),
+  });
+}
+
+/** This copy's MCP keys: name, created and last used, never the value. Local requests only, so pass
+ *  `enabled` false for any other device. */
+export function useMcpKeys(enabled: boolean) {
+  return useQuery({
+    queryKey: keys.mcpKeys,
+    queryFn: () => apiFetch<McpKeysResponse>("/api/mcp-keys"),
+    enabled,
+  });
+}
+
+/** Creates a key. The reply carries its value once; it goes to the caller only and is never put in
+ *  the query cache (only the key list is reloaded). Rejects with an ApiError carrying the server's
+ *  reason (422 for an empty or duplicate name). */
+export function useCreateMcpKey() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (name: string) =>
+      apiFetch<CreatedMcpKey>("/api/mcp-keys", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name }),
+      }),
+    onSuccess: () => client.invalidateQueries({ queryKey: keys.mcpKeys }),
+  });
+}
+
+/** Revokes a key at once: a client using it is refused from its next request. */
+export function useRevokeMcpKey() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) =>
+      apiFetch<{ revoked: string }>(`/api/mcp-keys/${encodeURIComponent(id)}`, { method: "DELETE" }),
+    onSuccess: () => client.invalidateQueries({ queryKey: keys.mcpKeys }),
   });
 }
 

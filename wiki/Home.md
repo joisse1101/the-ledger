@@ -21,6 +21,7 @@ Start here to use the dashboard. Each page gives numbered steps for one task.
 - [Terminals](User-Guide/Terminals.md): start Claude Code sessions in the browser, pair a phone
 - [Settings](User-Guide/Settings.md): worktree grouping and widget behavior
 - [Remote access](User-Guide/Remote-Access.md): open the dashboard from a phone or another computer
+- [MCP server](User-Guide/MCP-Server.md): let Claude Code ask the Ledger about your sessions, here or from another device
 - [Desktop widget](User-Guide/Widget.md): floating live-sessions window and break timer
 - [Notifications](User-Guide/Notifications.md): toasts and chimes when a session finishes or needs you
 
@@ -45,6 +46,7 @@ Docs conventions are in [Coding standards](Contributing/Coding-Standards.md).
 - [Security](Backend/Security.md): access token, local vs. remote, CSRF header
 - [Live sessions and prompts](Backend/Live-Sessions-And-Prompts.md): live snapshot, pending decisions, Remote mode
 - [Stats and queries](Backend/Stats-And-Queries.md): aggregation and filter/sort modules
+- [MCP server](Backend/MCP-Server.md): the `/api/mcp` endpoint, its tools, the message reader, MCP keys
 
 ### Frontend
 

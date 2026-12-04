@@ -613,3 +613,22 @@ export interface DeviceProof {
   credential: string;
   expires_at: number;
 }
+
+/** One MCP key as listed. The key's value is never part of it: the server keeps only a hash. */
+export interface McpKey {
+  id: string;
+  name: string;
+  /** ISO timestamp. */
+  created_at: string;
+  /** ISO timestamp of the last request that used it, or null while it has never been used. */
+  last_used: string | null;
+}
+
+/** The reply to creating a key: the one time its full value (`key`) is sent. */
+export interface CreatedMcpKey extends McpKey {
+  key: string;
+}
+
+export interface McpKeysResponse {
+  keys: McpKey[];
+}

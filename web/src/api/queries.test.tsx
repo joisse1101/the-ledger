@@ -10,7 +10,9 @@ import {
   LIVE_POLL_MS,
   useAnswerDecision,
   useDeleteProject,
+  useCreateMcpKey,
   useLive,
+  useMcpKeys,
   useMeta,
   useOpenRepo,
   useOpenWorkoutsFolder,
@@ -20,6 +22,7 @@ import {
   useRefresh,
   useRemoteQr,
   useResumeTerminal,
+  useRevokeMcpKey,
   useSaveSettings,
   useSaveWidgetAfkMinutes,
   useSaveRemoteDuration,
@@ -871,6 +874,107 @@ describe("the terminal start and resume mutations", () => {
     expect(fetchMock.mock.calls[0][0]).toBe("/api/terminals/resume");
     expect(fetchMock.mock.calls[0][1].method).toBe("POST");
     expect(sentBody(fetchMock)).toEqual({ session_id: "11111111-1111-1111-1111-111111111111" });
+    client.clear();
+  });
+});
+
+describe("the MCP key calls", () => {
+  function wrapper(client: ReturnType<typeof createQueryClient>) {
+    return ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+  }
+
+  const listed = {
+    keys: [
+      { id: "k1", name: "laptop", created_at: "2026-05-01T10:00:00Z", last_used: "2026-05-02T10:00:00Z" },
+      { id: "k2", name: "desktop", created_at: "2026-05-01T11:00:00Z", last_used: null },
+    ],
+  };
+
+  it("lists the keys with a plain GET", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse(listed));
+    vi.stubGlobal("fetch", fetchMock);
+    const client = createQueryClient();
+
+    const { result } = renderHook(() => useMcpKeys(true), { wrapper: wrapper(client) });
+    await waitFor(() => expect(result.current.data).toEqual(listed));
+
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe("/api/mcp-keys");
+    expect(init.method).toBe("GET");
+    client.clear();
+  });
+
+  it("asks for nothing while disabled", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse(listed));
+    vi.stubGlobal("fetch", fetchMock);
+    const client = createQueryClient();
+
+    renderHook(() => useMcpKeys(false), { wrapper: wrapper(client) });
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    client.clear();
+  });
+
+  it("creates a key with a JSON body and the CSRF header, returns its value, and keeps it out of the cache", async () => {
+    const created = { id: "k3", name: "phone", created_at: "2026-05-03T10:00:00Z", last_used: null, key: "lmk_secret" };
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse(created));
+    vi.stubGlobal("fetch", fetchMock);
+    const client = createQueryClient();
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+
+    const { result } = renderHook(() => useCreateMcpKey(), { wrapper: wrapper(client) });
+    let value: unknown;
+    await act(async () => {
+      value = await result.current.mutateAsync("phone");
+    });
+
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe("/api/mcp-keys");
+    expect(init.method).toBe("POST");
+    expect(init.headers.get("X-Requested-With")).toBe("ledger");
+    expect(JSON.parse(init.body)).toEqual({ name: "phone" });
+    expect(value).toEqual(created);
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: keys.mcpKeys });
+    expect(JSON.stringify(client.getQueryCache().getAll().map((query) => query.state.data))).not.toContain("lmk_secret");
+    client.clear();
+  });
+
+  it("surfaces the server's reason when the name is refused", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ detail: "A key named phone already exists." }), {
+          status: 422,
+          headers: { "content-type": "application/json" },
+        }),
+      ),
+    );
+    const client = createQueryClient();
+
+    const { result } = renderHook(() => useCreateMcpKey(), { wrapper: wrapper(client) });
+    await expect(act(() => result.current.mutateAsync("phone"))).rejects.toMatchObject({
+      status: 422,
+      message: "A key named phone already exists.",
+    });
+    client.clear();
+  });
+
+  it("revokes a key with a DELETE at its id, the CSRF header, and reloads the list", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ revoked: "k1" }));
+    vi.stubGlobal("fetch", fetchMock);
+    const client = createQueryClient();
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+
+    const { result } = renderHook(() => useRevokeMcpKey(), { wrapper: wrapper(client) });
+    await act(() => result.current.mutateAsync("k1"));
+
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe("/api/mcp-keys/k1");
+    expect(init.method).toBe("DELETE");
+    expect(init.headers.get("X-Requested-With")).toBe("ledger");
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: keys.mcpKeys });
     client.clear();
   });
 });

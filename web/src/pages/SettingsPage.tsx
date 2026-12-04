@@ -1,8 +1,11 @@
 import { useState, type FormEvent } from "react";
 import { Navigate } from "react-router-dom";
 import {
+  useCreateMcpKey,
+  useMcpKeys,
   useMeta,
   useOpenWorkoutsFolder,
+  useRevokeMcpKey,
   useSaveRemoteDuration,
   useSaveSettings,
   useSaveWidgetAfkMinutes,
@@ -10,7 +13,11 @@ import {
   useSaveWidgetMaxProjects,
   useSettings,
 } from "../api/queries";
+import type { CreatedMcpKey, McpKey } from "../api/types";
+import { ConfirmDialog } from "../components/ConfirmDialog";
+import { McpKeyDialog } from "../components/McpKeyDialog";
 import { Tooltip } from "../components/Tooltip";
+import { formatDateTime } from "../lib/format";
 import styles from "./SettingsPage.module.css";
 
 /** The personal workouts folder, relative to the repo. The widget and the server build the same path. */
@@ -39,6 +46,14 @@ export function SettingsPage() {
   const [breakMinutesDraft, setBreakMinutesDraft] = useState<string | null>(null);
   const saveRemote = useSaveRemoteDuration();
   const [remoteHoursDraft, setRemoteHoursDraft] = useState<string | null>(null);
+  const mcpKeys = useMcpKeys(isLocal);
+  const createKey = useCreateMcpKey();
+  const revokeKey = useRevokeMcpKey();
+  const [keyName, setKeyName] = useState("");
+  const [keyNameError, setKeyNameError] = useState<string | null>(null);
+  // The new key's value lives here only, until the dialog is dismissed: never in the query cache or storage.
+  const [createdKey, setCreatedKey] = useState<CreatedMcpKey | null>(null);
+  const [revoking, setRevoking] = useState<McpKey | null>(null);
 
   if (meta.data && !isLocal) return <Navigate to="/" replace />;
   if (!meta.data) return null;
@@ -87,6 +102,30 @@ export function SettingsPage() {
       onSuccess: () => setRemoteHoursDraft(null),
     });
   }
+
+  function onCreateKey(event: FormEvent) {
+    event.preventDefault();
+    const name = keyName.trim();
+    if (!name) {
+      setKeyNameError("Give the key a name.");
+      return;
+    }
+    setKeyNameError(null);
+    createKey.mutate(name, {
+      onSuccess: (created) => {
+        setCreatedKey(created);
+        setKeyName("");
+      },
+    });
+  }
+
+  function onConfirmRevoke() {
+    if (!revoking) return;
+    revokeKey.mutate(revoking.id, { onSuccess: () => setRevoking(null) });
+  }
+
+  const keyList = mcpKeys.data?.keys ?? [];
+  const keyFormError = keyNameError ?? (createKey.isError ? messageOf(createKey.error) : null);
 
   return (
     <section className={styles.page}>
@@ -314,7 +353,87 @@ export function SettingsPage() {
           </form>
           {saveRemote.isError && <p role="alert">{messageOf(saveRemote.error)}</p>}
         </section>
+
+        <section className={styles.card} aria-labelledby="mcp-heading">
+          <h2 id="mcp-heading" className={styles.heading}>
+            MCP keys
+            <Tooltip
+              label="MCP keys"
+              tooltip="A key lets an MCP client on another device read your sessions and transcripts through the gateway, only while Remote mode is on. The key is shown once when you create it. Revoke one and its client is refused from its next request."
+            />
+          </h2>
+          <p className={styles.hint}>Keys for MCP clients on other devices.</p>
+
+          {mcpKeys.isError && <p role="alert">Couldn't load the keys: {messageOf(mcpKeys.error)}</p>}
+
+          <ul className={styles.list} aria-label="MCP keys">
+            {keyList.map((key) => (
+              <li key={key.id} className={styles.row}>
+                <div className={styles.keyInfo}>
+                  <strong>{key.name}</strong>
+                  <span className={styles.badge}>
+                    Created {formatDateTime(key.created_at)} · Last used{" "}
+                    {key.last_used ? formatDateTime(key.last_used) : "never"}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  className="button button-danger"
+                  aria-label={`Revoke ${key.name}`}
+                  onClick={() => {
+                    revokeKey.reset();
+                    setRevoking(key);
+                  }}
+                >
+                  Revoke
+                </button>
+              </li>
+            ))}
+          </ul>
+
+          {/* noValidate: the reason is shown inline, like the folder form's, not the browser's balloon. */}
+          <form className={styles.add} onSubmit={onCreateKey} noValidate>
+            <label htmlFor="mcp-key-name">Key name</label>
+            <div className={styles.addRow}>
+              <input
+                id="mcp-key-name"
+                className="field"
+                type="text"
+                value={keyName}
+                placeholder="laptop"
+                autoComplete="off"
+                spellCheck={false}
+                aria-invalid={keyFormError !== null}
+                disabled={createKey.isPending}
+                onChange={(event) => {
+                  setKeyName(event.target.value);
+                  setKeyNameError(null);
+                  createKey.reset();
+                }}
+              />
+              <button type="submit" className="button" disabled={createKey.isPending}>
+                Create key
+              </button>
+            </div>
+          </form>
+          {keyFormError && <p role="alert">{keyFormError}</p>}
+        </section>
       </div>
+
+      <McpKeyDialog created={createdKey} onClose={() => setCreatedKey(null)} />
+      <ConfirmDialog
+        open={revoking !== null}
+        title="Revoke this key?"
+        confirmLabel="Revoke"
+        pending={revokeKey.isPending}
+        error={revokeKey.isError ? messageOf(revokeKey.error) : null}
+        onConfirm={onConfirmRevoke}
+        onCancel={() => setRevoking(null)}
+      >
+        <p>
+          Revoke <strong>{revoking?.name}</strong>? Any client using it is refused from its next request.
+        </p>
+      </ConfirmDialog>
     </section>
   );
 }

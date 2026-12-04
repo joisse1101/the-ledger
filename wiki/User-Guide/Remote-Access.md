@@ -48,6 +48,8 @@ The choice resets to Tailscale each time you open the window. The certificate wa
 
 You cannot delete sessions, projects or files, change Remote mode, open Settings or see the sign-in code. Those work only on the PC.
 
+To let Claude Code on the other device read your sessions, use an MCP key instead of the sign-in code. See [MCP server](MCP-Server.md).
+
 ## Turn it off
 
 1. Flip the **Remote mode** switch off on the PC.

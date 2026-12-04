@@ -96,7 +96,7 @@ The middleware still applies two rules. A local connection must name a loopback 
 
 ## The MCP endpoint
 
-`/api/mcp` and every path under it is the one place with its own rules, because it serves MCP clients such as Claude Code, not the browser page. `SecurityMiddleware._check` hands these paths to a separate branch before the token check. The match is exact (`/api/mcp` or `/api/mcp/...`), so `/api/mcp-keys` is an ordinary route with the usual rules. The route is in [API routes](API-Routes.md#mcp).
+`/api/mcp` and every path under it is the one place with its own rules, because it serves MCP clients such as Claude Code, not the browser page. `SecurityMiddleware._check` hands these paths to a separate branch before the token check. The match is exact (`/api/mcp` or `/api/mcp/...`), so `/api/mcp-keys` is an ordinary route with the usual rules. The tools behind it are on the [MCP server](MCP-Server.md) page, and the route is in [API routes](API-Routes.md#mcp).
 
 ### The MCP key as a path-scoped credential
 
