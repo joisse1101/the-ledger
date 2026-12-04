@@ -22,6 +22,12 @@ interface World {
   puts: { worktree_folders?: string[]; widget?: { max_projects?: number; afk_minutes?: number; break_minutes?: number }; remote?: { duration_hours?: number } }[];
   /** How many times the folder was asked to open. */
   opens: number;
+  /** The keys the fake server holds. */
+  mcpKeys: { id: string; name: string; created_at: string; last_used: string | null }[];
+  /** Whether Remote mode is on, and the address the sign-in code data then lists. */
+  remoteOn: boolean;
+  /** Which copy answers: the key dialog names the server after it. */
+  role: "stable" | "dev";
   /** While set, a save waits for it, so a test can look at the pending state. */
   gate: Promise<void> | null;
 }
@@ -45,10 +51,36 @@ function stubServer(world: World) {
       const method = (init?.method ?? "GET").toUpperCase();
       if (input === "/api/meta") {
         return json({
+          instance: { role: world.role, version: null, commit: null },
           refreshed_at: null,
           is_local: world.isLocal,
-          remote_mode: { enabled: false, expires_at: null, state: "off", step: null, reason: null },
+          remote_mode: world.remoteOn
+            ? { enabled: true, expires_at: null, state: "ready", step: null, reason: null }
+            : { enabled: false, expires_at: null, state: "off", step: null, reason: null },
         });
+      }
+      if (input === "/api/remote-mode/qr") {
+        return json({
+          svg: "",
+          display_url: "https://192.168.1.5:8443",
+          expires_at: null,
+          addresses: [{ kind: "lan", address: "192.168.1.5", display_url: "https://192.168.1.5:8443", svg: "" }],
+        });
+      }
+      if (input === "/api/mcp-keys" && method === "GET") return json({ keys: world.mcpKeys });
+      if (input === "/api/mcp-keys" && method === "POST") {
+        const { name } = JSON.parse(String(init?.body)) as { name: string };
+        if (world.mcpKeys.some((key) => key.name === name)) {
+          return json({ detail: `A key named ${name} already exists.` }, 422);
+        }
+        const created = { id: `id-${name}`, name, created_at: "2026-05-03T10:00:00Z", last_used: null };
+        world.mcpKeys.push(created);
+        return json({ ...created, key: "lmk_secretvalue" });
+      }
+      if (input.startsWith("/api/mcp-keys/") && method === "DELETE") {
+        const id = input.slice("/api/mcp-keys/".length);
+        world.mcpKeys = world.mcpKeys.filter((key) => key.id !== id);
+        return json({ revoked: id });
       }
       if (input === "/api/settings" && method === "GET") {
         return world.isLocal ? json(settingsBody(world)) : json({ detail: "settings require a local request" }, 403);
@@ -115,6 +147,12 @@ beforeEach(() => {
     refused: {},
     puts: [],
     opens: 0,
+    mcpKeys: [
+      { id: "k1", name: "laptop", created_at: "2026-05-01T10:00:00Z", last_used: "2026-05-02T10:00:00Z" },
+      { id: "k2", name: "desktop", created_at: "2026-05-01T11:00:00Z", last_used: null },
+    ],
+    remoteOn: false,
+    role: "stable",
     gate: null,
   };
 });
@@ -418,5 +456,131 @@ describe("SettingsPage", () => {
     expect(await screen.findByText("home page")).toBeInTheDocument();
     const urls = vi.mocked(fetch).mock.calls.map(([input]) => input);
     expect(urls).not.toContain("/api/settings");
+  });
+
+  describe("MCP keys", () => {
+    it("lists each key with its created time and last used, never for an unused one", async () => {
+      renderPage(world);
+
+      const list = await screen.findByRole("list", { name: "MCP keys" });
+      const laptop = (await within(list).findByText("laptop")).closest("li");
+      const desktop = within(list).getByText("desktop").closest("li");
+      expect(laptop).toHaveTextContent("Created 2026-05-01");
+      expect(laptop).not.toHaveTextContent("never");
+      expect(desktop).toHaveTextContent("Last used never");
+    });
+
+    it("refuses an empty name without asking the server", async () => {
+      renderPage(world);
+
+      await screen.findByRole("list", { name: "MCP keys" });
+      fireEvent.click(screen.getByRole("button", { name: "Create key" }));
+
+      expect(await screen.findByRole("alert")).toHaveTextContent("Give the key a name.");
+      const posts = vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === "POST");
+      expect(posts).toHaveLength(0);
+    });
+
+    it("shows the server's reason for a duplicate name and adds no key", async () => {
+      renderPage(world);
+
+      fireEvent.change(await screen.findByLabelText("Key name"), { target: { value: "laptop" } });
+      fireEvent.click(screen.getByRole("button", { name: "Create key" }));
+
+      expect(await screen.findByRole("alert")).toHaveTextContent("A key named laptop already exists.");
+      expect(world.mcpKeys).toHaveLength(2);
+      expect(screen.queryByText("New MCP key")).not.toBeVisible();
+    });
+
+    it("shows the new key once, with a copy button, the command with a placeholder address and the notes", async () => {
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+      renderPage(world);
+
+      fireEvent.change(await screen.findByLabelText("Key name"), { target: { value: "phone" } });
+      fireEvent.click(screen.getByRole("button", { name: "Create key" }));
+
+      const dialog = await screen.findByRole("dialog", { name: "New MCP key" });
+      expect(within(dialog).getByLabelText("Key")).toHaveTextContent("lmk_secretvalue");
+      expect(within(dialog).getByLabelText("Command")).toHaveTextContent(
+        `claude mcp add --transport http ledger https://<this PC's address>:<gateway port>/api/mcp --header "Authorization: Bearer lmk_secretvalue"`,
+      );
+      expect(dialog).toHaveTextContent("won't be shown again");
+      expect(dialog).toHaveTextContent("Network use needs Remote mode on");
+      expect(dialog).toHaveTextContent("trust the gateway's certificate");
+
+      fireEvent.click(within(dialog).getByRole("button", { name: "Copy key" }));
+      await waitFor(() => expect(writeText).toHaveBeenCalledWith("lmk_secretvalue"));
+      expect(await within(dialog).findByText("Copied")).toBeInTheDocument();
+    });
+
+    it("builds the command from the gateway address while Remote mode is on", async () => {
+      world.remoteOn = true;
+      renderPage(world);
+
+      fireEvent.change(await screen.findByLabelText("Key name"), { target: { value: "phone" } });
+      fireEvent.click(screen.getByRole("button", { name: "Create key" }));
+
+      const dialog = await screen.findByRole("dialog", { name: "New MCP key" });
+      await waitFor(() =>
+        expect(within(dialog).getByLabelText("Command")).toHaveTextContent(
+          `claude mcp add --transport http ledger https://192.168.1.5:8443/api/mcp --header "Authorization: Bearer lmk_secretvalue"`,
+        ),
+      );
+    });
+
+    it("names the server ledger-dev in a dev copy's command", async () => {
+      world.role = "dev";
+      renderPage(world);
+
+      fireEvent.change(await screen.findByLabelText("Key name"), { target: { value: "phone" } });
+      fireEvent.click(screen.getByRole("button", { name: "Create key" }));
+
+      const dialog = await screen.findByRole("dialog", { name: "New MCP key" });
+      await waitFor(() =>
+        expect(within(dialog).getByLabelText("Command")).toHaveTextContent(
+          "claude mcp add --transport http ledger-dev https://",
+        ),
+      );
+    });
+
+    it("cannot show the key again once dismissed", async () => {
+      renderPage(world);
+
+      fireEvent.change(await screen.findByLabelText("Key name"), { target: { value: "phone" } });
+      fireEvent.click(screen.getByRole("button", { name: "Create key" }));
+      const dialog = await screen.findByRole("dialog", { name: "New MCP key" });
+      fireEvent.click(within(dialog).getByRole("button", { name: "Done" }));
+
+      await waitFor(() => expect(screen.queryByText(/lmk_secretvalue/)).not.toBeInTheDocument());
+      const list = screen.getByRole("list", { name: "MCP keys" });
+      expect(await within(list).findByText("phone")).toBeInTheDocument();
+      expect(list).not.toHaveTextContent("lmk_");
+    });
+
+    it("revokes a key only after the user confirms", async () => {
+      renderPage(world);
+
+      fireEvent.click(await screen.findByRole("button", { name: "Revoke laptop" }));
+
+      const dialog = await screen.findByRole("dialog", { name: "Revoke this key?" });
+      expect(world.mcpKeys.map((key) => key.name)).toContain("laptop");
+      fireEvent.click(within(dialog).getByRole("button", { name: "Revoke" }));
+
+      await waitFor(() => expect(world.mcpKeys.map((key) => key.name)).toEqual(["desktop"]));
+      const list = screen.getByRole("list", { name: "MCP keys" });
+      await waitFor(() => expect(within(list).queryByText("laptop")).not.toBeInTheDocument());
+    });
+
+    it("keeps the key when the revoke is cancelled", async () => {
+      renderPage(world);
+
+      fireEvent.click(await screen.findByRole("button", { name: "Revoke laptop" }));
+      const dialog = await screen.findByRole("dialog", { name: "Revoke this key?" });
+      fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+      expect(world.mcpKeys).toHaveLength(2);
+      expect(within(screen.getByRole("list", { name: "MCP keys" })).getByText("laptop")).toBeInTheDocument();
+    });
   });
 });
