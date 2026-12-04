@@ -55,6 +55,9 @@ It turns every failure into one of three errors:
 - `useOpenRepo`
 - `useSettings`
 - `useSaveSettings`
+- `useMcpKeys`, `useCreateMcpKey`, `useRevokeMcpKey`
+
+`useCreateMcpKey` hands the new key's value to its caller only. It invalidates the key list but never writes the value into the query cache, so the value lives only in the component that shows it once.
 
 The terminal and device hooks (`useTerminals`, `useTerminalTargets`, `useStartTerminal`, `useEndTerminal`, `useDevices`, `useApprovePairing`, `useRejectPairing`, `useRevokeDevice`, `useRemoveThisDevice`, `useDeviceId`) are described in [Frontend: terminals pages](Terminals-Page.md). They call `deviceAuth.terminalFetch` from `deviceAuth.ts`, which wraps `apiFetch` and adds the `x-ledger-device` credential header.
 
