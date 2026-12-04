@@ -2,8 +2,18 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
+from app.domain.transcript_query import Page
 from app.repositories import claude_transcripts
 from app.schemas.common import iso
+
+SortField = Literal[
+    "project", "title", "session_id", "started_at", "updated_at",
+    "message_count", "cost", "context", "model", "used_openspec", "version", "git_branch",
+    "worktree",
+]
+
 
 def transcript_item(transcript: claude_transcripts.ClaudeTranscript, live_ids: set[str]) -> dict:
     return {
@@ -24,4 +34,13 @@ def transcript_item(transcript: claude_transcripts.ClaudeTranscript, live_ids: s
         "git_branch": transcript.git_branch,
         "worktree": transcript.worktree,
         "live": transcript.session_id in live_ids,
+    }
+
+
+def transcript_page_json(page: Page, live_ids: set[str]) -> dict:
+    """The sessions list body."""
+    return {
+        "items": [transcript_item(t, live_ids) for t in page.items],
+        "total": page.total,
+        "options": page.options,
     }

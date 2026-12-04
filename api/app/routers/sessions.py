@@ -6,7 +6,7 @@ from fastapi import APIRouter, HTTPException, Request
 
 from app.core.security import is_local
 from app.schemas.common import SessionId
-from app.schemas.sessions import detail_json, recap_json
+from app.schemas.sessions import session_json
 from app.services import session_service
 
 router = APIRouter()
@@ -15,13 +15,7 @@ router = APIRouter()
 @router.get("/api/sessions/{session_id}")
 def get_session(session_id: SessionId) -> dict:
     view = session_service.get_session(session_id)
-    return {
-        "session_id": session_id,
-        "live": view.live,
-        "recap": recap_json(view.transcript, view.live_item),
-        "readable": view.detail is not None,
-        "detail": detail_json(view.detail) if view.detail is not None else None,
-    }
+    return session_json(view)
 
 
 @router.delete("/api/sessions/{session_id}")
