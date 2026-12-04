@@ -1,7 +1,10 @@
+import json
+
 import pytest
 from fastapi.testclient import TestClient
 
-from app import main as app_main
+from app import deps, main as app_main
+from app.services import mcp_key_service
 
 HEADERS = {
     "X-Requested-With": "ledger",
@@ -64,3 +67,130 @@ def test_a_lan_host_is_not_refused_by_the_sdk(client):
         "/api/mcp", json=INITIALIZE, headers={**HEADERS, "Host": "192.168.1.20:8501"}
     )
     assert response.status_code != 421
+
+
+# ------------------------------------------------ who may call /api/mcp
+
+TOKEN = "s3cret-token-value_0123456789"
+LAN_HOST = "http://192.168.1.20:8501"
+
+
+@pytest.fixture
+def keys(monkeypatch):
+    """A fresh key store, and a first key's value."""
+    monkeypatch.setattr(mcp_key_service, "_stores", {})
+    monkeypatch.setattr(mcp_key_service, "_cache", None)
+    monkeypatch.setattr(mcp_key_service, "_last_persisted", {})
+    return mcp_key_service
+
+
+@pytest.fixture
+def remote_app(isolated_db):
+    """A non-loopback client, as another device on the LAN would be. Starts the app's lifespan."""
+    with TestClient(app_main.create_app(), base_url=LAN_HOST, client=("192.168.1.50", 5000)) as running:
+        yield running
+
+
+def _bearer(value):
+    return {"Authorization": f"Bearer {value}"}
+
+
+def test_local_with_no_key_is_served(client):
+    assert _post(client, INITIALIZE).status_code == 200
+
+
+def test_local_with_a_non_loopback_host_gets_403(client):
+    response = client.post("/api/mcp", json=INITIALIZE, headers={**HEADERS, "Host": "evil.example"})
+    assert response.status_code == 403
+
+
+def test_remote_with_a_valid_key_is_served_while_remote_mode_is_on(remote_app, keys, monkeypatch):
+    _, value = keys.create("laptop")
+    monkeypatch.setattr(deps, "access_token", TOKEN)
+    response = remote_app.post("/api/mcp", json=INITIALIZE, headers={**HEADERS, **_bearer(value)})
+    assert response.status_code == 200
+
+
+def test_remote_with_a_valid_key_gets_401_while_remote_mode_is_off(remote_app, keys, monkeypatch):
+    _, value = keys.create("laptop")
+    monkeypatch.setattr(deps, "access_token", None)
+    response = remote_app.post("/api/mcp", json=INITIALIZE, headers={**HEADERS, **_bearer(value)})
+    assert response.status_code == 401
+    assert "MCP key" in response.text and "Remote mode" in response.text
+
+
+def test_remote_with_the_access_token_gets_401(remote_app, keys, monkeypatch):
+    monkeypatch.setattr(deps, "access_token", TOKEN)
+    response = remote_app.post("/api/mcp", json=INITIALIZE, headers={**HEADERS, **_bearer(TOKEN)})
+    assert response.status_code == 401
+
+
+def test_remote_with_no_credential_gets_401(remote_app, keys, monkeypatch):
+    monkeypatch.setattr(deps, "access_token", TOKEN)
+    assert remote_app.post("/api/mcp", json=INITIALIZE, headers=HEADERS).status_code == 401
+
+
+def test_remote_with_a_revoked_key_gets_401(remote_app, keys, monkeypatch):
+    info, value = keys.create("laptop")
+    keys.revoke(info.id)
+    monkeypatch.setattr(deps, "access_token", TOKEN)
+    response = remote_app.post("/api/mcp", json=INITIALIZE, headers={**HEADERS, **_bearer(value)})
+    assert response.status_code == 401
+
+
+@pytest.mark.parametrize("method", ["get", "delete"])
+def test_other_methods_from_a_remote_device_still_need_the_key(remote_app, keys, monkeypatch, method):
+    monkeypatch.setattr(deps, "access_token", TOKEN)
+    assert getattr(remote_app, method)("/api/mcp").status_code == 401
+
+
+def test_a_request_with_an_origin_header_gets_403_from_anywhere(client, remote_app, keys, monkeypatch):
+    _, value = keys.create("laptop")
+    monkeypatch.setattr(deps, "access_token", TOKEN)
+    origin = {"Origin": "https://evil.example"}
+    assert client.post("/api/mcp", json=INITIALIZE, headers={**HEADERS, **origin}).status_code == 403
+    assert client.get("/api/mcp", headers=origin).status_code == 403
+    remote_headers = {**HEADERS, **_bearer(value), **origin}
+    assert remote_app.post("/api/mcp", json=INITIALIZE, headers=remote_headers).status_code == 403
+
+
+@pytest.mark.parametrize("content_type", ["text/plain", "application/x-www-form-urlencoded", "multipart/form-data"])
+def test_a_post_that_is_not_json_gets_403(client, content_type):
+    headers = {**HEADERS, "Content-Type": content_type}
+    assert client.post("/api/mcp", content="{}", headers=headers).status_code == 403
+
+
+def test_a_post_with_no_content_type_gets_403(client):
+    headers = {key: value for key, value in HEADERS.items() if key != "Content-Type"}
+    assert client.post("/api/mcp", content=b"{}", headers=headers).status_code == 403
+
+
+def test_json_with_a_charset_is_served(client):
+    headers = {**HEADERS, "Content-Type": "application/json; charset=utf-8"}
+    assert client.post("/api/mcp", content=json.dumps(INITIALIZE), headers=headers).status_code == 200
+
+
+def test_the_json_guard_ignores_case(client):
+    # The guard lets it through; the SDK itself is stricter about case and answers 415.
+    headers = {**HEADERS, "Content-Type": "Application/JSON; charset=utf-8"}
+    assert client.post("/api/mcp", content=json.dumps(INITIALIZE), headers=headers).status_code != 403
+
+
+def test_the_mcp_path_needs_no_requested_with_header(client):
+    headers = {key: value for key, value in HEADERS.items() if key != "X-Requested-With"}
+    assert client.post("/api/mcp", json=INITIALIZE, headers=headers).status_code == 200
+
+
+def test_mcp_keys_still_needs_requested_with(client):
+    assert client.post("/api/mcp-keys", json={"name": "x"}).status_code == 403
+    assert client.post("/api/mcp-keys", json={"name": "x"}, headers=HEADERS).status_code == 200
+
+
+def test_a_valid_key_opens_nothing_outside_the_mcp_path(remote_app, keys, monkeypatch):
+    _, value = keys.create("laptop")
+    monkeypatch.setattr(deps, "access_token", TOKEN)
+    assert remote_app.get("/api/transcripts", headers=_bearer(value)).status_code == 401
+    ticket = remote_app.post(
+        "/api/terminals/abc/ticket", headers={**_bearer(value), "X-Requested-With": "ledger"}
+    )
+    assert ticket.status_code == 401

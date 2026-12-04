@@ -14,6 +14,14 @@ script is what attaches the token to API calls), though a local one still has to
 host. State-changing requests must also carry a
 custom header, which a page on another site can't add without a CORS preflight —
 and with no `CORSMiddleware` registered at all, every such preflight fails.
+
+`/api/mcp` (and paths under it) is the one path with its own rules, for MCP clients such as Claude
+Code. A request there is refused with 403 if it carries an `Origin` header (browsers always send
+one cross-site) or is a `POST` whose content type is not JSON, so no web page can call it. A local
+request then follows the loopback-host rule with no key. A non-local one is served only while Remote
+mode is on and the bearer value is an MCP key; the access token is not accepted there, and an MCP
+key is accepted nowhere else. The `X-Requested-With` check is skipped on this path only, because the
+JSON-only rule does its job.
 """
 
 from __future__ import annotations
@@ -40,6 +48,9 @@ _DOWNLOAD_LINK = re.compile(r"^/api/files/download/[A-Za-z0-9_-]{16,128}$")
 # (browsers cannot set headers on a WebSocket) and the route redeems it; this is only the shape match.
 _TERMINAL_SOCKET = re.compile(r"^/api/terminals/[A-Za-z0-9_-]{1,64}/ws$")
 _API_PREFIX = "/api"
+# `/api/mcp-keys` is not under it: that is an ordinary local-only route.
+_MCP_PATH = "/api/mcp"
+_JSON_TYPE = "application/json"
 _SAFE_METHODS = frozenset({"GET", "HEAD"})
 _LOOPBACK_HOST = re.compile(r"^(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?$", re.IGNORECASE)
 
@@ -48,6 +59,7 @@ UNAUTHORIZED_MESSAGE = (
     "Open the address printed when the server started (it ends in ?token=...) "
     "on this device to sign in.\n"
 )
+MCP_UNAUTHORIZED_MESSAGE = "Unauthorized.\nAn MCP key is needed here, and Remote mode must be on.\n"
 
 
 def new_token() -> str:
@@ -84,11 +96,31 @@ def _bearer(request: Request) -> Optional[str]:
     return credential.strip() if scheme.lower() == "bearer" else None
 
 
+def _is_mcp_path(path: str) -> bool:
+    return path == _MCP_PATH or path.startswith(_MCP_PATH + "/")
+
+
+def _is_json_content(request: Request) -> bool:
+    media_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    return media_type == _JSON_TYPE
+
+
+def _resolves_nothing(presented: str) -> Optional[str]:
+    return None
+
+
 class SecurityMiddleware:
-    def __init__(self, app: ASGIApp, token: Callable[[], Optional[str]]) -> None:
+    def __init__(
+        self,
+        app: ASGIApp,
+        token: Callable[[], Optional[str]],
+        resolve_key: Callable[[str], Optional[str]] = _resolves_nothing,
+    ) -> None:
         self.app = app
         # Looked up per request: the token changes each time Remote mode turns on or off.
         self._token = token
+        # Turns a presented MCP key into its id (or None); `core` cannot import the service that knows keys.
+        self._resolve_key = resolve_key
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "websocket":
@@ -117,7 +149,26 @@ class SecurityMiddleware:
         # Another device only has a token while Remote mode is on; the ticket is checked by the route.
         return self._token() is not None
 
+    def _check_mcp(self, request: Request) -> Optional[Response]:
+        if "origin" in request.headers:
+            return PlainTextResponse("Forbidden: browsers may not call this address.\n", status_code=403)
+        if request.method == "POST" and not _is_json_content(request):
+            return PlainTextResponse("Forbidden: send the body as application/json.\n", status_code=403)
+        if is_local(request):
+            if not _LOOPBACK_HOST.match(request.headers.get("host", "")):
+                return PlainTextResponse(
+                    "Forbidden: this address must be opened as localhost.\n", status_code=403
+                )
+            return None
+        remote_mode_on = self._token() is not None
+        key_id = self._resolve_key(_bearer(request) or "") if remote_mode_on else None
+        if key_id is None:
+            return PlainTextResponse(MCP_UNAUTHORIZED_MESSAGE, status_code=401)
+        return None
+
     def _check(self, request: Request) -> Optional[Response]:
+        if _is_mcp_path(request.url.path):
+            return self._check_mcp(request)
         token = self._token()
         if is_local(request):
             if not _LOOPBACK_HOST.match(request.headers.get("host", "")):
