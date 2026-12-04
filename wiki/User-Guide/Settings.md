@@ -62,6 +62,8 @@ An MCP key lets an MCP client on another device read your sessions through the g
 5. Run the command on the other device. It needs Remote mode on and a device that trusts the gateway's certificate.
 6. Click **Done**. The key can no longer be shown.
 
+See [MCP server](MCP-Server.md) for connecting Claude Code, trusting the certificate and what to ask.
+
 ## Revoke an MCP key
 
 1. In the **MCP keys** list, read each key's created time and last used time. A key never used says `never`.

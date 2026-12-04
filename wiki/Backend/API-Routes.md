@@ -337,7 +337,7 @@ When the settings file exists but cannot be read, nothing is saved and the route
 
 The Model Context Protocol endpoint, for MCP clients such as Claude Code. It takes JSON `POST`s only in practice (the SDK runs stateless, with JSON responses and no redirects). It serves six read-only tools: `list_projects`, `list_sessions`, `get_session`, `read_messages`, `get_overview` and `list_live_sessions`. The code is `api/app/mcp/`.
 
-Who may call it is decided by the middleware, not the routes. A local request needs no key. Another device needs Remote mode on and an MCP key as the bearer value, and any request with an `Origin` header or a non-JSON `POST` body is a 403. See [Security](Security.md#the-mcp-endpoint).
+Who may call it is decided by the middleware, not the routes. A local request needs no key. Another device needs Remote mode on and an MCP key as the bearer value, and any request with an `Origin` header or a non-JSON `POST` body is a 403. See [Security](Security.md#the-mcp-endpoint). The tools themselves are on the [MCP server](MCP-Server.md) page.
 
 #### `/api/mcp-keys`
 
