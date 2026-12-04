@@ -353,7 +353,7 @@ Every response, empty or not, also carries `available_ranges`. `available_ranges
 
 ## Startup banner
 
-`api/app/infra/banner.py` is what the server prints at startup. It always prints a reminder that the frontend is a separate process and how to start it (`cd web && npm run preview`). It also prints the frontend's local URL. The backend has no LAN-facing state to report any more, so that is the whole banner (`build_banner()`).
+`api/app/infra/banner.py` is what the server prints at startup. It always prints a reminder that the frontend is a separate process and how to start it (`cd web && npm run preview`). It also prints the frontend's local URL. The backend has no LAN-facing state to report any more, so those are the only network lines. It then prints the copy's local MCP address (`http://localhost:<backend port>/api/mcp`) and a ready-to-run `claude mcp add --transport http <name> <address>` command, where the name is `ledger` for the stable copy and `ledger-dev` for a dev copy. The command never carries an MCP key (`build_banner(frontend_port, backend_port, stable)`).
 
 ### Helpers no longer used at startup
 

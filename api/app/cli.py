@@ -8,6 +8,7 @@ from typing import Optional, Sequence
 import uvicorn
 
 from app import deps
+from app.core import instance
 from app.core.config import parse_settings
 from app.infra import banner
 from app.main import app
@@ -21,7 +22,14 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
         settings.port, settings.frontend_port, settings_service.get_remote_mode_seconds
     )
 
-    print(banner.build_banner(frontend_port=settings.frontend_port), flush=True)
+    print(
+        banner.build_banner(
+            frontend_port=settings.frontend_port,
+            backend_port=settings.port,
+            stable=instance.is_stable(),
+        ),
+        flush=True,
+    )
 
     # No access log: it would write every ?token=... URL to the terminal. proxy_headers off:
     # the peer address must stay the real one, not whatever a header claims.
