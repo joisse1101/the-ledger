@@ -6,14 +6,14 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import deps, main as app_main
-from app.repositories.db import snapshot
-from app.services import session_service
+from app.repositories.db import paths, snapshot
+from app.services import message_service, session_service
 from app.services.session_service import detail as session_detail
 from test_api_data import _add_session, _live_session, _use_live
 from test_mcp_endpoint import HEADERS
 
 EXPECTED_TOOLS = {
-    "list_projects", "list_sessions", "get_session", "get_overview", "list_live_sessions"
+    "list_projects", "list_sessions", "get_session", "get_overview", "list_live_sessions", "read_messages",
 }
 
 
@@ -187,6 +187,7 @@ def test_calling_every_tool_changes_no_state(client, seeded):
         "get_session": {"session_id": "aaa-1"},
         "get_overview": {},
         "list_live_sessions": {},
+        "read_messages": {"session_id": "aaa-1", "include_tool_results": True},
     }
     assert set(calls) == EXPECTED_TOOLS
     # Any first read of the sessions creates an empty history.db; that is the dashboard's doing, so
@@ -203,3 +204,128 @@ def test_calling_every_tool_changes_no_state(client, seeded):
     assert _stored_state(seeded) == stored_before
     assert deps.live.get() == live_before
     assert deps.decisions.peek("live-1") == prompts_before
+
+
+# --- read_messages ---------------------------------------------------------------------------------
+
+def _entry(kind, content, **extra):
+    return {"type": kind, "timestamp": "2024-01-01T10:00:00Z", "message": {"content": content}, **extra}
+
+
+def _write_conversation(seeded, write_transcript, session_id="aaa-1", cwd="/h/alpha", extra=()):
+    folder = paths.sanitize_project_path(cwd)
+    write_transcript(
+        seeded / "projects" / folder / f"{session_id}.jsonl",
+        [
+            _entry("user", "question", cwd=cwd, sessionId=session_id),
+            _entry("assistant", [{"type": "thinking", "thinking": "hm"}, {"type": "tool_use", "name": "Bash", "input": {"command": "ls"}}]),
+            _entry("user", [{"type": "tool_result", "tool_use_id": "t", "content": "a.txt"}]),
+            _entry("assistant", [{"type": "text", "text": "answer"}]),
+            *extra,
+        ],
+    )
+    return seeded / "projects" / folder / f"{session_id}.jsonl"
+
+
+def test_read_messages_default_leaves_out_tool_activity(client, seeded, write_transcript):
+    _write_conversation(seeded, write_transcript)
+
+    body, error = call(client, "read_messages", session_id="aaa-1")
+
+    assert error is None
+    assert [(m["role"], m["kind"], m["text"]) for m in body["messages"]] == [
+        ("user", "text", "question"), ("assistant", "text", "answer"),
+    ]
+    assert body["has_more"] is False
+
+
+def test_read_messages_with_the_flag_returns_calls_and_results_in_order(client, seeded, write_transcript):
+    _write_conversation(seeded, write_transcript)
+
+    body, error = call(client, "read_messages", session_id="aaa-1", include_tool_results=True)
+
+    assert error is None
+    assert [m["kind"] for m in body["messages"]] == ["text", "tool_use", "tool_result", "text"]
+    assert body["messages"][1]["name"] == "Bash"
+    assert json.loads(body["messages"][1]["input"]) == {"command": "ls"}
+    assert body["messages"][2]["text"] == "a.txt"
+    assert body["messages"][2]["truncated"] is False
+
+
+def test_read_messages_pages_with_has_more(client, seeded, write_transcript):
+    _write_conversation(seeded, write_transcript)
+
+    first, _ = call(client, "read_messages", session_id="aaa-1", include_tool_results=True, limit=3)
+    last, _ = call(client, "read_messages", session_id="aaa-1", include_tool_results=True, limit=3, offset=3)
+    exact, _ = call(client, "read_messages", session_id="aaa-1", include_tool_results=True, limit=4)
+    beyond, _ = call(client, "read_messages", session_id="aaa-1", offset=10)
+
+    assert (len(first["messages"]), first["has_more"]) == (3, True)
+    assert ([m["text"] for m in last["messages"]], last["has_more"]) == (["answer"], False)
+    assert (len(exact["messages"]), exact["has_more"]) == (4, False)
+    assert (beyond["messages"], beyond["has_more"]) == ([], False)
+
+
+def test_read_messages_cuts_a_long_result_and_marks_it(client, seeded, write_transcript):
+    long_result = _entry("user", [{"type": "tool_result", "content": "x" * 20_001}])
+    _write_conversation(seeded, write_transcript, extra=[long_result])
+
+    body, _ = call(client, "read_messages", session_id="aaa-1", include_tool_results=True)
+
+    cut = body["messages"][-1]
+    assert (len(cut["text"]), cut["truncated"]) == (20_000, True)
+
+
+def test_read_messages_limit_201_and_bad_paging_error(client, seeded, write_transcript):
+    _write_conversation(seeded, write_transcript)
+
+    for arguments in ({"limit": 201}, {"limit": 0}, {"offset": -1}):
+        body, error = call(client, "read_messages", session_id="aaa-1", **arguments)
+        assert body is None and error, arguments
+
+
+def test_read_messages_unknown_session_errors(client):
+    body, error = call(client, "read_messages", session_id="no-such-session")
+
+    assert body is None
+    assert "unknown session" in error
+
+
+@pytest.mark.parametrize("session_id", ["../secrets", "a/b", "x" * 65, ""])
+def test_read_messages_malformed_id_errors_without_reading_a_file(client, monkeypatch, session_id):
+    def forbidden(*args, **kwargs):
+        raise AssertionError("a file was read")
+
+    monkeypatch.setattr(session_service, "_find_transcript", forbidden)
+    body, error = call(client, "read_messages", session_id=session_id)
+
+    assert body is None
+    assert "not well-formed" in error
+
+
+def test_read_messages_removed_transcript_says_no_longer_available(client, seeded, write_transcript):
+    path = _write_conversation(seeded, write_transcript)
+    path.unlink()
+
+    body, error = call(client, "read_messages", session_id="aaa-1")
+
+    assert body is None
+    assert "no longer available" in error
+
+
+def test_read_messages_stops_reading_after_the_page_and_one_more(client, seeded, write_transcript, monkeypatch):
+    path = _write_conversation(seeded, write_transcript, extra=[_entry("user", f"m{i}") for i in range(500)])
+    seen = []
+    real_parse = message_service.parse_messages
+
+    def counting(lines, include):
+        for line in lines:
+            seen.append(line)
+            yield line
+    monkeypatch.setattr(message_service, "parse_messages", lambda lines, include: real_parse(counting(lines, include), include))
+
+    body, _ = call(client, "read_messages", session_id="aaa-1", limit=1)
+
+    assert body["has_more"] is True
+    assert len(seen) < 10
+    assert path.is_file()

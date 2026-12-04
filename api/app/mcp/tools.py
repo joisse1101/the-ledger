@@ -4,6 +4,7 @@ with the same `schemas` helper, so a tool's output equals the route's JSON."""
 from __future__ import annotations
 
 import re
+from dataclasses import asdict
 from typing import Any, Callable, Literal, Optional, TypeVar
 
 from mcp.server.mcpserver import Context, MCPServer
@@ -17,6 +18,7 @@ from app.schemas.projects import projects_json
 from app.schemas.sessions import session_json
 from app.schemas.transcripts import SortField, transcript_page_json
 from app.services import (
+    message_service,
     overview_service,
     project_service,
     prompt_service,
@@ -93,6 +95,29 @@ def get_session(session_id: str) -> dict[str, Any]:
     return session_json(_as_tool_error(lambda: session_service.get_session(session_id)))
 
 
+def read_messages(
+    session_id: str,
+    offset: int = 0,
+    limit: int = message_service.DEFAULT_LIMIT,
+    include_tool_results: bool = False,
+) -> dict[str, Any]:
+    check_session_id(session_id)
+    check_offset(offset)
+    check_limit(limit)
+    page = _as_tool_error(
+        lambda: message_service.read_messages(session_id, offset, limit, include_tool_results)
+    )
+    return {
+        "session_id": page.session_id,
+        "offset": page.offset,
+        "has_more": page.has_more,
+        "messages": [
+            {key: value for key, value in asdict(message).items() if value is not None}
+            for message in page.messages
+        ],
+    }
+
+
 def get_overview(
     time_range: str = "All time",
     project: Optional[str] = None,
@@ -140,6 +165,15 @@ def register(server: MCPServer) -> None:
         "Get one session's summary and details (the dashboard's session detail): title, first prompt, "
         "cost, context use and breakdown. Parameter session_id: letters, digits and dashes only, as "
         "list_sessions returns it. An unknown or malformed id is an error."
+    ))
+    add(read_messages, (
+        "Read a session's conversation in order: the text the user typed and the text Claude replied "
+        "with. Tool calls, tool results and thinking are left out unless include_tool_results is true, "
+        "which adds each tool call (name and input) and each tool result in its place. A text, input or "
+        f"result longer than {message_service.MAX_FIELD_CHARS} characters is cut and marked truncated. Parameters: "
+        f"session_id; offset (from 0) and limit (1 to {MAX_LIMIT}, default {message_service.DEFAULT_LIMIT}). "
+        "The reply says has_more when later messages follow. An unknown session, or one whose transcript "
+        "file is gone, is an error."
     ))
     add(get_overview, (
         "Get the Overview page's stats: totals and chart series. Optional parameters: time_range, one of "
