@@ -47,12 +47,14 @@ defined by "Delete actions require a local request" and "Switching Remote mode r
 request" instead of this token rule. Whether another device may see or answer a pending prompt at
 all additionally depends on Remote mode, defined by the remote-session-control capability. Portal
 terminal sessions additionally need a paired device's proof, defined by the device-pairing
-capability. The token rule has two exceptions, each a credential for one thing only. A file-drop
+capability. The token rule has three exceptions, each a credential for one thing only. A file-drop
 download link, defined by the file-drop capability, is a single-use, short-lived link for one named
 file that reaches nothing else. A terminal connection ticket is a single-use ticket, valid for at
 most thirty seconds, that opens one portal session's live terminal connection and reaches nothing
 else; it is issued only to a request that itself passed the token and device-proof checks, because
-a browser can't send the token header when opening a live connection. The app's page shell (the
+a browser can't send the token header when opening a live connection. An MCP key, defined by the
+mcp-server capability, is a lasting named key that opens the MCP endpoint `/api/mcp` and reaches
+nothing else; the access token in turn does not open that endpoint. The app's page shell (the
 files that render the empty dashboard before any data loads) is not itself gated by the token — see
 the following requirement.
 
@@ -97,6 +99,11 @@ the following requirement.
 - **WHEN** a device opens a live connection to the app without a valid terminal ticket, from the
   network or from the machine itself
 - **THEN** the connection is refused before any terminal output is sent
+
+#### Scenario: An MCP key opens the MCP endpoint and nothing else
+- **WHEN** a laptop on the network, with Remote mode on, sends a valid MCP key to `/api/mcp` and
+  then to any other data address
+- **THEN** the MCP call is served, and every other request is refused as unauthorized
 
 ### Requirement: The page shell carries no data and needs no token
 The static files that render the app's empty page (before any data has loaded) SHALL be servable to any device that can reach them, on the same machine or over the network, without the token. This is safe only because that shell contains no session, project, or transcript data by itself — every scenario in the previous requirement still applies to the data that fills it in.
