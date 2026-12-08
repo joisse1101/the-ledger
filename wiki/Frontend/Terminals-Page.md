@@ -81,6 +81,8 @@ The view shows one portal session as a conversation, not a terminal screen. Its 
 - `ConversationEntry` and `ToolCard` draw a message, Claude's reasoning, a tool card or a "Conversation cleared" marker. A tool card is collapsed unless it is a shell command that failed. Saved history carries `is_error` on a failed tool result, so a failed command is open there too.
 - `SessionDock` holds the message box, Stop, the permission-mode picker and the slash-command chips. The picker offers Ask each time, Accept edits and Plan only everywhere, and adds Ask nothing (`bypassPermissions`) on the PC only.
 
+On a narrow screen `MessageBox` shows a "Quick replies" row above the box with the chips Continue, Summarize, Run the tests and "/ Commands". A text chip puts its text in the box and focuses it; it never sends, so the user taps Send. "/ Commands" puts "/" in the box, which opens the slash-command list. Every chip is disabled while the box is, for example when the session has ended. The chips wrap onto more lines instead of scrolling sideways.
+
 The socket frames and what the view does with them:
 
 - `status` sets the state, permission mode, command list and Claude session id.

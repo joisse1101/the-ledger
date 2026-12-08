@@ -20,7 +20,7 @@
 
 ## 4. Quick replies
 
-- [ ] 4.1 Add the "Quick replies" row to `MessageBox` on a narrow screen: Continue, Summarize, Run the tests and "/ Commands". Text chips fill the box without sending; all are disabled with the box. Verify with `MessageBox`/`SessionDock` tests (fill not send, slash chip types "/", disabled when the session exited).
+- [x] 4.1 Add the "Quick replies" row to `MessageBox` on a narrow screen: Continue, Summarize, Run the tests and "/ Commands". Text chips fill the box without sending; all are disabled with the box. Verify with `MessageBox`/`SessionDock` tests (fill not send, slash chip types "/", disabled when the session exited).
 
 ## 5. Phone Terminals list
 

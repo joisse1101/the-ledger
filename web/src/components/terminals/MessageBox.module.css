@@ -46,7 +46,14 @@
 .quick {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 0.5rem;
+}
+
+.quickLabel {
+  flex-basis: 100%;
+  font-size: var(--font-sm);
+  color: var(--text-muted);
 }
 
 .chip {
