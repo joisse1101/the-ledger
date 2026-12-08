@@ -14,7 +14,7 @@ This page explains how the Terminals pages are built: the session list, the term
 - `web/src/api/deviceAuth.ts` and `deviceStorage.ts` hold the device key and proofs.
 - `web/src/api/terminalSocket.ts` builds the WebSocket address and parses status frames.
 - `web/src/hooks/useTerminalAccess.ts` says whether this browser may use terminals.
-- `web/src/api/terminalSocket.ts`, `hooks/useTerminalSession.ts`, `hooks/useSessionHistory.ts` and `lib/conversation.ts` are the socket, the history and the conversation list.
+- `web/src/api/terminalSocket.ts`, `web/src/hooks/useTerminalSession.ts`, `web/src/hooks/useSessionHistory.ts` and `web/src/lib/conversation.ts` are the socket, the history and the conversation list.
 - `web/src/components/terminals/` holds `ConversationView`, `ConversationEntry`, `ToolCard`, `SessionDock`, `MessageBox`, `ModePicker`, `PromptDock`, `SessionStrip`, `SessionSheet`, `StatusDot`, `PhoneSessionList`, `IconLegend`, `ModeIcon` and `NewSessionSheet`.
 
 ## Who may see what

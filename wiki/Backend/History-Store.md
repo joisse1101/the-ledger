@@ -17,7 +17,7 @@ Two additions keep a session's place in the session tree after Claude Code prune
 - `transcripts.parent_session_id` holds the id of the session that started this one, or NULL.
 - The `subagents` table holds one row per subagent, keyed by `(session_id, agent_id)`. Its columns are `parent_agent_id`, `agent_type`, `description`, `model`, `started_at`, `updated_at`, `message_count`, `cost`, `unpriced_models` and `depth`. `depth` may be NULL. `ledger.db` has the same table, rebuilt on every refresh.
 
-The parent id comes from `session-links.jsonl`, which sits in the `.history` folder beside `history.db` (`paths.session_links_path()`). The lineage hook appends one JSON line per link (`child`, `parent`, `at`, `source`), whether or not the ledger is running. `db/links.py` reads it on every scan and re-parses it only when its size or modification time changed. The reader applies these rules:
+The parent id comes from `session-links.jsonl`, which sits in the `.history` folder beside `history.db` (`paths.session_links_path()`). The lineage hook appends one JSON line per link (`child`, `parent`, `at`, `source`), whether or not the ledger is running. `api/app/repositories/db/links.py` reads it on every scan and re-parses it only when its size or modification time changed. The reader applies these rules:
 
 - It skips lines that are not valid JSON or lack a string `child` and `parent`.
 - It counts repeated `(child, parent)` records once, and keeps the earliest parent of each child.
