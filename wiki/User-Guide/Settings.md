@@ -99,7 +99,6 @@ The number is stored only on this PC, and the Settings page is the only place th
 ## Checked and unchecked
 
 - Checked: every header, label and button above against `SettingsPage.tsx` and `FolderListCard.tsx`, and the default and range of each number against `openspec/specs/dashboard-settings/spec.md`.
-- Unchecked: the session limit is saved and shown, but starting a session does not read it yet, so a new number does not change when a start is refused.
 - Unchecked: the page was not run in a browser, so no saved value was seen reaching the widget.
 
 ## More detail
