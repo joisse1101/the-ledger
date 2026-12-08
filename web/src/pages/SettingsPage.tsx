@@ -332,6 +332,45 @@ export function SettingsPage() {
           {saveRemote.isError && <p role="alert">{messageOf(saveRemote.error)}</p>}
         </section>
 
+        <section className={styles.card} aria-labelledby="terminals-heading">
+          <h2 id="terminals-heading" className={styles.heading}>
+            Terminals
+          </h2>
+          <form className={styles.add} onSubmit={onSaveTerminals} noValidate>
+            <div className={styles.labelRow}>
+              <label htmlFor="terminal-max-sessions">Sessions running at once (1 to 10)</label>
+              <Tooltip
+                label="sessions running at once"
+                size="sm"
+                tooltip="How many sessions may run inside the Ledger at the same time. Each one is a full Claude Code process on this PC. Sessions in your own terminal, the desktop app or an IDE do not count, and neither do ended ones. A lower number does not end sessions already running; it only stops new starts and resumes until enough have ended."
+              />
+            </div>
+            <div className={styles.addRow}>
+              <input
+                id="terminal-max-sessions"
+                className={`field ${styles.number}`}
+                type="number"
+                min={1}
+                max={10}
+                step={1}
+                value={maxSessions}
+                disabled={saveTerminals.isPending || settings.isPending}
+                onChange={(event) => setMaxSessionsDraft(event.target.value)}
+              />
+              <button
+                type="submit"
+                className="button"
+                aria-label="Save sessions running at once"
+                disabled={saveTerminals.isPending || settings.isPending}
+              >
+                Save
+              </button>
+            </div>
+            <p className={styles.hint}>Default 4. Counts only sessions running inside the Ledger.</p>
+          </form>
+          {saveTerminals.isError && <p role="alert">{messageOf(saveTerminals.error)}</p>}
+        </section>
+
         <section className={styles.card} aria-labelledby="mcp-heading">
           <h2 id="mcp-heading" className={styles.heading}>
             MCP keys
@@ -395,44 +434,6 @@ export function SettingsPage() {
             </div>
           </form>
           {keyFormError && <p role="alert">{keyFormError}</p>}
-        </section>
-
-        <section className={styles.card} aria-labelledby="terminals-heading">
-          <h2 id="terminals-heading" className={styles.heading}>
-            Terminals
-          </h2>
-          <form className={styles.add} onSubmit={onSaveTerminals} noValidate>
-            <div className={styles.labelRow}>
-              <label htmlFor="terminal-max-sessions">Sessions running at once (1 to 10)</label>
-              <Tooltip
-                label="sessions running at once"
-                size="sm"
-                tooltip="How many sessions may run at once inside the Ledger. It counts only sessions started in the Ledger, not Claude Code running elsewhere. A new number applies to new starts and resumes; lowering it ends nothing already running."
-              />
-            </div>
-            <div className={styles.addRow}>
-              <input
-                id="terminal-max-sessions"
-                className={`field ${styles.number}`}
-                type="number"
-                min={1}
-                max={10}
-                step={1}
-                value={maxSessions}
-                disabled={saveTerminals.isPending || settings.isPending}
-                onChange={(event) => setMaxSessionsDraft(event.target.value)}
-              />
-              <button
-                type="submit"
-                className="button"
-                aria-label="Save sessions running at once"
-                disabled={saveTerminals.isPending || settings.isPending}
-              >
-                Save
-              </button>
-            </div>
-          </form>
-          {saveTerminals.isError && <p role="alert">{messageOf(saveTerminals.error)}</p>}
         </section>
       </div>
 

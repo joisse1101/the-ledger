@@ -498,8 +498,11 @@ describe("SettingsPage", () => {
     expect(input).toHaveAttribute("max", "10");
     const tip = screen.getByRole("button", { name: "About sessions running at once" });
     expect(document.getElementById(tip.getAttribute("aria-describedby")!)).toHaveTextContent(
-      "lowering it ends nothing already running",
+      "A lower number does not end sessions already running",
     );
+    expect(screen.getByText("Default 4. Counts only sessions running inside the Ledger.")).toBeInTheDocument();
+    const headings = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+    expect(headings.indexOf("Terminals")).toBe(headings.indexOf("Remote mode") + 1);
   });
 
   it("saves 6 sessions running at once on their own, leaving the other settings", async () => {
