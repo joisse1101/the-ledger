@@ -20,10 +20,15 @@ Also remove the optional chime hooks: the Stop and Notification entries referenc
 Play-ClaudeChime.ps1 (other hooks under either event are left alone) and the installed chimeScripts
 folder, including its state files and any AFK flag.
 
+.PARAMETER IncludeLineage
+Also remove the optional lineage hook: the SessionStart entry referencing Register-SessionLineage.ps1
+(other SessionStart hooks are left alone) and its installed script. The links file it wrote is left in
+place, because it is the dashboard's record of which session started which.
+
 .PARAMETER SkipToastHooks
 Leave the toast hooks alone: don't touch the toast Notification/Stop hooks, the claudecode:// handler,
-or the toast scripts. Combine with -IncludeSessionControl and/or -IncludeChimes to remove only those
-hooks. Does nothing on its own.
+or the toast scripts. Combine with -IncludeSessionControl, -IncludeChimes and/or -IncludeLineage to
+remove only those hooks. Does nothing on its own.
 
 .PARAMETER Help
 Show this help and exit (-h works too).
@@ -47,6 +52,7 @@ Removes only the chime hooks, leaving the toast hooks installed.
 param(
     [switch]$IncludeSessionControl,
     [switch]$IncludeChimes,
+    [switch]$IncludeLineage,
     [switch]$SkipToastHooks,
     [switch]$Help
 )
@@ -58,14 +64,15 @@ if ($Help) {
     return
 }
 
-if ($SkipToastHooks -and -not $IncludeSessionControl -and -not $IncludeChimes) {
-    Write-Host 'Nothing to uninstall: -SkipToastHooks without -IncludeSessionControl or -IncludeChimes.'
+if ($SkipToastHooks -and -not $IncludeSessionControl -and -not $IncludeChimes -and -not $IncludeLineage) {
+    Write-Host 'Nothing to uninstall: -SkipToastHooks without -IncludeSessionControl, -IncludeChimes or -IncludeLineage.'
     return
 }
 
 $hooksDir = Join-Path $env:USERPROFILE '.claude\hooks'
 $chimeScriptsDir = Join-Path $hooksDir 'chimeScripts'
 $ledgerScriptsDir = Join-Path $hooksDir 'ledgerScripts'
+$lineageScriptName = 'Register-SessionLineage.ps1'
 $settingsPath = Join-Path $env:USERPROFILE '.claude\settings.json'
 
 # 1. Remove the hook entries from settings.json
@@ -96,6 +103,17 @@ if (Test-Path $settingsPath) {
                 }
             }
             Write-Host "Removed the chime hooks from $settingsPath"
+        }
+        if ($IncludeLineage -and $settings.hooks.PSObject.Properties['SessionStart']) {
+            $kept = @(@($settings.hooks.SessionStart) | Where-Object {
+                -not (@($_.hooks) | Where-Object { $_.command -like "*$lineageScriptName*" })
+            })
+            if ($kept.Count -gt 0) {
+                $settings.hooks.SessionStart = $kept
+            } else {
+                $settings.hooks.PSObject.Properties.Remove('SessionStart')
+            }
+            Write-Host "Removed the lineage hook from $settingsPath"
         }
         if ($IncludeSessionControl) {
             # PermissionRequest is the current relay; PreToolUse is the earlier one, which may still be
@@ -152,13 +170,33 @@ if ($IncludeChimes) {
     }
 }
 
-# 4b. Delete the relay hook's own folder (it only ever holds what Install copied there)
+# 4b. Delete the relay hook's own folder (it only ever holds what Install copied there). The lineage
+#     hook's script lives in the same folder: it stays when the lineage hook is still registered, so
+#     removing the relay never breaks it.
+$lineageScript = Join-Path $ledgerScriptsDir $lineageScriptName
+$lineageStays = (-not $IncludeLineage) -and (Test-Path $lineageScript) -and (Test-Path $settingsPath) -and
+    ((Get-Content $settingsPath -Raw) -like "*$lineageScriptName*")
 if ($IncludeSessionControl) {
-    if (Test-Path $ledgerScriptsDir) {
+    if ($lineageStays) {
+        Get-ChildItem -Path $ledgerScriptsDir -Force | Where-Object { $_.Name -ne $lineageScriptName } |
+            Remove-Item -Recurse -Force
+        Write-Host "Removed the session-control scripts from $ledgerScriptsDir (the lineage hook's script stays)"
+    } elseif (Test-Path $ledgerScriptsDir) {
         Remove-Item -Path $ledgerScriptsDir -Recurse -Force
         Write-Host "Removed the session-control scripts from $ledgerScriptsDir"
     } else {
         Write-Host "$ledgerScriptsDir not found, skipping"
+    }
+}
+
+# 4c. Delete the lineage script (the links file it wrote is not touched), and its folder when empty.
+if ($IncludeLineage) {
+    if (Test-Path $lineageScript) {
+        Remove-Item -Path $lineageScript -Force
+        Write-Host "Removed the lineage script from $ledgerScriptsDir"
+    }
+    if ((Test-Path $ledgerScriptsDir) -and -not (Get-ChildItem -Path $ledgerScriptsDir -Force)) {
+        Remove-Item -Path $ledgerScriptsDir -Force
     }
 }
 

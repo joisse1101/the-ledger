@@ -1,6 +1,6 @@
 # Hooks
 
-This page explains the PowerShell scripts under `hooks/`: Windows toast notifications, the optional relay hook, the chime script and the history backup task scripts. Read it to learn what each script does and how it is installed.
+This page explains the PowerShell scripts under `hooks/`: Windows toast notifications, the optional relay hook, the optional lineage hook, the chime script and the history backup task scripts. Read it to learn what each script does and how it is installed.
 
 > Requirements live in `openspec/specs/toast-context-line/spec.md`, `openspec/specs/remote-session-control/spec.md`. This page describes how the code meets them, not what it must do.
 
@@ -22,7 +22,7 @@ A hook is a command Claude Code runs when an event happens, such as a notificati
 
 `hooks/ledgerScripts/` is the exception: optional scripts that are coupled to the dashboard. It is kept apart from `scripts/` because the scripts only make sense with this app.
 
-It holds one Claude Code hook: `Relay-PermissionRequest.ps1`. It also holds two plain Task Scheduler scripts, which are dashboard-coupled the same way but are not hooks at all.
+It holds two Claude Code hooks: `Relay-PermissionRequest.ps1` and `Register-SessionLineage.ps1`. It also holds two plain Task Scheduler scripts, which are dashboard-coupled the same way but are not hooks at all.
 
 ## Relay hook
 
@@ -71,6 +71,39 @@ Known: behavior was verified against Claude Code 2.1.281.
 - `updatedInput.answers` answers an `AskUserQuestion`.
 
 To do: re-check this after a Claude Code upgrade. See `hooks/README.md` section 6.
+
+## Lineage hook
+
+### What it does
+
+`Register-SessionLineage.ps1` is a `SessionStart` hook with an empty matcher, so it runs on startup, resume, clear and compact. It lets the dashboard show a session started by another session, such as a `claude -p` run from a shell command, as a child of that session. It does two independent jobs with the `session_id` in its stdin payload.
+
+- **Passes the id down.** When `CLAUDE_ENV_FILE` is set, it appends `export LEDGER_PARENT_SESSION=<session_id>` to that file. Claude Code runs that file before each command a session runs, through its Bash tool and its PowerShell tool, so a `claude` started by such a command inherits the variable.
+- **Records a link.** When the inherited `LEDGER_PARENT_SESSION` is well-formed and differs from the hook's own session id, it appends one JSON line `{"child", "parent", "at", "source"}` to `session-links.jsonl`. A resumed session that inherited its own id records nothing, and a repeated link is counted once by the reader.
+
+The hook writes the file itself rather than posting to the backend, so a link survives the dashboard being down. The backend reads the file in `api/app/repositories/db/links.py`, skips malformed lines and ignores a link that would make a session its own ancestor.
+
+### Where the links go
+
+The file is `session-links.jsonl` in the history folder of the copy that reads it: `<stable home>\data\.history` for a stable copy, `api\.history` for a checkout, or `LEDGER_DATA_DIR`'s `.history`. The installer bakes the path into the hook command as `-LinksFile`. With a stable copy installed, `Install-Ledger.ps1` points it at the stable copy's folder even when it runs from a checkout.
+
+A Ledger terminal drops `LEDGER_PARENT_SESSION` from the environment it starts sessions in (`PARENT_SESSION_MARKERS` in `api/app/terminal_host/sessions.py`), so a session started from a Ledger terminal is not linked to the session the Ledger itself was started from.
+
+### The silence rule
+
+Like the relay hook, it must print nothing and exit 0 on every path: no payload, a malformed id, an unwritable env file or an unwritable links file. Each job is guarded on its own, so one that fails does not stop the other. Claude Code reads hook output, so silence keeps a session start unchanged.
+
+### Dependencies and cost
+
+Known: the handoff relies on `CLAUDE_ENV_FILE`, which Claude Code does not document as a stable interface. It was checked on one Windows machine on 2026-12-08, two levels deep, through both shell tools. If a Claude Code upgrade breaks it, links stop being recorded and nothing else breaks. Re-check it after upgrades.
+
+The hook adds one PowerShell start (about 0.3 s) to every session start, so it is optional, and `Install-Ledger.ps1` says so before it asks.
+
+### Installing it
+
+`Install-Ledger.ps1 -LineageHook ask|yes|no` offers it. `Install-ClaudeHooks.ps1 -IncludeLineage` copies only `Register-SessionLineage.ps1` to `%USERPROFILE%\.claude\hooks\ledgerScripts\` and merges one `SessionStart` entry, matched by script name so a re-run updates it and never duplicates. `-LinksFile` sets the links path; without it the script uses this copy's history folder.
+
+`Uninstall-ClaudeHooks.ps1 -IncludeLineage` removes that entry and script and leaves the links file, which is the dashboard's record. The relay uninstall keeps the lineage script while its entry is still registered, because the two share the folder.
 
 ## Chime script
 

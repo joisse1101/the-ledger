@@ -335,3 +335,136 @@ def test_chimes_uninstall_with_no_settings_file_is_harmless(home):
     _uninstall_chimes(home)
 
     assert not (home / ".claude" / "settings.json").exists()
+
+
+# --- lineage hook (-IncludeLineage) ------------------------------------------------------------
+
+LINEAGE = "Register-SessionLineage.ps1"
+USERS_OWN_SESSION_START = {"matcher": "", "hooks": [{"type": "command", "command": "python my-own-start.py"}]}
+
+
+def _links_file(home: Path) -> Path:
+    return home / "mock-history" / "session-links.jsonl"
+
+
+def _install_lineage(home: Path, *extra: str) -> subprocess.CompletedProcess:
+    result = _run(
+        "Install-ClaudeHooks.ps1", home, "-IncludeLineage", "-SkipToastHooks",
+        "-LinksFile", str(_links_file(home)), *extra,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    return result
+
+
+def _uninstall_lineage(home: Path, *extra: str) -> subprocess.CompletedProcess:
+    result = _run("Uninstall-ClaudeHooks.ps1", home, "-IncludeLineage", "-SkipToastHooks", *extra)
+    assert result.returncode == 0, result.stdout + result.stderr
+    return result
+
+
+def _lineage_entries(settings: dict) -> list[dict]:
+    return [e for e in settings["hooks"].get("SessionStart", []) if any(LINEAGE in h["command"] for h in e["hooks"])]
+
+
+def test_lineage_install_adds_one_session_start_entry_with_the_links_file_and_copies_the_script(home):
+    _seed(home, TOAST_HOOKS)
+
+    _install_lineage(home)
+
+    settings = _settings(home)
+    entries = _lineage_entries(settings)
+    assert len(entries) == 1 and entries[0]["matcher"] == ""
+    script = home / ".claude" / "hooks" / "ledgerScripts" / LINEAGE
+    assert script.is_file()
+    assert f'-File "{script}" -LinksFile "{_links_file(home)}"' in entries[0]["hooks"][0]["command"]
+    # Nothing else changed: no relay entry, toast hooks and other settings untouched.
+    assert "PermissionRequest" not in settings["hooks"]
+    assert settings["hooks"]["Notification"] == TOAST_HOOKS["Notification"]
+    assert settings["model"] == "keep-me"
+
+
+def test_lineage_install_sits_next_to_a_users_own_session_start_hook(home):
+    _seed(home, {"SessionStart": [USERS_OWN_SESSION_START]})
+
+    _install_lineage(home)
+
+    entries = _settings(home)["hooks"]["SessionStart"]
+    assert entries[0] == USERS_OWN_SESSION_START
+    assert len(entries) == 2
+
+
+def test_installing_lineage_twice_does_not_duplicate_and_updates_the_links_file(home):
+    _install_lineage(home)
+    moved = home / "other-history" / "session-links.jsonl"
+
+    result = _run("Install-ClaudeHooks.ps1", home, "-IncludeLineage", "-SkipToastHooks", "-LinksFile", str(moved))
+    assert result.returncode == 0, result.stdout + result.stderr
+
+    entries = _lineage_entries(_settings(home))
+    assert len(entries) == 1
+    assert f'-LinksFile "{moved}"' in entries[0]["hooks"][0]["command"]
+
+
+def test_lineage_install_without_a_links_file_uses_this_copys_history_folder(home):
+    result = _run("Install-ClaudeHooks.ps1", home, "-IncludeLineage", "-SkipToastHooks")
+    assert result.returncode == 0, result.stdout + result.stderr
+
+    command = _lineage_entries(_settings(home))[0]["hooks"][0]["command"]
+    assert str(Path(".history") / "session-links.jsonl") + '"' in command
+
+
+def test_lineage_uninstall_removes_its_entry_and_script_and_leaves_the_links_file(home):
+    _seed(home, {**TOAST_HOOKS, "SessionStart": [USERS_OWN_SESSION_START]})
+    _install_lineage(home)
+    links = _links_file(home)
+    links.parent.mkdir()
+    links.write_text('{"child": "mock-session-b", "parent": "mock-session-a"}\n', encoding="utf-8")
+
+    _uninstall_lineage(home)
+
+    settings = _settings(home)
+    assert LINEAGE not in json.dumps(settings)
+    assert settings["hooks"]["SessionStart"] == [USERS_OWN_SESSION_START]
+    assert settings["hooks"]["Notification"] == TOAST_HOOKS["Notification"]
+    assert settings["model"] == "keep-me"
+    assert not (home / ".claude" / "hooks" / "ledgerScripts").exists()
+    assert links.is_file()
+
+
+def test_lineage_uninstall_drops_session_start_when_only_the_lineage_hook_was_in_it(home):
+    _install_lineage(home)
+
+    _uninstall_lineage(home)
+
+    assert "SessionStart" not in _settings(home)["hooks"]
+
+
+def test_lineage_uninstall_leaves_the_relay_hook_and_its_script_alone(home):
+    _install(home)
+    _install_lineage(home)
+
+    _uninstall_lineage(home)
+
+    assert len(_settings(home)["hooks"]["PermissionRequest"]) == 1
+    assert (home / ".claude" / "hooks" / "ledgerScripts" / RELAY).is_file()
+    assert not (home / ".claude" / "hooks" / "ledgerScripts" / LINEAGE).exists()
+
+
+def test_relay_uninstall_keeps_the_script_of_a_lineage_hook_that_is_still_registered(home):
+    _install(home)
+    _install_lineage(home)
+
+    _uninstall(home)
+
+    settings = _settings(home)
+    assert len(_lineage_entries(settings)) == 1
+    assert (home / ".claude" / "hooks" / "ledgerScripts" / LINEAGE).is_file()
+    assert not (home / ".claude" / "hooks" / "ledgerScripts" / RELAY).exists()
+
+
+def test_lineage_uninstall_with_nothing_installed_is_harmless(home):
+    _seed(home, TOAST_HOOKS)
+
+    _uninstall_lineage(home)
+
+    assert _settings(home)["hooks"]["Notification"] == TOAST_HOOKS["Notification"]
