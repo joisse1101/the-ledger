@@ -10,6 +10,7 @@ const BUILT_IN = { path: ".claude/worktrees", built_in: true };
 interface World {
   isLocal: boolean;
   userFolders: string[];
+  scratchFolders: string[];
   maxProjects: number;
   afkMinutes: number;
   breakMinutes: number;
@@ -19,7 +20,7 @@ interface World {
   /** Folders the fake server refuses, with its reason. */
   refused: Record<string, string>;
   /** The body of each save, as the server received it. */
-  puts: { worktree_folders?: string[]; widget?: { max_projects?: number; afk_minutes?: number; break_minutes?: number }; remote?: { duration_hours?: number } }[];
+  puts: { worktree_folders?: string[]; scratch_folders?: string[]; widget?: { max_projects?: number; afk_minutes?: number; break_minutes?: number }; remote?: { duration_hours?: number } }[];
   /** How many times the folder was asked to open. */
   opens: number;
   /** The keys the fake server holds. */
@@ -39,6 +40,7 @@ function json(body: unknown, status = 200): Response {
 function settingsBody(world: World) {
   return {
     worktree_folders: [BUILT_IN, ...world.userFolders.map((path) => ({ path, built_in: false }))],
+    scratch_folders: world.scratchFolders.map((path) => ({ path, built_in: false })),
     widget: { max_projects: world.maxProjects, afk_minutes: world.afkMinutes, break_minutes: world.breakMinutes },
     remote: { duration_hours: world.remoteHours },
   };
@@ -91,6 +93,8 @@ function stubServer(world: World) {
         await world.gate;
         const bad = body.worktree_folders?.find((folder) => folder in world.refused);
         if (bad !== undefined) return json({ detail: world.refused[bad] }, 422);
+        const badScratch = body.scratch_folders?.find((folder) => folder in world.refused);
+        if (badScratch !== undefined) return json({ detail: world.refused[badScratch] }, 422);
         const maxProjects = body.widget?.max_projects;
         if (maxProjects !== undefined && !(Number.isInteger(maxProjects) && maxProjects >= 1 && maxProjects <= 10)) {
           return json({ detail: "Must be a whole number from 1 to 10." }, 422);
@@ -109,6 +113,7 @@ function stubServer(world: World) {
         }
         if (remoteHours !== undefined) world.remoteHours = remoteHours;
         if (body.worktree_folders) world.userFolders = body.worktree_folders;
+        if (body.scratch_folders) world.scratchFolders = body.scratch_folders;
         if (maxProjects !== undefined) world.maxProjects = maxProjects;
         if (afkMinutes !== undefined) world.afkMinutes = afkMinutes;
         if (breakMinutes !== undefined) world.breakMinutes = breakMinutes;
@@ -140,7 +145,7 @@ function renderPage(world: World) {
 let world: World;
 beforeEach(() => {
   world = {
-    isLocal: true, userFolders: [], maxProjects: 5, afkMinutes: 30,
+    isLocal: true, userFolders: [], scratchFolders: [".scratch"], maxProjects: 5, afkMinutes: 30,
     breakMinutes: 60,
     remoteHours: 8,
     openResult: { path: "C:/ledger/widget/workouts/mine" },
@@ -212,6 +217,51 @@ describe("SettingsPage", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Must be a path inside the repo");
     expect(screen.getByLabelText("Add a folder")).toHaveValue("../shared");
     const list = screen.getByRole("list", { name: "Worktree folders" });
+    expect(within(list).getAllByRole("listitem")).toHaveLength(1);
+  });
+
+  it("lists the default scratch folder with a way to remove it", async () => {
+    renderPage(world);
+
+    const list = await screen.findByRole("list", { name: "Scratch folders" });
+    expect(await within(list).findByText(".scratch")).toBeInTheDocument();
+    expect(within(list).queryByText("Built in")).not.toBeInTheDocument();
+    fireEvent.click(within(list).getByRole("button", { name: "Remove .scratch" }));
+
+    await waitFor(() => expect(world.puts).toEqual([{ scratch_folders: [] }]));
+    await waitFor(() => expect(within(list).queryByText(".scratch")).not.toBeInTheDocument());
+  });
+
+  it("explains scratch folders in plain words", async () => {
+    renderPage(world);
+
+    await screen.findByRole("list", { name: "Scratch folders" });
+    expect(screen.getByText(/count under that repo's project, shown as 'scratch <name>'/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "About scratch folders" })).toBeInTheDocument();
+  });
+
+  it("adds a scratch folder, keeping the ones listed, and clears the input", async () => {
+    renderPage(world);
+
+    fireEvent.change(await screen.findByLabelText("Add a scratch folder"), { target: { value: "tools/runs" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add scratch folder" }));
+
+    const list = screen.getByRole("list", { name: "Scratch folders" });
+    expect(await within(list).findByText("tools/runs")).toBeInTheDocument();
+    expect(world.puts).toEqual([{ scratch_folders: [".scratch", "tools/runs"] }]);
+    expect(screen.getByLabelText("Add a scratch folder")).toHaveValue("");
+  });
+
+  it("shows the server's reason for a scratch folder it refuses and keeps the list and the input", async () => {
+    world.refused = { ".trees": "'.trees' is already a worktree folder." };
+    renderPage(world);
+
+    fireEvent.change(await screen.findByLabelText("Add a scratch folder"), { target: { value: ".trees" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add scratch folder" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("already a worktree folder");
+    expect(screen.getByLabelText("Add a scratch folder")).toHaveValue(".trees");
+    const list = screen.getByRole("list", { name: "Scratch folders" });
     expect(within(list).getAllByRole("listitem")).toHaveLength(1);
   });
 

@@ -388,17 +388,16 @@ export function useSettings(enabled: boolean) {
   });
 }
 
-/** Saves the user's worktree folders. The server re-files every session before it answers, so on
- *  success everything derived from sessions is reloaded. Rejects with an ApiError carrying the
- *  server's reason (422 for a folder it won't accept). */
-export function useSaveSettings() {
+/** Saves one folder list. The server re-files every session before it answers, so on success
+ *  everything derived from sessions is reloaded. */
+function useSaveFolderList(field: "worktree_folders" | "scratch_folders") {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (worktreeFolders: string[]) =>
+    mutationFn: (folders: string[]) =>
       apiFetch<Settings>("/api/settings", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ worktree_folders: worktreeFolders }),
+        body: JSON.stringify({ [field]: folders }),
       }),
     onSuccess: (settings) => {
       client.setQueryData(keys.settings, settings);
@@ -408,6 +407,18 @@ export function useSaveSettings() {
       }
     },
   });
+}
+
+/** Saves the user's worktree folders. Rejects with an ApiError carrying the server's reason
+ *  (422 for a folder it won't accept). */
+export function useSaveSettings() {
+  return useSaveFolderList("worktree_folders");
+}
+
+/** Saves the user's scratch folders, the same way. A folder already in the worktree list is
+ *  refused with 422 and a reason. */
+export function useSaveScratchFolders() {
+  return useSaveFolderList("scratch_folders");
 }
 
 /** Saves how many projects the desktop widget lists. A display preference only: nothing derived from
