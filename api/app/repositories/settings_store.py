@@ -26,6 +26,8 @@ from app.repositories.json_file import write_json_atomic
 logger = logging.getLogger(__name__)
 
 WORKTREE_FOLDERS_KEY = "worktree_folders"
+SCRATCH_FOLDERS_KEY = "scratch_folders"
+DEFAULT_SCRATCH_FOLDERS = (".scratch",)
 MAX_PROJECTS_KEY = "widget_max_projects"
 AFK_MINUTES_KEY = "widget_afk_minutes"
 BREAK_MINUTES_KEY = "widget_break_minutes"
@@ -38,6 +40,7 @@ class _Loaded:
 
     raw: dict
     worktree_folders: tuple[str, ...]
+    scratch_folders: tuple[str, ...]
     max_projects: int
     afk_minutes: int
     break_minutes: int
@@ -81,8 +84,8 @@ def _read_raw(path: Path) -> dict:
         return {}
 
 
-def _folders_from(raw: dict, path: Path) -> tuple[str, ...]:
-    entries = raw.get(WORKTREE_FOLDERS_KEY, [])
+def _folders_from(raw: dict, path: Path, key: str = WORKTREE_FOLDERS_KEY) -> tuple[str, ...]:
+    entries = raw.get(key, [])
     folders: list[str] = []
     for entry in entries if isinstance(entries, list) else []:
         try:
@@ -94,6 +97,13 @@ def _folders_from(raw: dict, path: Path) -> tuple[str, ...]:
         elif folder not in folders:
             folders.append(folder)
     return tuple(folders)
+
+
+def _scratch_folders_from(raw: dict, path: Path) -> tuple[str, ...]:
+    """The saved scratch folders; the default only while the key has never been saved."""
+    if SCRATCH_FOLDERS_KEY not in raw:
+        return DEFAULT_SCRATCH_FOLDERS
+    return _folders_from(raw, path, SCRATCH_FOLDERS_KEY)
 
 
 def _max_projects_from(raw: dict, path: Path) -> int:
@@ -145,6 +155,7 @@ def _load() -> _Loaded:
         return _Loaded(
             raw={},
             worktree_folders=(),
+            scratch_folders=DEFAULT_SCRATCH_FOLDERS,
             max_projects=DEFAULT_MAX_PROJECTS,
             afk_minutes=DEFAULT_AFK_MINUTES,
             break_minutes=DEFAULT_BREAK_MINUTES,
@@ -158,6 +169,7 @@ def _load() -> _Loaded:
             _Loaded(
                 raw,
                 _folders_from(raw, path),
+                _scratch_folders_from(raw, path),
                 _max_projects_from(raw, path),
                 _afk_minutes_from(raw, path),
                 _break_minutes_from(raw, path),
@@ -170,6 +182,11 @@ def _load() -> _Loaded:
 def load_worktree_folders() -> tuple[str, ...]:
     """The user's worktree folders (never the built-in one); empty when the file is missing or invalid."""
     return _load().worktree_folders
+
+
+def load_scratch_folders() -> tuple[str, ...]:
+    """The user's scratch folders; `.scratch` until the list is first saved, then exactly as saved."""
+    return _load().scratch_folders
 
 
 def load_max_projects() -> int:
@@ -211,6 +228,11 @@ def _save_key(key: str, value: object) -> None:
 def save_worktree_folders(folders: list[str]) -> None:
     """Replace the stored worktree folders."""
     _save_key(WORKTREE_FOLDERS_KEY, list(folders))
+
+
+def save_scratch_folders(folders: list[str]) -> None:
+    """Replace the stored scratch folders; an empty list is kept as empty."""
+    _save_key(SCRATCH_FOLDERS_KEY, list(folders))
 
 
 def save_max_projects(max_projects: int) -> None:

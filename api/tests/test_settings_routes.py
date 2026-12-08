@@ -34,6 +34,7 @@ def test_local_read_needs_no_token(api):
     assert response.status_code == 200
     assert response.json() == {
         "worktree_folders": [{"path": ".claude/worktrees", "built_in": True}],
+        "scratch_folders": [{"path": ".scratch", "built_in": False}],
         "widget": {"max_projects": 5, "afk_minutes": 30, "break_minutes": 60},
         "remote": {"duration_hours": 8},
     }
@@ -195,3 +196,29 @@ def test_a_bad_remote_duration_returns_its_reason_and_changes_nothing(api, isola
     assert response.status_code == 422
     assert reason in response.json()["detail"]
     assert not isolated_settings.exists()
+
+
+def test_an_empty_scratch_list_round_trips(api):
+    response = _local().put("/api/settings", json={"scratch_folders": []})
+    assert response.status_code == 200
+    assert response.json()["scratch_folders"] == []
+    assert _local().get("/api/settings").json()["scratch_folders"] == []
+
+
+def test_scratch_folders_save_normalised_and_leave_the_worktree_folders(api):
+    _local().put("/api/settings", json={"worktree_folders": [".trees"]})
+    response = _local().put("/api/settings", json={"scratch_folders": ["tools\\scratch\\"]})
+    assert response.json()["scratch_folders"] == [{"path": "tools/scratch", "built_in": False}]
+    assert response.json()["worktree_folders"][1] == {"path": ".trees", "built_in": False}
+
+
+def test_a_scratch_folder_that_is_a_worktree_folder_returns_its_reason_and_changes_nothing(api, isolated_settings):
+    _local().put("/api/settings", json={"worktree_folders": [".trees"]})
+    response = _local().put("/api/settings", json={"scratch_folders": [".trees"]})
+    assert response.status_code == 422
+    assert "already a worktree folder" in response.json()["detail"]
+    assert _local().get("/api/settings").json()["scratch_folders"] == [{"path": ".scratch", "built_in": False}]
+
+
+def test_a_phone_with_the_token_cannot_save_scratch_folders(api):
+    assert _phone().put("/api/settings", json={"scratch_folders": []}).status_code == 403

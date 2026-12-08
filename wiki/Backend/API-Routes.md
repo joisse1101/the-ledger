@@ -303,9 +303,10 @@ Every settings route is local requests only: 403 otherwise, token or not. The de
 
 #### `GET /api/settings`
 
-Returns `{worktree_folders: [{path, built_in}], widget: {max_projects, afk_minutes, break_minutes}, remote: {duration_hours}}`.
+Returns `{worktree_folders: [{path, built_in}], scratch_folders: [{path, built_in}], widget: {max_projects, afk_minutes, break_minutes}, remote: {duration_hours}}`.
 
 - `worktree_folders` lists `.claude/worktrees` first (`built_in: true`), then the user's folders. <!-- docs-check: ignore -->
+- `scratch_folders` lists the user's scratch folders, each with `built_in: false` so it can be removed. It holds `.scratch` until the list is first saved, and an empty saved list stays empty.
 - `max_projects` is how many projects the desktop widget's Ledger-button tooltip lists. It is 5 until set.
 - `afk_minutes` is how many minutes the widget's AFK switch stays on. It is 30 until set.
 - `break_minutes` is how many minutes of work pass before the widget's break window opens. It is 60 until set.
@@ -313,7 +314,7 @@ Returns `{worktree_folders: [{path, built_in}], widget: {max_projects, afk_minut
 
 #### `PUT /api/settings`
 
-Body is `{worktree_folders?: [...], widget?: {max_projects?: n, afk_minutes?: n, break_minutes?: n}, remote?: {duration_hours?: n}}`. A part left out stays as it was. Local requests only.
+Body is `{worktree_folders?: [...], scratch_folders?: [...], widget?: {max_projects?: n, afk_minutes?: n, break_minutes?: n}, remote?: {duration_hours?: n}}`. A part left out stays as it was. Local requests only.
 
 Everything is validated before anything is saved, so one bad value saves nothing. Each folder is normalised (`normalize_folder` in `api/app/core/worktrees.py`). These are a 422 whose `detail` says why:
 
@@ -321,6 +322,7 @@ Everything is validated before anything is saved, so one bad value saves nothing
 - a `.` or `..` part
 - a blank entry
 - a duplicate, including the built-in one
+- a folder that is in both lists, checked against the other list as sent in the same request, else as saved (the built-in `.claude/worktrees` counts as a worktree folder)
 
 Each number has its own range check:
 
@@ -329,7 +331,7 @@ Each number has its own range check:
 - `break_minutes` must be a whole number from 1 to 240 (`validate_break_minutes`), else a 422.
 - `duration_hours` must be a whole number from 1 to 24 (`validate_remote_hours` in `api/app/core/remote_settings.py`), else a 422.
 
-When the settings file exists but cannot be read, nothing is saved and the route returns a 500 whose `detail` names the file, so the user can fix or delete it. Saving folders runs `history.correct_worktree_rows()` and then `refresh()`, under the refresh lock. Saving any of the numbers does neither. It returns the same shape as `GET`, so the next read already reflects it.
+When the settings file exists but cannot be read, nothing is saved and the route returns a 500 whose `detail` names the file, so the user can fix or delete it. Saving either folder list runs `history.correct_placement_rows()` and then `refresh()` once, under the refresh lock, even when both lists are sent. Saving any of the numbers does neither. It returns the same shape as `GET`, so the next read already reflects it.
 
 ### MCP
 

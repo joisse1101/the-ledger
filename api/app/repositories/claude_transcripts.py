@@ -47,11 +47,13 @@ class ClaudeTranscript:
     used_openspec: bool = False
     # Name of the Claude Code worktree the session ran in; "" when it did not run in one.
     worktree: str = ""
+    # Name of the scratch run the session ran in (see core/worktrees.parse_placement); "" when it did not.
+    scratch: str = ""
 
     @property
     def project_folder(self) -> str:
         """The ~/.claude/projects/ folder name of the project this session belongs to."""
-        return paths.project_folder(self.path, self.cwd, self.worktree)
+        return paths.project_folder(self.path, self.cwd, self.worktree, self.scratch)
 
 
 def _row_to_transcript(row: sqlite3.Row) -> ClaudeTranscript:
@@ -80,6 +82,7 @@ def _row_to_transcript(row: sqlite3.Row) -> ClaudeTranscript:
         model=row["model"],
         used_openspec=bool(row["used_openspec"]),
         worktree=row["worktree"],
+        scratch=row["scratch"],
     )
 
 

@@ -198,3 +198,33 @@ def test_an_invalid_stored_remote_hours_reads_as_the_default_and_logs_a_warning(
     isolated_settings.write_text(json.dumps({"remote_mode_hours": stored}), encoding="utf-8")
     assert settings_store.load_remote_hours() == 8
     assert "settings_remote_hours_skipped" in caplog.text
+
+
+def test_scratch_folders_default_to_dot_scratch_when_the_file_is_missing(isolated_settings):
+    assert settings_store.load_scratch_folders() == (".scratch",)
+
+
+def test_scratch_folders_default_to_dot_scratch_when_the_key_was_never_saved(isolated_settings):
+    settings_store.save_max_projects(3)
+    assert settings_store.load_scratch_folders() == (".scratch",)
+
+
+def test_an_empty_saved_scratch_list_survives_a_reload(isolated_settings, monkeypatch):
+    settings_store.save_scratch_folders([])
+    monkeypatch.setattr(settings_store, "_cache", None)
+    assert settings_store.load_scratch_folders() == ()
+
+
+def test_scratch_folders_round_trip_and_keep_worktree_folders(isolated_settings):
+    settings_store.save_worktree_folders([".trees"])
+    settings_store.save_scratch_folders([".scratch", "tools/tmp"])
+    assert settings_store.load_scratch_folders() == (".scratch", "tools/tmp")
+    assert settings_store.load_worktree_folders() == (".trees",)
+
+
+def test_hand_edited_scratch_entries_are_normalised_and_bad_ones_skipped(isolated_settings, caplog):
+    isolated_settings.write_text(
+        json.dumps({"scratch_folders": ["tools\\scratch\\", "../x", 3, ".scratch", ".scratch/"]}), encoding="utf-8"
+    )
+    assert settings_store.load_scratch_folders() == ("tools/scratch", ".scratch")
+    assert "settings_folder_skipped" in caplog.text

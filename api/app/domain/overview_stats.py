@@ -30,13 +30,20 @@ MAX_GROUP_SLICES = 7  # beyond this, fold the tail into "Other"
 OTHER = "Other"
 NO_BRANCH = "(no branch)"
 
+def _work_stream(transcript: ClaudeTranscript) -> str:
+    if transcript.worktree:
+        return f"wt {transcript.worktree}"
+    if transcript.scratch:
+        return f"scratch {transcript.scratch}"
+    return transcript.git_branch or NO_BRANCH
+
+
 GROUP_KEYS: dict[str, Callable[[ClaudeTranscript], str]] = {
     "project": lambda transcript: transcript.project,
     "branch": lambda transcript: transcript.git_branch or NO_BRANCH,
-    # A worktree supersedes the branch; the prefix keeps its label from colliding with a branch's.
-    "worktree": lambda transcript: (
-        f"wt {transcript.worktree}" if transcript.worktree else transcript.git_branch or NO_BRANCH
-    ),
+    # A worktree or scratch run supersedes the branch; the prefix keeps its label from colliding with
+    # a branch's, and a scratch run's from a worktree's.
+    "worktree": _work_stream,
 }
 
 

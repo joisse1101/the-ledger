@@ -10,7 +10,7 @@ from typing import Any, Optional
 
 import json
 
-from app.core.worktrees import parse_worktree
+from app.core.worktrees import parse_placement
 from app.repositories import settings_store
 from app.repositories.db import paths
 
@@ -37,11 +37,12 @@ def scan_projects() -> list[dict[str, Any]]:
         return []
 
     worktree_folders = settings_store.load_worktree_folders()
+    scratch_folders = settings_store.load_scratch_folders()
     rows = []
     for project_path, project_info in data.get("projects", {}).items():
-        # Claude Code records each worktree directory as a project of its own; the sessions
-        # already count toward the repo, so listing the worktree too would duplicate it.
-        if parse_worktree(project_path, worktree_folders) is not None:
+        # Claude Code records each worktree or scratch directory as a project of its own; the sessions
+        # already count toward the repo, so listing it too would duplicate it.
+        if parse_placement(project_path, worktree_folders, scratch_folders) is not None:
             continue
         rows.append(
             {
@@ -273,7 +274,10 @@ def _context_tokens(entry: dict[str, Any]) -> Optional[int]:
 
 
 def _scan_transcript_file(
-    path: Path, project_by_folder: dict[str, str], worktree_folders: tuple[str, ...] = ()
+    path: Path,
+    project_by_folder: dict[str, str],
+    worktree_folders: tuple[str, ...] = (),
+    scratch_folders: tuple[str, ...] = (),
 ) -> Optional[dict[str, Any]]:
     session_id = path.stem
     cwd = ""
@@ -416,11 +420,14 @@ def _scan_transcript_file(
         Path(cwd).name if cwd else path.parent.name
     )
 
-    # A worktree session belongs to the repo it was split from. It is detected from where the
-    # session started, so a later `cd` out of (or within) the worktree doesn't change it.
-    worktree = parse_worktree(first_cwd, worktree_folders)
-    if worktree is not None:
-        project = Path(worktree.repo_root).name
+    # A worktree or scratch session belongs to the repo it was split from. It is detected from where
+    # the session started (a path match only, so the folder need not exist), and a later `cd` out of
+    # (or within) the run doesn't change it.
+    placement = parse_placement(first_cwd, worktree_folders, scratch_folders)
+    if placement is not None:
+        project = Path(placement.repo_root).name
+    placed = placement.name if placement else ""
+    is_scratch = placement is not None and placement.kind == "scratch"
 
     return {
         "session_id": session_id,
@@ -440,7 +447,8 @@ def _scan_transcript_file(
         "used_openspec": used_openspec,
         "context": context,
         "project": project,
-        "worktree": worktree.name if worktree else "",
+        "worktree": "" if is_scratch else placed,
+        "scratch": placed if is_scratch else "",
         "title": title,
         "last_message": last_message,
         "first_prompt": first_prompt,
@@ -452,9 +460,10 @@ def scan_transcripts(project_by_folder: dict[str, str]) -> list[dict[str, Any]]:
     if not directory.is_dir():
         return []
     worktree_folders = settings_store.load_worktree_folders()
+    scratch_folders = settings_store.load_scratch_folders()
     rows_by_session: dict[str, dict[str, Any]] = {}
     for path in directory.glob("*/*.jsonl"):
-        row = _scan_transcript_file(path, project_by_folder, worktree_folders)
+        row = _scan_transcript_file(path, project_by_folder, worktree_folders, scratch_folders)
         if row is None:
             continue
         # The session id comes from inside the file, so two files (a resumed or copied session) can

@@ -95,15 +95,17 @@ The session ID stored for a file is the `sessionId` read from its lines, not the
 
 `project` matches the on-disk parent folder against each project's `sanitize_project_path()`. It falls back to a guess derived from the cwd or folder.
 
-`worktree` is described next.
+`worktree` and `scratch` are described next.
 
-### Worktree sessions
+### Worktree and scratch sessions
 
-A session whose first `cwd` is under `<repo>/<folder>/<name>` is a worktree session. `<folder>` is `.claude/worktrees` or any folder listed in the Settings page. `api/app/core/worktrees.py`'s `parse_worktree` recognises it, trying the longest folder first. The session stores that `<name>`. It belongs to its repo's project, instead of showing up as a project named after the worktree. <!-- docs-check: ignore -->
+A session whose first `cwd` is under `<repo>/<folder>/<name>` is a worktree session or a scratch session. `<folder>` is `.claude/worktrees` or a folder in the worktree list, for a worktree. It is a folder in the scratch list (`.scratch` by default), for a scratch run. `api/app/core/worktrees.py`'s `parse_placement` recognises both with one pattern over both lists, and the folder closest to the repo root decides the kind. The session stores that `<name>` in `worktree` or in `scratch`, never both. Either way it belongs to its repo's project, instead of showing up as a project named after the worktree or the run. The match reads the recorded path only, so a scratch run whose folder is gone from disk is still placed. <!-- docs-check: ignore -->
 
-The project list follows the same rule. Claude Code records every worktree directory as its own entry under `projects` in `~/.claude.json`, so `scanner.scan_projects` skips any path that `parse_worktree` recognises. Without that, each worktree would appear on the Projects page next to its repo. A path under a folder that is not listed is not a worktree, so it still shows as a project of its own.
+The project list follows the same rule. Claude Code records every worktree directory as its own entry under `projects` in `~/.claude.json`, so `scanner.scan_projects` skips any path that `parse_placement` recognises, of either kind. Without that, each worktree or scratch run would appear on the Projects page next to its repo. A path under a folder that is not listed is neither, so it still shows as a project of its own.
 
-`ClaudeTranscript.project_folder` is the `~/.claude/projects/` folder a transcript counts under. It is the transcript's own folder. For a worktree session it is the repo's, with the sanitized `/<folder>/<name>` suffix stripped off, via `paths.repo_folder_of_worktree`.
+`ClaudeTranscript.project_folder` is the `~/.claude/projects/` folder a transcript counts under. It is the transcript's own folder. For a worktree session it is the repo's, with the sanitized `/<folder>/<name>` suffix stripped off, via `paths.repo_folder_of_worktree`. For a scratch session the transcript folder can be deeper than the run, because the session may have started in a subfolder. So `paths.repo_folder_of_scratch` takes the part before the first sanitized `/<folder>/<name>` that ends the name or is followed by a dash. When no listed folder fits, `paths.project_folder` falls back to parsing `cwd`, for both kinds.
+
+The `transcripts` table has a `scratch TEXT NOT NULL DEFAULT ''` column next to `worktree`. `history.db` gains it through the additive `ALTER TABLE` list in `connection.ensure_history_schema`. The upsert and snapshot column lists and `ClaudeTranscript.scratch` carry it, and the member and delete queries select it.
 
 ### Deleting
 
@@ -115,11 +117,11 @@ Both look up the affected path or paths via `queries`. Both remove the real file
 
 ### Where settings live
 
-It keeps the user's worktree folders in `settings.json` inside the data folder's `.ledger` folder, which is `api/.ledger/settings.json` (gitignored) by default. `LEDGER_SETTINGS_PATH` overrides the path. The test suite points it at a temp file. Only user folders are stored; `.claude/worktrees` is built in. <!-- docs-check: ignore -->
+It keeps the user's worktree folders and scratch folders in `settings.json` inside the data folder's `.ledger` folder, which is `api/.ledger/settings.json` (gitignored) by default. `LEDGER_SETTINGS_PATH` overrides the path. The test suite points it at a temp file. Only user folders are stored; `.claude/worktrees` is built in. <!-- docs-check: ignore -->
 
 ### Reading
 
-`load_worktree_folders()` re-reads the file only when its mtime or size changes. A missing or unreadable file reads as no folders. It skips entries that fail `normalize_folder`, with a warning.
+`load_worktree_folders()` re-reads the file only when its mtime or size changes. A missing or unreadable file reads as no folders. It skips entries that fail `normalize_folder`, with a warning. `load_scratch_folders()` reads the `scratch_folders` key the same way, except that a missing key reads as `(".scratch",)`. A saved list, even an empty one, is used as saved, so a removed default stays removed.
 
 The file also holds `widget_max_projects`, how many projects the widget's tooltip lists. `load_max_projects()` reads it. A missing or out-of-range value reads as 5.
 
@@ -127,11 +129,11 @@ The file also holds `widget_afk_minutes`, how long the widget's AFK switch stays
 
 ### Saving
 
-The saves are `save_worktree_folders()`, `save_max_projects()` and `save_afk_minutes()`. Each is a read-modify-write under a lock. It sets one key and keeps the others, unknown keys too. It writes through `json_file.write_json_atomic()`, a temp file that is then renamed over the old one. A save refuses, with `SettingsUnreadable`, when the file exists but is not a readable JSON object. Saving over it would erase every other key, whereas reading such a file only falls back to the defaults.
+The saves are `save_worktree_folders()`, `save_scratch_folders()`, `save_max_projects()` and `save_afk_minutes()`. Each is a read-modify-write under a lock. It sets one key and keeps the others, unknown keys too. It writes through `json_file.write_json_atomic()`, a temp file that is then renamed over the old one. A save refuses, with `SettingsUnreadable`, when the file exists but is not a readable JSON object. Saving over it would erase every other key, whereas reading such a file only falls back to the defaults.
 
 ### Who reads it
 
-The scanner, `paths.project_folder` and `history.correct_worktree_rows` all read it. So `backup_history.py` follows the same list with no wiring of its own.
+The scanner, `paths.project_folder` and `history.correct_placement_rows` all read it. So `backup_history.py` follows the same list with no wiring of its own.
 
 ## `claude_sessions.py`
 

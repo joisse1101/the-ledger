@@ -47,6 +47,41 @@ def parse_worktree(cwd: str, folders: Iterable[str] = ()) -> Optional[Worktree]:
     return Worktree(repo_root=match["repo"], name=match["name"], folder=match["folder"])
 
 
+@dataclass(frozen=True)
+class Placement:
+    """Where a working directory sits: a worktree or a scratch run of `repo_root`."""
+
+    kind: str  # "worktree" or "scratch"
+    repo_root: str
+    name: str
+    folder: str
+
+
+@lru_cache(maxsize=32)
+def _placement_path(worktree_folders: tuple[str, ...], scratch_folders: tuple[str, ...]) -> re.Pattern[str]:
+    # Same shape as `_worktree_path`, over both lists: the leftmost folder in the path wins.
+    ordered = sorted({BUILT_IN_FOLDER, *worktree_folders, *scratch_folders}, key=len, reverse=True)
+    alternation = "|".join(re.escape(folder) for folder in ordered)
+    return re.compile(rf"^(?P<repo>.+?)/(?P<folder>{alternation})/(?P<name>[^/]+)(?:/|$)")
+
+
+def parse_placement(
+    cwd: str, worktree_folders: Iterable[str] = (), scratch_folders: Iterable[str] = ()
+) -> Optional[Placement]:
+    """The worktree or scratch run `cwd` is inside, or None when it is neither.
+
+    The folder closest to the repo root decides the kind. The built-in worktree folder always applies.
+    """
+    worktrees = tuple(worktree_folders)
+    scratch = tuple(scratch_folders)
+    match = _placement_path(worktrees, scratch).match(cwd.replace("\\", "/"))
+    if match is None:
+        return None
+    folder = match["folder"]
+    kind = "scratch" if folder in scratch and folder not in worktrees and folder != BUILT_IN_FOLDER else "worktree"
+    return Placement(kind=kind, repo_root=match["repo"], name=match["name"], folder=folder)
+
+
 def normalize_folder(raw: str) -> str:
     """`raw` as a stored worktree folder (`/`-separated, no outer slashes); ValueError says why not."""
     if _DRIVE_LETTER.match(raw.strip()) or raw.strip().startswith(("/", "\\")):
