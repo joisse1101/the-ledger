@@ -20,6 +20,7 @@ Copy this whole `hooks\` folder to the other machine:
 | `Install-ClaudeHooks.ps1` | Copies everything in `scripts\` into `%USERPROFILE%\.claude\hooks\`, registers the protocol handler, and adds the hooks to `settings.json`. See section 3. |
 | `Uninstall-ClaudeHooks.ps1` | Reverses the above. See section 5. |
 | `ledgerScripts\Relay-PermissionRequest.ps1` | **Optional**, dashboard-coupled: relays a session's blocking prompts (permission dialogs, questions) to the Ledger app. Installed separately; see section 6. |
+| `ledgerScripts\Register-SessionLineage.ps1` | **Optional**, dashboard-coupled: a `SessionStart` hook that records which session started which, so the dashboard can show child sessions. Installed separately; see section 8. |
 | `chimeScripts\Play-ClaudeChime.ps1` | **Optional**, standalone: plays a short sound when a session finishes or needs input, only while you are away. Installed separately; see section 7. |
 
 
@@ -259,3 +260,54 @@ Uninstalling when nothing is installed does nothing.
 
 **If you hear nothing:** the sounds are your Windows system sounds, so check the Windows sound scheme
 and that system sounds are on. The script cannot tell when a sound fails; it stays silent by design.
+
+## 8. Optional: session lineage (Ledger dashboard)
+
+Lets the dashboard show a session that another session started, such as a `claude -p` run from a shell
+command, as that session's child. It is **not** installed by default, and it changes nothing about a
+session except one extra PowerShell start.
+
+**What it does.** `ledgerScripts\Register-SessionLineage.ps1` is a `SessionStart` hook (empty matcher, so
+it runs on startup, resume, clear and compact). It reads the session's id from the hook payload and:
+
+- appends `export LEDGER_PARENT_SESSION=<id>` to the file named by `CLAUDE_ENV_FILE`, so every command the
+  session runs (Bash and PowerShell tools) carries the id, and a `claude` started by one inherits it;
+- when it inherited a *different* well-formed id, appends one line
+  `{"child": ..., "parent": ..., "at": ..., "source": "hook"}` to the links file, which the backend reads.
+
+It prints nothing and exits 0 on every path, including an unwritable env file or links file, so a session
+start is never blocked or changed. The link is written by the hook itself, so it is kept even while the
+Ledger is not running.
+
+**Dependency and cost.** The id handoff relies on `CLAUDE_ENV_FILE`, which Claude Code does not document
+as a stable interface (checked on one machine, 2026-12-08). If a Claude Code upgrade stops honoring it,
+links stop being recorded and nothing else breaks; re-check after upgrades. The hook adds one PowerShell
+start (about 0.3 s) to every session start.
+
+**Links file.** `session-links.jsonl` in the history folder of the copy that reads it (`<stable home>\data\.history`
+for the stable copy, `api\.history` for a checkout, or `LEDGER_DATA_DIR`'s `.history`). The install writes
+the path into the hook's command as `-LinksFile`.
+
+**Install:**
+
+```powershell
+# lineage hook only
+.\hooks\Install-ClaudeHooks.ps1 -IncludeLineage -SkipToastHooks
+
+# with an explicit links file
+.\hooks\Install-ClaudeHooks.ps1 -IncludeLineage -SkipToastHooks -LinksFile C:\path\to\session-links.jsonl
+```
+
+This copies `Register-SessionLineage.ps1` to `%USERPROFILE%\.claude\hooks\ledgerScripts\` and adds one
+`SessionStart` entry to `settings.json`. Safe to re-run: the entry is matched by script name and updated
+in place. `Install-Ledger.ps1 -LineageHook ask|yes|no` offers it and, when a stable copy is installed,
+points `-LinksFile` at the stable copy's history folder. Start a new Claude Code session afterwards.
+
+**Uninstall:**
+
+```powershell
+.\hooks\Uninstall-ClaudeHooks.ps1 -IncludeLineage -SkipToastHooks
+```
+
+This removes only the `SessionStart` entry that references `Register-SessionLineage.ps1` and the
+installed script. The links file stays. Sessions started before the hook was installed stay top-level.

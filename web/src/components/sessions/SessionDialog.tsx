@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 import { LIVE_POLL_MS, useDeleteSession, useMeta, useSession } from "../../api/queries";
-import type { Compaction, SessionDetail, SessionRecap, Turn } from "../../api/types";
+import type { Compaction, SessionDetail, SessionRecap, SessionResponse, SubagentNode, Turn } from "../../api/types";
 import { formatContext, formatCost, formatCount, formatDateTime, formatText, formatTime } from "../../lib/format";
 import { responseRows } from "../../lib/contextBreakdown";
 import { humanizeTokens } from "../../lib/tokens";
@@ -14,6 +14,8 @@ export interface SessionDialogProps {
   /** null when no session is selected: the dialog stays mounted, but closed. */
   sessionId: string | null;
   onClose: () => void;
+  /** Opens another session's card, for the "Started by" link and a child session in Helpers. */
+  onOpenSession: (sessionId: string) => void;
 }
 
 function compactionCaptions(detail: SessionDetail): string[] {
@@ -52,56 +54,195 @@ function historyRows(turns: Turn[], compactions: Compaction[]): HistoryRow[] {
   });
 }
 
-function Recap({ recap }: { recap: SessionRecap }) {
+/** A text block cut to three lines with an ellipsis; the full text is the tooltip. */
+function ClampedText({ text, strong }: { text: string; strong?: boolean }) {
+  return (
+    <p className={strong ? "clamp3 first-prompt" : "clamp3"} title={text}>
+      {text}
+    </p>
+  );
+}
+
+function StatGroup({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div role="group" aria-label={label} className="session-recap-group">
+      <dl>{children}</dl>
+    </div>
+  );
+}
+
+function Stat({ label, headline, children }: { label: string; headline?: boolean; children: ReactNode }) {
+  return (
+    <div className={headline ? "session-recap-stat session-recap-headline" : "session-recap-stat"}>
+      <dt>{label}</dt>
+      <dd>{children}</dd>
+    </div>
+  );
+}
+
+function countSubagents(nodes: SubagentNode[]): number {
+  return nodes.reduce((total, node) => total + 1 + countSubagents(node.children), 0);
+}
+
+function plural(count: number, one: string, many: string): string {
+  return `${count} ${count === 1 ? one : many}`;
+}
+
+/** The sentence under the stats that says what the Cost group's figures include. */
+function costNote(subagentCount: number, childCount: number, childrenCost: number | null): string {
+  const parts: string[] = [];
+  if (subagentCount > 0) parts.push(`Cost includes the ${plural(subagentCount, "subagent", "subagents")}.`);
+  if (childCount > 0) {
+    const added = childrenCost == null ? "" : ` (${formatCost(childrenCost)})`;
+    parts.push(`Total with children adds ${plural(childCount, "child session", "child sessions")}${added}.`);
+  }
+  return parts.join(" ");
+}
+
+function Recap({ response, recap, onOpenSession }: { response: SessionResponse; recap: SessionRecap; onOpenSession: (id: string) => void }) {
+  const { parent, subagents, children, total_with_children: total } = response;
   const hasSummary = recap.last_message || recap.first_prompt;
-  const stats: [string, ReactNode][] = [];
-  if (recap.started_at) stats.push(["Started", formatDateTime(recap.started_at)]);
-  if (recap.updated_at) stats.push(["Last updated", formatDateTime(recap.updated_at)]);
-  if (recap.message_count != null) stats.push(["Messages", formatCount(recap.message_count)]);
-  if (recap.avg_tokens_per_message != null) stats.push(["Tokens per message", formatCount(recap.avg_tokens_per_message)]);
-  if (recap.cost != null) {
-    stats.push([
-      "Cost",
+  const hasChildren = children.length > 0;
+  const subagentCount = countSubagents(subagents);
+  const ownCost =
+    recap.cost == null ? null : (
       <CostFigure
         label={formatCost(recap.cost)}
         source={recap.cost_source}
         unpricedModels={recap.unpriced_models}
         costStateFlagged={recap.cost_state_flagged}
-      />,
-    ]);
-  }
+      />
+    );
+  const note = costNote(subagentCount, children.length, total != null && recap.cost != null ? total - recap.cost : null);
 
   return (
     <div className="session-recap">
-      {hasSummary ? (
+      {parent && (
+        <p className="started-by">
+          <span className="muted">Started by </span>
+          <button type="button" className="linkbtn" onClick={() => onOpenSession(parent.session_id)}>
+            {parent.title || parent.session_id}
+          </button>
+        </p>
+      )}
+      {recap.first_prompt && (
         <>
-          {recap.last_message ? (
-            <>
-              <p className="detail-caption">Last message from Claude</p>
-              <p>{recap.last_message}</p>
-            </>
-          ) : recap.first_prompt ? (
-            <>
-              <p className="detail-caption">First prompt</p>
-              <p>{recap.first_prompt}</p>
-            </>
-          ) : null}
+          <p className="detail-caption">First prompt</p>
+          <ClampedText text={recap.first_prompt} strong />
         </>
-      ) : (
+      )}
+      {recap.last_message && (
+        <>
+          <p className="detail-caption">Last message from Claude</p>
+          <ClampedText text={recap.last_message} />
+        </>
+      )}
+      {!hasSummary &&
         // The title is the dialog heading, so a recap with only a title still has something to show.
-        !recap.title && <p className="muted">No information available for this session yet.</p>
-      )}
-      {stats.length > 0 && (
-        <dl className="session-recap-stats">
-          {stats.map(([label, value]) => (
-            <div key={label} className="session-recap-stat">
-              <dt>{label}</dt>
-              <dd>{value}</dd>
-            </div>
-          ))}
-        </dl>
-      )}
+        !recap.title && <p className="muted">No information available for this session yet.</p>}
+      <div className="session-recap-groups">
+        <StatGroup label="When">
+          {recap.started_at && <Stat label="Started">{formatDateTime(recap.started_at)}</Stat>}
+          {recap.updated_at && <Stat label="Last updated">{formatDateTime(recap.updated_at)}</Stat>}
+        </StatGroup>
+        <StatGroup label="Size">
+          {recap.message_count != null && <Stat label="Messages">{formatCount(recap.message_count)}</Stat>}
+          {recap.avg_tokens_per_message != null && (
+            <Stat label="Tokens per message">{formatCount(recap.avg_tokens_per_message)}</Stat>
+          )}
+          {recap.version && <Stat label="CLI version">{recap.version}</Stat>}
+        </StatGroup>
+        {ownCost && (
+          <StatGroup label="Cost">
+            {hasChildren && total != null ? (
+              <>
+                <Stat label="Total with children" headline>
+                  {formatCost(total)}
+                </Stat>
+                <Stat label="This session's cost">{ownCost}</Stat>
+              </>
+            ) : (
+              <Stat label="Cost" headline>
+                {ownCost}
+              </Stat>
+            )}
+          </StatGroup>
+        )}
+      </div>
+      {note && <p className="detail-caption">{note}</p>}
     </div>
+  );
+}
+
+function helperMeta(node: SubagentNode): string {
+  return [node.model, `started ${formatTime(node.started_at)}`, node.description].filter(Boolean).join(" · ");
+}
+
+function flattenSubagents(nodes: SubagentNode[], depth: number): { node: SubagentNode; depth: number }[] {
+  return nodes.flatMap((node) => [{ node, depth }, ...flattenSubagents(node.children, depth + 1)]);
+}
+
+const INDENT_REM = 1.5;
+
+/** Subagents (nested ones indented beneath the subagent that started them) and child sessions the
+ *  session started. Folded by default, so a session with many subagents keeps a short card. */
+function Helpers({ response, onOpenSession }: { response: SessionResponse; onOpenSession: (id: string) => void }) {
+  const { subagents, children } = response;
+  const subagentCount = countSubagents(subagents);
+  if (subagentCount === 0 && children.length === 0) return null;
+
+  const counts = [
+    subagentCount > 0 ? plural(subagentCount, "subagent", "subagents") : null,
+    children.length > 0 ? plural(children.length, "child session", "child sessions") : null,
+  ].filter(Boolean);
+
+  return (
+    <details className="detail-section" id="helpers">
+      <summary>Helpers: {counts.join(", ")}</summary>
+      <section aria-label="Helpers" className="helpers-section">
+        <p className="detail-caption">
+          Subagents and child sessions this session started. * Estimated cost; subagent costs are already inside the
+          session's cost.
+        </p>
+        <ul className="helper-list">
+          {flattenSubagents(subagents, 0).map(({ node, depth }) => (
+            <li key={node.agent_id} className="helper" style={{ paddingLeft: `${depth * INDENT_REM}rem` }}>
+              <div className="helper-main">
+                <span>
+                  <span className="helper-name">{formatText(node.agent_type)}</span>
+                  <span className="compact-badge bg-badge">Subagent</span>
+                </span>
+                <span className="sub">{helperMeta(node)}</span>
+              </div>
+              <span className="helper-cost">
+                <CostFigure label={formatCost(node.cost)} source="estimated" unpricedModels={node.unpriced_models} />
+              </span>
+            </li>
+          ))}
+          {children.map((child) => (
+            <li key={child.session_id} className="helper">
+              <div className="helper-main">
+                <span>
+                  <button type="button" className="hlink" onClick={() => onOpenSession(child.session_id)}>
+                    {formatText(child.title)}
+                  </button>
+                  <span className="compact-badge bg-badge">Child session</span>
+                </span>
+                <span className="sub">{[child.model, `started ${formatTime(child.started_at)}`].filter(Boolean).join(" · ")}</span>
+              </div>
+              <span className="helper-cost">
+                <CostFigure
+                  label={formatCost(child.cost)}
+                  source={child.cost_source}
+                  unpricedModels={child.unpriced_models}
+                  costStateFlagged={child.cost_state_flagged}
+                />
+              </span>
+            </li>
+          ))}
+        </ul>
+      </section>
+    </details>
   );
 }
 
@@ -299,7 +440,7 @@ function DeleteControls({ sessionId, live, onDeleted }: { sessionId: string; liv
 /** The session detail view: a native `<dialog>` kept mounted so opening/closing never remounts
  *  it, which is what lets a Live poll update its content in place without disturbing scroll
  *  position. */
-export function SessionDialog({ sessionId, onClose }: SessionDialogProps) {
+export function SessionDialog({ sessionId, onClose, onOpenSession }: SessionDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [live, setLive] = useState(false);
 
@@ -342,7 +483,7 @@ export function SessionDialog({ sessionId, onClose }: SessionDialogProps) {
         <header className="session-dialog-header">
           <div className="session-dialog-heading">
             <h2 className="session-dialog-title">{heading}</h2>
-            {/* The list's Session ID column is hidden below the wide layout; this is always there. */}
+            {/* The list has no Session ID column; the card always shows it. */}
             {sessionId && heading !== sessionId && <code className="session-dialog-id">{sessionId}</code>}
           </div>
           <button type="button" className="icon-button" aria-label="Close" onClick={() => dialogRef.current?.close()}>
@@ -363,9 +504,10 @@ export function SessionDialog({ sessionId, onClose }: SessionDialogProps) {
               )}
               {data && (
                 <>
-                  {data.recap && <Recap recap={data.recap} />}
+                  {data.recap && <Recap response={data} recap={data.recap} onOpenSession={onOpenSession} />}
                   {!data.readable && <p className="detail-notice">Couldn't read this session's transcript.</p>}
                   {data.readable && data.detail && <Detail key={data.session_id} detail={data.detail} />}
+                  <Helpers key={`helpers-${data.session_id}`} response={data} onOpenSession={onOpenSession} />
                   {isLocal && (
                     <DeleteControls
                       key={data.session_id}

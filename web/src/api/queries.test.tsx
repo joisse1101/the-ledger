@@ -9,6 +9,7 @@ import {
   keys,
   LIVE_POLL_MS,
   useAnswerDecision,
+  useChildSessionsCost,
   useDeleteProject,
   useCreateMcpKey,
   useLive,
@@ -29,6 +30,7 @@ import {
   useSaveWidgetBreakMinutes,
   useSaveWidgetMaxProjects,
   useSetAutoApprove,
+  useSessionHelpers,
   useSetRemoteMode,
   useSettings,
   useStartTerminal,
@@ -975,6 +977,83 @@ describe("the MCP key calls", () => {
     expect(init.method).toBe("DELETE");
     expect(init.headers.get("X-Requested-With")).toBe("ledger");
     expect(invalidate).toHaveBeenCalledWith({ queryKey: keys.mcpKeys });
+    client.clear();
+  });
+});
+
+describe("the session helpers queries", () => {
+  function wrapper(client: ReturnType<typeof createQueryClient>) {
+    return ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+  }
+
+  const helpers = {
+    session_id: "mock-parent",
+    subagents: [
+      {
+        agent_id: "mock-agent-a",
+        agent_type: "Explore",
+        description: "Find the rounding code",
+        model: "claude-sonnet-5-5",
+        started_at: "2026-12-02T13:12:40Z",
+        updated_at: "2026-12-02T13:20:00Z",
+        message_count: 4,
+        cost: 0.31,
+        unpriced_models: [],
+        depth: 0,
+        children: [],
+      },
+    ],
+    children: [{ session_id: "mock-child", cost: 0.4, child_count: 0 }],
+  };
+
+  it("reads a session's helpers from the helpers route", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse(helpers));
+    vi.stubGlobal("fetch", fetchMock);
+    const client = createQueryClient();
+
+    const { result } = renderHook(() => useSessionHelpers("mock-parent"), { wrapper: wrapper(client) });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/sessions/mock-parent/helpers");
+    expect(result.current.data?.subagents[0].agent_type).toBe("Explore");
+    expect(result.current.data?.children[0].session_id).toBe("mock-child");
+    client.clear();
+  });
+
+  it("does not fetch while disabled", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const client = createQueryClient();
+
+    renderHook(() => useSessionHelpers("mock-parent", { enabled: false }), { wrapper: wrapper(client) });
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    client.clear();
+  });
+
+  it("sums child sessions at every depth for the total, without adding subagents", async () => {
+    const byUrl: Record<string, unknown> = {
+      "/api/sessions/mock-parent/helpers": {
+        ...helpers,
+        children: [{ session_id: "mock-child", cost: 0.4, child_count: 1 }],
+      },
+      "/api/sessions/mock-child/helpers": {
+        session_id: "mock-child",
+        subagents: helpers.subagents,
+        children: [{ session_id: "mock-grandchild", cost: 0.1, child_count: 0 }],
+      },
+    };
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => jsonResponse(byUrl[url])));
+    const client = createQueryClient();
+
+    const { result } = renderHook(() => useChildSessionsCost("mock-parent", { enabled: true }), {
+      wrapper: wrapper(client),
+    });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+    expect(result.current.data).toBeCloseTo(0.5);
     client.clear();
   });
 });

@@ -39,7 +39,7 @@ function joinWithAnd(items: string[]): string {
 
 /** Explains why a cost is a best-effort estimate rather than Claude Code's own reported figure,
  *  shown in `CostFigure`'s tooltip. States what the shown figure actually covers (a sum of this
- *  session's own priced messages) before naming the gap, so "estimate" doesn't read as an
+ *  session's main thread and its subagents) before naming the gap, so "estimate" doesn't read as an
  *  unqualified disclaimer.
  *
  *  There are three distinct reasons a session ends up here, and the tooltip picks whichever
@@ -48,17 +48,17 @@ function joinWithAnd(items: string[]): string {
  *  1. `unpricedModels` is non-empty: this app's own per-message scan found a model id its pricing
  *     table doesn't recognize - named directly, since that's exactly what to add to fix it.
  *  2. `costStateFlagged`: Claude Code's own `cost-state` line reported `hasUnknownModelCost: true` -
- *     it found a gap (typically subagent spend) this app's own scan can't see at all.
+ *     it found a gap this app's own scan can't see at all.
  *  3. Neither: there's no `cost-state` line yet - the session is still in progress, or from a
  *     Claude Code build too old to write one. */
 export function estimatedCostTooltip(unpricedModels: string[], costStateFlagged: boolean): string {
-  const lead = "Estimate: the sum of this session's own priced messages. It excludes any subagent spend, and ";
+  const lead = "Estimate: the sum of the priced messages in this session's main thread and its subagents. It covers only models this app recognizes. ";
   if (unpricedModels.length > 0) {
     const models = joinWithAnd(unpricedModels);
     const plural = unpricedModels.length > 1;
     return (
       lead +
-      `this app doesn't yet recognize ${plural ? "these models" : "this model"} (${models}), so ` +
+      `This app doesn't yet recognize ${plural ? "these models" : "this model"} (${models}), so ` +
       `${plural ? "their" : "its"} turns aren't priced and the true total is higher than shown.`
     );
   }

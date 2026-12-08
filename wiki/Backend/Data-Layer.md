@@ -87,7 +87,15 @@ The session ID stored for a file is the `sessionId` read from its lines, not the
 
 `context` is the same latest-real-main-thread-turn figure `api/app/domain/context/` shows live, via `scanner._context_tokens`.
 
-`cost` prices each turn's `message.usage` via `_MODEL_PRICING`. It is counted once per unique `message.id`. It is an estimate: unrecognized models are silently skipped.
+`cost` is Claude Code's own `cost-state` total when the transcript has a clean one (`cost_source` is `exact`). That total already includes the session's subagents, so nothing is added to it. Otherwise (`estimated`) it prices each turn's `message.usage` via `_MODEL_PRICING`, once per unique `message.id`, and adds the estimates of the session's subagents. Unrecognized models are skipped and named in `unpriced_models`, merged from the session and its subagents.
+
+### Subagents
+
+`scanner.scan_subagents()` also globs `<project folder>/<session id>/subagents/agent-*.jsonl`, the transcripts of the Agent-tool subagents. It reads each file with its `agent-*.meta.json` beside it (`agentType`, `description`, `model`, `toolUseId`, `spawnDepth`). Every field is optional: with no side file the type is `unknown` and the model comes from the subagent's own turns. A file that cannot be read or holds no JSON line is skipped. Each file is memoized by `(size, mtime_ns)`, so a refresh re-reads only changed files.
+
+A subagent record holds the session id, agent id, parent agent id, type, description, model, start and end times, message count, estimated cost, unpriced models and depth. Its cost is always an estimate. `scan_transcripts()` attaches the records to their session row as `subagents`; nothing is stored in SQLite yet.
+
+A subagent is nested under the subagent whose file holds the `Agent` tool call named by its `toolUseId`. If no subagent file holds it (the call is in the main thread, or in no file), it has no parent agent and sits directly under the session. A link that would close a loop is dropped. `spawnDepth` is only a display hint and never places a subagent.
 
 `model` is the model with the most main-thread responses. It counts once per `message.id`. It ignores `<synthetic>`. Ties go to the first seen.
 

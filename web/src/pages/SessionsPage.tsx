@@ -37,7 +37,7 @@ export function SessionsPage() {
     <section>
       <h1>Manage Sessions</h1>
       <AllList onSelect={handleSelectAll} />
-      <SessionDialog sessionId={sessionId} onClose={closeSession} />
+      <SessionDialog sessionId={sessionId} onClose={closeSession} onOpenSession={openSession} />
     </section>
   );
 }

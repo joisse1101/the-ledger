@@ -3,7 +3,7 @@
 This page explains how to install, start and stop the Ledger, how its ports are chosen, and how to schedule the history backup. Two scripts at the repo root do the work. Remote mode is defined in the [Glossary](../Glossary.md#remote-mode).
 
 ```powershell
-.\Install-Ledger.ps1   # once, optional: the extras (widget shortcut, chime hooks, toast hooks, relay hook, backup task)
+.\Install-Ledger.ps1   # once, optional: the extras (widget shortcut, chime hooks, toast hooks, relay hook, lineage hook, backup task)
 .\Start-Ledger.ps1     # every time: checks, repairs, starts and verifies
 ```
 
@@ -15,7 +15,7 @@ This page explains how to install, start and stop the Ledger, how its ports are 
 
 `Install-Ledger.ps1` offers each extra one at a time and says first what it does, what it changes on the machine and what declining means. It installs only what you accept. Accepting the widget shortcut also installs the widget's packages up front.
 
-Running it again updates what is installed in place and duplicates nothing. When a stable copy is installed, a run from a checkout hands the extras to the stable copy's installer (`app\current\Install-Ledger.ps1`), so the shortcut, the startup entry, the backup task and the relay hook target the stable copy. They point through the `app\current` junction, so an upgrade or rollback needs no reinstall. See [Hooks](../Services/Hooks.md) and [Widget](../Services/Widget.md) for the extras themselves.
+Running it again updates what is installed in place and duplicates nothing. When a stable copy is installed, a run from a checkout hands the extras to the stable copy's installer (`app\current\Install-Ledger.ps1`), so the shortcut, the startup entry, the backup task, the relay hook and the lineage hook target the stable copy. The lineage hook records its links in the stable copy's history folder. They point through the `app\current` junction, so an upgrade or rollback needs no reinstall. See [Hooks](../Services/Hooks.md) and [Widget](../Services/Widget.md) for the extras themselves.
 
 Each extra has its own switch, and each takes `ask`, `yes` or `no`:
 
@@ -24,6 +24,7 @@ Each extra has its own switch, and each takes `ask`, `yes` or `no`:
 - `-ChimeHooks`
 - `-ToastHooks`
 - `-RelayHook`
+- `-LineageHook`
 - `-BackupTask`
 
 `-Yes` accepts the rest. With no console to ask on, an unanswered extra is skipped.

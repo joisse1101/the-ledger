@@ -31,6 +31,9 @@ export function ListTable<T>({
   rowLabel,
   expandedIds,
   renderExpanded,
+  rowLeading,
+  rowCaption,
+  renderSubRows,
   selectColumn,
   showAllColumns,
 }: ListTableProps<T>) {
@@ -92,30 +95,43 @@ export function ListTable<T>({
                 <tr data-row-id={id} className={rowClassName?.(row)} onClick={() => onSelect(row)}>
                   {visible.map((column, index) => {
                     const cell = column.render(row);
+                    const selectButton = (
+                      <button
+                        type="button"
+                        className="row-select"
+                        aria-label={rowLabel?.(row)}
+                        aria-expanded={renderExpanded ? expanded : undefined}
+                        onClick={(event) => {
+                          // The row's own onClick would select a second time as this bubbles.
+                          event.stopPropagation();
+                          onSelect(row);
+                        }}
+                      >
+                        {cell}
+                      </button>
+                    );
+                    const hasExtras = rowLeading !== undefined || rowCaption !== undefined;
                     return (
                     // A text cell that is cut short with an ellipsis shows its whole value on hover.
                     <td key={column.key} data-align={column.align ?? "start"} title={typeof cell === "string" ? cell : undefined}>
-                      {index === selectIndex ? (
-                        <button
-                          type="button"
-                          className="row-select"
-                          aria-label={rowLabel?.(row)}
-                          aria-expanded={renderExpanded ? expanded : undefined}
-                          onClick={(event) => {
-                            // The row's own onClick would select a second time as this bubbles.
-                            event.stopPropagation();
-                            onSelect(row);
-                          }}
-                        >
-                          {cell}
-                        </button>
-                      ) : (
+                      {index !== selectIndex ? (
                         cell
+                      ) : hasExtras ? (
+                        <div className="title-cell">
+                          {rowLeading?.(row)}
+                          <div className="title-text">
+                            {selectButton}
+                            {rowCaption?.(row)}
+                          </div>
+                        </div>
+                      ) : (
+                        selectButton
                       )}
                     </td>
                     );
                   })}
                 </tr>
+                {expanded && renderSubRows?.(row, visible)}
                 {(expanded || isClosing(id)) && renderExpanded && (
                   <tr className="list-table-expanded-row">
                     <td colSpan={visible.length}>

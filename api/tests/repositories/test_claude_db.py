@@ -1,5 +1,8 @@
+import json
 from datetime import datetime
 from pathlib import Path
+
+import pytest
 
 from app.repositories.db import connection, history, paths, queries, scanner, snapshot
 
@@ -1051,3 +1054,234 @@ def test_scan_transcript_file_without_openspec_is_false(tmp_path, write_transcri
         [{"type": "user", "sessionId": "s", "message": {"content": "talk about /opsx:propose"}}],
     )
     assert scanner._scan_transcript_file(path, project_by_folder={})["used_openspec"] is False
+
+
+def test_scan_transcript_file_prices_turns_on_haiku_5_5_and_fable_5_2(tmp_path, write_transcript):
+    for model in ("claude-haiku-5-5", "claude-fable-5-2"):
+        path = tmp_path / "projects" / "f" / f"{model}.jsonl"
+        write_transcript(path, [_assistant("m1", new=1000, model=model)])
+        row = scanner._scan_transcript_file(path, project_by_folder={})
+        assert row["cost"] is not None and row["cost"] > 0
+        assert row["unpriced_models"] == []
+
+
+# --- subagents -----------------------------------------------------------------------------
+
+
+def _write_subagent(write_transcript, session_dir, agent_id, lines, meta=None):
+    path = session_dir / "subagents" / f"agent-{agent_id}.jsonl"
+    write_transcript(path, lines)
+    if meta is not None:
+        path.with_name(f"agent-{agent_id}.meta.json").write_text(json.dumps(meta), encoding="utf-8")
+    return path
+
+
+def _agent_call(message_id, tool_use_id, model="claude-sonnet-5"):
+    turn = _assistant(message_id, new=1, model=model)
+    turn["message"]["content"] = [{"type": "tool_use", "id": tool_use_id, "name": "Agent", "input": {}}]
+    return turn
+
+
+def _session_with_main(projects, write_transcript, session_id="mock-session-a", lines=None):
+    main = projects / "f" / f"{session_id}.jsonl"
+    write_transcript(main, lines or [_assistant("main-1", new=1)])
+    return projects / "f" / session_id
+
+
+def _subagents_of(session_id="mock-session-a"):
+    return scanner.scan_subagents(paths.projects_dir()).get(session_id, [])
+
+
+def test_scan_subagents_records_two_subagents_under_their_session(isolated_db, write_transcript):
+    session_dir = _session_with_main(paths.projects_dir(), write_transcript)
+    for agent_id, agent_type in (("mock-agent-a", "Explore"), ("mock-agent-b", "Plan")):
+        _write_subagent(
+            write_transcript,
+            session_dir,
+            agent_id,
+            [_assistant(f"{agent_id}-1", new=1_000_000, model="claude-sonnet-5")],
+            {
+                "agentType": agent_type,
+                "description": f"{agent_type} the code",
+                "model": "claude-sonnet-5",
+                "toolUseId": "toolu_main",
+                "spawnDepth": 1,
+            },
+        )
+
+    agents = {a["agent_id"]: a for a in _subagents_of()}
+
+    assert set(agents) == {"mock-agent-a", "mock-agent-b"}
+    a = agents["mock-agent-a"]
+    assert (a["agent_type"], a["description"], a["model"], a["depth"]) == (
+        "Explore",
+        "Explore the code",
+        "claude-sonnet-5",
+        1,
+    )
+    assert a["message_count"] == 1
+    assert a["started_at"] == a["updated_at"] == datetime.fromisoformat("2024-01-01T10:05:00+00:00")
+    assert a["cost"] == scanner._message_cost(
+        "claude-sonnet-5", {"input_tokens": 1_000_000, "output_tokens": 5}
+    )
+    assert a["parent_agent_id"] is None
+
+
+def test_scan_subagents_without_meta_json_uses_turn_model_and_unknown_type(
+    isolated_db, write_transcript
+):
+    session_dir = _session_with_main(paths.projects_dir(), write_transcript)
+    _write_subagent(
+        write_transcript, session_dir, "mock-agent-a", [_assistant("a1", model="claude-haiku-4-5")]
+    )
+
+    (agent,) = _subagents_of()
+
+    assert agent["agent_type"] == "unknown"
+    assert agent["model"] == "claude-haiku-4-5"
+    assert agent["description"] == ""
+
+
+def test_scan_subagents_names_unpriced_model(isolated_db, write_transcript):
+    session_dir = _session_with_main(paths.projects_dir(), write_transcript)
+    _write_subagent(
+        write_transcript, session_dir, "mock-agent-a", [_assistant("a1", model="mock-model-x")]
+    )
+
+    (agent,) = _subagents_of()
+
+    assert agent["unpriced_models"] == ["mock-model-x"]
+    assert agent["cost"] == 0.0
+
+
+def test_scan_subagents_skips_an_unparseable_file_and_keeps_the_others(
+    isolated_db, write_transcript
+):
+    session_dir = _session_with_main(paths.projects_dir(), write_transcript)
+    _write_subagent(write_transcript, session_dir, "mock-agent-a", [_assistant("a1")])
+    bad = session_dir / "subagents" / "agent-mock-agent-bad.jsonl"
+    bad.write_text("not json at all\n{broken\n", encoding="utf-8")
+
+    agents = _subagents_of()
+
+    assert [a["agent_id"] for a in agents] == ["mock-agent-a"]
+
+
+def test_scan_subagents_does_not_reread_an_unchanged_file(
+    isolated_db, write_transcript, monkeypatch
+):
+    session_dir = _session_with_main(paths.projects_dir(), write_transcript)
+    path = _write_subagent(write_transcript, session_dir, "mock-agent-a", [_assistant("a1")])
+    reads = []
+    real_parse = scanner._parse_subagent_file
+    monkeypatch.setattr(
+        scanner, "_parse_subagent_file", lambda p: reads.append(p) or real_parse(p)
+    )
+
+    _subagents_of()
+    _subagents_of()
+    assert reads == [path]
+
+    write_transcript(path, [_assistant("a1"), _assistant("a2")])
+    (agent,) = _subagents_of()
+    assert reads == [path, path]
+    assert agent["message_count"] == 2
+
+
+def test_scan_subagents_places_a_nested_subagent_under_the_subagent_that_started_it(
+    isolated_db, write_transcript
+):
+    session_dir = _session_with_main(
+        paths.projects_dir(), write_transcript, lines=[_agent_call("main-1", "toolu_a")]
+    )
+    _write_subagent(
+        write_transcript,
+        session_dir,
+        "mock-agent-a",
+        [_agent_call("a1", "toolu_b")],
+        {"toolUseId": "toolu_a"},
+    )
+    _write_subagent(
+        write_transcript, session_dir, "mock-agent-b", [_assistant("b1")], {"toolUseId": "toolu_b"}
+    )
+
+    agents = {a["agent_id"]: a for a in _subagents_of()}
+
+    assert agents["mock-agent-a"]["parent_agent_id"] is None
+    assert agents["mock-agent-b"]["parent_agent_id"] == "mock-agent-a"
+
+
+def test_scan_subagents_puts_a_subagent_directly_under_the_session_when_its_call_is_not_found(
+    isolated_db, write_transcript
+):
+    session_dir = _session_with_main(paths.projects_dir(), write_transcript)
+    _write_subagent(
+        write_transcript,
+        session_dir,
+        "mock-agent-a",
+        [_assistant("a1")],
+        {"toolUseId": "toolu_missing"},
+    )
+
+    (agent,) = _subagents_of()
+
+    assert agent["parent_agent_id"] is None
+
+
+def test_scan_subagents_ignores_a_starting_call_cycle(isolated_db, write_transcript):
+    session_dir = _session_with_main(paths.projects_dir(), write_transcript)
+    _write_subagent(
+        write_transcript, session_dir, "mock-agent-a", [_agent_call("a1", "toolu_a")],
+        {"toolUseId": "toolu_b"},
+    )
+    _write_subagent(
+        write_transcript, session_dir, "mock-agent-b", [_agent_call("b1", "toolu_b")],
+        {"toolUseId": "toolu_a"},
+    )
+
+    agents = {a["agent_id"]: a for a in _subagents_of()}
+
+    assert agents["mock-agent-a"]["parent_agent_id"] == "mock-agent-b"
+    assert agents["mock-agent-b"]["parent_agent_id"] is None
+
+
+def _sonnet_turn(message_id, dollars):
+    # claude-sonnet-5 input is $2.00 per million tokens; output tokens are zero here.
+    turn = _assistant(message_id, new=int(dollars / 2.0 * 1_000_000))
+    turn["message"]["usage"]["output_tokens"] = 0
+    return turn
+
+
+def test_scan_transcripts_keeps_an_exact_cost_unchanged_when_subagents_exist(
+    isolated_db, write_transcript
+):
+    session_dir = _session_with_main(
+        paths.projects_dir(), write_transcript, lines=[_cost_state(2.00)]
+    )
+    _write_subagent(write_transcript, session_dir, "mock-agent-a", [_sonnet_turn("a1", 0.50)])
+
+    (row,) = scanner.scan_transcripts({})
+
+    assert row["cost_source"] == "exact"
+    assert row["cost"] == 2.00
+    assert len(row["subagents"]) == 1
+
+
+def test_scan_transcripts_adds_subagent_estimates_to_an_estimated_cost(
+    isolated_db, write_transcript
+):
+    session_dir = _session_with_main(
+        paths.projects_dir(), write_transcript, lines=[_sonnet_turn("main-1", 1.20)]
+    )
+    _write_subagent(
+        write_transcript,
+        session_dir,
+        "mock-agent-a",
+        [_sonnet_turn("a1", 0.30), _assistant("a2", model="mock-model-x")],
+    )
+
+    (row,) = scanner.scan_transcripts({})
+
+    assert row["cost_source"] == "estimated"
+    assert row["cost"] == pytest.approx(1.50)
+    assert row["unpriced_models"] == ["mock-model-x"]

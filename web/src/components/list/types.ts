@@ -56,6 +56,15 @@ export interface ResponsiveListProps<T> {
   expandedIds?: Set<string>;
   /** Content rendered inline beneath an expanded row/card, e.g. a detail panel. */
   renderExpanded?: (row: T) => ReactNode;
+  /** Table only. A control shown before the select button in its cell, such as an expand toggle. It is
+   *  a sibling of the select button, so a click on it does not select the row. */
+  rowLeading?: (row: T) => ReactNode;
+  /** Table only. A line shown under the select button, in the same cell. */
+  rowCaption?: (row: T) => ReactNode;
+  /** Table only. Whole `<tr>`s of the same table, shown beneath an expanded row (see `expandedIds`), so
+   *  their cells line up under the row's columns. Given the visible columns, so a cell can be placed by
+   *  `key` at any width. */
+  renderSubRows?: (row: T, columns: ListColumn<T>[]) => ReactNode;
 }
 
 export function cardPriorityOf<T>(column: ListColumn<T>): CardPriority {

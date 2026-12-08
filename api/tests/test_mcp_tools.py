@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import deps, main as app_main
-from app.repositories.db import paths, snapshot
+from app.repositories.db import connection, paths, snapshot
 from app.services import message_service, session_service
 from app.services.session_service import detail as session_detail
 from test_api_data import _add_session, _live_session, _use_live
@@ -329,3 +329,40 @@ def test_read_messages_stops_reading_after_the_page_and_one_more(client, seeded,
     assert body["has_more"] is True
     assert len(seen) < 10
     assert path.is_file()
+
+
+# ---------------------------------------------------------------- lineage
+
+
+@pytest.fixture
+def linked(client):
+    """mock-child started by aaa-1, which has one subagent; the MCP client sees the same snapshot."""
+    paths.session_links_path().write_text(
+        json.dumps({"child": "bbb-2", "parent": "aaa-1", "at": "2024-01-01T10:00:00Z", "source": "hook"}) + "\n",
+        encoding="utf-8",
+    )
+    snapshot.refresh()
+    with connection.connect() as conn:
+        conn.execute(
+            "INSERT INTO subagents (session_id, agent_id, agent_type, model, started_at, cost)"
+            " VALUES ('aaa-1', 'mock-agent-a', 'Explore', 'claude-sonnet-5', '2024-01-01T10:01:00+00:00', 0.5)"
+        )
+    return client
+
+
+def test_list_sessions_lists_a_child_with_its_parent_id(linked):
+    body, error = call(linked, "list_sessions")
+    assert error is None
+    rows = {s["session_id"]: s for s in body["items"]}
+    assert rows["bbb-2"]["parent_session_id"] == "aaa-1"
+    assert rows["aaa-1"]["parent_session_id"] is None
+    assert body["total"] == 3
+
+
+def test_get_session_returns_parent_subagents_and_children(linked):
+    parent, _ = call(linked, "get_session", session_id="aaa-1")
+    assert [a["agent_id"] for a in parent["subagents"]] == ["mock-agent-a"]
+    assert parent["subagents"][0]["cost"] == 0.5
+    assert [c["session_id"] for c in parent["children"]] == ["bbb-2"]
+    child, _ = call(linked, "get_session", session_id="bbb-2")
+    assert child["parent"]["session_id"] == "aaa-1"

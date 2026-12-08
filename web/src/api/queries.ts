@@ -1,5 +1,6 @@
 import {
   keepPreviousData,
+  type QueryClient,
   useInfiniteQuery,
   useMutation,
   useQuery,
@@ -25,6 +26,7 @@ import type {
   ProjectsResponse,
   RemoteMode,
   RemoteQr,
+  SessionHelpersResponse,
   SessionResponse,
   SessionRunState,
   Settings,
@@ -46,6 +48,8 @@ const REMOTE_STARTING_POLL_MS = 1000; // Remote mode takes a while to start; wat
 // Matches the server's cache (project_repo_service.CACHE_TTL_SECONDS): asking sooner only hits it.
 export const PROJECT_REPOS_STALE_MS = 300_000;
 export const PAGE_SIZE = 50;
+// Walking a session's children reuses a helpers response this fresh instead of asking again.
+const HELPERS_STALE_MS = 30_000;
 const TERMINALS_POLL_MS = 3000;
 export const SESSION_STATE_POLL_MS = 2000; // the transfer dialog watching for a terminal session to end
 const DEVICES_POLL_MS = 5000;
@@ -58,6 +62,8 @@ export const keys = {
   live: ["live"] as const,
   transcripts: ["transcripts"] as const,
   session: (id: string) => ["session", id] as const,
+  // Always starts ["session-helpers"], so invalidating that covers every session's helpers and totals.
+  helpers: (id: string) => ["session-helpers", id] as const,
   pendingDecision: (id: string) => ["pending-decision", id] as const,
   // Always starts ["overview", ...] so invalidating ["overview"] covers every scope and grouping.
   overview: (range: TimeRange, project?: string, groupBy?: OverviewGroupBy, bucketMinutes?: number) =>
@@ -94,7 +100,7 @@ export function useRefresh() {
       // stays as it was.
       client.setQueryData<Meta>(keys.meta, (meta) => (meta ? { ...meta, refreshed_at } : meta));
       // Not "live": the registry isn't part of the scan.
-      for (const key of [keys.transcripts, ["session"], ["overview"], keys.projects]) {
+      for (const key of [keys.transcripts, ["session"], ["session-helpers"], ["overview"], keys.projects]) {
         void client.invalidateQueries({ queryKey: key });
       }
       // The server dropped its repo cache, so this refetch re-reads issue and PR counts from gh.
@@ -171,6 +177,47 @@ export function useSession(id: string | null, { refetchMs }: { refetchMs?: numbe
   });
 }
 
+function helpersQuery(id: string) {
+  return {
+    queryKey: keys.helpers(id),
+    queryFn: () => apiFetch<SessionHelpersResponse>(`/api/sessions/${encodeURIComponent(id)}/helpers`),
+  };
+}
+
+/** A session's subagents (a tree) and child sessions, for expanding a row or the card's Helpers
+ *  section. Read from the server's database only, so it never re-parses a transcript.
+ *  `enabled: false` waits until the user opens the section. */
+export function useSessionHelpers(id: string, { enabled = true }: { enabled?: boolean } = {}) {
+  return useQuery({ ...helpersQuery(id), enabled });
+}
+
+/** The summed cost of every child session below `id`, at any depth. A child's own subagents are not
+ *  added: its cost already includes them. `seen` stops a malformed link from looping. */
+async function descendantsCost(client: QueryClient, id: string, seen: Set<string>): Promise<number> {
+  seen.add(id);
+  const { children } = await client.fetchQuery({ ...helpersQuery(id), staleTime: HELPERS_STALE_MS });
+  const costs = await Promise.all(
+    children
+      .filter((child) => !seen.has(child.session_id))
+      .map(async (child) => {
+        const below = child.child_count > 0 ? await descendantsCost(client, child.session_id, seen) : 0;
+        return child.cost + below;
+      }),
+  );
+  return costs.reduce((sum, cost) => sum + cost, 0);
+}
+
+/** What a session's child sessions cost in all, for its "Total with children" row. Needs each
+ *  child's own children, so it walks them through the same helpers requests the rows use. */
+export function useChildSessionsCost(id: string, { enabled }: { enabled: boolean }) {
+  const client = useQueryClient();
+  return useQuery({
+    queryKey: [...keys.helpers(id), "children-cost"] as const,
+    queryFn: () => descendantsCost(client, id, new Set()),
+    enabled,
+  });
+}
+
 /** Overview figures for `range`. `project` (a project path) scopes them to that one project;
  *  `groupBy` picks what the donut/bar rows are grouped by (the server defaults to "project");
  *  `bucketMinutes` (30 or 60, server default 30) is the block size of the time-of-day activity. */
@@ -217,6 +264,8 @@ export function useDeleteSession() {
       apiFetch<{ deleted: string }>(`/api/sessions/${encodeURIComponent(id)}`, { method: "DELETE" }),
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: keys.transcripts });
+      // The deleted session's children become top-level rows, and its parent loses a helper.
+      void client.invalidateQueries({ queryKey: ["session-helpers"] });
       void client.invalidateQueries({ queryKey: ["overview"] });
     },
   });

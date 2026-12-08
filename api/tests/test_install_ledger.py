@@ -17,7 +17,9 @@ from pathlib import Path
 
 import pytest
 
-ROOT = Path(__file__).resolve().parents[2]
+from fake_release import make_release, stable_home  # noqa: F401  (stable_home is a fixture)
+
+ROOT =Path(__file__).resolve().parents[2]
 INSTALLER = ROOT / "Install-Ledger.ps1"
 SHORTCUT = "Ledger Widget.lnk"
 BACKEND_PORT = "8511"
@@ -30,7 +32,18 @@ pytestmark = pytest.mark.skipif(
     reason="the installer is a Windows PowerShell script and the backup task needs the api venv",
 )
 
-NOTHING = ("-Shortcut", "no", "-ChimeHooks", "no", "-ToastHooks", "no", "-RelayHook", "no", "-BackupTask", "no")
+NOTHING = (
+    "-Shortcut", "no", "-ChimeHooks", "no", "-ToastHooks", "no", "-RelayHook", "no", "-LineageHook", "no",
+    "-BackupTask", "no",
+)
+LINEAGE_SCRIPT = "Register-SessionLineage.ps1"
+# What a stable copy needs for the extras: its installer, the helpers it dot-sources and the hook scripts.
+STABLE_COPY_FILES = [
+    "Install-Ledger.ps1",
+    "scripts/Ledger-Common.ps1",
+    "hooks/Install-ClaudeHooks.ps1",
+    f"hooks/ledgerScripts/{LINEAGE_SCRIPT}",
+]
 
 
 class Sandbox:
@@ -86,7 +99,7 @@ def test_declining_everything_installs_nothing(sandbox):
     assert list(sandbox.startup.iterdir()) == []
     assert not sandbox.settings_path.exists()
     assert sandbox.task_count() == 0
-    assert output.count("skipped") == 6
+    assert output.count("skipped") == 7
 
 
 def test_accepting_some_extras_installs_only_those(sandbox):
@@ -101,9 +114,9 @@ def test_accepting_some_extras_installs_only_those(sandbox):
 def test_each_extra_is_explained_before_it_is_offered(sandbox):
     output = sandbox.run("-Shortcut", "yes", "-Autostart", "no", "-ToastHooks", "no", "-RelayHook", "no", "-BackupTask", "no")
 
-    assert output.count("What it does:") == 6
-    assert output.count("What it changes:") == 6
-    assert output.count("If you decline:") == 6
+    assert output.count("What it does:") == 7
+    assert output.count("What it changes:") == 7
+    assert output.count("If you decline:") == 7
     toast = output[output.index("== Toast hooks"):output.index("== Relay hook")]
     assert "registers the claudecode:// protocol handler" in toast
     assert "settings.json" in toast
@@ -242,6 +255,72 @@ def test_declining_the_reinstall_leaves_the_installed_hook_alone(sandbox):
     sandbox.run(*NOTHING, port="8522")
 
     assert sandbox.settings_path.read_text(encoding="utf-8-sig") == before
+
+
+def lineage_commands(sandbox):
+    hooks = json.loads(sandbox.settings_path.read_text(encoding="utf-8-sig"))["hooks"]
+    return [h["command"] for e in hooks.get("SessionStart", []) for h in e["hooks"] if LINEAGE_SCRIPT in h["command"]]
+
+
+def test_accepting_only_the_lineage_hook_adds_one_session_start_entry_and_nothing_else(sandbox, monkeypatch):
+    monkeypatch.delenv("LEDGER_DATA_DIR", raising=False)
+    output = sandbox.run(*NOTHING[:-4], "-LineageHook", "yes", "-BackupTask", "no")
+
+    hooks = json.loads(sandbox.settings_path.read_text(encoding="utf-8-sig"))["hooks"]
+    assert list(hooks) == ["SessionStart"]
+    (command,) = lineage_commands(sandbox)
+    assert f'-LinksFile "{ROOT / "api" / ".history" / "session-links.jsonl"}"' in command  # this checkout's history
+    assert (sandbox.home / ".claude" / "hooks" / "ledgerScripts" / LINEAGE_SCRIPT).is_file()
+    assert "lineage hook         installed" in output
+    assert list(sandbox.desktop.iterdir()) == []
+    assert sandbox.task_count() == 0
+
+
+def test_declining_the_lineage_hook_leaves_settings_alone(sandbox):
+    output = sandbox.run(*NOTHING)
+
+    assert not sandbox.settings_path.exists()
+    assert not (sandbox.home / ".claude" / "hooks").exists()
+    assert "lineage hook         skipped" in output
+    assert "Installing: lineage hook" not in output
+
+
+def test_the_lineage_hook_is_explained_before_it_is_offered(sandbox):
+    output = sandbox.run(*NOTHING)
+
+    lineage = output[output.index("== Lineage hook"):output.index("== History backup task")]
+    assert "settings.json" in lineage
+    assert "session-start hook" in lineage
+    assert "ledgerScripts" in lineage
+    assert "which session started which" in lineage
+    assert "Installing: lineage hook" not in output
+
+
+def test_a_second_lineage_run_changes_nothing(sandbox):
+    accept = (*NOTHING[:-4], "-LineageHook", "yes", "-BackupTask", "no")
+    sandbox.run(*accept)
+    first_settings = sandbox.settings_path.read_text(encoding="utf-8-sig")
+
+    sandbox.run(*accept)
+
+    assert sandbox.settings_path.read_text(encoding="utf-8-sig") == first_settings
+    assert len(lineage_commands(sandbox)) == 1
+
+
+def test_with_a_stable_copy_the_lineage_hook_records_links_in_the_stable_copys_history_folder(
+    sandbox, stable_home, monkeypatch
+):
+    monkeypatch.delenv("LEDGER_DATA_DIR", raising=False)
+    make_release(stable_home, STABLE_COPY_FILES)
+
+    output = sandbox.run(*NOTHING[:-4], "-LineageHook", "yes", "-BackupTask", "no")
+
+    assert "its installer sets up the extras for it" in output  # the checkout handed over to the stable copy
+    (command,) = lineage_commands(sandbox)
+    assert f'-LinksFile "{stable_home / "data" / ".history" / "session-links.jsonl"}"' in command
+    assert str(ROOT / "api") not in command
+    # The script the hook runs is the user's own copy, put there by the stable copy's installer.
+    assert (sandbox.home / ".claude" / "hooks" / "ledgerScripts" / LINEAGE_SCRIPT).is_file()
 
 
 def test_accepting_the_shortcut_prepares_the_backend_and_widget_dependencies(sandbox):

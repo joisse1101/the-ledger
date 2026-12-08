@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Literal
 
+from app.domain.lineage import Lineage
 from app.domain.transcript_query import Page
 from app.repositories import claude_transcripts
 from app.schemas.common import iso
@@ -15,7 +16,9 @@ SortField = Literal[
 ]
 
 
-def transcript_item(transcript: claude_transcripts.ClaudeTranscript, live_ids: set[str]) -> dict:
+def transcript_item(
+    transcript: claude_transcripts.ClaudeTranscript, live_ids: set[str], lineage: Lineage
+) -> dict:
     return {
         "session_id": transcript.session_id,
         "project": transcript.project,
@@ -34,13 +37,16 @@ def transcript_item(transcript: claude_transcripts.ClaudeTranscript, live_ids: s
         "git_branch": transcript.git_branch,
         "worktree": transcript.worktree,
         "live": transcript.session_id in live_ids,
+        "parent_session_id": lineage.parent_id(transcript.session_id),
+        "subagent_count": lineage.subagent_count(transcript.session_id),
+        "child_count": lineage.child_count(transcript.session_id),
     }
 
 
-def transcript_page_json(page: Page, live_ids: set[str]) -> dict:
+def transcript_page_json(page: Page, live_ids: set[str], lineage: Lineage) -> dict:
     """The sessions list body."""
     return {
-        "items": [transcript_item(t, live_ids) for t in page.items],
+        "items": [transcript_item(t, live_ids, lineage) for t in page.items],
         "total": page.total,
         "options": page.options,
     }

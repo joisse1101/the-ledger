@@ -572,3 +572,10 @@ function Get-LedgerStateDir {
     }
     return (Join-Path $dataDir '.ledger')
 }
+
+function Get-LedgerHistoryDir {
+    # The backend's .history folder (it holds history.db and the lineage hook's session-links.jsonl),
+    # found the same way as Get-LedgerStateDir.
+    param([string]$Root = $script:LedgerRepoRoot)
+    return (Join-Path (Split-Path (Get-LedgerStateDir -Root $Root) -Parent) '.history')
+}

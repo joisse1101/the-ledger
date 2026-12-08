@@ -6,7 +6,7 @@ machine, explaining each before it changes anything.
 .DESCRIPTION
 Run once after cloning (and again whenever you want to change what is installed). It offers, one at
 a time: the desktop widget shortcut (and, separately, starting it at sign-in), the chime hooks, the
-toast hooks, the relay hook and the daily history backup task. Before each question it says what the extra does, what
+toast hooks, the relay hook, the lineage hook and the daily history backup task. Before each question it says what the extra does, what
 it changes on the machine and what declining means. It installs only what you accept, then prints
 what it did.
 
@@ -29,8 +29,9 @@ and no -ImportDataFrom you are asked for a folder. With -Yes or no console, noth
 
 When a stable copy is installed and this script runs from a checkout with no -Release, the extras are
 set up by the stable copy's own installer (<stable home>\app\current\Install-Ledger.ps1), so the
-shortcut, startup entry, backup task and relay hook always target the stable copy. They point through
-the app\current junction, so they follow upgrades and rollbacks without being reinstalled.
+shortcut, startup entry, backup task, relay hook and lineage hook always target the stable copy. They
+point through the app\current junction, so they follow upgrades and rollbacks without being
+reinstalled. The lineage hook records its links in the stable copy's history folder.
 
 Before installing, it warns when a backend started from a checkout holds a port in 8501-8509.
 
@@ -79,6 +80,11 @@ are away. Independent of the toast hooks.
 .PARAMETER RelayHook
 'ask' (default), 'yes' or 'no': answer a session's blocking prompts from the dashboard.
 
+.PARAMETER LineageHook
+'ask' (default), 'yes' or 'no': the session-start hook that lets the dashboard show which session
+started which. It records its links in the history folder of the copy the extras target, so the stable
+copy's when one is installed.
+
 .PARAMETER BackupTask
 'ask' (default), 'yes' or 'no': the daily history backup scheduled task.
 
@@ -120,6 +126,7 @@ param(
     [ValidateSet('ask', 'yes', 'no')][string]$ChimeHooks = 'ask',
     [ValidateSet('ask', 'yes', 'no')][string]$ToastHooks = 'ask',
     [ValidateSet('ask', 'yes', 'no')][string]$RelayHook = 'ask',
+    [ValidateSet('ask', 'yes', 'no')][string]$LineageHook = 'ask',
     [ValidateSet('ask', 'yes', 'no')][string]$BackupTask = 'ask',
     [switch]$Yes,
     [string]$Release,
@@ -557,6 +564,12 @@ if ($null -eq $installedRelayPort) {
         -Declining "The hook stays on port $installedRelayPort; if the backend runs on another port, dashboard answers won't reach your sessions."
 }
 
+$lineageLinksFile = Join-Path (Get-LedgerHistoryDir -Root $extrasRoot) 'session-links.jsonl'
+$wantLineage = Read-ExtraChoice -Title 'Lineage hook' -Mode $LineageHook -Question 'Install the Ledger lineage hook?' `
+    -Does 'Lets the dashboard show which session started which, for example a "claude -p" run from another session. It adds one short PowerShell start (about 0.3 s) to every Claude Code session start and never blocks one.' `
+    -Changes "Copies one script into %USERPROFILE%\.claude\hooks\ledgerScripts and edits %USERPROFILE%\.claude\settings.json to add a session-start hook (a SessionStart entry). The hook records links in $lineageLinksFile." `
+    -Declining 'Sessions started by other sessions are listed on their own, and your Claude Code settings are left alone.'
+
 $wantBackup = Read-ExtraChoice -Title 'History backup task' -Mode $BackupTask -Question 'Register the daily history backup task?' `
     -Does 'Runs api\backup_history.py every day at 14:00 so the session history database keeps growing even when the app is not running.' `
     -Changes "Registers a Task Scheduler task named '$TaskName' that runs as you, without elevation." `
@@ -627,6 +640,9 @@ Install-Extra -Name 'toast hooks' -Wanted $wantToast -Install {
 $relayDoneState = if ($null -eq $installedRelayPort) { 'installed' } else { 'reinstalled' }
 Install-Extra -Name 'relay hook' -Wanted $wantRelay -DoneState $relayDoneState -Install {
     & (Join-Path $extrasRoot 'hooks\Install-ClaudeHooks.ps1') -IncludeSessionControl -SkipToastHooks @relayArgs
+}
+Install-Extra -Name 'lineage hook' -Wanted $wantLineage -Install {
+    & (Join-Path $extrasRoot 'hooks\Install-ClaudeHooks.ps1') -IncludeLineage -SkipToastHooks -LinksFile $lineageLinksFile
 }
 Install-Extra -Name 'history backup task' -Wanted $wantBackup -Install {
     & (Join-Path $extrasRoot 'hooks\ledgerScripts\Install-HistoryBackupTask.ps1') -TaskName $TaskName

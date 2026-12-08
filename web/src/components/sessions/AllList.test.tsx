@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createQueryClient } from "../../api/queryClient";
-import type { TranscriptItem } from "../../api/types";
+import type { SessionHelpersResponse, SubagentNode, TranscriptItem } from "../../api/types";
 import { AllList } from "./AllList";
 
 // jsdom has no IndexedDB: a stand-in for the device key store (nothing paired), which the terminal
@@ -31,6 +31,25 @@ function item(id: string, worktree: string, costSource: TranscriptItem["cost_sou
     git_branch: "main",
     worktree,
     live: false,
+    parent_session_id: null,
+    subagent_count: 0,
+    child_count: 0,
+  };
+}
+
+function subagent(id: string, type: string, cost: number, children: SubagentNode[] = []): SubagentNode {
+  return {
+    agent_id: id,
+    agent_type: type,
+    description: `${type} work`,
+    model: "claude-sonnet-5-5",
+    started_at: "2026-12-02T13:12:40",
+    updated_at: "2026-12-02T13:20:00",
+    message_count: 3,
+    cost,
+    unpriced_models: [],
+    depth: 0,
+    children,
   };
 }
 
@@ -47,6 +66,7 @@ const REMOTE_OFF = { enabled: false, expires_at: null, state: "off", step: null,
 function stubApi(
   items: TranscriptItem[] = [item("a", "add-wiki-docs", "estimated"), item("b", "")],
   known: Known = { live: [], terminals: [] },
+  helpers: Record<string, Partial<SessionHelpersResponse>> = {},
 ) {
   vi.stubGlobal("matchMedia", (query: string) => ({
     matches: true,
@@ -62,6 +82,8 @@ function stubApi(
       if (input === "/api/meta") return respond({ refreshed_at: null, is_local: true, remote_mode: REMOTE_OFF });
       if (input === "/api/live") return respond({ sessions: known.live });
       if (input === "/api/terminals") return respond({ sessions: known.terminals });
+      const helpersMatch = /^\/api\/sessions\/([^/]+)\/helpers$/.exec(input);
+      if (helpersMatch) return respond({ session_id: helpersMatch[1], subagents: [], children: [], ...helpers[helpersMatch[1]] });
       const body = {
         items,
         total: items.length,
@@ -126,16 +148,6 @@ describe("the All list's table", () => {
 
     expect(await screen.findByRole("columnheader", { name: /Updated/ })).toHaveAttribute("aria-sort", "descending");
     expect(screen.getByRole("columnheader", { name: /Project/ })).toHaveAttribute("aria-sort", "none");
-  });
-
-  it("shows the session ID in a code element whose title is the full id", async () => {
-    stubApi();
-    renderList();
-
-    await screen.findAllByRole("row");
-    const code = document.querySelector("code[title='a']");
-    expect(code).not.toBeNull();
-    expect(code).toHaveTextContent("a");
   });
 });
 
@@ -257,5 +269,137 @@ describe("the Actions column", () => {
 
     const urls = vi.mocked(fetch).mock.calls.map((call) => call[0] as string);
     expect(urls.some((url) => url.includes("/state"))).toBe(false);
+  });
+});
+
+describe("the All list's columns", () => {
+  it("shows Project, Title, Updated, Messages, Cost, Context, Model, Branch, Worktree, Status and Actions only", async () => {
+    stubApi();
+    renderList();
+
+    await screen.findAllByRole("row");
+    const headers = screen.getAllByRole("columnheader").map((header) => header.textContent?.replace(/[▲▼]/g, ""));
+    expect(headers).toEqual([
+      "Project",
+      "Title",
+      "Updated",
+      "Messages",
+      "Cost",
+      "Context",
+      "Model",
+      "Branch",
+      "Worktree",
+      "Status",
+      "Actions",
+    ]);
+    expect(screen.queryByRole("columnheader", { name: /Session ID|Started|Version/ })).toBeNull();
+  });
+});
+
+function withHelpers(id: string, subagentCount: number, childCount: number, cost = 2): TranscriptItem {
+  return { ...item(id, ""), cost, subagent_count: subagentCount, child_count: childCount };
+}
+
+const rowOf = (text: string) => screen.getByText(text).closest("tr") as HTMLElement;
+const cellTexts = (row: HTMLElement) => within(row).getAllByRole("cell").map((cell) => cell.textContent);
+
+describe("expanding a session in the All list", () => {
+  const parent = withHelpers("mock-parent", 2, 1, 2);
+  const child = { ...withHelpers("mock-child", 0, 0, 0.4), title: "Child session title", model: "claude-haiku-5-5" };
+
+  it("shows each helper beneath the session with its cost, model and start time", async () => {
+    stubApi([parent], undefined, {
+      "mock-parent": {
+        subagents: [subagent("mock-agent-a", "Explore", 0.31), subagent("mock-agent-b", "Plan", 0.55)],
+        children: [child],
+      },
+    });
+    renderList();
+    fireEvent.click(await screen.findByRole("button", { name: "Helpers of title-mock-parent" }));
+
+    await screen.findByText("Explore");
+    const explore = rowOf("Explore");
+    expect(within(explore).getByText("$0.31*")).toBeInTheDocument();
+    expect(cellTexts(explore)).toContain("claude-sonnet-5-5");
+    expect(cellTexts(explore).some((text) => /^Started \d\d:\d\d:\d\d$/.test(text ?? ""))).toBe(true);
+    expect(rowOf("Plan")).toBeInTheDocument();
+    const childRow = rowOf("Child session title");
+    expect(within(childRow).getByText("$0.40")).toBeInTheDocument();
+    expect(cellTexts(childRow)).toContain("claude-haiku-5-5");
+  });
+
+  it("keeps the session's own cost on its row, not a sum with its children", async () => {
+    stubApi([parent], undefined, { "mock-parent": { children: [child] } });
+    renderList();
+    fireEvent.click(await screen.findByRole("button", { name: "Helpers of title-mock-parent" }));
+
+    await screen.findByText("Child session title");
+    expect(cellTexts(rowOf("title-mock-parent"))).toContain("$2.00");
+  });
+
+  it("shows no expand control for a session with no helpers", async () => {
+    stubApi([withHelpers("mock-plain", 0, 0)]);
+    renderList();
+
+    await screen.findByText("title-mock-plain");
+    expect(screen.queryByRole("button", { name: /^Helpers of/ })).toBeNull();
+  });
+
+  it("shows a nested subagent beneath its parent subagent with no expand control of its own", async () => {
+    stubApi([withHelpers("mock-parent", 2, 0)], undefined, {
+      "mock-parent": { subagents: [subagent("mock-agent-a", "Explore", 0.3, [subagent("mock-agent-b", "Plan", 0.1)])] },
+    });
+    renderList();
+    fireEvent.click(await screen.findByRole("button", { name: "Helpers of title-mock-parent" }));
+
+    const nested = await screen.findByText("Plan");
+    const rows = screen.getAllByRole("row");
+    expect(rows.indexOf(nested.closest("tr") as HTMLElement)).toBe(rows.indexOf(rowOf("Explore")) + 1);
+    expect(within(nested.closest("tr") as HTMLElement).queryByRole("button", { name: /^Helpers of/ })).toBeNull();
+  });
+
+  it("shows a child's own subagent beneath it once the child is expanded", async () => {
+    const childWithAgent = { ...child, subagent_count: 1 };
+    stubApi([parent], undefined, {
+      "mock-parent": { children: [childWithAgent] },
+      "mock-child": { subagents: [subagent("mock-agent-c", "Explore", 0.09)] },
+    });
+    renderList();
+    fireEvent.click(await screen.findByRole("button", { name: "Helpers of title-mock-parent" }));
+    expect(screen.queryByText("Explore")).toBeNull();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Helpers of Child session title" }));
+
+    expect(await screen.findByText("Explore")).toBeInTheDocument();
+  });
+
+  it("adds the child's cost to the session's in a Total with children row", async () => {
+    stubApi([parent], undefined, { "mock-parent": { children: [child] } });
+    renderList();
+    fireEvent.click(await screen.findByRole("button", { name: "Helpers of title-mock-parent" }));
+
+    const total = (await screen.findByText("Total with children")).closest("tr") as HTMLElement;
+    await waitFor(() => expect(within(total).getByText("$2.40")).toBeInTheDocument());
+  });
+
+  it("shows no Total with children row when the session started subagents only", async () => {
+    stubApi([withHelpers("mock-parent", 1, 0)], undefined, {
+      "mock-parent": { subagents: [subagent("mock-agent-a", "Explore", 0.3)] },
+    });
+    renderList();
+    fireEvent.click(await screen.findByRole("button", { name: "Helpers of title-mock-parent" }));
+
+    await screen.findByText("Explore");
+    expect(screen.queryByText("Total with children")).toBeNull();
+  });
+
+  it("does not open the session card when the expand control is clicked", async () => {
+    const onSelect = vi.fn();
+    stubApi([parent]);
+    renderList(onSelect);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Helpers of title-mock-parent" }));
+
+    expect(onSelect).not.toHaveBeenCalled();
   });
 });

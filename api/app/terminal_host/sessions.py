@@ -66,6 +66,7 @@ PARENT_SESSION_MARKERS = frozenset(
         "CLAUDE_CODE_SESSION_ID",
         "CLAUDE_EFFORT",
         "CLAUDE_PID",
+        "LEDGER_PARENT_SESSION",
     }
 )
 STATUS_RUNNING = "running"

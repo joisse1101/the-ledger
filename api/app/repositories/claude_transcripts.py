@@ -49,11 +49,31 @@ class ClaudeTranscript:
     worktree: str = ""
     # Name of the scratch run the session ran in (see core/worktrees.parse_placement); "" when it did not.
     scratch: str = ""
+    # The session that started this one, as the lineage hook recorded it; None for a top-level
+    # session. It may name a session that has since been deleted - see `app.domain.lineage`.
+    parent_session_id: Optional[str] = None
 
     @property
     def project_folder(self) -> str:
         """The ~/.claude/projects/ folder name of the project this session belongs to."""
         return paths.project_folder(self.path, self.cwd, self.worktree, self.scratch)
+
+
+@dataclass
+class ClaudeSubagent:
+    session_id: str
+    agent_id: str
+    parent_agent_id: Optional[str]
+    agent_type: str
+    description: str
+    model: str
+    started_at: Optional[datetime]
+    updated_at: Optional[datetime]
+    message_count: int
+    # Always an estimate: a subagent's transcript has no `cost-state` line.
+    cost: float
+    unpriced_models: list[str]
+    depth: Optional[int]
 
 
 def _row_to_transcript(row: sqlite3.Row) -> ClaudeTranscript:
@@ -83,6 +103,24 @@ def _row_to_transcript(row: sqlite3.Row) -> ClaudeTranscript:
         used_openspec=bool(row["used_openspec"]),
         worktree=row["worktree"],
         scratch=row["scratch"],
+        parent_session_id=row["parent_session_id"],
+    )
+
+
+def _row_to_subagent(row: sqlite3.Row) -> ClaudeSubagent:
+    return ClaudeSubagent(
+        session_id=row["session_id"],
+        agent_id=row["agent_id"],
+        parent_agent_id=row["parent_agent_id"],
+        agent_type=row["agent_type"],
+        description=row["description"],
+        model=row["model"],
+        started_at=datetime.fromisoformat(row["started_at"]) if row["started_at"] else None,
+        updated_at=datetime.fromisoformat(row["updated_at"]) if row["updated_at"] else None,
+        message_count=row["message_count"],
+        cost=row["cost"],
+        unpriced_models=json.loads(row["unpriced_models"]) if row["unpriced_models"] else [],
+        depth=row["depth"],
     )
 
 
@@ -90,6 +128,12 @@ def load_transcripts(session_ids: Optional[list[str]] = None) -> list[ClaudeTran
     """Every session transcript from the SQLite snapshot (or only those of `session_ids`),
     newest-updated first."""
     return [_row_to_transcript(row) for row in queries.fetch_transcripts(session_ids)]
+
+
+def load_subagents(session_ids: Optional[list[str]] = None) -> list[ClaudeSubagent]:
+    """Every subagent record from the SQLite snapshot and the durable store (or only those of
+    `session_ids`), oldest-started first."""
+    return [_row_to_subagent(row) for row in queries.fetch_subagents(session_ids)]
 
 
 def delete_project_transcripts(project_path: str) -> int:
@@ -106,7 +150,10 @@ def delete_project_transcripts(project_path: str) -> int:
 
 
 def delete_transcript(session_id: str) -> bool:
-    """Delete one session's transcript file and its SQLite row(s); True if it was found.
+    """Delete one session's transcript file, its `<session id>/` folder (subagent transcripts and
+    tool results) and its SQLite rows, subagents included; True if it was found.
+
+    Child sessions are kept: their link now names a session that is gone, so they list as top-level.
 
     A history-only session (already pruned from disk, known only from `history.db`) has no
     file left to remove - `unlink()`'s `FileNotFoundError` is treated as "already gone" rather
@@ -121,5 +168,6 @@ def delete_transcript(session_id: str) -> bool:
         pass
     except OSError:
         return False
+    shutil.rmtree(path.parent / session_id, ignore_errors=True)
     queries.delete_transcript_row(session_id)
     return True

@@ -8,7 +8,23 @@ This page explains the durable history database, which keeps transcripts after C
 
 ### Where it lives
 
-`api/app/repositories/db/` also owns a second, durable store at `history_db_path()`. The file is `history.db` inside the `.history` folder of the data folder, which is `api/.history/history.db` (gitignored) by default. `LEDGER_DATA_DIR` moves it, and the stable copy keeps it under its own data folder, so an upgrade never touches it. See [Data layer](Data-Layer.md). It holds the same `transcripts` table shape as `ledger.db`'s. `_ensure_history_schema()` shares that shape, and also adds the `worktree` and `scratch` columns to an older file. Every existing row starts with an empty `scratch` until it is reconciled.
+`api/app/repositories/db/` also owns a second, durable store at `history_db_path()`. The file is `history.db` inside the `.history` folder of the data folder, which is `api/.history/history.db` (gitignored) by default. `LEDGER_DATA_DIR` moves it, and the stable copy keeps it under its own data folder, so an upgrade never touches it. See [Data layer](Data-Layer.md). It holds the same `transcripts` table shape as `ledger.db`'s. `_ensure_history_schema()` shares that shape, and also adds the `worktree`, `scratch` and `parent_session_id` columns to an older file. Every existing row starts with an empty `scratch` until it is reconciled.
+
+### Lineage
+
+Two additions keep a session's place in the session tree after Claude Code prunes its transcript. Both are additive, so an older `history.db` is upgraded in place and keeps its rows.
+
+- `transcripts.parent_session_id` holds the id of the session that started this one, or NULL.
+- The `subagents` table holds one row per subagent, keyed by `(session_id, agent_id)`. Its columns are `parent_agent_id`, `agent_type`, `description`, `model`, `started_at`, `updated_at`, `message_count`, `cost`, `unpriced_models` and `depth`. `depth` may be NULL. `ledger.db` has the same table, rebuilt on every refresh.
+
+The parent id comes from `session-links.jsonl`, which sits in the `.history` folder beside `history.db` (`paths.session_links_path()`). The lineage hook appends one JSON line per link (`child`, `parent`, `at`, `source`), whether or not the ledger is running. `db/links.py` reads it on every scan and re-parses it only when its size or modification time changed. The reader applies these rules:
+
+- It skips lines that are not valid JSON or lack a string `child` and `parent`.
+- It counts repeated `(child, parent)` records once, and keeps the earliest parent of each child.
+- It drops a link from a session to itself.
+- `resolve_parents()` drops a link whose parent is in neither the scan nor `history.db`, and a link that would make a session its own ancestor, taking links in file order.
+
+A missing links file means no links.
 
 ### It is never wiped
 
@@ -19,6 +35,8 @@ Unlike `ledger.db`, nothing ever wipes this file or its rows. There is no `atexi
 ### Writing
 
 `upsert_history_transcripts()` writes rows with `INSERT ... ON CONFLICT(session_id) DO UPDATE SET ...`. So re-backing-up a still-growing session overwrites its row in place rather than duplicating it.
+
+The same call upserts the session's subagent rows by `(session_id, agent_id)`. The live scan wins, but a scan with no parent link keeps the stored `parent_session_id`, and a subagent whose transcript file is gone stays. So a pruned session keeps its parent and its subagents.
 
 ### Reading
 

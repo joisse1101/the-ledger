@@ -233,6 +233,12 @@ def test_scrub_drops_the_markers_of_a_parent_claude_session_but_keeps_user_setti
     assert environ == {"PATH": "x", "CLAUDE_CODE_SUBAGENT_MODEL": "haiku"}
 
 
+def test_scrub_drops_the_lineage_hooks_parent_id_so_a_terminal_session_is_not_a_child():
+    environ = {"PATH": "x", "LEDGER_PARENT_SESSION": "mock-session-a"}
+    scrub_parent_session_markers(environ)
+    assert environ == {"PATH": "x"}
+
+
 # ------------------------------------------------------------------ the Claude session id and /clear
 
 

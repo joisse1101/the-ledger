@@ -135,13 +135,17 @@ It opens the session's `cwd` in VS Code on the host. The `cwd` comes from the li
 
 #### `GET /api/transcripts`
 
-Parameters are `q`, `project[]`, `version[]`, `branch[]`, `worktree[]`, `sort`, `dir`, `limit` and `offset`. It returns paged items, `total`, and the filter `options`, via `transcript_query.py`. Each item's `live` flag comes from the same `LiveSnapshot`'s live-ID set.
+Parameters are `q`, `project[]`, `version[]`, `branch[]`, `worktree[]`, `sort`, `dir`, `limit` and `offset`. It returns paged items, `total`, and the filter `options`, via `transcript_query.py`. Each item's `live` flag comes from the same `LiveSnapshot`'s live-ID set. Each item also carries `parent_session_id`, `subagent_count` and `child_count`. The list leaves out every session whose parent is still in `ledger.db` or `history.db`, so `total` and paging count top-level sessions and orphans only. An orphan is a child whose parent is in neither store, for example a deleted one. It gets a top-level row with a null `parent_session_id`. The MCP `list_sessions` tool lists every session instead.
 
 #### `GET /api/sessions/{id}`
 
-Returns the recap plus `SessionDetail` JSON. `SessionDetail` holds turns, compactions, attribution, and `breakdown`. `breakdown` is `snapshots` of estimated startup categories, plus per-response `turns` of growth by tool and a remainder. `breakdown` can be `null`. Otherwise it returns `readable: false`.
+Returns the recap plus `SessionDetail` JSON. The recap carries `first_prompt` and the CLI `version`. The body also carries `parent` (`session_id` and `title`, or null), `subagents` (a tree: each node has its own `children`), `children` (session summaries shaped like list items) and `total_with_children`. That total is the session's own cost plus its child sessions' costs at every depth. Subagents are not added, because a session's own cost already includes them. `SessionDetail` holds turns, compactions, attribution, and `breakdown`. `breakdown` is `snapshots` of estimated startup categories, plus per-response `turns` of growth by tool and a remainder. `breakdown` can be `null`. Otherwise it returns `readable: false`.
 
 `id` is validated against `^[A-Za-z0-9-]{1,64}$` at the route. `cwd` is resolved server-side from the live registry or the transcripts snapshot. `cwd` is never a request parameter.
+
+#### `GET /api/sessions/{id}/helpers`
+
+Returns `subagents` (the tree) and `children` (session summaries) of a recorded session, from SQLite only, so expanding a row never re-parses a transcript. `id` is validated like the detail route's, so a malformed one is 422. 404 when no transcript row exists for it.
 
 #### `DELETE /api/sessions/{id}`
 
@@ -149,7 +153,7 @@ Local requests only: 403 otherwise. A valid token does not authorize a delete.
 
 409 if `live.is_live_now(id)`. That is a fresh registry read, not the snapshot that is up to 1 second old. So a session that just started cannot be deleted on stale data.
 
-404 if unknown. Otherwise it calls `claude_transcripts.delete_transcript` under the refresh lock.
+404 if unknown. Otherwise it calls `claude_transcripts.delete_transcript` under the refresh lock. That removes the transcript file, the session's `<session id>/` folder (subagent transcripts and tool results) and its transcript and subagent rows in both stores. Child sessions are kept: their link now names a missing session, so they list as top-level orphans.
 
 ### Projects
 

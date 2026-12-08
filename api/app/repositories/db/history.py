@@ -24,18 +24,63 @@ def serialize_transcript_row(row: dict[str, Any]) -> dict[str, Any]:
         "used_openspec": int(row.get("used_openspec", False)),
         "worktree": row.get("worktree", ""),
         "scratch": row.get("scratch", ""),
+        "parent_session_id": row.get("parent_session_id"),
     }
+
+
+def serialize_subagent_rows(row: dict[str, Any]) -> list[dict[str, Any]]:
+    """The subagent records of a `scan_transcripts()`-shaped row, ready for SQLite binding."""
+    return [
+        {
+            **agent,
+            "session_id": row["session_id"],
+            "started_at": agent["started_at"].isoformat() if agent["started_at"] else None,
+            "updated_at": agent["updated_at"].isoformat() if agent["updated_at"] else None,
+            "unpriced_models": json.dumps(agent["unpriced_models"]),
+        }
+        for agent in row.get("subagents", [])
+    ]
+
+
+SUBAGENT_INSERT_SQL = """
+    INSERT INTO subagents (
+        session_id, agent_id, parent_agent_id, agent_type, description, model,
+        started_at, updated_at, message_count, cost, unpriced_models, depth
+    ) VALUES (
+        :session_id, :agent_id, :parent_agent_id, :agent_type, :description, :model,
+        :started_at, :updated_at, :message_count, :cost, :unpriced_models, :depth
+    )
+"""
+
+_SUBAGENT_UPSERT_SQL = (
+    SUBAGENT_INSERT_SQL
+    + """
+    ON CONFLICT(session_id, agent_id) DO UPDATE SET
+        parent_agent_id = excluded.parent_agent_id,
+        agent_type = excluded.agent_type,
+        description = excluded.description,
+        model = excluded.model,
+        started_at = excluded.started_at,
+        updated_at = excluded.updated_at,
+        message_count = excluded.message_count,
+        cost = excluded.cost,
+        unpriced_models = excluded.unpriced_models,
+        depth = excluded.depth
+"""
+)
 
 
 _TRANSCRIPT_UPSERT_SQL = """
     INSERT INTO transcripts (
         session_id, path, cwd, version, git_branch, started_at,
         updated_at, message_count, cost, cost_source, unpriced_models, cost_state_flagged, model,
-        used_openspec, context, project, worktree, scratch, title, last_message, first_prompt
+        used_openspec, context, project, worktree, scratch, title, last_message, first_prompt,
+        parent_session_id
     ) VALUES (
         :session_id, :path, :cwd, :version, :git_branch, :started_at,
         :updated_at, :message_count, :cost, :cost_source, :unpriced_models, :cost_state_flagged,
-        :model, :used_openspec, :context, :project, :worktree, :scratch, :title, :last_message, :first_prompt
+        :model, :used_openspec, :context, :project, :worktree, :scratch, :title, :last_message, :first_prompt,
+        :parent_session_id
     )
     ON CONFLICT(session_id) DO UPDATE SET
         path = excluded.path,
@@ -57,7 +102,8 @@ _TRANSCRIPT_UPSERT_SQL = """
         scratch = excluded.scratch,
         title = excluded.title,
         last_message = excluded.last_message,
-        first_prompt = excluded.first_prompt
+        first_prompt = excluded.first_prompt,
+        parent_session_id = COALESCE(excluded.parent_session_id, transcripts.parent_session_id)
 """
 
 
@@ -67,11 +113,17 @@ def upsert_history_transcripts(rows: list[dict[str, Any]]) -> None:
     `rows` is `scan_transcripts()`-shaped (Path/datetime fields, one dict per transcript).
     A row whose `session_id` already exists is overwritten in place rather than duplicated,
     so re-running a backup against a still-growing session never creates a second row for it.
+
+    The live scan wins for every column, with two exceptions that keep lineage durable: a scan
+    with no parent link leaves the stored parent id alone, and subagents are upserted by
+    `(session_id, agent_id)`, so one whose transcript file is gone stays.
     """
     if not rows:
         return
+    subagent_rows = [agent for row in rows for agent in serialize_subagent_rows(row)]
     with connection.connect_history() as conn:
         conn.executemany(_TRANSCRIPT_UPSERT_SQL, [serialize_transcript_row(r) for r in rows])
+        conn.executemany(_SUBAGENT_UPSERT_SQL, subagent_rows)
 
 
 def correct_placement_rows() -> None:
@@ -115,6 +167,19 @@ def correct_placement_rows() -> None:
                 "UPDATE transcripts SET worktree = ?, scratch = ?, project = ? WHERE session_id = ?",
                 (*update, row["session_id"]),
             )
+
+
+def history_session_ids() -> set[str]:
+    """The id of every session `history.db` holds."""
+    with connection.connect_history() as conn:
+        return {row["session_id"] for row in conn.execute("SELECT session_id FROM transcripts")}
+
+
+def fetch_history_subagents(session_ids: Optional[list[str]] = None) -> list[sqlite3.Row]:
+    """Every subagent row in `history.db` (or only those of `session_ids`)."""
+    where, params = connection.session_id_filter(session_ids)
+    with connection.connect_history() as conn:
+        return conn.execute(f"SELECT * FROM subagents{where}", params).fetchall()
 
 
 def fetch_history_transcripts(session_ids: Optional[list[str]] = None) -> list[sqlite3.Row]:

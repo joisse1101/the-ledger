@@ -58,9 +58,23 @@ Once Remote mode is `ready`, a **Show QR** button opens `RemoteQrDialog`. The di
 
 `AllList` debounces its search box (`useDebouncedValue`, 300ms). It drives `Project`, `Version`, `Branch` and `Worktree` `FilterMultiselect`s from the API's option lists. A `FilterMultiselect` is a `<details>`-based checkbox list, so no popover or portal machinery is needed. The list pages 50 at a time through `useTranscripts`'s "Load more".
 
-Its columns include `Model` and `Worktree` (`--` when none), and all of them are sortable.
+Its columns are Project, Title, Updated, Messages, Cost, Context, Model, Branch, Worktree, Status and Actions. Every column except Status and Actions is sortable. Session ID, Started and CLI version are not columns: they moved to the session card, which frees width for Title, the widest column, wrapping to two lines. Status holds the Live and In Terminals badges. Actions holds Resume when terminal access is ready (see Resume below). The Version filter stays in the filter bar until the open question on it is decided.
 
-In the table, the row's select button sits in the Title cell (`AllList` passes `selectColumn="title"`), so the Project cell holds no button. The Session ID is cut with an ellipsis to keep each row on one line, and its full value is in the hover title. Under the list, a "* Estimated cost." note explains the asterisk on a cost figure. It shows only when a listed session's cost is an estimate.
+In the table, the row's select button sits in the Title cell (`AllList` passes `selectColumn="title"`), so the Project cell holds no button. Under the list, a "* Estimated cost." note explains the asterisk on a cost figure. It shows when a listed session's cost is an estimate, and also when an open session has subagents, because a subagent's cost is always an estimate.
+
+### Helpers in the list
+
+The list contains only top-level sessions and orphans (a child whose parent is in neither store). A child session has no top-level row and shows only beneath its parent. Rows carry `parent_session_id`, `subagent_count` and `child_count`, so the expand control needs no extra request.
+
+A session with either count above zero gets an expand toggle (`ExpandToggle`) in its Title cell, with a caption such as "3 subagents · 1 child session". The toggle is a sibling of the select button, so using it never opens the card. `ListTable` supports this through three optional props, `rowLeading`, `rowCaption` and `renderSubRows`, which only the All list passes. Narrow cards ignore them: below 640px the All page is not shown at all (see [Pages](#pages)).
+
+Expanded, `HelperRows` (`SessionHelperRows.tsx`) adds rows to the same table, so each figure lines up under its column. Cost goes under Cost, model under Model, and "Started HH:MM:SS" under Updated. A subagent's cost is marked as an estimate. A session's own row always shows its own cost.
+
+- Subagents come first, from the tree in `useSessionHelpers`. A nested subagent always shows beneath the one that started it, with no toggle.
+- Child sessions follow. A child that has helpers has its own toggle, and expanding it fetches that child's helpers.
+- A "Total with children" row closes the session, only when it has child sessions. It adds the child sessions' costs at every depth (`useChildSessionsCost`) and never adds subagents again, because the session's cost already includes them.
+
+The open ids are one `Set` in `AllList`, shared by top-level rows and children. `useSessionHelpers` reads `GET /api/sessions/{id}/helpers`, which reads SQLite only, so expanding never re-parses a transcript. The query keys start with `session-helpers`, and a refresh or a delete invalidates them.
 
 ### Resume
 
@@ -78,12 +92,16 @@ The page is desktop only, so Resume on a phone is offered only in the Terminals 
 
 A row opens `SessionDialog`, a native `<dialog>`. It opens with `showModal()`, so Esc, focus-trapping and an inert background come for free. CSS turns it into a full-screen sheet under 640px. It stays mounted across selections, so a poll updates it in place without losing scroll position.
 
-The dialog shows these, top to bottom:
+The dialog is the session card. It shows these, top to bottom:
 
-- The session ID under the title. The list's Session ID column is wide-layout only.
-- The recap block. It leaves out the session title, because the dialog heading already shows it.
+- The session ID under the title. The list has no Session ID column.
+- The recap block. It leaves out the session title, because the dialog heading already shows it. On a child session it starts with a "Started by" link that opens the parent's card (`onOpenSession`, which `SessionsPage` wires to the `?session=` URL). Then come First prompt and Last message from Claude, each cut to three lines with an ellipsis by the `clamp3` class and the full text in the `title` tooltip.
+- The stats, in three groups: When (Started, Last updated), Size (Messages, Tokens per message, CLI version from the recap's `version`) and Cost. When the session has child sessions, the Cost headline is "Total with children" (`total_with_children` from the detail response), with "This session's cost" beneath it. Otherwise the headline is the session's own cost. A line under the stats says what the figures include.
 - The `Detail` section.
+- `Helpers`, folded by default, so a session with many subagents keeps a short card. It lists the subagents (nested ones indented) and the child sessions with their model, start time and cost. A child session there opens its own card. It is built from the detail response, not from `useSessionHelpers`.
 - `DeleteControls`, described under [Delete](#delete).
+
+The cost tooltip (`estimatedCostTooltip` in `web/src/lib/format.ts`) says an estimate covers the session's main thread and its subagents, and only models this app recognizes.
 
 `Detail` holds these:
 

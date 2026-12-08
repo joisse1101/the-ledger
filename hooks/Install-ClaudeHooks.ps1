@@ -39,14 +39,25 @@ Also install the optional chime hooks: copies .\chimeScripts to %USERPROFILE%\.c
 and adds one Stop entry (-Kind done) and one Notification entry (-Kind needs-input), both with an empty
 matcher, next to any toast or other hooks already there. Independent of the dashboard.
 
+.PARAMETER IncludeLineage
+Also install the optional lineage hook: copies Register-SessionLineage.ps1 from .\ledgerScripts to
+%USERPROFILE%\.claude\hooks\ledgerScripts and adds one SessionStart entry (empty matcher) that runs Register-SessionLineage.ps1 with -LinksFile.
+The hook lets the dashboard show which session started which (for example a `claude -p` run by another
+session). It adds one PowerShell start to every session start. Independent of the relay hook.
+
 .PARAMETER BackendPort
 The Ledger API's port to write into the relay hook. Only used with -IncludeSessionControl; when
 omitted it comes from .env, the saved port, or the first free port in 8501-8599 (see above).
 
+.PARAMETER LinksFile
+Where the lineage hook records its links. Only used with -IncludeLineage; when omitted it is
+session-links.jsonl in this copy's history folder (LEDGER_DATA_DIR, else the stable home's data folder
+for a release, else api\.history). Install-Ledger.ps1 passes the stable copy's file.
+
 .PARAMETER SkipToastHooks
 Leave the toast hooks alone: don't copy the toast scripts, register the claudecode:// handler, or
-touch the toast Notification/Stop hooks. Combine with -IncludeSessionControl and/or -IncludeChimes to
-install only those hooks. Does nothing on its own.
+touch the toast Notification/Stop hooks. Combine with -IncludeSessionControl, -IncludeChimes and/or
+-IncludeLineage to install only those hooks. Does nothing on its own.
 
 .PARAMETER Help
 Show this help and exit (-h works too).
@@ -70,8 +81,10 @@ Installs only the chime hooks (no toast, no BurntToast, no protocol handler).
 param(
     [switch]$IncludeSessionControl,
     [switch]$IncludeChimes,
+    [switch]$IncludeLineage,
     [switch]$SkipToastHooks,
     [int]$BackendPort,
+    [string]$LinksFile,
     [switch]$Help
 )
 
@@ -92,8 +105,8 @@ $relayMatcher = ''
 # Claude Code kills the hook mid-wait.
 $relayHookTimeout = 1810
 
-if ($SkipToastHooks -and -not $IncludeSessionControl -and -not $IncludeChimes) {
-    Write-Host 'Nothing to install: -SkipToastHooks without -IncludeSessionControl or -IncludeChimes.'
+if ($SkipToastHooks -and -not $IncludeSessionControl -and -not $IncludeChimes -and -not $IncludeLineage) {
+    Write-Host 'Nothing to install: -SkipToastHooks without -IncludeSessionControl, -IncludeChimes or -IncludeLineage.'
     return
 }
 
@@ -103,6 +116,7 @@ $chimeScriptsDir = Join-Path $hooksDir 'chimeScripts'
 $chimeScript = Join-Path $chimeScriptsDir 'Play-ClaudeChime.ps1'
 $ledgerScriptsDir = Join-Path $hooksDir 'ledgerScripts'
 $relayScript = Join-Path $ledgerScriptsDir 'Relay-PermissionRequest.ps1'
+$lineageScript = Join-Path $ledgerScriptsDir 'Register-SessionLineage.ps1'
 # The earlier, PreToolUse-based relay: removed on install, matched by script name.
 $legacyRelayName = 'Relay-PreToolUse.ps1'
 $settingsPath = Join-Path $env:USERPROFILE '.claude\settings.json'
@@ -215,6 +229,32 @@ function Add-ChimeHook {
     Write-Host "Added $EventName chime hook"
 }
 
+function Add-LineageHook {
+    param($Settings, [string]$ScriptPath, [string]$LinksPath)
+
+    $command = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$ScriptPath`" -LinksFile `"$LinksPath`""
+
+    if (-not $Settings.hooks.PSObject.Properties['SessionStart']) {
+        $Settings.hooks | Add-Member -NotePropertyName 'SessionStart' -NotePropertyValue @()
+    }
+
+    $alreadyInstalled = @($Settings.hooks.SessionStart) | Where-Object {
+        @($_.hooks) | Where-Object { $_.command -like '*Register-SessionLineage.ps1*' }
+    }
+    if ($alreadyInstalled) {
+        Write-Host 'SessionStart lineage hook already present, updating path and links file'
+        @($alreadyInstalled)[0].hooks[0].command = $command
+        return
+    }
+
+    $newEntry = [PSCustomObject]@{
+        matcher = ''
+        hooks   = @([PSCustomObject]@{ type = 'command'; command = $command })
+    }
+    $Settings.hooks.SessionStart = @($Settings.hooks.SessionStart) + $newEntry
+    Write-Host 'Added SessionStart lineage hook'
+}
+
 # Drops the earlier PreToolUse relay entry (other PreToolUse hooks stay), and the whole PreToolUse key
 # if that leaves it empty.
 function Remove-LegacyRelayHook {
@@ -257,6 +297,16 @@ if ($IncludeSessionControl) {
     $relayPort = Resolve-BackendPort -RepoRoot $repoRoot -Explicit $BackendPort
     Add-RelayHook -Settings $settings -ScriptPath $relayScript -Matcher $relayMatcher -Timeout $relayHookTimeout -Port $relayPort
     Write-Host "Relay hook will talk to the Ledger API on port $relayPort (Start-Ledger.ps1 offers to re-run this install if the backend port changes)"
+}
+
+if ($IncludeLineage) {
+    New-Item -ItemType Directory -Force -Path $ledgerScriptsDir | Out-Null
+    # Just its own script: the folder is shared with the relay hook, which has its own install and removal.
+    Copy-Item -Path (Join-Path $PSScriptRoot 'ledgerScripts\Register-SessionLineage.ps1') -Destination $ledgerScriptsDir -Force
+    Write-Host "Copied the lineage script to $ledgerScriptsDir"
+    $linksPath = if ($LinksFile) { $LinksFile } else { Join-Path (Get-LedgerHistoryDir -Root $repoRoot) 'session-links.jsonl' }
+    Add-LineageHook -Settings $settings -ScriptPath $lineageScript -LinksPath $linksPath
+    Write-Host "Lineage hook will record links in $linksPath (it adds one PowerShell start to every session start)"
 }
 
 New-Item -ItemType Directory -Force -Path (Split-Path $settingsPath) | Out-Null

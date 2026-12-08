@@ -80,6 +80,14 @@ export function CloseIcon() {
   );
 }
 
+export function ChevronIcon() {
+  return (
+    <svg {...common} width={16} height={16} strokeWidth={2.5}>
+      <path d="M9 6l6 6-6 6" />
+    </svg>
+  );
+}
+
 export function TooltipIcon(props?: React.SVGProps<SVGSVGElement>) {
   return (
     <svg {...common} {...props}>
