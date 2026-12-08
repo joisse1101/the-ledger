@@ -104,13 +104,24 @@ def pid_of(client: FakeSdkClient) -> int:
 
 
 class FakeKiller:
-    """Records the pids a tree kill was asked for."""
+    """Records the pids a tree kill was asked for. `children` maps a pid to its child pids: a kill takes the
+    whole tree down. `error` makes every kill fail, as a child that refuses to stop does."""
 
-    def __init__(self) -> None:
+    def __init__(self, children: Optional[dict[int, list[int]]] = None) -> None:
         self.killed: list[int] = []
+        self.children = children or {}
+        self.dead: set[int] = set()
+        self.error: Optional[Exception] = None
 
     def kill(self, pid: int) -> None:
         self.killed.append(pid)
+        if self.error is not None:
+            raise self.error
+        pending = [pid]
+        while pending:
+            current = pending.pop()
+            self.dead.add(current)
+            pending.extend(self.children.get(current, []))
 
 
 class FakeClock:

@@ -31,12 +31,14 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
         flush=True,
     )
 
+    # The session host posts permission requests back to this port (see terminal_host_client.default_backend_url).
+    os.environ["LEDGER_PORT"] = str(settings.port)
+
     # No access log: it would write every ?token=... URL to the terminal. proxy_headers off:
     # the peer address must stay the real one, not whatever a header claims.
     if settings.reload:
         # The reload subprocess builds its own Remote mode lifecycle (see lifespan()); the ports
         # reach it through the same env vars parse_settings reads.
-        os.environ["LEDGER_PORT"] = str(settings.port)
         os.environ["LEDGER_FRONTEND_PORT"] = str(settings.frontend_port)
         # reload=True only takes effect when the app is passed as an import string - uvicorn
         # watches the cwd, and on each change spawns a fresh subprocess that imports "app.main:app"

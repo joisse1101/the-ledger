@@ -10,6 +10,11 @@ def default_ledger_dir() -> Path:
     return data_dir.ledger_dir()
 
 
+def default_registry_dir() -> Path:
+    """Claude Code's folder of live-session files (`<pid>.json`), which the host tidies after a death."""
+    return Path.home() / ".claude" / "sessions"
+
+
 HOST_FILE_NAME = "terminal-host.json"
 TERMINALS_DIR_NAME = "terminals"
 SECRET_HEADER = "x-ledger-host-secret"
@@ -19,10 +24,10 @@ CONTROL_PATH = "/control"
 ATTACH_PATH_PREFIX = "/sessions/"
 ATTACH_PATH_SUFFIX = "/attach"
 
-# Bumped when the host learns a new control message field. Start modes other than `new` need 2: an older
-# host ignores `mode` and would silently start a plain new session.
+# Bumped when the host learns a new control message field. 2 is the Agent SDK host: an older host runs
+# its sessions in a pseudo-terminal, so the backend replaces it when idle and refuses to start beside it
+# when busy.
 HOST_PROTOCOL = 2
-MODE_PROTOCOL = 2
 
 MODE_NEW = "new"
 MODE_CONTINUE = "continue"

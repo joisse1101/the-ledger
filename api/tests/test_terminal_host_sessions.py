@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import time
 from datetime import timedelta
 
 import pytest
@@ -439,6 +440,175 @@ def test_end_stops_the_process_tree_when_the_client_does_not_let_go(factory, tmp
 
         assert killer.killed == [factory.clients[0].pid]
         assert ended["status"] == "exited"
+
+    asyncio.run(scenario())
+
+
+def test_end_stops_the_whole_process_tree_after_the_grace_time(factory, tmp_path):
+    async def scenario():
+        killer = FakeKiller({1000: [2000, 2001], 2000: [3000]})  # claude, two children, a grandchild
+        manager = make_manager(factory, tmp_path, killer=killer, exit_grace=0.1)
+        record = await manager.start(TARGET, "local")
+        factory.clients[0].stuck = True
+        began = time.monotonic()
+
+        ended = await manager.end(record["id"])
+
+        assert time.monotonic() - began >= 0.1  # it waited the grace time before it killed
+        assert killer.dead == {1000, 2000, 2001, 3000}
+        assert ended["status"] == "exited"
+
+    asyncio.run(scenario())
+
+
+def test_a_tree_that_refuses_to_stop_is_logged_and_does_not_block_the_end(factory, tmp_path, caplog):
+    async def scenario():
+        killer = FakeKiller()
+        killer.error = OSError("access denied")
+        manager = make_manager(factory, tmp_path, killer=killer)
+        record = await manager.start(TARGET, "local")
+        factory.clients[0].stuck = True
+
+        with caplog.at_level(logging.INFO):
+            ended = await asyncio.wait_for(manager.end(record["id"]), 2)
+
+        assert ended["status"] == "exited" and killer.killed == [1000]
+        assert "result=kill_failed" in caplog.text
+
+    asyncio.run(scenario())
+
+
+def write_registry_file(folder, pid: int, recorded_pid: int):
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{pid}.json"
+    path.write_text(json.dumps({"pid": recorded_pid, "sessionId": CLAUDE_ID}), encoding="utf-8")
+    return path
+
+
+def test_death_mid_turn_exits_with_an_error_and_removes_the_matching_registry_file(factory, tmp_path):
+    async def scenario():
+        registry = tmp_path / "registry"
+        manager = make_manager(factory, tmp_path, registry_dir=registry, pid_alive=lambda pid: False)
+        record = await manager.start(TARGET, "local")
+        session = manager.get(record["id"])
+        viewer = manager.attach(record["id"])
+        await session.send("work")
+        stale = write_registry_file(registry, 1000, 1000)
+        other = write_registry_file(registry, 1234, 1234)  # another session's file stays
+
+        factory.clients[0].crash(ProcessError("killed", exit_code=137))
+        await settle()
+
+        listed = manager.list_sessions()[0]
+        assert listed["status"] == "exited" and listed["exit_code"] == 137
+        assert isinstance(drain(viewer)[-1], ExitEvent)
+        assert not stale.exists() and other.exists()
+
+    asyncio.run(scenario())
+
+
+def test_death_without_an_exit_code_still_counts_as_an_error(factory, tmp_path):
+    async def scenario():
+        manager = make_manager(factory, tmp_path)
+        record = await manager.start(TARGET, "local")
+        factory.clients[0].crash(CLIConnectionError("pipe closed"))
+        await settle()
+        assert manager.list_sessions()[0]["exit_code"] == 1
+
+    asyncio.run(scenario())
+
+
+def test_a_registry_file_with_another_pid_inside_is_left_alone(factory, tmp_path):
+    async def scenario():
+        registry = tmp_path / "registry"
+        manager = make_manager(factory, tmp_path, registry_dir=registry, pid_alive=lambda pid: False)
+        await manager.start(TARGET, "local")
+        reused = write_registry_file(registry, 1000, 4242)  # the file name matches, its `pid` does not
+
+        factory.clients[0].crash(ProcessError("died", exit_code=1))
+        await settle()
+
+        assert reused.exists()
+
+    asyncio.run(scenario())
+
+
+def test_a_registry_file_of_a_pid_that_is_still_alive_is_left_alone(factory, tmp_path):
+    async def scenario():
+        registry = tmp_path / "registry"
+        manager = make_manager(factory, tmp_path, registry_dir=registry, pid_alive=lambda pid: True)
+        await manager.start(TARGET, "local")
+        live = write_registry_file(registry, 1000, 1000)
+
+        factory.clients[0].crash(ProcessError("died", exit_code=1))
+        await settle()
+
+        assert live.exists()
+
+    asyncio.run(scenario())
+
+
+def test_a_missing_or_unreadable_registry_file_is_not_an_error(factory, tmp_path):
+    async def scenario():
+        registry = tmp_path / "registry"
+        registry.mkdir()
+        (registry / "1001.json").write_text("not json", encoding="utf-8")
+        manager = make_manager(factory, tmp_path, registry_dir=registry, pid_alive=lambda pid: False)
+        await manager.start(TARGET, "local")  # pid 1000: no file
+        await manager.start(TARGET, "local")  # pid 1001: a broken file
+
+        factory.clients[0].crash(ProcessError("died", exit_code=1))
+        factory.clients[1].crash(ProcessError("died", exit_code=1))
+        await settle()
+
+        assert [s["status"] for s in manager.list_sessions()] == ["exited", "exited"]
+        assert (registry / "1001.json").exists()
+
+    asyncio.run(scenario())
+
+
+def test_a_killed_process_tree_also_loses_its_stale_registry_file(factory, tmp_path):
+    async def scenario():
+        registry = tmp_path / "registry"
+        manager = make_manager(factory, tmp_path, registry_dir=registry, pid_alive=lambda pid: False)
+        record = await manager.start(TARGET, "local")
+        factory.clients[0].stuck = True
+        stale = write_registry_file(registry, 1000, 1000)
+
+        await manager.end(record["id"])
+
+        assert not stale.exists()
+
+    asyncio.run(scenario())
+
+
+def test_death_cancels_the_held_permission_requests(factory, tmp_path):
+    async def scenario():
+        manager = make_manager(factory, tmp_path)
+        record = await manager.start(TARGET, "local")
+        session = manager.get(record["id"])
+        cancelled = []
+        session.cancel_decisions = lambda: cancelled.append(session.id)
+
+        factory.clients[0].crash(ProcessError("died", exit_code=1))
+        await settle()
+
+        assert cancelled == [session.id]
+
+    asyncio.run(scenario())
+
+
+def test_interrupt_cancels_the_held_permission_requests(factory, tmp_path):
+    async def scenario():
+        manager = make_manager(factory, tmp_path)
+        record = await manager.start(TARGET, "local")
+        session = manager.get(record["id"])
+        cancelled = []
+        session.cancel_decisions = lambda: cancelled.append(session.id)
+
+        await session.interrupt()
+
+        assert cancelled == [session.id]
 
     asyncio.run(scenario())
 

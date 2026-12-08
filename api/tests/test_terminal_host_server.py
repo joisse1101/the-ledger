@@ -20,10 +20,12 @@ from websockets.exceptions import InvalidStatus
 from app.core.terminal_host import HOST_FILE_NAME, HOST_PROTOCOL, SECRET_HEADER
 from app.infra.terminal_host_client import (
     TerminalHostClient,
+    TerminalHostError,
     TerminalHostOutdatedError,
     TerminalSessionLimitError,
     TerminalSessionNotFoundError,
     TerminalSpawnFailedError,
+    default_backend_url,
     pid_is_alive,
 )
 from app.terminal_host.server import HostServer
@@ -58,7 +60,7 @@ class HostFixture:
         return {SECRET_HEADER: self.info["secret"]}
 
 
-async def with_host(tmp_path: Path, body, **manager_kwargs) -> None:
+async def with_host(tmp_path: Path, body, server_kwargs=None, **manager_kwargs) -> None:
     ledger = tmp_path / "host-ledger"
     factory, clock = FakeSdkFactory(), FakeClock()
     manager = SessionManager(
@@ -69,7 +71,7 @@ async def with_host(tmp_path: Path, body, **manager_kwargs) -> None:
         pid_of=pid_of,
         **{"exit_grace": 0.05, **manager_kwargs},
     )
-    server = HostServer(manager, ledger, tick_seconds=0.02)
+    server = HostServer(manager, ledger, tick_seconds=0.02, **(server_kwargs or {}))
     await server.start()
     try:
         await body(HostFixture(ledger, factory, server, clock))
@@ -260,6 +262,9 @@ def test_an_oversized_message_gets_an_error_event_and_the_connection_stays(tmp_p
         json.dumps({"type": "send", "text": 5}),
         json.dumps({"type": "send", "text": ""}),
         json.dumps({"type": "set_mode", "mode": "yolo"}),
+        json.dumps({"type": "set_mode", "mode": "bypassPermissions"}),
+        json.dumps({"type": "set_mode", "mode": "dontAsk"}),
+        json.dumps({"type": "set_mode", "mode": "auto"}),
         json.dumps({"type": "set_mode"}),
         b"\x00binary",
     ],
@@ -482,18 +487,134 @@ def test_the_host_refuses_an_unknown_mode_and_continue_over_the_wire(tmp_path):
     asyncio.run(with_host(tmp_path, body))
 
 
-def test_client_refuses_a_non_new_start_against_a_host_without_a_protocol_number(tmp_path):
+def old_host_file(host: HostFixture, client_ledger: Path, **changes) -> None:
+    """A host file as a pre-SDK host wrote it: the running test host's port and secret, but no protocol number."""
+    published = {k: v for k, v in host.info.items() if k != "protocol"}
+    client_ledger.mkdir(parents=True, exist_ok=True)
+    (client_ledger / HOST_FILE_NAME).write_text(json.dumps({**published, **changes}), encoding="utf-8")
+
+
+def alive_until_stopped(host: HostFixture, spawned: list):
+    """A liveness check for the test host: alive until it was asked to shut down, and alive again once a
+    replacement was 'started' (the same in-process host stands in for it)."""
+    return lambda pid: bool(spawned) or not host.server._stopped.is_set()
+
+
+def test_client_stops_and_replaces_an_older_host_that_runs_no_session(tmp_path):
     async def body(host):
-        published = host.info
-        del published["protocol"]
-        (host.ledger / HOST_FILE_NAME).write_text(json.dumps(published), encoding="utf-8")
-        client = client_for(host.ledger, spawn=spawner_copying(host, host.ledger, []))
+        client_ledger = tmp_path / "client-ledger"
+        old_host_file(host, client_ledger)
+        spawned: list = []
+        client = client_for(
+            client_ledger, spawn=spawner_copying(host, client_ledger, spawned), pid_alive=alive_until_stopped(host, spawned)
+        )
 
-        with pytest.raises(TerminalHostOutdatedError, match="restart"):
-            await client.start(TARGET, "local", mode="resume", resume_id=RESUME_ID)
-        assert host.factory.clients == []
+        info = await client.ensure_host()
 
-        await client.start(TARGET, "local")  # a new session needs no protocol
-        assert len(host.factory.clients) == 1
+        assert host.server._stopped.is_set()  # it was asked to shut down, as Stop-Ledger asks
+        assert len(spawned) == 1 and info.protocol == HOST_PROTOCOL
 
     asyncio.run(with_host(tmp_path, body))
+
+
+def test_client_replaces_an_older_host_when_its_only_sessions_have_exited(tmp_path):
+    async def body(host):
+        await started_session(host)
+        host.factory.finish_all()
+        await asyncio.sleep(0.1)
+        client_ledger = tmp_path / "client-ledger"
+        old_host_file(host, client_ledger, protocol=1)
+        spawned: list = []
+        client = client_for(
+            client_ledger, spawn=spawner_copying(host, client_ledger, spawned), pid_alive=alive_until_stopped(host, spawned)
+        )
+
+        assert (await client.ensure_host()).protocol == HOST_PROTOCOL
+        assert len(spawned) == 1
+
+    asyncio.run(with_host(tmp_path, body))
+
+
+def test_client_refuses_a_start_beside_an_older_host_that_runs_sessions(tmp_path):
+    async def body(host):
+        await started_session(host)  # the "older" host runs a session
+        client_ledger = tmp_path / "client-ledger"
+        old_host_file(host, client_ledger)
+        spawned: list = []
+        client = client_for(client_ledger, spawn=spawner_copying(host, client_ledger, spawned))
+
+        with pytest.raises(TerminalHostOutdatedError) as err:
+            await client.start(TARGET, "local")
+
+        assert "end" in str(err.value) and "Stop-Ledger.ps1" in str(err.value) and "Start-Ledger.ps1" in str(err.value)
+        assert not host.server._stopped.is_set() and spawned == []
+        assert len(host.factory.clients) == 1  # nothing was started beside it
+        assert (await client.ensure_host()).protocol == 0  # reads (list, attach) still reach it
+
+    asyncio.run(with_host(tmp_path, body))
+
+
+def test_an_older_host_that_will_not_stop_is_an_error_not_a_hang(tmp_path):
+    async def body(host):
+        client_ledger = tmp_path / "client-ledger"
+        old_host_file(host, client_ledger)
+        spawned: list = []
+        client = client_for(
+            client_ledger, spawn=spawner_copying(host, client_ledger, spawned), pid_alive=lambda pid: True, stop_timeout=0.2
+        )
+
+        with pytest.raises(TerminalHostError, match="Stop-Ledger.ps1"):
+            await client.ensure_host()
+        assert spawned == []
+
+    asyncio.run(with_host(tmp_path, body))
+
+
+def test_list_answer_reports_the_protocol(tmp_path):
+    async def body(host):
+        assert (await control(host, {"op": "list"}))["protocol"] == HOST_PROTOCOL == 2
+
+    asyncio.run(with_host(tmp_path, body))
+
+
+def test_control_requests_carry_the_backend_url_and_the_host_keeps_the_latest(tmp_path):
+    async def body(host):
+        urls = host.seen_urls
+        client = client_for(host.ledger, spawn=spawner_copying(host, host.ledger, []), backend_url=lambda: "http://127.0.0.1:8123")
+        session = await client.start(TARGET, "local")
+        await client.list_sessions()
+        await client.end(session["id"])
+        assert urls == ["http://127.0.0.1:8123"] * 3
+
+        moved = client_for(host.ledger, backend_url=lambda: "http://127.0.0.1:8456")
+        await moved.list_sessions()  # the backend restarted on another port
+        assert urls[-1] == "http://127.0.0.1:8456"
+
+    seen: list = []
+
+    async def wrapped(host):
+        host.seen_urls = seen
+        await body(host)
+
+    asyncio.run(with_host(tmp_path, wrapped, server_kwargs={"on_backend_url": seen.append}))
+
+
+def test_a_backend_url_that_is_not_loopback_is_refused_by_the_host(tmp_path):
+    async def body(host):
+        reply = await control(host, {"op": "list", "backend_url": "http://example.com:8501"})
+        assert reply["ok"] is False and reply["error"] == "bad_request"
+        assert seen == []
+
+        assert (await control(host, {"op": "list"}))["ok"]  # no URL is fine: the last one stays
+
+    seen: list = []
+    asyncio.run(with_host(tmp_path, body, server_kwargs={"on_backend_url": seen.append}))
+
+
+def test_the_default_backend_url_follows_the_port_the_server_runs_on(monkeypatch):
+    monkeypatch.setenv("LEDGER_PORT", "8533")
+    assert default_backend_url() == "http://127.0.0.1:8533"
+    monkeypatch.setenv("LEDGER_PORT", "junk")
+    assert default_backend_url() == "http://127.0.0.1:8501"
+    monkeypatch.delenv("LEDGER_PORT")
+    assert default_backend_url() == "http://127.0.0.1:8501"

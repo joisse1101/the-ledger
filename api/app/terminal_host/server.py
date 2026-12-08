@@ -15,7 +15,7 @@ import secrets
 from dataclasses import dataclass
 from http import HTTPStatus
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 
 from websockets.asyncio.server import Server, ServerConnection, serve
 from websockets.exceptions import ConnectionClosed
@@ -39,6 +39,7 @@ from app.core.terminal_host import (
     SECRET_HEADER,
 )
 from app.repositories.json_file import write_json_atomic
+from app.terminal_host.permissions import BadBackendUrlError, checked_backend_url
 from app.terminal_host.sessions import (
     PERMISSION_MODES,
     BadStartError,
@@ -57,6 +58,8 @@ log = logging.getLogger(__name__)
 TICK_SECONDS = 5.0
 # The WebSocket's own frame cap; the 100 KB message cap (`MAX_MESSAGE_BYTES`) is checked on the text.
 MAX_FRAME_BYTES = 2**20
+# The control requests that carry the backend's base URL (`backend_url`), which the permission callback posts to.
+BACKEND_URL_OPS = ("start", "end", "list")
 
 
 class BadRequestError(Exception):
@@ -145,8 +148,15 @@ def _attach_session_id(path: str) -> Optional[str]:
 
 
 class HostServer:
-    def __init__(self, manager: SessionManager, ledger_dir: Path, tick_seconds: float = TICK_SECONDS) -> None:
+    def __init__(
+        self,
+        manager: SessionManager,
+        ledger_dir: Path,
+        tick_seconds: float = TICK_SECONDS,
+        on_backend_url: Optional[Callable[[str], None]] = None,
+    ) -> None:
         self._manager = manager
+        self._on_backend_url = on_backend_url
         self._host_file = ledger_dir / HOST_FILE_NAME
         self._tick_seconds = tick_seconds
         self._secret = secrets.token_urlsafe(32)
@@ -233,7 +243,7 @@ class HostServer:
             return {"ok": True, **(await self._dispatch(payload))}
         except ValueError:
             return {"ok": False, "error": ERROR_BAD_REQUEST, "message": "not valid JSON"}
-        except (BadRequestError, BadStartError) as err:
+        except (BadRequestError, BadStartError, BadBackendUrlError) as err:
             return {"ok": False, "error": ERROR_BAD_REQUEST, "message": str(err)}
         except SessionLimitError as err:
             return {"ok": False, "error": ERROR_LIMIT, "message": str(err)}
@@ -244,8 +254,13 @@ class HostServer:
 
     async def _dispatch(self, payload: dict) -> dict:
         op = payload.get("op")
+        if op in BACKEND_URL_OPS and payload.get("backend_url") is not None:
+            # The latest URL wins, so a backend that restarted on another port is found again.
+            url = checked_backend_url(payload["backend_url"])
+            if self._on_backend_url is not None:
+                self._on_backend_url(url)
         if op == "list":
-            return {"sessions": self._manager.list_sessions()}
+            return {"sessions": self._manager.list_sessions(), "protocol": HOST_PROTOCOL}
         if op == "start":
             session = await self._manager.start(
                 _parse_target(payload.get("target")),

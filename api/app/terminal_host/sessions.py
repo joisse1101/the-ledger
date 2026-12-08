@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import subprocess
 import sys
 import time
 import uuid
@@ -41,6 +42,7 @@ from app.core.terminal_host import (
     START_MODES,
     TERMINALS_DIR_NAME,
 )
+from app.infra.terminal_host_client import pid_is_alive
 from app.terminal_host.tree_killer import TreeKiller
 
 log = logging.getLogger(__name__)
@@ -50,7 +52,9 @@ GUARD_MATCHER = "Read|Edit|Write|MultiEdit|NotebookEdit|Glob|Grep|Bash|PowerShel
 GUARD_ROOT_ENV = "LEDGER_TERMINAL_ROOT"
 PORTAL_SESSION_ENV = "LEDGER_PORTAL_SESSION"
 SETTING_SOURCES = ["user", "project", "local"]
-PERMISSION_MODES = ("default", "acceptEdits", "plan", "bypassPermissions", "dontAsk", "auto")
+# The modes a terminal user reached with Shift-Tab before portal sessions. The riskier SDK modes
+# (bypassPermissions, dontAsk, auto) are not offered to a viewer.
+PERMISSION_MODES = ("default", "acceptEdits", "plan")
 PARENT_SESSION_MARKERS = frozenset(
     {
         "AI_AGENT",
@@ -172,6 +176,9 @@ class Session:
         # The hook point for the permission callback (task 4.4): `SessionManager` fills it from its
         # `can_use_tool_factory` before the client is built, and passes it to the SDK as `can_use_tool`.
         self.can_use_tool: Optional[CanUseTool] = None
+        # Withdraws the permission requests this session holds open at the backend. The broker that builds
+        # `can_use_tool` replaces it; stop, end and death call it.
+        self.cancel_decisions: Callable[[], None] = lambda: None
         self.status = STATUS_RUNNING
         self.state = STATE_IDLE
         self.permission_mode: Optional[str] = None
@@ -285,6 +292,7 @@ class Session:
             return False
         self.status = STATUS_EXITED
         self.state = STATE_EXITED
+        self.cancel_decisions()
         self.exit_code = code
         self.ended_at_time = now
         self.ended_at = now.isoformat()
@@ -313,6 +321,7 @@ class Session:
     async def interrupt(self) -> None:
         self._require_running()
         started = time.monotonic()
+        self.cancel_decisions()  # Stop withdraws a pending prompt from every surface
         try:
             await self.client.interrupt()
         except (ClaudeSDKError, OSError) as err:
@@ -394,6 +403,8 @@ class SessionManager:
         exit_grace: float = EXIT_GRACE_SECONDS,
         pid_of: Callable[[SdkClient], Optional[int]] = _client_pid,
         can_use_tool_factory: Optional[Callable[[Session], CanUseTool]] = None,
+        registry_dir: Optional[Path] = None,
+        pid_alive: Callable[[int], bool] = pid_is_alive,
     ) -> None:
         self._killer = killer
         self._terminals_dir = ledger_dir / TERMINALS_DIR_NAME
@@ -407,6 +418,10 @@ class SessionManager:
         self._exit_grace = exit_grace
         self._pid_of = pid_of
         self._can_use_tool_factory = can_use_tool_factory
+        # Claude Code's live-session registry (`<pid>.json` files). None leaves it alone, so only the host
+        # process, which passes the real folder, ever touches it.
+        self._registry_dir = registry_dir
+        self._pid_alive = pid_alive
         self._sessions: dict[str, Session] = {}
         self._start_lock = asyncio.Lock()
         self._empty_since: Optional[datetime] = clock()
@@ -494,7 +509,8 @@ class SessionManager:
             )
         if session.ending:
             code = 0
-        session.mark_exited(code, self._clock())
+        if session.mark_exited(code, self._clock()) and code:
+            self._remove_stale_registry_file(session)  # the process died without cleaning up after itself
 
     async def end(self, session_id: str) -> dict:
         """Interrupt, then disconnect the client; stop its process tree if it still runs after the grace."""
@@ -520,10 +536,46 @@ class SessionManager:
         if not await self._wait_exited(session):
             log.info("terminal op=end portal=%s action=kill_tree", session.id)
             if session.pid is not None:
-                self._killer.kill(session.pid)
+                await self._kill_tree(session)
             if session.reader is not None:
                 session.reader.cancel()
             session.mark_exited(None, self._clock())
+            self._remove_stale_registry_file(session)
+
+    async def _kill_tree(self, session: Session) -> None:
+        """Stop the process and its children. A tree that will not stop is logged and does not block."""
+        try:
+            await asyncio.to_thread(self._killer.kill, session.pid)
+        except (OSError, subprocess.SubprocessError) as err:
+            log.info(
+                "terminal op=end portal=%s pid=%s result=kill_failed error=%s",
+                session.id, session.pid, type(err).__name__,
+            )
+
+    def _remove_stale_registry_file(self, session: Session) -> None:
+        """Delete `<pid>.json` of the dead process, only when its `pid` field is that pid and no such process runs."""
+        if self._registry_dir is None or session.pid is None:
+            return
+        path = self._registry_dir / f"{session.pid}.json"
+        try:
+            registered = json.loads(path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return
+        except (OSError, ValueError) as err:
+            log.info("terminal op=registry portal=%s result=unreadable error=%s", session.id, type(err).__name__)
+            return
+        if not isinstance(registered, dict) or registered.get("pid") != session.pid:
+            log.info("terminal op=registry portal=%s result=other_pid", session.id)
+            return
+        if self._pid_alive(session.pid):
+            log.info("terminal op=registry portal=%s result=pid_alive", session.id)
+            return
+        try:
+            path.unlink(missing_ok=True)
+        except OSError as err:
+            log.info("terminal op=registry portal=%s result=remove_failed error=%s", session.id, type(err).__name__)
+            return
+        log.info("terminal op=registry portal=%s result=removed", session.id)
 
     async def _wait_exited(self, session: Session) -> bool:
         try:

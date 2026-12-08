@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import logging
 import subprocess
 from typing import Protocol
 
 from app.infra.no_window import NO_WINDOW
+
+log = logging.getLogger(__name__)
 
 
 class TreeKiller(Protocol):
@@ -14,9 +17,11 @@ class TreeKiller(Protocol):
 
 class TaskkillTreeKiller:
     def kill(self, pid: int) -> None:
-        subprocess.run(
+        result = subprocess.run(
             ["taskkill.exe", "/T", "/F", "/PID", str(pid)],
             capture_output=True,
             check=False,
             creationflags=NO_WINDOW,
         )
+        if result.returncode != 0:  # a child that refuses to stop: say so, the caller carries on
+            log.info("terminal op=tree_kill pid=%s result=taskkill_failed code=%s", pid, result.returncode)
