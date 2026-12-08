@@ -24,10 +24,10 @@
 
 ## 5. Phone Terminals list
 
-- [ ] 5.1 Build the phone list: groups "Needs you", "Working", "Idle and ended", and the card with dot, name, age, activity line and the icon tags (branch, +/- counts, mode, PC), plus Resume on ended rows. Verify with `TerminalsPage.test.tsx` cases for each group, a card with no changes (no +/- tag), accessible names on the tags, and Resume still going through the resume flow.
-- [ ] 5.2 Add the "What the icons mean" button and legend listing every indicator. Verify with a test that it toggles and lists each indicator.
-- [ ] 5.3 Move the start form into a "New session" bottom sheet on the phone, keeping the form's behaviour and errors. Verify with the existing start-form tests run at a narrow width, plus Cancel closing without starting.
-- [ ] 5.4 Update `wiki/Frontend/Terminals-Page.md` for the list and sheet, and merge the spec delta into `openspec/specs/browser-terminal/spec.md` at archive. Verify with `python scripts/check_docs.py` and `openspec validate phone-session-strip-and-list --strict`.
+- [x] 5.1 Build the phone list: groups "Needs you", "Working", "Idle and ended", and the card with dot, name, age, activity line and the icon tags (branch, +/- counts, mode, PC), plus Resume on ended rows. Verify with `TerminalsPage.test.tsx` cases for each group, a card with no changes (no +/- tag), accessible names on the tags, and Resume still going through the resume flow.
+- [x] 5.2 Add the "What the icons mean" button and legend listing every indicator. Verify with a test that it toggles and lists each indicator.
+- [x] 5.3 Move the start form into a "New session" bottom sheet on the phone, keeping the form's behaviour and errors. Verify with the existing start-form tests run at a narrow width, plus Cancel closing without starting.
+- [x] 5.4 Update `wiki/Frontend/Terminals-Page.md` for the list and sheet, and merge the spec delta into `openspec/specs/browser-terminal/spec.md` at archive. Verify with `python scripts/check_docs.py` and `openspec validate phone-session-strip-and-list --strict`.
 
 ## 6. Check against the boards and run the suites
 

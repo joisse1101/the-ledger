@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createQueryClient } from "../api/queryClient";
-import type { ExternalTerminalRow, PortalTerminalRow, TerminalRow, TerminalTarget } from "../api/types";
+import type { ExternalTerminalRow, LiveSession, PortalTerminalRow, TerminalRow, TerminalTarget } from "../api/types";
 import { TerminalsLayout } from "./TerminalsLayout";
 import { TerminalsPage } from "./TerminalsPage";
 
@@ -38,6 +38,10 @@ interface World {
   remote: typeof REMOTE_ON;
   targets: TerminalTarget[];
   sessions: TerminalRow[];
+  /** The Live list the phone cards join to the sessions. */
+  live: LiveSession[];
+  /** The window is phone-sized: the list is cards and the start form is a sheet. */
+  narrow: boolean;
   startError: { status: number; detail: string; extra?: object } | null;
   resumeError: { status: number; detail: string; extra?: object } | null;
   /** The answers of the state route, in order; the last one repeats. */
@@ -61,6 +65,7 @@ function stubServer(world: World) {
       if (input === "/api/meta") {
         return json({ refreshed_at: null, is_local: world.isLocal, remote_mode: world.remote });
       }
+      if (input === "/api/live") return json({ sessions: world.live });
       if (input === "/api/terminals/targets") return json({ targets: world.targets });
       if (input === "/api/devices") return json({ devices: [{ id: "dev1", name: "Pixel", paired_at: 1, last_seen: 2, sessions: [] }], pending: [] });
       if (input === "/api/terminals" && method === "GET") return json({ sessions: world.sessions });
@@ -88,6 +93,13 @@ function stubServer(world: World) {
 
 function renderPage(world: World) {
   stubServer(world);
+  // jsdom has no matchMedia: every width query matches on a wide window, none on a phone.
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: !world.narrow,
+    media: query,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }));
   return render(
     <QueryClientProvider client={createQueryClient()}>
       <MemoryRouter initialEntries={["/terminals"]}>
@@ -178,6 +190,8 @@ beforeEach(() => {
     remote: REMOTE_OFF,
     targets: [target("t1", "ledger"), worktree("w1", "ledger", "login"), target("t2", "notes")],
     sessions: [running, exited],
+    live: [],
+    narrow: false,
     startError: null,
     resumeError: null,
     states: [RUNNING_STATE],
@@ -215,18 +229,28 @@ describe("TerminalsPage", () => {
     expect(within(second).queryByRole("button", { name: "End" })).not.toBeInTheDocument();
   });
 
+  function resumeCall() {
+    return world.calls.find((call) => call.method === "POST" && call.url === "/api/terminals/resume");
+  }
+
+  // The start form behaves the same inline on a wide window and inside the "New session" sheet on a phone.
+  describe.each([
+    { screenName: "wide", narrow: false },
+    { screenName: "phone", narrow: true },
+  ])("start form, $screenName", ({ narrow }) => {
+  beforeEach(() => {
+    world.narrow = narrow;
+  });
+
   async function ready() {
     renderPage(world);
-    await screen.findByRole("list", { name: "Sessions" });
+    await screen.findByLabelText("Sessions");
+    if (narrow) fireEvent.click(screen.getByRole("button", { name: "New session" }));
     await waitFor(() => expect(screen.getByRole("option", { name: "notes" })).toBeInTheDocument());
   }
 
   function startBody() {
     return world.calls.find((call) => call.method === "POST" && call.url === "/api/terminals")?.body;
-  }
-
-  function resumeCall() {
-    return world.calls.find((call) => call.method === "POST" && call.url === "/api/terminals/resume");
   }
 
   it("starts a new session in the first project's folder, then opens it", async () => {
@@ -361,6 +385,7 @@ describe("TerminalsPage", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Couldn't start: fatal: a branch named 'feat/login' already exists",
     );
+  });
   });
 
   it("shows terminal-started rows, with Resume and no Open or End", async () => {
@@ -576,5 +601,157 @@ describe("TerminalsPage", () => {
 
     expect(await screen.findByRole("link", { name: "Devices" })).toHaveAttribute("href", "/terminals/devices");
     expect(screen.queryByText("home page")).not.toBeInTheDocument();
+  });
+
+  describe("on a phone", () => {
+    const liveItem = (sessionId: string, overrides: Partial<LiveSession>): LiveSession => ({
+      session_id: sessionId,
+      pid: 1,
+      name: "",
+      project: "mock",
+      title: "",
+      status: "idle",
+      kind: "interactive",
+      started_at: null,
+      updated_at: "2026-11-23T10:00:00",
+      last_message: "",
+      first_prompt: "",
+      git_branch: "",
+      context: null,
+      compact: null,
+      pending_decision: null,
+      auto_approve: false,
+      auto_approve_by: null,
+      last_auto_approved: null,
+      ...overrides,
+    });
+
+    beforeEach(() => {
+      world.narrow = true;
+      world.sessions = [
+        { ...running, id: "p1", label: "acme-billing", session_id: "s-need", permission_mode: "acceptEdits", changes: { files: 2, added: 4, removed: 1 } },
+        { ...running, id: "p2", label: "field-notes", session_id: "s-work", permission_mode: "default" },
+        { ...running, id: "p3", label: "docs-site", session_id: "s-idle", changes: { files: 0, added: 0, removed: 0 } },
+        { ...exited, id: "p4", label: "weather-cli", session_id: "s-end", exit_code: 0 },
+      ];
+      world.live = [
+        liveItem("s-need", {
+          name: "acme-billing",
+          git_branch: "fix-tax-rounding",
+          pending_decision: { id: "d1", tool_name: "Bash", tool_input: {} },
+        }),
+        liveItem("s-work", { name: "field-notes", status: "busy", last_message: "Reading notes" }),
+        liveItem("s-idle", { name: "docs-site", git_branch: "main", last_message: "Fixed the install link" }),
+      ];
+    });
+
+    const group = async (name: string) => within(await screen.findByRole("region", { name }));
+    const card = (scope: ReturnType<typeof within>, name: string) =>
+      scope.getByText(name).closest("li") as HTMLElement;
+
+    it("groups the sessions under Needs you, Working and Idle and ended, each with its own dot shape", async () => {
+      renderPage(world);
+
+      const needs = await group("Needs you");
+      const working = await group("Working");
+      const idleAndEnded = await group("Idle and ended");
+      expect(needs.getAllByRole("listitem")).toHaveLength(1);
+      expect(card(needs, "acme-billing").querySelector("[data-shape='filled']")).not.toBeNull();
+      expect(card(working, "field-notes").querySelector("[data-shape='spinner']")).not.toBeNull();
+      expect(card(idleAndEnded, "docs-site").querySelector("[data-shape='ring']")).not.toBeNull();
+      expect(card(idleAndEnded, "weather-cli").querySelector("[data-shape='square']")).not.toBeNull();
+    });
+
+    it("shows the dot, name, age, activity line and tags on a card that opens the conversation", async () => {
+      renderPage(world);
+
+      const needs = await group("Needs you");
+      const acme = card(needs, "acme-billing");
+      expect(acme).toHaveTextContent("Wants to use Bash");
+      expect(acme.querySelector("time")).toBeInTheDocument();
+      expect(within(acme).getByRole("link")).toHaveAttribute("href", "/terminals/p1");
+      expect(within(acme).getByRole("img", { name: "Branch fix-tax-rounding" })).toHaveTextContent("fix-tax-rounding");
+      expect(within(acme).getByRole("img", { name: "4 lines added, 1 removed" })).toHaveTextContent("+4−1");
+      expect(within(acme).getByRole("img", { name: "Accept edits" })).toBeInTheDocument();
+      expect(within(acme).getByRole("img", { name: "Runs on the PC" })).toBeInTheDocument();
+    });
+
+    it("shows no +/- tag on a card whose folder has no changes", async () => {
+      renderPage(world);
+
+      const working = await group("Working");
+      const idleAndEnded = await group("Idle and ended");
+      // field-notes has no counts at all; docs-site has counts of zero.
+      expect(within(card(working, "field-notes")).queryByRole("img", { name: /added/ })).toBeNull();
+      expect(within(card(idleAndEnded, "docs-site")).queryByRole("img", { name: /added/ })).toBeNull();
+    });
+
+    it("offers Resume only on the ended card, and sends it through the resume flow", async () => {
+      renderPage(world);
+
+      const idleAndEnded = await group("Idle and ended");
+      const ended = card(idleAndEnded, "weather-cli");
+      expect(ended).toHaveTextContent("Ended, exit code 0");
+      expect(within(ended).queryByRole("link")).toBeNull();
+      expect(within(ended).queryByRole("img", { name: "Runs on the PC" })).toBeNull();
+      expect(within(card(idleAndEnded, "docs-site")).queryByRole("button", { name: "Resume" })).toBeNull();
+
+      fireEvent.click(within(ended).getByRole("button", { name: "Resume" }));
+
+      await screen.findByText("terminal view");
+      expect(resumeCall()?.body).toEqual({ session_id: "s-end" });
+    });
+
+    it("toggles the icon legend, which lists every indicator", async () => {
+      renderPage(world);
+      await group("Needs you");
+      const toggle = screen.getByRole("button", { name: "What the icons mean" });
+      expect(toggle).toHaveAttribute("aria-expanded", "false");
+      expect(screen.queryByRole("region", { name: "What the icons mean" })).toBeNull();
+
+      fireEvent.click(toggle);
+
+      expect(toggle).toHaveAttribute("aria-expanded", "true");
+      const legend = within(screen.getByRole("region", { name: "What the icons mean" }));
+      for (const meaning of [
+        "Filled dot: waiting for you",
+        "Spinning ring: Claude is working",
+        "Empty ring: idle",
+        "Square: ended",
+        "Branch or worktree",
+        "Lines added and removed",
+        "Ask each time",
+        "Accept edits",
+        "Plan only",
+        "Ask nothing",
+        "Auto-approve",
+        "Runs on the PC",
+      ]) {
+        expect(legend.getByText(meaning)).toBeInTheDocument();
+      }
+
+      fireEvent.click(toggle);
+
+      expect(toggle).toHaveAttribute("aria-expanded", "false");
+      expect(screen.queryByRole("region", { name: "What the icons mean" })).toBeNull();
+    });
+
+    it("opens the start form in a New session sheet, and Cancel closes it without starting", async () => {
+      renderPage(world);
+      await group("Needs you");
+      expect(screen.queryByRole("dialog", { name: "New session" })).toBeNull();
+
+      fireEvent.click(screen.getByRole("button", { name: "New session" }));
+
+      const sheet = await screen.findByRole("dialog", { name: "New session" });
+      expect(within(sheet).getByLabelText("Project")).toBeInTheDocument();
+      expect(within(sheet).getByLabelText("Worktree")).toBeInTheDocument();
+      expect(within(sheet).getByRole("radio", { name: "New" })).toBeInTheDocument();
+
+      fireEvent.click(within(sheet).getByRole("button", { name: "Cancel" }));
+
+      expect(screen.queryByRole("dialog", { name: "New session" })).toBeNull();
+      expect(world.calls.some((call) => call.method === "POST" && call.url === "/api/terminals")).toBe(false);
+    });
   });
 });

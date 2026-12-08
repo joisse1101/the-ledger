@@ -1,11 +1,12 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { NotPairedError } from "../api/deviceAuth";
 import {
   keys,
   useDevices,
   useEndTerminal,
+  useLive,
   useStartTerminal,
   useTerminalTargets,
   useTerminals,
@@ -13,9 +14,15 @@ import {
 import type { Device, PortalTerminalRow, StartMode, TerminalRow, TerminalTarget } from "../api/types";
 import { ButtonSelector } from "../components/ButtonSelector";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { InfoIcon, PlusIcon } from "../components/icons";
 import { runningElsewhereId, useResumeFlow } from "../components/sessions/ResumeDialog";
+import { IconLegend, LEGEND_ID } from "../components/terminals/IconLegend";
+import { NewSessionSheet } from "../components/terminals/NewSessionSheet";
+import { PhoneSessionList, type PhoneCard } from "../components/terminals/PhoneSessionList";
 import { useTerminalAccess } from "../hooks/useTerminalAccess";
+import { useViewportClass } from "../hooks/useViewportClass";
 import { formatDateTime } from "../lib/format";
+import { buildSessionRows } from "../lib/terminalRows";
 import styles from "./Terminals.module.css";
 
 const LOCAL_STARTER = "local";
@@ -100,6 +107,15 @@ export function TerminalsPage() {
   const [worktreeName, setWorktreeName] = useState("");
   const [worktreeType, setWorktreeType] = useState(DEFAULT_WORKTREE_TYPE);
   const [toEnd, setToEnd] = useState<TerminalRow | null>(null);
+  const [legendOpen, setLegendOpen] = useState(false);
+  const [newOpen, setNewOpen] = useState(false);
+  const narrow = useViewportClass() === "narrow";
+  // The phone cards need each session's live data; the wide list does not, so it asks for none.
+  const live = useLive({ auto: true, enabled: ready && narrow });
+  const sessionRows = useMemo(
+    () => buildSessionRows(sessions.data?.sessions ?? [], live.data?.sessions ?? [], Date.now()),
+    [sessions.data, live.data],
+  );
 
   // The server refused this device's proof: its pairing is gone, so offer pairing instead.
   const unpaired = sessions.error instanceof NotPairedError;
@@ -153,10 +169,161 @@ export function TerminalsPage() {
     end.mutate(toEnd.id, { onSuccess: () => setToEnd(null) });
   }
 
+  function closeNewSheet() {
+    setNewOpen(false);
+    start.reset();
+  }
+
   const startDisabled = !targetId || start.isPending || (creating && worktreeName.trim() === "");
   // A continue that hit a running session opens the dialog instead of showing an error here.
   const startError =
     start.isError && runningElsewhereId(start.error) === null ? `Couldn't start: ${messageOf(start.error)}` : null;
+
+  const startFields = (
+    <>
+      <select
+        className={styles.picker}
+        aria-label="Project"
+        value={project?.path ?? ""}
+        disabled={projects.length === 0}
+        onChange={(event) => {
+          setPickedProject(event.target.value);
+          setPickedWorktree("");
+        }}
+      >
+        {projects.map((p) => (
+          <option key={p.path} value={p.path}>
+            {p.label}
+          </option>
+        ))}
+      </select>
+      <select
+        className={styles.picker}
+        aria-label="Worktree"
+        value={worktreeId}
+        disabled={worktreeChoices.length === 0 && !canCreate}
+        onChange={(event) => setPickedWorktree(event.target.value)}
+      >
+        {worktreeChoices.map((target) => (
+          <option key={target.id} value={target.id}>
+            {target.kind === "project" ? "Project folder" : folderName(target.path)}
+          </option>
+        ))}
+        {canCreate && <option value={NEW_WORKTREE}>{NEW_WORKTREE}</option>}
+      </select>
+      {creating && (
+        <>
+          <input
+            className={styles.field}
+            aria-label="Worktree name"
+            placeholder="Name"
+            value={worktreeName}
+            maxLength={60}
+            onChange={(event) => setWorktreeName(event.target.value)}
+          />
+          <input
+            className={styles.field}
+            aria-label="Worktree type"
+            placeholder="Type, such as feat"
+            value={worktreeType}
+            maxLength={20}
+            onChange={(event) => setWorktreeType(event.target.value)}
+          />
+        </>
+      )}
+      <ButtonSelector label="Mode" options={MODE_OPTIONS} value={mode} onChange={setMode} />
+    </>
+  );
+  const startButton = (
+    <button type="button" className="button button-primary" disabled={startDisabled} onClick={startSession}>
+      {start.isPending ? "Starting…" : "Start"}
+    </button>
+  );
+  const startMessages = (
+    <>
+      {targets.isSuccess && projects.length === 0 && (
+        <p className={styles.empty}>No listed project has a folder to start in.</p>
+      )}
+      {startError && (
+        <p role="alert" className={styles.error}>
+          {startError}
+        </p>
+      )}
+    </>
+  );
+  const sessionsError = sessions.isError && !unpaired && (
+    <p role="alert" className={styles.error}>
+      Couldn't load the sessions: {messageOf(sessions.error)}
+    </p>
+  );
+  const noSessions = sessions.isSuccess && rows.length === 0 && <p className={styles.empty}>No sessions to show.</p>;
+
+  // Terminals Claude Code started in a terminal have no page here to open, so only a running portal
+  // session's card is a link; the rest offer Resume.
+  const cards: PhoneCard[] = sessionRows.map((sessionRow, index) => {
+    const row = rows[index];
+    const canResume = row.status === "exited" || row.origin === "terminal";
+    const reason = canResume ? resumeReason(row) : null;
+    return {
+      row: sessionRow,
+      openable: row.origin === "portal" && row.status === "running",
+      resume: canResume
+        ? { disabled: reason !== null || resumeFlow.pending, reason, onResume: () => resumeRow(row) }
+        : null,
+    };
+  });
+
+  const confirmEndDialog = (
+    <ConfirmDialog
+      open={toEnd !== null}
+      title="End this session?"
+      confirmLabel="End session"
+      pending={end.isPending}
+      error={end.isError ? messageOf(end.error) : null}
+      onConfirm={confirmEnd}
+      onCancel={() => {
+        setToEnd(null);
+        end.reset();
+      }}
+    >
+      {toEnd?.label} will stop, along with every process Claude Code started in it.
+    </ConfirmDialog>
+  );
+
+  if (narrow) {
+    return (
+      <>
+        <div className={styles.toolbar}>
+          <button
+            type="button"
+            className="icon-button"
+            aria-label="What the icons mean"
+            aria-expanded={legendOpen}
+            aria-controls={LEGEND_ID}
+            onClick={() => setLegendOpen(!legendOpen)}
+          >
+            <InfoIcon />
+          </button>
+          <button type="button" className="button button-primary" onClick={() => setNewOpen(true)}>
+            <PlusIcon />
+            New session
+          </button>
+        </div>
+        {legendOpen && <IconLegend />}
+        {newOpen && (
+          <NewSessionSheet onClose={closeNewSheet} startButton={startButton}>
+            {startFields}
+            {startMessages}
+          </NewSessionSheet>
+        )}
+        {sessionsError}
+        {noSessions}
+        {cards.length > 0 && <PhoneSessionList cards={cards} />}
+        {confirmEndDialog}
+        {resumeFlow.dialog}
+      </>
+    );
+  }
 
   return (
     <>
@@ -166,76 +333,13 @@ export function TerminalsPage() {
       </p>
 
       <div className={styles.starter}>
-        <select
-          className={styles.picker}
-          aria-label="Project"
-          value={project?.path ?? ""}
-          disabled={projects.length === 0}
-          onChange={(event) => {
-            setPickedProject(event.target.value);
-            setPickedWorktree("");
-          }}
-        >
-          {projects.map((p) => (
-            <option key={p.path} value={p.path}>
-              {p.label}
-            </option>
-          ))}
-        </select>
-        <select
-          className={styles.picker}
-          aria-label="Worktree"
-          value={worktreeId}
-          disabled={worktreeChoices.length === 0 && !canCreate}
-          onChange={(event) => setPickedWorktree(event.target.value)}
-        >
-          {worktreeChoices.map((target) => (
-            <option key={target.id} value={target.id}>
-              {target.kind === "project" ? "Project folder" : folderName(target.path)}
-            </option>
-          ))}
-          {canCreate && <option value={NEW_WORKTREE}>{NEW_WORKTREE}</option>}
-        </select>
-        {creating && (
-          <>
-            <input
-              className={styles.field}
-              aria-label="Worktree name"
-              placeholder="Name"
-              value={worktreeName}
-              maxLength={60}
-              onChange={(event) => setWorktreeName(event.target.value)}
-            />
-            <input
-              className={styles.field}
-              aria-label="Worktree type"
-              placeholder="Type, such as feat"
-              value={worktreeType}
-              maxLength={20}
-              onChange={(event) => setWorktreeType(event.target.value)}
-            />
-          </>
-        )}
-        <ButtonSelector label="Mode" options={MODE_OPTIONS} value={mode} onChange={setMode} />
-        <button type="button" className="button button-primary" disabled={startDisabled} onClick={startSession}>
-          {start.isPending ? "Starting…" : "Start"}
-        </button>
+        {startFields}
+        {startButton}
       </div>
-      {targets.isSuccess && projects.length === 0 && (
-        <p className={styles.empty}>No listed project has a folder to start in.</p>
-      )}
-      {startError && (
-        <p role="alert" className={styles.error}>
-          {startError}
-        </p>
-      )}
+      {startMessages}
 
-      {sessions.isError && !unpaired && (
-        <p role="alert" className={styles.error}>
-          Couldn't load the sessions: {messageOf(sessions.error)}
-        </p>
-      )}
-      {sessions.isSuccess && rows.length === 0 && <p className={styles.empty}>No sessions to show.</p>}
+      {sessionsError}
+      {noSessions}
       {rows.length > 0 && (
         <ul className={styles.list} aria-label="Sessions">
           {rows.map((row) => {
@@ -290,21 +394,7 @@ export function TerminalsPage() {
         </ul>
       )}
 
-      <ConfirmDialog
-        open={toEnd !== null}
-        title="End this session?"
-        confirmLabel="End session"
-        pending={end.isPending}
-        error={end.isError ? messageOf(end.error) : null}
-        onConfirm={confirmEnd}
-        onCancel={() => {
-          setToEnd(null);
-          end.reset();
-        }}
-      >
-        {toEnd?.label} will stop, along with every process Claude Code started in it.
-      </ConfirmDialog>
-
+      {confirmEndDialog}
       {resumeFlow.dialog}
     </>
   );

@@ -15,7 +15,7 @@ This page explains how the Terminals pages are built: the session list, the term
 - `web/src/api/terminalSocket.ts` builds the WebSocket address and parses status frames.
 - `web/src/hooks/useTerminalAccess.ts` says whether this browser may use terminals.
 - `web/src/api/terminalSocket.ts`, `hooks/useTerminalSession.ts`, `hooks/useSessionHistory.ts` and `lib/conversation.ts` are the socket, the history and the conversation list.
-- `web/src/components/terminals/` holds `ConversationView`, `ConversationEntry`, `ToolCard`, `SessionDock`, `MessageBox`, `ModePicker`, `PromptDock`, `SessionStrip`, `SessionSheet` and `StatusDot`.
+- `web/src/components/terminals/` holds `ConversationView`, `ConversationEntry`, `ToolCard`, `SessionDock`, `MessageBox`, `ModePicker`, `PromptDock`, `SessionStrip`, `SessionSheet`, `StatusDot`, `PhoneSessionList`, `IconLegend`, `ModeIcon` and `NewSessionSheet`.
 
 ## Who may see what
 
@@ -58,6 +58,24 @@ Each row shows the label, start time, and its status. A portal row adds who star
 - **Open** appears only on a running portal row.
 - **Resume** appears on every exited row and on every terminal row, and goes through `useResumeFlow` with the row's `session_id`. It is disabled with a reason when `folder_exists` is false or the id is not known yet. Resume is offered on phones only here, in the Terminals list: the Manage Sessions page is desktop only.
 - **End** appears only on a running portal row and is confirmed with `ConfirmDialog`.
+
+### Phone list and New session sheet
+
+On a narrow screen (`useViewportClass() === "narrow"`) the page swaps the wide list and inline start form for a phone layout. The wide layouts are unchanged, and the wide page does not request the Live list at all.
+
+The list groups sessions into cards (`PhoneSessionList`) under "Needs you", "Working" and "Idle and ended" (idle and ended share the last group). A group with no sessions is left out. The cards render from the same `SessionRow` as the strip and the switch sheet (see [Session strip and switch sheet](#session-strip-and-switch-sheet)), so the page also runs `useLive` here, enabled on a narrow screen only. A card shows a `StatusDot`, the name, the age of the last activity, one line of what the session is doing or last said (with a warning icon when it needs the user) and a row of tags. The card of a running portal session is a link to its conversation. Any other card has no link: an ended session, or one running in a terminal, shows a Resume button that goes through `useResumeFlow` as the wide list does, disabled with its reason (folder gone, id unknown) written under it. The phone card follows the board and has no End button; End stays on the wide list.
+
+Each tag is a `role="img"` with an accessible name, and is left out when its fact is unknown:
+
+- **Branch or worktree:** "Branch main", from the live item.
+- **Lines added and removed:** `+4−1`, named "4 lines added, 1 removed". It is left out when the counts are unknown or both zero, so a card with no changes has no +/- tag.
+- **Permission mode:** an icon named by the mode ("Ask each time", "Accept edits", "Plan only", "Ask nothing"), from `ModeIcon`. A terminal row has no mode and shows none.
+- **Auto-approve:** a bolt named "Auto-approve on", shown when the live item has it on.
+- **Runs on the PC:** a monitor named "Runs on the PC", shown on every session that has not ended.
+
+The info button named "What the icons mean" sits at the top of the list and carries `aria-expanded`. It opens `IconLegend`, which lists the four status dots, branch, lines added and removed, each of the four modes, auto-approve and runs on the PC, each beside its meaning. Both live in `web/src/components/terminals/`.
+
+The "New session" button beside it opens the start form in a bottom sheet (`NewSessionSheet`). The sheet is the shell of `SessionSheet` (a native modal `<dialog>` pinned to the bottom edge) around the same fields, messages and Start button the wide page uses; the page builds them once, so the behaviour and the errors are the same. It is mounted when opened and holds Cancel beside Start. Cancel, Esc and a tap on the scrim close it, clear a start error and start nothing. A successful start opens the new session's conversation. A continue that hits a session running elsewhere opens the transfer dialog over the sheet.
 
 ### Resume and the transfer dialog
 
@@ -133,7 +151,7 @@ The short code shows under a visible "Pairing code" caption, large and bold, bot
 ## Tests
 
 - `deviceAuth.test.ts`: key, short code, polling, proofs, refresh, retry, refused proof. Uses a fake `crypto.subtle`, storage and request function.
-- `TerminalsPage.test.tsx`: list, the start form (each mode's body, new-worktree fields, Continue's 409 and 404 answers, git messages), terminal and ended rows, Resume and the transfer dialog (a mocked running-then-ended state sequence, Check again, Cancel, folder gone, limit), end, access states.
+- `TerminalsPage.test.tsx`: list, the start form (each mode's body, new-worktree fields, Continue's 409 and 404 answers, git messages; run on a wide window and again on a phone, where the form is in the New session sheet), the phone cards (groups, dot shapes, tags and their names, no +/- tag without changes, Resume), the icon legend toggle and the sheet's Cancel, terminal and ended rows, Resume and the transfer dialog (a mocked running-then-ended state sequence, Check again, Cancel, folder gone, limit), end, access states.
 - `TerminalViewPage.test.tsx`: fake WebSocket. Connection states, history paging, live replies and dedupe, tool cards, the message box, Stop, the mode picker, the back arrow on a phone, the `/clear` marker and session id, and the header's auto-approve switch.
 - `SessionStrip.test.tsx` and `SessionSheet.test.tsx`: chip order, current chip, switching, the measured fit and the "…" chip (a mocked `ResizeObserver`), shape per status, the sheet's rows, row pick, list link, Esc and scrim, and the fallback time. The phone header cases (badge and name, second line) are in `TerminalViewPage.test.tsx`.
 - `PromptDock.test.tsx`: each permission, plan and question control posts the right answer, a 409 notice, and a prompt answered elsewhere shown as allowed.

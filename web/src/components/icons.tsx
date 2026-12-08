@@ -159,10 +159,93 @@ export function SendIcon() {
   );
 }
 
-export function ShieldIcon() {
+export function ShieldIcon(props?: React.SVGProps<SVGSVGElement>) {
+  return (
+    <svg {...common} width={24} height={24} {...props}>
+      <path d="M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.5 7-10V6z" />
+    </svg>
+  );
+}
+
+// The small indicators of the phone Terminals list: they size themselves, 16 px unless given another.
+const SMALL = { width: 16, height: 16 };
+
+export function BranchIcon(props?: React.SVGProps<SVGSVGElement>) {
+  return (
+    <svg {...common} {...SMALL} {...props}>
+      <circle cx="6" cy="6" r="2" />
+      <circle cx="6" cy="18" r="2" />
+      <circle cx="18" cy="8" r="2" />
+      <path d="M6 8v8M18 10c0 4-6 3-12 6" />
+    </svg>
+  );
+}
+
+export function PencilIcon(props?: React.SVGProps<SVGSVGElement>) {
+  return (
+    <svg {...common} {...SMALL} {...props}>
+      <path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" />
+    </svg>
+  );
+}
+
+export function EyeIcon(props?: React.SVGProps<SVGSVGElement>) {
+  return (
+    <svg {...common} {...SMALL} {...props}>
+      <path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z" />
+      <circle cx="12" cy="12" r="3" />
+    </svg>
+  );
+}
+
+export function BanIcon(props?: React.SVGProps<SVGSVGElement>) {
+  return (
+    <svg {...common} {...SMALL} {...props}>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M5.6 5.6l12.8 12.8" />
+    </svg>
+  );
+}
+
+export function BoltIcon(props?: React.SVGProps<SVGSVGElement>) {
+  return (
+    <svg {...common} {...SMALL} {...props}>
+      <path d="M13 2 4 14h7l-1 8 9-12h-7z" />
+    </svg>
+  );
+}
+
+export function MonitorIcon(props?: React.SVGProps<SVGSVGElement>) {
+  return (
+    <svg {...common} {...SMALL} {...props}>
+      <rect x="3" y="4" width="18" height="12" rx="2" />
+      <path d="M8 20h8M12 16v4" />
+    </svg>
+  );
+}
+
+export function WarningIcon(props?: React.SVGProps<SVGSVGElement>) {
+  return (
+    <svg {...common} {...SMALL} {...props}>
+      <path d="M12 3 2 20h20z" />
+      <path d="M12 10v4M12 17h.01" />
+    </svg>
+  );
+}
+
+export function InfoIcon() {
   return (
     <svg {...common} width={24} height={24}>
-      <path d="M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.5 7-10V6z" />
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 11v6M12 7.5h.01" />
+    </svg>
+  );
+}
+
+export function PlusIcon() {
+  return (
+    <svg {...common} width={20} height={20}>
+      <path d="M12 5v14M5 12h14" />
     </svg>
   );
 }
