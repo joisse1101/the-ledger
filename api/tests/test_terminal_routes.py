@@ -1,5 +1,6 @@
 """The /api/terminals HTTP routes and the `terminal_id` on /api/live, against a fake session host."""
 
+import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -15,11 +16,15 @@ from app.domain.pending_decisions import PendingDecisions
 from app.domain.session_memory import SeenSession, SessionMemory
 from app.domain.start_targets import StartTarget
 from app.domain.terminal_tickets import TerminalTickets
-from app.infra import process_tree
 from app.core.worktrees import WorktreeFolder
 from app.infra.git_worktree import GitWorktreeError
-from app.infra.terminal_host_client import TerminalHostUnavailableError, TerminalSpawnFailedError
-from app.repositories import claude_transcripts
+from app.infra.terminal_host_client import (
+    TerminalHostOutdatedError,
+    TerminalHostUnavailableError,
+    TerminalSpawnFailedError,
+)
+from app.repositories import claude_transcripts, settings_store
+from app.repositories import claude_sessions
 from app.repositories.claude_sessions import ClaudeSession
 from app.repositories.device_store import Device
 from app.services import device_service, settings_service, terminal_target_service
@@ -163,8 +168,39 @@ def test_the_fifth_start_is_409_with_a_limit_message(host):
     response = client.post("/api/terminals", json={"target_id": TARGET.id})
 
     assert response.status_code == 409
-    assert "limit" in response.json()["detail"]
+    assert response.json()["detail"] == (
+        "4 of 4 portal sessions are running. The limit is set in Settings, under Terminals."
+    )
     assert len(host.started) == 4
+
+
+def test_the_limit_comes_from_the_setting_and_is_sent_to_the_host(host):
+    settings_store.save_terminal_max_sessions(2)
+
+    assert local().post("/api/terminals", json={"target_id": TARGET.id}).status_code == 200
+
+    assert host.started[0]["max_running"] == 2
+
+
+def test_lowering_the_limit_below_the_running_count_refuses_new_starts_and_names_both_numbers(host):
+    for index in range(5):
+        host.add_session(f"busy-{index}")
+    settings_store.save_terminal_max_sessions(3)
+
+    response = local().post("/api/terminals", json={"target_id": TARGET.id})
+
+    assert response.status_code == 409
+    assert response.json()["detail"].startswith("5 of 3 portal sessions are running.")
+    assert all(s["status"] == "running" for s in host.sessions.values())
+
+
+def test_a_host_still_running_old_sessions_is_409_with_its_message(host):
+    host.fail_with = TerminalHostOutdatedError("the terminal session host was started by an older version")
+
+    response = local().post("/api/terminals", json={"target_id": TARGET.id})
+
+    assert response.status_code == 409
+    assert "older version" in response.json()["detail"]
 
 
 def test_an_unreachable_host_is_503(host):
@@ -291,46 +327,109 @@ def test_the_live_list_never_starts_the_host_and_survives_a_host_error(live, hos
     assert host.ensure_host_calls == 0
 
 
-def test_the_start_mode_defaults_to_new_and_continue_and_resume_pass_through(host):
+def test_the_start_mode_defaults_to_new_and_new_is_what_the_host_gets(host):
     client = local()
-    for body, expected in (({}, "new"), ({"mode": "continue"}, "continue"), ({"mode": "resume"}, "resume")):
+    for body in ({}, {"mode": "new"}):
         assert client.post("/api/terminals", json={"target_id": TARGET.id, **body}).status_code == 200
-        assert host.started[-1]["mode"] == expected
-    assert [s["resume_id"] for s in host.started] == [None, None, None]
+
+    assert [(s["mode"], s["resume_id"]) for s in host.started] == [("new", None), ("new", None)]
 
 
-def test_an_unknown_start_mode_is_refused_and_starts_nothing(host):
-    response = local().post("/api/terminals", json={"target_id": TARGET.id, "mode": "fork"})
+@pytest.mark.parametrize("mode", ["fork", "resume"])
+def test_an_unknown_start_mode_is_refused_and_starts_nothing(host, mode):
+    response = local().post("/api/terminals", json={"target_id": TARGET.id, "mode": mode})
 
     assert response.status_code == 422
     assert host.started == []
 
 
 def test_a_mode_does_not_let_a_path_through(host):
-    body = {"target_id": TARGET.id, "mode": "resume", "path": "C:\\Windows"}
+    body = {"target_id": TARGET.id, "mode": "continue", "path": "C:\\Windows"}
 
     assert local().post("/api/terminals", json=body).status_code == 422
     assert host.started == []
 
 
-@pytest.mark.parametrize("mode", ["continue", "resume"])
-def test_the_four_session_limit_applies_to_continue_and_resume(host, mode):
-    client = local()
-    for _ in range(4):
-        assert client.post("/api/terminals", json={"target_id": TARGET.id}).status_code == 200
+def test_the_limit_applies_to_continue(host, continue_world):
+    for index in range(4):
+        host.add_session(f"running-{index}")
 
-    response = client.post("/api/terminals", json={"target_id": TARGET.id, "mode": mode})
+    response = local().post("/api/terminals", json={"target_id": continue_world.id, "mode": "continue"})
 
     assert response.status_code == 409
-    assert "limit" in response.json()["detail"]
-    assert len(host.started) == 4
+    assert "4 of 4" in response.json()["detail"]
+    assert host.started == []
+
+
+def _transcript(session_id, cwd):
+    return SimpleNamespace(session_id=session_id, cwd=cwd)
+
+
+@pytest.fixture
+def continue_world(monkeypatch, tmp_path):
+    """A listed folder holding two past sessions, newest first, and nothing live."""
+    folder = tmp_path / "app"
+    folder.mkdir()
+    target = StartTarget("c" * 16, str(folder), "app", "project", str(folder), str(folder))
+    monkeypatch.setattr(terminal_target_service, "list_targets", lambda: [target])
+    transcripts = [_transcript("other-folder", str(tmp_path / "elsewhere")), _transcript(NEWEST, str(folder)),
+                   _transcript("older", str(folder))]
+    monkeypatch.setattr(claude_transcripts, "load_transcripts", lambda ids=None: transcripts)
+    return target
+
+
+NEWEST = "11111111-1111-4111-8111-111111111111"
+
+
+def _continue(target):
+    return local().post("/api/terminals", json={"target_id": target.id, "mode": "continue"})
+
+
+def test_continue_resumes_the_folders_most_recent_session_by_its_id(host, continue_world):
+    response = _continue(continue_world)
+
+    assert response.status_code == 200
+    started = host.started[0]
+    assert (started["mode"], started["resume_id"]) == ("resume", NEWEST)
+    assert started["target"]["path"] == continue_world.path
+    assert started["target"]["guard_root"] == continue_world.guard_root
+    assert started["max_running"] == 4
+
+
+def test_continue_opens_the_portal_session_that_already_runs_the_latest_session(host, continue_world):
+    host.add_session("portal-3", claude_session_id=NEWEST)
+
+    response = _continue(continue_world)
+
+    assert response.status_code == 200
+    assert response.json()["id"] == "portal-3"
+    assert host.started == []
+
+
+def test_continue_is_409_with_the_session_id_when_it_runs_in_the_users_terminal(monkeypatch, host, continue_world):
+    _use_live(monkeypatch, [_live_session(NEWEST)])
+
+    response = _continue(continue_world)
+
+    assert response.status_code == 409
+    assert response.json()["session_id"] == NEWEST
+    assert response.json()["state"] == "running_elsewhere"
+    assert host.started == []
+
+
+def test_continue_in_a_folder_with_no_session_is_404_and_starts_nothing(monkeypatch, host, continue_world):
+    monkeypatch.setattr(claude_transcripts, "load_transcripts", lambda ids=None: [])
+
+    response = _continue(continue_world)
+
+    assert response.status_code == 404
+    assert "no previous session" in response.json()["detail"]
+    assert host.started == []
 
 
 def test_a_resumed_portal_session_shows_terminal_id_in_the_live_list(monkeypatch, host):
-    # The portal session id differs from Claude's id (resume keeps the original one); the live entry's
-    # pid sits below the portal session's pid.
-    host.add_session("portal-9", pid=500)
-    monkeypatch.setattr(process_tree, "parent_pids", lambda: {700: 650, 650: 500})
+    # The portal id differs from Claude's id (resume keeps the original one): they are linked by it.
+    host.add_session("portal-9", claude_session_id="claude-original")
     snapshot = LiveSnapshot(
         load_sessions=lambda: [_live_session("claude-original", pid=700), _live_session("own-terminal", pid=800)],
         live_context=lambda sid, cwd: None,
@@ -346,10 +445,20 @@ def test_a_resumed_portal_session_shows_terminal_id_in_the_live_list(monkeypatch
     assert [(s["id"], s["session_id"]) for s in listed if s["origin"] == "portal"] == [("portal-9", "claude-original")]
 
 
-def test_two_registry_entries_for_one_session_give_one_live_item_linked_through_either_pid(monkeypatch, host):
-    # The portal terminal continued a session another process still runs: one id, two registry files.
-    host.add_session("portal-9", pid=500)
-    monkeypatch.setattr(process_tree, "parent_pids", lambda: {700: 650, 650: 500})
+def test_a_live_item_is_not_linked_by_the_process_tree_any_more(monkeypatch, host):
+    # Only the session id links: a portal session with another Claude id gives no terminal button.
+    host.add_session("portal-9", claude_session_id="someone-else")
+    monkeypatch.setattr(deps, "live", LiveSnapshot(
+        load_sessions=lambda: [_live_session("claude-original", pid=700)],
+        live_context=lambda sid, cwd: None, git_branches=lambda ids: {}))
+
+    items = local().get("/api/live").json()["sessions"]
+
+    assert all("terminal_id" not in i for i in items)
+
+
+def test_two_registry_entries_for_one_session_give_one_live_item_linked_by_its_id(monkeypatch, host):
+    host.add_session("portal-9", claude_session_id="shared-id")
     newer = _live_session("shared-id", pid=800)
     newer.updated_at = datetime(2026, 1, 1, 11)
     snapshot = LiveSnapshot(
@@ -368,7 +477,7 @@ def test_two_registry_entries_for_one_session_give_one_live_item_linked_through_
 
 
 def test_a_portal_session_with_no_live_entry_has_no_session_id(host):
-    host.add_session("portal-1", pid=500)
+    host.add_session("portal-1", claude_session_id=None)
 
     assert local().get("/api/terminals").json()["sessions"][0]["session_id"] is None
 
@@ -390,7 +499,7 @@ def _rows():
 
 
 def test_portal_rows_keep_their_old_fields_and_gain_the_new_ones(host):
-    host.add_session("s1")
+    host.add_session("s1", claude_session_id=None)
     old_fields = dict(host.sessions["s1"])
 
     row = _rows()["s1"]
@@ -440,8 +549,7 @@ def test_a_portal_session_is_listed_once_while_it_runs(monkeypatch, host):
 
 
 def test_a_resumed_portal_session_is_listed_once_while_running_and_after_it_ends(monkeypatch, host):
-    host.add_session("portal-9", pid=500)
-    monkeypatch.setattr(process_tree, "parent_pids", lambda: {700: 650, 650: 500})
+    host.add_session("portal-9", claude_session_id="claude-original")
     sessions = [_live_session("claude-original", pid=700)]
     _use_live(monkeypatch, sessions)
 
@@ -506,14 +614,14 @@ def _new_worktree_body(project, name="stop-print", kind="fix", **extra):
 def test_a_new_worktree_is_created_then_the_session_starts_in_it(host, repo_target):
     project, git = repo_target
 
-    response = local().post("/api/terminals", json=_new_worktree_body(project, mode="continue"))
+    response = local().post("/api/terminals", json=_new_worktree_body(project))
 
     worktree = str(Path(project.path) / ".trees" / "stop-print")
     assert response.status_code == 200
     assert git.added == [(project.path, worktree, "fix/stop-print")]
     assert host.started[0]["target"]["path"] == worktree
     assert host.started[0]["target"]["guard_root"] == project.path
-    assert host.started[0]["mode"] == "continue"
+    assert host.started[0]["mode"] == "new"
 
 
 @pytest.mark.parametrize("name", ["", "a b", "a/b", "a.b", "..\\x"])
@@ -718,3 +826,126 @@ def test_an_unpaired_remote_device_cannot_resume(remote_ready, host, resume_worl
 
     assert response.status_code == 403
     assert host.started == []
+
+
+def test_resume_opens_the_portal_session_that_already_runs_it_and_starts_nothing(host, resume_world):
+    host.add_session("portal-3", claude_session_id=SESSION_ID)
+
+    response = _resume()
+
+    assert response.status_code == 200
+    assert response.json()["id"] == "portal-3"
+    assert host.started == []
+
+
+def test_an_exited_portal_session_does_not_count_as_running_the_session(host, resume_world):
+    host.add_session("portal-3", status="exited", claude_session_id=SESSION_ID)
+    _end_session_in(resume_world.worktree)
+
+    response = _resume()
+
+    assert response.status_code == 200
+    assert host.started[0]["resume_id"] == SESSION_ID
+
+
+def test_resume_is_409_when_a_process_outside_the_portal_runs_the_session(monkeypatch, host, resume_world):
+    _use_live(monkeypatch, [_live_session(SESSION_ID, cwd=str(resume_world.worktree))])
+
+    response = _resume()
+
+    assert response.status_code == 409
+    assert response.json()["state"] == "running_elsewhere"
+    assert response.json()["session_id"] == SESSION_ID
+    assert host.started == []
+
+
+def test_resume_sends_the_limit_setting_and_refuses_with_the_limit_message(host, resume_world):
+    _end_session_in(resume_world.worktree)
+    settings_store.save_terminal_max_sessions(2)
+    for index in range(2):
+        host.add_session(f"running-{index}")
+
+    response = _resume()
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == (
+        "2 of 2 portal sessions are running. The limit is set in Settings, under Terminals."
+    )
+    assert host.started == []
+
+
+def test_resume_against_a_busy_old_host_is_409_with_its_message(host, resume_world):
+    _end_session_in(resume_world.worktree)
+    host.fail_with = TerminalHostOutdatedError("host is older and still runs sessions")
+
+    response = _resume()
+
+    assert response.status_code == 409
+    assert "older" in response.json()["detail"]
+
+
+# --- where a session runs ---------------------------------------------------------------------
+
+
+def _state(session_id=SESSION_ID, client=None):
+    return (client or local()).get(f"/api/terminals/sessions/{session_id}/state")
+
+
+def test_a_session_a_portal_session_runs_is_in_portal_with_its_portal_id(host, resume_world):
+    host.add_session("portal-3", claude_session_id=SESSION_ID)
+    host.add_session("portal-4")
+    _end_session_in(resume_world.worktree)
+
+    body = _state().json()
+
+    assert body == {"state": "in_portal", "portal_id": "portal-3", "folder_exists": True, "running": 2,
+                    "max_running": 4}
+
+
+def test_a_live_session_the_portal_did_not_start_is_running_elsewhere(monkeypatch, host, resume_world):
+    _use_live(monkeypatch, [_live_session(SESSION_ID, cwd=str(resume_world.worktree))])
+
+    body = _state().json()
+
+    assert body["state"] == "running_elsewhere"
+    assert "portal_id" not in body
+    assert body["folder_exists"] is True
+
+
+def test_an_unlisted_session_is_ended_and_the_limit_is_the_setting(host, resume_world):
+    settings_store.save_terminal_max_sessions(7)
+    _end_session_in(resume_world.worktree / "gone")
+
+    body = _state().json()
+
+    assert body == {"state": "ended", "folder_exists": False, "running": 0, "max_running": 7}
+
+
+def test_a_stale_registry_file_with_a_dead_pid_counts_as_ended(monkeypatch, host, resume_world, tmp_path):
+    registry = tmp_path / "sessions"
+    registry.mkdir()
+    record = {"pid": 4242, "sessionId": SESSION_ID, "cwd": str(resume_world.worktree), "status": "busy"}
+    (registry / "4242.json").write_text(json.dumps(record), encoding="utf-8")
+    alive = {4242}
+
+    def snapshot():
+        return LiveSnapshot(
+            load_sessions=lambda: claude_sessions.load_sessions(registry, is_running=lambda pid: pid in alive),
+            live_context=lambda sid, cwd: None, git_branches=lambda ids: {}, ttl=0)
+
+    monkeypatch.setattr(deps, "live", snapshot())
+    assert _state().json()["state"] == "running_elsewhere"
+
+    alive.clear()  # the process died and left its file behind
+
+    assert _state().json()["state"] == "ended"
+
+
+def test_the_state_route_follows_the_other_terminal_routes_access_rules(remote_ready, paired_credential, host):
+    assert _state(client=phone()).status_code == 403
+    assert _state(client=phone(paired_credential[1])).status_code == 200
+    assert _state().status_code == 200
+
+
+def test_the_state_route_takes_only_a_plain_session_id(host):
+    assert _state("not/an id").status_code == 404

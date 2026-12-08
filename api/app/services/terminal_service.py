@@ -18,21 +18,29 @@ from app import deps
 from app.core.terminal_host import DEFAULT_COLS, DEFAULT_ROWS, MODE_NEW, MODE_RESUME
 from app.domain import start_targets
 from app.domain.new_worktree import NewWorktree
-from app.domain.start_targets import StartTarget
+from app.domain.start_targets import MODE_CONTINUE, StartTarget
 from app.domain.terminal_connections import Connection
-from app.domain.terminal_link import link_live_to_terminals
 from app.domain.terminal_tickets import LOCAL_BOUND
-from app.infra import process_tree
 from app.infra.terminal_host_client import (
     TerminalHostError,
+    TerminalHostOutdatedError,
     TerminalHostUnavailableError,
     TerminalSessionLimitError,
     TerminalSessionNotFoundError,
     TerminalSpawnFailedError,
 )
 from app.repositories import claude_transcripts
-from app.services import device_service, terminal_target_service
-from app.services.errors import Conflict, Forbidden, InvalidInput, NotFound, OperationFailed, ServiceError, Unavailable
+from app.services import device_service, settings_service, terminal_target_service
+from app.services.errors import (
+    Conflict,
+    Forbidden,
+    InvalidInput,
+    NotFound,
+    OperationFailed,
+    RunningElsewhere,
+    ServiceError,
+    Unavailable,
+)
 
 log = logging.getLogger("ledger")
 
@@ -40,6 +48,10 @@ STATUS_RUNNING = "running"
 STATUS_EXITED = "exited"
 ORIGIN_PORTAL = "portal"
 ORIGIN_TERMINAL = "terminal"
+
+STATE_IN_PORTAL = "in_portal"
+STATE_RUNNING_ELSEWHERE = "running_elsewhere"
+STATE_ENDED = "ended"
 
 
 def authorize(local: bool, device_credential: Optional[str]) -> str:
@@ -55,12 +67,19 @@ def authorize(local: bool, device_credential: Optional[str]) -> str:
     return device_id
 
 
+def _limit_message(max_running: int, running: int) -> str:
+    return (
+        f"{running} of {max_running} portal sessions are running. "
+        "The limit is set in Settings, under Terminals."
+    )
+
+
 @contextmanager
 def _host_errors() -> Iterator[None]:
     try:
         yield
-    except TerminalSessionLimitError as err:
-        raise Conflict(f"the limit of portal sessions is reached: {err}") from err
+    except TerminalHostOutdatedError as err:
+        raise Conflict(str(err)) from err
     except TerminalSessionNotFoundError as err:
         raise NotFound("no such terminal session") from err
     except TerminalSpawnFailedError as err:
@@ -90,19 +109,19 @@ async def list_all_sessions() -> list[dict[str, Any]]:
     (started in the user's own console), then recently ended ones from the session memory.
 
     A portal session wins: a live or remembered session it runs is not listed again. Portal rows keep
-    their fields and gain `origin`, `session_id` (the Live session it runs, or None) and `folder_exists`.
+    their fields and gain `origin`, `session_id` (the Claude session it runs: its `claude_session_id`, or
+    None while that is not known yet) and `folder_exists`.
     Terminal rows carry no exit code.
     """
     portal = await list_sessions()
     live_items = await asyncio.to_thread(deps.live.get)
     links = await link_terminals(live_items, portal)
-    live_id_by_terminal = {terminal_id: live_id for live_id, terminal_id in links.items()}
     rows = [
-        {**s, "origin": ORIGIN_PORTAL, "session_id": live_id_by_terminal.get(s["id"]),
+        {**s, "origin": ORIGIN_PORTAL, "session_id": s.get("claude_session_id"),
          "folder_exists": _folder_exists(s.get("cwd"))}
         for s in portal
     ]
-    portal_ids = {s["id"] for s in portal}
+    portal_ids = {s["id"] for s in portal} | {s["claude_session_id"] for s in portal if s.get("claude_session_id")}
     for item in live_items:
         if item["session_id"] in links:
             continue
@@ -136,27 +155,56 @@ async def start_session(
     mode: str = MODE_NEW,
     new_worktree: Optional[NewWorktree] = None,
 ) -> dict[str, Any]:
-    """Start a session in the offered target. With `new_worktree`, the target is a project: the worktree
-    is created first and the session starts in it. A failed start keeps the worktree and names its path."""
+    """Start a session in the offered target: a new one, or (`mode` continue) the folder's most recent
+    session, resumed by its id. With `new_worktree`, the target is a project: the worktree is created
+    first and the session starts in it. A failed start keeps the worktree and names its path."""
     if new_worktree is None:
         target = terminal_target_service.resolve_target(target_id)
         if target is None:
             raise NotFound("no such start target")
-        return await _start_in(target, caller, cols, rows, mode)
+        return await _begin(target, caller, cols, rows, mode)
     target = await asyncio.to_thread(terminal_target_service.create_worktree, target_id, new_worktree)
     try:
-        return await _start_in(target, caller, cols, rows, mode)
+        return await _begin(target, caller, cols, rows, mode)
     except ServiceError as err:
         raise type(err)(f"{err} The new worktree was kept at {target.path}.") from err
+
+
+async def _begin(target: StartTarget, caller: str, cols: int, rows: int, mode: str) -> dict[str, Any]:
+    if mode != MODE_CONTINUE:
+        return await _start_in(target, caller, cols, rows, MODE_NEW)
+    session_id = await asyncio.to_thread(_latest_session_in, target.path)
+    if session_id is None:
+        raise NotFound("this folder has no previous session to continue: start a new one")
+    return await _resume_target(target, session_id, caller, cols, rows)
+
+
+def _latest_session_in(folder: str) -> Optional[str]:
+    """The id of the folder's most recent session: its newest transcript, else a live session that has
+    no transcript yet."""
+    key = start_targets.path_key(folder)
+    for transcript in claude_transcripts.load_transcripts():  # newest-updated first
+        if transcript.cwd and start_targets.path_key(transcript.cwd) == key:
+            return transcript.session_id
+    for item in deps.live.get():
+        cwd = deps.live.cwd_for(item["session_id"])
+        if cwd and start_targets.path_key(cwd) == key:
+            return item["session_id"]
+    return None
 
 
 async def resume_session(
     session_id: str, caller: str, cols: int = DEFAULT_COLS, rows: int = DEFAULT_ROWS
 ) -> dict[str, Any]:
-    """Start `claude --resume <session_id>` in the exact folder the session ran in.
+    """Open `session_id` in the portal: the portal session that already runs it, else a new one that
+    resumes it by its id in the exact folder it ran in.
 
     The folder comes from the server's own records, never the client. It must equal or sit inside a
-    current start target; the session is guarded by that target's root."""
+    current start target; the session is guarded by that target's root. Refused with `RunningElsewhere`
+    (409) while a process the portal did not start runs the session."""
+    existing = await _portal_session_for(session_id)
+    if existing is not None:
+        return existing
     folder = await asyncio.to_thread(_recorded_folder, session_id)
     if folder is None:
         raise NotFound("unknown session")
@@ -169,7 +217,45 @@ async def resume_session(
         id=start_targets.target_id(folder), path=start_targets.normalize_path(folder), label=target.label,
         kind=target.kind, project_path=target.project_path, guard_root=target.guard_root,
     )
-    return await _start_in(exact, caller, cols, rows, MODE_RESUME, resume_id=session_id)
+    return await _resume_target(exact, session_id, caller, cols, rows)
+
+
+async def _resume_target(
+    target: StartTarget, session_id: str, caller: str, cols: int, rows: int
+) -> dict[str, Any]:
+    """The one path every resume and continue takes: the portal's own session if it runs this one,
+    refuse while another process runs it, else start it by id under the limit."""
+    existing = await _portal_session_for(session_id)
+    if existing is not None:
+        return existing
+    if await asyncio.to_thread(deps.live.is_live_now, session_id):
+        raise RunningElsewhere("this session runs in a terminal outside the portal: exit it there first", session_id)
+    return await _start_in(target, caller, cols, rows, MODE_RESUME, resume_id=session_id)
+
+
+async def _portal_session_for(session_id: str) -> Optional[dict[str, Any]]:
+    """The running portal session that runs this Claude session, or None."""
+    for session in await list_sessions():
+        if session.get("status") == STATUS_RUNNING and session.get("claude_session_id") == session_id:
+            return session
+    return None
+
+
+async def session_state(session_id: str) -> dict[str, Any]:
+    """Where a session runs, for the dialog that guides a resume: `in_portal` (with `portal_id`),
+    `running_elsewhere` (a live process the portal did not start) or `ended`. A registry file whose
+    process is dead counts as ended. Also whether its folder exists, and the portal's count and limit."""
+    portal = await list_sessions()
+    running = [s for s in portal if s.get("status") == STATUS_RUNNING]
+    in_portal = next((s for s in running if s.get("claude_session_id") == session_id), None)
+    folder = await asyncio.to_thread(_recorded_folder, session_id)
+    state: dict[str, Any] = {"state": STATE_ENDED}
+    if in_portal is not None:
+        state = {"state": STATE_IN_PORTAL, "portal_id": in_portal["id"]}
+    elif await asyncio.to_thread(deps.live.is_live_now, session_id):
+        state = {"state": STATE_RUNNING_ELSEWHERE}
+    return {**state, "folder_exists": _folder_exists(folder), "running": len(running),
+            "max_running": settings_service.get_terminal_max_sessions()}
 
 
 def _recorded_folder(session_id: str) -> Optional[str]:
@@ -188,8 +274,13 @@ async def _start_in(
     target: StartTarget, caller: str, cols: int, rows: int, mode: str, resume_id: Optional[str] = None
 ) -> dict[str, Any]:
     mapping = {"target_id": target.id, "path": target.path, "guard_root": target.guard_root, "label": target.label}
+    max_running = settings_service.get_terminal_max_sessions()
     with _host_errors():
-        session = await deps.terminal_host.start(mapping, caller, cols, rows, mode, resume_id)
+        try:
+            session = await deps.terminal_host.start(mapping, caller, cols, rows, mode, resume_id, max_running)
+        except TerminalSessionLimitError as err:
+            running = sum(1 for s in await list_sessions() if s.get("status") == STATUS_RUNNING)
+            raise Conflict(_limit_message(max_running, max(running, max_running))) from err
     log.info("terminal op=start session=%s target=%s mode=%s by=%s", session.get("id"), target.id, mode, caller)
     return session
 
@@ -221,13 +312,18 @@ async def sessions_if_host_running() -> list[dict[str, Any]]:
 async def link_terminals(
     live_items: list[dict[str, Any]], portal_sessions: list[dict[str, Any]]
 ) -> dict[str, str]:
-    """Live session id -> terminal id: the one place that decides which Live entry a portal terminal
-    runs (see `domain.terminal_link`). Used by the Live list and the terminals list."""
-    running = [s for s in portal_sessions if s.get("status") == STATUS_RUNNING]
-    ids = {s["id"] for s in running}
-    needs_ancestry = bool(running) and any(item["session_id"] not in ids for item in live_items)
-    parents = await asyncio.to_thread(process_tree.parent_pids) if needs_ancestry else {}
-    links = link_live_to_terminals(live_items, running, parents)
+    """Live session id -> portal session id, for each Live item a running portal session runs: the one
+    place that decides it, by Claude session id. Used by the Live list and the terminals list."""
+    portal_by_claude_id = {
+        s["claude_session_id"]: s["id"]
+        for s in portal_sessions
+        if s.get("status") == STATUS_RUNNING and s.get("claude_session_id")
+    }
+    links = {
+        item["session_id"]: portal_by_claude_id[item["session_id"]]
+        for item in live_items
+        if item["session_id"] in portal_by_claude_id
+    }
     for live_id, terminal_id in links.items():
         # So the session memory never lists the session as a terminal one once it has ended.
         deps.session_memory.note_terminal(live_id, terminal_id)

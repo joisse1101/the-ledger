@@ -29,9 +29,9 @@
 
 ## 5. Backend routes and the one-process rule (browser-terminal)
 
-- [ ] 5.1 Add `session_state` to `api/app/services/terminal_service.py`: in portal, running elsewhere, or ended, where a dead pid counts as ended. Add `GET /api/terminals/sessions/{id}/state` with `folder_exists` and the limit. Verify with service and route tests, including the stale registry file case
-- [ ] 5.2 Make resume return the existing portal session, answer 409 when the session runs elsewhere, and pass `max_running` from the setting. Make continue resolve the folder's most recent session id and use the same path. Remove the `resume` start mode. Verify with route tests for each case and the limit message
-- [ ] 5.3 Link Live rows to portal sessions by Claude session id and delete the process-tree matching in `api/app/domain/terminal_link.py`. Verify that the Live list and terminals list tests pass with the new linking
+- [x] 5.1 Add `session_state` to `api/app/services/terminal_service.py`: in portal, running elsewhere, or ended, where a dead pid counts as ended. Add `GET /api/terminals/sessions/{id}/state` with `folder_exists` and the limit. Verify with service and route tests, including the stale registry file case
+- [x] 5.2 Make resume return the existing portal session, answer 409 when the session runs elsewhere, and pass `max_running` from the setting. Make continue resolve the folder's most recent session id and use the same path. Remove the `resume` start mode. Verify with route tests for each case and the limit message
+- [x] 5.3 Link Live rows to portal sessions by Claude session id and delete the process-tree matching in `api/app/domain/terminal_link.py`. Verify that the Live list and terminals list tests pass with the new linking
 - [ ] 5.4 Add `GET /api/terminals/{id}/history` paging the saved conversation through `message_service.read_messages` (newest 200, `before` cursor). Verify with route tests on a fixture transcript of over 200 entries
 - [ ] 5.5 Update `wiki/Backend/API-Routes.md` (and resolve its leftover merge-conflict markers) and the terminal WebSocket section of `wiki/Backend/Security.md`, then run `python scripts/check_docs.py`. Verify it passes
 

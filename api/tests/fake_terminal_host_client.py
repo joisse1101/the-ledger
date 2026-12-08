@@ -53,9 +53,15 @@ class FakeHostClient:
         self.frames: list = []
         self.connections: list[FakeConnection] = []
 
-    def add_session(self, session_id: str, status: str = "running", pid: Optional[int] = None) -> None:
-        self.sessions[session_id] = {"id": session_id, "pid": pid, "target_id": "t", "label": "app",
-                                     "status": status, "started_by": "local", "viewers": 0}
+    def add_session(
+        self, session_id: str, status: str = "running", claude_session_id: Optional[str] = "same"
+    ) -> None:
+        """A portal session record. By default it runs the Claude session of the same id; pass None for
+        one whose Claude session is not known yet."""
+        claude_id = session_id if claude_session_id == "same" else claude_session_id
+        self.sessions[session_id] = {"id": session_id, "claude_session_id": claude_id, "target_id": "t",
+                                     "label": "app", "status": status, "state": "idle",
+                                     "permission_mode": "default", "started_by": "local", "viewers": 0}
 
     async def ensure_host(self):
         self.ensure_host_calls += 1
@@ -78,14 +84,16 @@ class FakeHostClient:
         rows: int = 24,
         mode: str = "new",
         resume_id: Optional[str] = None,
+        max_running: Optional[int] = None,
     ):
         self._maybe_fail()
-        if sum(1 for s in self.sessions.values() if s["status"] == "running") >= LIMIT:
-            raise TerminalSessionLimitError("four sessions already run")
+        limit = LIMIT if max_running is None else max_running
+        if sum(1 for s in self.sessions.values() if s["status"] == "running") >= limit:
+            raise TerminalSessionLimitError(f"{limit} portal sessions already run")
         session_id = f"session-{len(self.started) + 1}"
         self.started.append({"target": dict(target), "started_by": started_by, "cols": cols, "rows": rows,
-                             "mode": mode, "resume_id": resume_id})
-        self.add_session(session_id)
+                             "mode": mode, "resume_id": resume_id, "max_running": max_running})
+        self.add_session(session_id, claude_session_id=resume_id)
         self.sessions[session_id].update(target_id=target["target_id"], started_by=started_by)
         return self.sessions[session_id]
 

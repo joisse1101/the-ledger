@@ -10,9 +10,15 @@ import ntpath
 from dataclasses import dataclass
 from typing import Iterable, Literal, Optional, Sequence
 
+from app.core.terminal_host import MODE_NEW
 from app.core.worktrees import parse_worktree
 
 TARGET_ID_LENGTH = 16
+
+# The modes a browser may ask for. `continue` is resolved to the folder's latest session id and then
+# resumed; the host only ever sees `new` or `resume` (see `core.terminal_host.START_MODES`).
+MODE_CONTINUE = "continue"
+REQUEST_MODES = (MODE_NEW, MODE_CONTINUE)
 
 
 @dataclass(frozen=True)

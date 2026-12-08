@@ -29,10 +29,11 @@ ATTACH_PATH_SUFFIX = "/attach"
 # when busy.
 HOST_PROTOCOL = 2
 
+# What the backend sends the host. The browser's "continue" is resolved to a session id first
+# (see `domain.start_targets.MODE_CONTINUE`).
 MODE_NEW = "new"
-MODE_CONTINUE = "continue"
 MODE_RESUME = "resume"
-START_MODES = (MODE_NEW, MODE_CONTINUE, MODE_RESUME)
+START_MODES = (MODE_NEW, MODE_RESUME)
 
 # The default only: the backend sends the user's `max_running` setting in every start request.
 MAX_RUNNING_SESSIONS = 4

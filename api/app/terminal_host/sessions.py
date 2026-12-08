@@ -36,7 +36,6 @@ from app.core.terminal_host import (
     EXITED_RETENTION_SECONDS,
     IDLE_EXIT_SECONDS,
     MAX_RUNNING_SESSIONS,
-    MODE_CONTINUE,
     MODE_NEW,
     MODE_RESUME,
     START_MODES,
@@ -77,9 +76,6 @@ STATE_IDLE = "idle"
 STATE_BUSY = "busy"
 STATE_EXITED = "exited"
 INIT_SUBTYPE = "init"
-# The modes a start can use. `continue` stays a known mode name for the backend client, but the backend
-# resolves it to a session id before it asks the host (design decision 6).
-HOST_START_MODES = (MODE_NEW, MODE_RESUME)
 
 
 class SessionLimitError(Exception):
@@ -368,8 +364,6 @@ def _checked_mode(mode: str, resume_id: Optional[str]) -> Optional[str]:
     """The resume id to use, after refusing what cannot be a start."""
     if mode not in START_MODES:
         raise BadStartError(f"unknown start mode {mode!r}")
-    if mode == MODE_CONTINUE:
-        raise BadStartError("continue is resolved to a session id by the backend; start with resume")
     if mode == MODE_NEW:
         if resume_id is not None:
             raise BadStartError("a resume id only goes with the resume mode")

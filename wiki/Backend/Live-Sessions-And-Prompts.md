@@ -161,7 +161,7 @@ Each target carries a guard root: the project folder, or for a worktree, the pro
 
 ### Linking a terminal to its Live entry
 
-The Live list adds `terminal_id` to an item a portal terminal runs. `terminal_service.link_terminals` decides this once for both the Live router and the terminals list, using `api/app/domain/terminal_link.py`. A new portal session passes `--session-id`, so its terminal id is its Claude session id and the two match directly. Continue and resume keep the id of the session they open, which the portal cannot know in advance, so they are matched by process: each running portal session reports the pid of its child process, and a Live item belongs to that terminal when any pid in its `pids` (or its `pid`, for an item without `pids`) has that pid among its ancestors. An exact session-id match still wins. `api/app/infra/process_tree.py` reads the process parents, and only when some Live item is not matched by id.
+The Live list adds `terminal_id` (the portal session's id) to an item a portal terminal runs. `terminal_service.link_terminals` decides this once for both the Live router and the terminals list, by id equality: a Live item belongs to a running portal session whose `claude_session_id` equals the item's `session_id`. A new, resumed or continued session is linked the same way, because the host knows the Claude session id. There is no process matching.
 
 ### The guard hook
 

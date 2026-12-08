@@ -91,7 +91,7 @@ Returns `{sessions: [...]}` from the shared `LiveSnapshot` (see `live_snapshot.p
 - `auto_approve: bool`.
 - `auto_approve_by: string | null`, the name of the paired device that switched it on, or `null` for the PC, for off, or for a device no longer paired.
 - `last_auto_approved: {tool_name, at} | null`.
-- `terminal_id`, only on a session a portal terminal runs. It equals `session_id`. The route asks the session host only when `api/.ledger/terminal-host.json` exists, so it never starts the host, and any host error just leaves the field out.
+- `terminal_id`, only on a session a portal terminal runs. It is the portal session's id, which is not the Claude session id (a resume keeps the original one), so a Live item is linked by comparing `session_id` with each running portal session's `claude_session_id`. The route asks the session host only when `api/.ledger/terminal-host.json` exists, so it never starts the host, and any host error just leaves the field out.
 
 The `auto_approve`, `auto_approve_by` and `last_auto_approved` fields are visible to every client.
 
@@ -115,9 +115,11 @@ It then returns `{decision: "allow" | "deny" | "answer" | null, ...}`. `null` me
 
 It is the dashboard's answer. The body is one of:
 
-- `{decision: "allow"}`
+- `{decision: "allow", always?: bool}`
 - `{decision: "deny", reason?}`
 - `{decision: "answer", answers: {"<question>": string | string[]}}`
+
+`always: true` only goes with `allow` (else 422). For a portal prompt it adds `always: true` to the decision the held request returns, which the session host turns into "allow and add the rule the session suggests". A relayed (non-portal) prompt ignores it.
 
 It fails in three ways:
 
@@ -247,27 +249,27 @@ Returns `{targets: [{id, label, kind, path, project_path, has_live_session}]}`: 
 
 Returns `{sessions: [...]}`, one list for every Claude Code session worth showing. This starts the session host if it is not running. Each row has an `origin`:
 
-- `portal`: a session the host runs. It keeps its host fields (`id`, `target_id`, `label`, `cwd`, `started_at`, `started_by`, `viewers`, `status`, `exit_code`, `ended_at`) and gains `session_id` (the Live session it runs, or `null`) and `folder_exists`.
+- `portal`: a session the host runs. It keeps its host fields (`id`, `target_id`, `label`, `cwd`, `started_at`, `started_by`, `viewers`, `status`, `exit_code`, `ended_at`) and gains `session_id` (the Claude session it runs, its `claude_session_id`, or `null` while that is not known yet) and `folder_exists`.
 - `terminal`: a session that runs, or ran, in the user's own console. It has `id` (equal to `session_id`), `session_id`, `label`, `status`, `started_at`, `ended_at` and `folder_exists`, and no `exit_code`, because nothing watches that process.
 
 A session a portal terminal runs is listed once, as its portal row. Ended terminal sessions come from a ten-minute in-memory memory (`api/app/domain/session_memory.py`) fed by every refresh of the live snapshot. A backend restart forgets it, so the ended rows disappear then; their transcripts remain.
 
-Known gap: a continued or resumed session is linked to its portal terminal only when a list or Live request sees both. If it starts and ends between two polls, the memory may list it as an ended terminal row beside its exited portal row for up to ten minutes.
+A Live item is linked to its portal terminal by Claude session id alone (`terminal_service.link_terminals`), so a resumed or continued session is linked like a new one. A portal row also hides the remembered ended session it ran, by that id.
 
 #### `POST /api/terminals`
 
 Body `{target_id, mode?, new_worktree?, cols?, rows?}` and nothing else: a `path` or `cwd` field is 422. Returns the new session.
 
-`mode` is `new` (the default), `continue` or `resume`. The host builds Claude's arguments from it: `new` passes `--session-id <uuid>`, `continue` passes `--continue` and `resume` passes `--resume` (Claude's own picker). The last two pass no `--session-id`, because Claude refuses it beside them and keeps the original session id. All three keep the guard settings. An unknown mode is 422.
+`mode` is `new` (the default) or `continue`; `resume` is not a start mode (use `POST /api/terminals/resume`), so it is 422. `new` starts a fresh session. `continue` finds the folder's most recent session id (its newest transcript, else a live session in that folder) and then takes exactly the path of a resume by id, described below. A folder with no previous session is 404 ("no previous session"). The host only ever receives `new` or `resume`.
 
-The session host publishes a protocol number in its info file. A host without one is older than the modes and would ignore `mode`, so a `continue` or `resume` start against it fails with a message to restart the session host (Stop-Ledger, then Start-Ledger) instead of starting a plain new session. That refusal is a 500.
+The session host publishes a protocol number in its info file. A host older than the Agent SDK host that still runs sessions cannot be replaced, so a start against it is refused with 409 and a message to end its sessions or restart the host (Stop-Ledger, then Start-Ledger).
 
 `new_worktree` is `{name, type}`; the server then creates `.trees/<name>` on a new branch `<type>/<name>` in the project's repository and starts the session in it. `target_id` is the project. A project that is itself a worktree creates under its parent repository. `name` is 1 to 60 letters, digits, `-` or `_`; `type` is 1 to 20 of the same and must not start with `-`. The server builds the path and branch and runs `git worktree add` as an argument list with a timeout.
 
 Statuses for a start:
 
 - 404: unknown target id.
-- 409: four sessions already run, the worktree folder already exists, or the branch already exists.
+- 409: the limit is reached (`"<n> of <limit> portal sessions are running. The limit is set in Settings, under Terminals."`), the host is older and busy, the worktree folder or branch already exists, or the session runs outside the portal (see Resume).
 - 422: a bad name, type or mode, or `.trees` is not a recognized worktree folder.
 - 500: git failed (its message is returned) or `claude` failed to start.
 - 503: the host cannot be reached.
@@ -276,14 +278,23 @@ If the start fails after the worktree was created (for example at the limit), th
 
 #### `POST /api/terminals/resume`
 
-Body `{session_id, cols?, rows?}` and nothing else. Starts `claude --resume <session_id>` in the folder the session ran in. The server finds the folder itself, from the live registry, the ended-session memory or the transcript, and the client never sends a path. The folder must equal or sit inside a current start target; the guard root is that target's project. Claude finds sessions by folder, so the session starts in the exact original folder.
+Body `{session_id, cols?, rows?}` and nothing else. Opens the session in the portal. If a running portal session already runs that Claude session, its record is returned and nothing starts (no limit check, no folder check). Otherwise the server finds the folder itself, from the live registry, the ended-session memory or the transcript, and the client never sends a path. The folder must equal or sit inside a current start target; the guard root is that target's project. Claude finds sessions by folder, so the session resumes in the exact original folder, with the same session id. The start carries the `terminal_max_sessions` setting as its limit.
 
 - 404: the server does not know the session.
 - 403: its folder is not inside any listed project or worktree.
 - 422: the id is not a UUID, or the folder no longer exists.
-- 409: four sessions already run.
+- 409 `{detail, state: "running_elsewhere", session_id}`: a live process the portal did not start runs the session. Nothing starts and the portal never stops that process.
+- 409 `{detail}`: the limit message above, or the old busy host.
 
-The route does not stop a resume of a session that still runs. The client asks first. Claude keeps the original id, so the new session appears under that id in the Live list.
+`POST /api/terminals` with `mode: "continue"` ends in the same path and the same statuses, so its 409 `running_elsewhere` body carries the `session_id` the client should guide the user about.
+
+#### `GET /api/terminals/sessions/{id}/state`
+
+Where a Claude session runs, for the dialog that guides a resume. Same access rules as every terminal route. Returns `{state, portal_id?, folder_exists, running, max_running}`:
+
+- `state` is `in_portal` (a running portal session runs it; `portal_id` is that session's id), `running_elsewhere` (a live registry entry with a living process that the portal did not start) or `ended`. A registry file whose process is dead counts as `ended`.
+- `folder_exists` is whether the session's recorded folder is still on disk.
+- `running` is the portal sessions running now and `max_running` is the setting.
 
 #### `DELETE /api/terminals/{id}`
 

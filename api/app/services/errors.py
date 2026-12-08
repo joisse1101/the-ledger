@@ -15,6 +15,15 @@ class Conflict(ServiceError):
     """The state moved on while the caller was acting (HTTP 409)."""
 
 
+class RunningElsewhere(Conflict):
+    """A resume names a session that a process outside the portal runs (HTTP 409). The response also
+    carries the `session_id`, so a continue tells the client which session to guide the user about."""
+
+    def __init__(self, message: str, session_id: str) -> None:
+        super().__init__(message)
+        self.fields = {"state": "running_elsewhere", "session_id": session_id}
+
+
 class Forbidden(ServiceError):
     """The caller may not do this (HTTP 403)."""
 

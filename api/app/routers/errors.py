@@ -21,6 +21,6 @@ STATUS_BY_ERROR: dict[type[ServiceError], int] = {
 def register_error_handlers(app: FastAPI) -> None:
     for error_type, status_code in STATUS_BY_ERROR.items():
         def handler(request: Request, exc: ServiceError, status_code: int = status_code) -> JSONResponse:
-            return JSONResponse({"detail": str(exc)}, status_code=status_code)
+            return JSONResponse({"detail": str(exc), **getattr(exc, "fields", {})}, status_code=status_code)
 
         app.add_exception_handler(error_type, handler)

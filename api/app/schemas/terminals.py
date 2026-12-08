@@ -7,9 +7,9 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from app.core.terminal_host import DEFAULT_COLS, DEFAULT_ROWS, MODE_NEW, START_MODES
+from app.core.terminal_host import DEFAULT_COLS, DEFAULT_ROWS
 from app.domain.new_worktree import NewWorktree
-from app.domain.start_targets import StartTarget
+from app.domain.start_targets import MODE_NEW, REQUEST_MODES, StartTarget
 
 MAX_DIMENSION = 1000
 
@@ -41,8 +41,8 @@ class StartBody(BaseModel):
     @field_validator("mode")
     @classmethod
     def _known_mode(cls, mode: str) -> str:
-        if mode not in START_MODES:
-            raise ValueError(f"mode must be one of {', '.join(START_MODES)}")
+        if mode not in REQUEST_MODES:
+            raise ValueError(f"mode must be one of {', '.join(REQUEST_MODES)}")
         return mode
 
 
