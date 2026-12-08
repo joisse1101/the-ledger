@@ -122,6 +122,135 @@
   outline-offset: -2px;
 }
 
+/* ---- expandable session rows: the All list's helper rows share its table and its columns */
+
+.title-cell,
+.helper-title {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.25rem;
+}
+
+.title-text {
+  min-width: 0;
+  flex: 1;
+}
+
+.title-text > * {
+  display: block;
+}
+
+/* Title is the widest column and wraps to two lines instead of one ellipsized line. */
+.title-text > .row-select {
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  line-height: 1.3;
+}
+
+.title-text .sub,
+.helper-row .sub,
+.total-row .sub {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
+  font-size: var(--font-xs);
+  font-weight: 400;
+}
+
+.expander {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  margin: -0.25rem 0 -0.25rem -0.5rem;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.expander:hover {
+  background: var(--bg-surface-hover);
+  color: var(--text-main);
+}
+
+.expander svg {
+  transition: transform 0.15s ease;
+}
+
+.expander[aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+
+.expander-spacer {
+  flex: none;
+  display: inline-block;
+  width: 1.5rem;
+}
+
+/* The open row and its helpers share one tinted band, with no divider between them. */
+.list-table tbody tr.row-open,
+.list-table tbody tr.helper-row,
+.list-table tbody tr.total-row {
+  background: var(--bg-surface);
+}
+
+.list-table tbody tr.row-open td {
+  border-bottom-color: transparent;
+}
+
+.list-table tbody tr.helper-row,
+.list-table tbody tr.total-row {
+  cursor: default;
+}
+
+.list-table tbody tr.helper-row:hover,
+.list-table tbody tr.total-row:hover {
+  background: var(--bg-surface);
+}
+
+.helper-row td {
+  color: var(--text-muted);
+}
+
+.helper-name {
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.hlink {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: 600;
+  color: var(--text-main);
+  text-align: left;
+  cursor: pointer;
+}
+
+.hlink:hover {
+  text-decoration: underline;
+}
+
+.helper-row .compact-badge {
+  margin-left: 0.5rem;
+}
+
+.total-row td {
+  border-top: 1px solid var(--border-color);
+  font-weight: 600;
+  color: var(--text-main);
+}
+
 /* ---- card renderer (narrow) */
 
 .list-cards {
@@ -835,6 +964,129 @@
 .session-recap-stat dd {
   margin: 0;
   font-weight: 600;
+}
+
+/* First prompt and Last message: cut to three lines; the full text is the tooltip. */
+.clamp3 {
+  margin: 0 0 0.75rem;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
+  cursor: default;
+}
+
+.first-prompt {
+  font-weight: 600;
+}
+
+.started-by {
+  margin: 0 0 0.75rem;
+}
+
+.linkbtn {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--brand-text);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.linkbtn:hover {
+  color: var(--brand-text-hover);
+}
+
+/* Stats grouped as When, Size and Cost; Cost reads biggest because it matters most. */
+.session-recap-groups {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem 1.5rem;
+  margin-top: 0.5rem;
+}
+
+@media (--narrow) {
+  .session-recap-groups {
+    grid-template-columns: 1fr;
+  }
+}
+
+.session-recap-group + .session-recap-group {
+  border-left: 1px solid var(--border-subtle);
+  padding-left: 1.5rem;
+}
+
+@media (--narrow) {
+  .session-recap-group + .session-recap-group {
+    border-left: 0;
+    padding-left: 0;
+  }
+}
+
+.session-recap-group dl {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+}
+
+.session-recap-group dd {
+  font-variant-numeric: tabular-nums;
+}
+
+.session-recap-headline dd {
+  font-size: 1.25rem;
+  font-weight: 800;
+}
+
+/* The Helpers section: the same items as the list's helper rows. */
+.helpers-section {
+  margin-top: 0.5rem;
+}
+
+.helper-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.helper-list > li + li {
+  border-top: 1px solid var(--border-subtle);
+}
+
+.helper {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0.5rem;
+  padding: 0.5rem 0;
+}
+
+.helper-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.helper-main .compact-badge {
+  margin-left: 0.5rem;
+}
+
+.helper-main .sub {
+  color: var(--text-muted);
+  font-size: var(--font-xs);
+}
+
+.helper-cost {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
 }
 
 .session-metric {

@@ -56,7 +56,7 @@ describe("formatCount", () => {
 describe("estimatedCostTooltip", () => {
   it("names a single unpriced model", () => {
     const tooltip = estimatedCostTooltip(["claude-fake-model-b"], false);
-    expect(tooltip).toContain("this app doesn't yet recognize this model (claude-fake-model-b)");
+    expect(tooltip).toContain("This app doesn't yet recognize this model (claude-fake-model-b)");
     expect(tooltip).toContain("its turns aren't priced");
   });
 
@@ -77,7 +77,7 @@ describe("estimatedCostTooltip", () => {
   it("falls back to the cost-state-flagged reason when no model was named", () => {
     const tooltip = estimatedCostTooltip([], true);
     expect(tooltip).toBe(
-      "Estimate: the sum of this session's own priced messages. It excludes any subagent spend, and " +
+      "Estimate: the sum of the priced messages in this session's main thread and its subagents. It covers only models this app recognizes. " +
         "Claude Code flagged part of this session's cost as unpriced in a way this app can't attribute " +
         "to a specific model, so the true total is higher than shown.",
     );
@@ -86,7 +86,7 @@ describe("estimatedCostTooltip", () => {
   it("falls back to the generic no-report-yet reason when neither applies", () => {
     const tooltip = estimatedCostTooltip([], false);
     expect(tooltip).toBe(
-      "Estimate: the sum of this session's own priced messages. It excludes any subagent spend, and " +
+      "Estimate: the sum of the priced messages in this session's main thread and its subagents. It covers only models this app recognizes. " +
         "Claude Code hasn't reported a final cost for this session yet - it's either still running, or " +
         "from a build too old to report one - so this total may change.",
     );

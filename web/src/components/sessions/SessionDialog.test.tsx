@@ -1,6 +1,6 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import type { SessionDetail, SessionRecap, SessionResponse } from "../../api/types";
+import type { SessionDetail, SessionRecap, SessionResponse, SubagentNode, TranscriptItem } from "../../api/types";
 import { SessionDialog } from "./SessionDialog";
 
 // The real chart needs Vega; stand in for it with one button per response that reports a selection.
@@ -54,11 +54,82 @@ function detail(withBreakdown: boolean): SessionDetail {
   };
 }
 
-function open(withBreakdown: boolean, title?: string) {
+const onOpenSession = vi.fn();
+
+function open(withBreakdown: boolean, title?: string, overrides: Partial<SessionResponse> = {}) {
   const recap = title ? ({ title } as SessionRecap) : null;
-  response = { session_id: "s1", live: false, recap, readable: true, detail: detail(withBreakdown) };
-  render(<SessionDialog sessionId="s1" onClose={() => {}} />);
+  response = {
+    session_id: "s1",
+    live: false,
+    recap,
+    readable: true,
+    detail: detail(withBreakdown),
+    parent: null,
+    subagents: [],
+    children: [],
+    total_with_children: null,
+    ...overrides,
+  };
+  render(<SessionDialog sessionId="s1" onClose={() => {}} onOpenSession={onOpenSession} />);
 }
+
+function recapOf(overrides: Partial<SessionRecap>): SessionRecap {
+  return {
+    title: "Fix rounding",
+    version: "2.4.1",
+    last_message: "All tests pass.",
+    first_prompt: "Find where totals are rounded.",
+    started_at: "2026-12-02T13:05:44",
+    updated_at: "2026-12-02T14:32:01",
+    message_count: 142,
+    cost: 2,
+    cost_source: "exact",
+    unpriced_models: [],
+    cost_state_flagged: false,
+    context: 94_000,
+    avg_tokens_per_message: 662,
+    ...overrides,
+  };
+}
+
+function subagent(id: string, type: string, cost: number): SubagentNode {
+  return {
+    agent_id: id,
+    agent_type: type,
+    description: `${type} work`,
+    model: "claude-sonnet-5-5",
+    started_at: "2026-12-02T13:12:40",
+    updated_at: null,
+    message_count: 2,
+    cost,
+    unpriced_models: [],
+    depth: 0,
+    children: [],
+  };
+}
+
+const childSession: TranscriptItem = {
+  session_id: "mock-child",
+  project: "mock-project",
+  title: "Regenerate fixtures",
+  started_at: "2026-12-02T14:02:09",
+  updated_at: "2026-12-02T14:10:44",
+  message_count: 18,
+  cost: 0.4,
+  cost_source: "exact",
+  unpriced_models: [],
+  cost_state_flagged: false,
+  context: null,
+  model: "claude-haiku-5-5",
+  used_openspec: false,
+  version: "2.4.1",
+  git_branch: "main",
+  worktree: "",
+  live: false,
+  parent_session_id: "s1",
+  subagent_count: 0,
+  child_count: 0,
+};
 
 beforeAll(() => {
   // jsdom has no <dialog> behavior.
@@ -146,5 +217,92 @@ describe("SessionDialog context breakdown", () => {
 
     expect(panel()).not.toBeInTheDocument();
     expect(screen.getByText("Tokens per response")).toBeInTheDocument();
+  });
+});
+
+describe("SessionDialog session card", () => {
+  it("shows the first prompt, the last message and the grouped stats above the token history", () => {
+    open(false, "Fix rounding", { recap: recapOf({}) });
+
+    expect(screen.getByText("Find where totals are rounded.")).toBeInTheDocument();
+    expect(screen.getByText("All tests pass.")).toBeInTheDocument();
+    for (const name of ["When", "Size", "Cost"]) expect(screen.getByRole("group", { name })).toBeInTheDocument();
+    expect(within(screen.getByRole("group", { name: "Size" })).getByText("2.4.1")).toBeInTheDocument();
+    const stats = screen.getByRole("group", { name: "When" });
+    const history = screen.getByText("Tokens per response");
+    expect(stats.compareDocumentPosition(history) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("cuts a long first prompt to three lines and puts the full text in the tooltip", () => {
+    const longPrompt = "Invoice totals are off by a cent on some orders. ".repeat(12).trim();
+    open(false, "Fix rounding", { recap: recapOf({ first_prompt: longPrompt }) });
+
+    const prompt = screen.getByText(longPrompt);
+    expect(prompt).toHaveClass("clamp3");
+    expect(prompt).toHaveAttribute("title", longPrompt);
+  });
+
+  it("makes the total with children the Cost headline, with the session's own cost beside it", () => {
+    open(false, "Fix rounding", { recap: recapOf({}), children: [childSession], total_with_children: 2.4 });
+
+    const cost = screen.getByRole("group", { name: "Cost" });
+    expect(within(cost).getByText("Total with children").nextSibling).toHaveTextContent("$2.40");
+    expect(within(cost).getByText("This session's cost").nextSibling).toHaveTextContent("$2.00");
+  });
+
+  it("shows a plain Cost headline when the session has no children", () => {
+    open(false, "Fix rounding", { recap: recapOf({}), subagents: [subagent("mock-agent-a", "Explore", 0.3)] });
+
+    const cost = screen.getByRole("group", { name: "Cost" });
+    expect(within(cost).queryByText("Total with children")).toBeNull();
+    expect(within(cost).getByText("Cost").nextSibling).toHaveTextContent("$2.00");
+  });
+
+  it("keeps Helpers folded until opened, then lists the subagents and the child session with their costs", () => {
+    open(false, "Fix rounding", {
+      recap: recapOf({}),
+      subagents: [subagent("mock-agent-a", "Explore", 0.31), subagent("mock-agent-b", "Plan", 0.55)],
+      children: [childSession],
+      total_with_children: 2.4,
+    });
+
+    const section = screen.getByText(/^Helpers:/).closest("details") as HTMLDetailsElement;
+    expect(section.open).toBe(false);
+    section.open = true;
+    const items = within(screen.getByRole("region", { name: "Helpers" })).getAllByRole("listitem");
+    expect(items).toHaveLength(3);
+    expect(items[0]).toHaveTextContent("Explore");
+    expect(items[0]).toHaveTextContent("$0.31*");
+    expect(items[2]).toHaveTextContent("Regenerate fixtures");
+    expect(items[2]).toHaveTextContent("$0.40");
+  });
+
+  it("opens the parent's card from a child's Started by link", () => {
+    onOpenSession.mockClear();
+    open(false, "Regenerate fixtures", {
+      recap: recapOf({ title: "Regenerate fixtures" }),
+      parent: { session_id: "mock-parent", title: "Fix rounding" },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Fix rounding" }));
+
+    expect(onOpenSession).toHaveBeenCalledWith("mock-parent");
+  });
+
+  it("shows no Started by link on a top-level session", () => {
+    open(false, "Fix rounding", { recap: recapOf({}) });
+
+    expect(screen.queryByText(/Started by/)).toBeNull();
+  });
+
+  it("says an estimated cost covers the session's subagents", () => {
+    open(false, "Fix rounding", {
+      recap: recapOf({ cost_source: "estimated" }),
+      subagents: [subagent("mock-agent-a", "Explore", 0.3)],
+    });
+
+    const costTooltip = screen.getAllByRole("tooltip", { hidden: true })[0];
+    expect(costTooltip).toHaveTextContent("main thread and its subagents");
+    expect(within(screen.getByRole("group", { name: "Cost" })).getByText("$2.00*")).toBeInTheDocument();
   });
 });

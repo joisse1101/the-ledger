@@ -11,32 +11,24 @@ import { CostFigure } from "../CostFigure";
 import { ResponsiveList } from "../list/ResponsiveList";
 import type { ListColumn } from "../list/types";
 import { FilterMultiselect } from "./FilterMultiselect";
+import { ExpandToggle, ExpanderSpacer, HelperRows, hasHelpers, helperCountSummary } from "./SessionHelperRows";
 
 const columns: ListColumn<TranscriptItem>[] = [
-  { key: "project", header: "Project", priority: "high", weight: 0.85, sortKey: "project", render: (t) => formatText(t.project) },
-  { key: "title", header: "Title", priority: "high", weight: 0.9, sortKey: "title", render: (t) => formatText(t.title) },
+  { key: "project", header: "Project", priority: "high", weight: 7, sortKey: "project", render: (t) => formatText(t.project) },
+  { key: "title", header: "Title", priority: "high", weight: 29.5, sortKey: "title", render: (t) => formatText(t.title) },
   {
     key: "updated_at",
     header: "Updated",
     priority: "high",
-    weight: 1.1,
+    weight: 9.5,
     sortKey: "updated_at",
     render: (t) => formatDateTime(t.updated_at),
-  },
-  {
-    key: "started_at",
-    header: "Started",
-    priority: "low",
-    weight: 1.05,
-    cardPriority: "secondary",
-    sortKey: "started_at",
-    render: (t) => formatDateTime(t.started_at),
   },
   {
     key: "message_count",
     header: "Messages",
     priority: "high",
-    weight: 1.05,
+    weight: 5.5,
     align: "end",
     cardPriority: "secondary",
     sortKey: "message_count",
@@ -46,7 +38,7 @@ const columns: ListColumn<TranscriptItem>[] = [
     key: "cost",
     header: "Cost",
     priority: "high",
-    weight: 0.95,
+    weight: 6.5,
     align: "end",
     cardPriority: "secondary",
     sortKey: "cost",
@@ -63,7 +55,7 @@ const columns: ListColumn<TranscriptItem>[] = [
     key: "context",
     header: "Context",
     priority: "high",
-    weight: 0.95,
+    weight: 5.5,
     align: "end",
     sortKey: "context",
     render: (t) => formatContext(t.context),
@@ -72,25 +64,16 @@ const columns: ListColumn<TranscriptItem>[] = [
     key: "model",
     header: "Model",
     priority: "high",
-    weight: 0.75,
+    weight: 8.5,
     cardPriority: "secondary",
     sortKey: "model",
     render: (t) => formatText(t.model),
   },
   {
-    key: "version",
-    header: "Version",
-    priority: "low",
-    weight: 0.8,
-    cardPriority: "hidden",
-    sortKey: "version",
-    render: (t) => formatText(t.version),
-  },
-  {
     key: "git_branch",
     header: "Branch",
     priority: "low",
-    weight: 0.8,
+    weight: 8,
     cardPriority: "secondary",
     sortKey: "git_branch",
     render: (t) => formatText(t.git_branch),
@@ -99,19 +82,10 @@ const columns: ListColumn<TranscriptItem>[] = [
     key: "worktree",
     header: "Worktree",
     priority: "low",
-    weight: 0.95,
+    weight: 8,
     cardPriority: "secondary",
     sortKey: "worktree",
     render: (t) => formatText(t.worktree),
-  },
-  {
-    key: "session_id",
-    header: "Session ID",
-    priority: "low",
-    weight: 0.95,
-    cardPriority: "hidden",
-    sortKey: "session_id",
-    render: (t) => <code title={t.session_id}>{t.session_id}</code>,
   },
 ];
 
@@ -129,9 +103,9 @@ function LiveBadges({ live, inTerminals }: { live: boolean; inTerminals: boolean
 function liveColumn(inTerminals: (sessionId: string) => boolean): ListColumn<TranscriptItem> {
   return {
     key: "live",
-    header: "Live",
+    header: "Status",
     priority: "high",
-    weight: 0.55,
+    weight: 7,
     cardPriority: "hidden",
     render: (t) => <LiveBadges live={t.live} inTerminals={inTerminals(t.session_id)} />,
   };
@@ -227,6 +201,8 @@ export function AllList({ onSelect }: AllListProps) {
   const [worktrees, setWorktrees] = useState<string[]>([]);
   const [sortField, setSortField] = useState<SortField>("updated_at");
   const [sortDir, setSortDir] = useState<SortDirection>("desc");
+  // Ids of sessions whose helpers are showing: top-level rows and child sessions alike.
+  const [openIds, setOpenIds] = useState<Set<string>>(new Set());
 
   const query = useMemo(
     () => ({
@@ -270,9 +246,20 @@ export function AllList({ onSelect }: AllListProps) {
 
   const pages = transcripts.data?.pages ?? [];
   const rows = pages.flatMap((page) => page.items);
-  const hasEstimatedCost = rows.some((row) => row.cost_source === "estimated");
+  // A subagent's cost is always an estimate, so showing one needs the note too.
+  const hasEstimatedCost = rows.some(
+    (row) => row.cost_source === "estimated" || (openIds.has(row.session_id) && row.subagent_count > 0),
+  );
   const total = pages[0]?.total ?? 0;
   const options = pages[0]?.options ?? { projects: [], versions: [], branches: [], worktrees: [] };
+
+  const toggleOpen = (sessionId: string) => {
+    setOpenIds((ids) => {
+      const next = new Set(ids);
+      if (!next.delete(sessionId)) next.add(sessionId);
+      return next;
+    });
+  };
 
   const handleSortChange = (field: string) => {
     if (field === sortField) {
@@ -333,9 +320,28 @@ export function AllList({ onSelect }: AllListProps) {
         emptyMessage="No sessions match the current filters."
         ariaLabel="All sessions"
         sort={{ field: sortField, dir: sortDir, onChange: handleSortChange }}
-        rowClassName={(t) => (t.live ? "row-live" : undefined)}
+        rowClassName={(t) => [t.live ? "row-live" : "", openIds.has(t.session_id) ? "row-open" : ""].filter(Boolean).join(" ") || undefined}
         rowBadge={(t) => <LiveBadges live={t.live} inTerminals={portalIds.has(t.session_id)} />}
         selectColumn="title"
+        expandedIds={openIds}
+        rowLeading={(t) =>
+          hasHelpers(t) ? (
+            <ExpandToggle label={`Helpers of ${t.title}`} open={openIds.has(t.session_id)} onToggle={() => toggleOpen(t.session_id)} />
+          ) : (
+            <ExpanderSpacer />
+          )
+        }
+        rowCaption={(t) => (hasHelpers(t) ? <span className="sub">{helperCountSummary(t)}</span> : null)}
+        renderSubRows={(t, visibleColumns) => (
+          <HelperRows
+            columns={visibleColumns}
+            session={t}
+            depth={0}
+            openIds={openIds}
+            onToggle={toggleOpen}
+            onSelect={onSelect}
+          />
+        )}
       />
 
       {ready && (
