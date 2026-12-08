@@ -163,6 +163,14 @@ Each target carries a guard root: the project folder, or for a worktree, the pro
 
 The Live list adds `terminal_id` (the portal session's id) to an item a portal terminal runs. `terminal_service.link_terminals` decides this once for both the Live router and the terminals list, by id equality: a Live item belongs to a running portal session whose `claude_session_id` equals the item's `session_id`. A new, resumed or continued session is linked the same way, because the host knows the Claude session id. There is no process matching.
 
+### The session host's protocol and cleanup
+
+The host publishes `protocol` (now 2, `HOST_PROTOCOL` in `api/app/core/terminal_host.py`) in its info file. A host with a lower number or none is from before the Agent SDK. An older host with no running session is stopped and replaced when the backend next needs it. A start beside an older host that still runs sessions is refused with a message to end those sessions, or to run `Stop-Ledger.ps1` and then `Start-Ledger.ps1`.
+
+Every control request the backend sends carries `backend_url`, the loopback address the host posts permission prompts back to (`terminal_host_client.default_backend_url`). The host accepts only an `http://` loopback URL with an explicit port.
+
+When a portal session dies, the host also removes the stale `~/.claude/sessions/<pid>.json` registry file its process left behind, so the session does not stay in the Live list.
+
 ### The guard hook
 
 `api/app/terminal_guard.py` is a `PreToolUse` hook that the [session host](../Glossary.md#session-host) will add to each portal session's settings. It runs as `python -I terminal_guard.py`, uses only the standard library and imports nothing from `app`.

@@ -235,11 +235,7 @@ Body `{device_id, nonce, signature}`. Returns `{credential, expires_at}` (one ho
 
 ### Terminals (portal sessions)
 
-<<<<<<< Updated upstream
-How a portal session works is in [Live sessions and prompts](Live-Sessions-And-Prompts.md). The code is `api/app/routers/terminals.py`, `api/app/routers/terminal_relay.py` and `api/app/services/terminal_service.py`. Every route takes a local request as it is, even with Remote mode off. Another device must also send a valid `x-ledger-device` credential and Remote mode must be ready, else 403. `started_by` is `local` or the device id.
-=======
 How a portal session works is in [Live sessions and prompts](Live-Sessions-And-Prompts.md). The code is `api/app/routers/terminals.py`, `api/app/routers/terminal_relay.py`, `api/app/services/terminal_service.py` and `api/app/services/terminal_target_service.py`. Every route takes a local request as it is, even with Remote mode off. Another device must also send a valid `x-ledger-device` credential and Remote mode must be ready, else 403. `started_by` is `local` or the device id.
->>>>>>> Stashed changes
 
 #### `GET /api/terminals/targets`
 
@@ -304,9 +300,13 @@ Ends the session and every process it started. The host first asks Claude to qui
 
 Returns `{ticket, expires_at}` (POSIX seconds): single use, 30 seconds, bound to the session and the caller. 404 for an unknown session.
 
+#### `GET /api/terminals/{id}/history`
+
+The saved conversation of a portal session, read from its transcript through `message_service` (the reader the MCP tools use). `{id}` is the portal id; the route resolves it to the session's current Claude session id. Query: `before` (a position, 0 or more; leave it out for the newest page) and `limit` (1 to 200, default 200; more is 422). Returns `{entries, next_before}`: `entries` are oldest to newest within the page, each a message (`role`, `kind` of `text`, `tool_use` or `tool_result`, `timestamp`, `text`, `name`, `input`, `truncated`) with the `uuid` of its transcript entry, which the page uses to merge history with live events. `next_before` is the `before` value that fetches the next older page, or `null` when the page reaches the start. A position counts messages from the start of the transcript, so it stays valid while the conversation grows. The file is streamed and only the page is kept in memory. Same access rules as every terminal route. 404 for an unknown id or a session with no Claude session id yet; a transcript not written yet gives an empty page.
+
 #### `WS /api/terminals/{id}/ws?ticket=`
 
-Redeems the ticket, checks `Origin` against `Host`, then relays frames to the session host unchanged: binary output frames, and JSON text frames `{type: "input", data}` and `{type: "resize", cols, rows}` in, `{type: "exit", ...}` out. The route sends `{type: "closed", reason}` before closing a viewer on revoke or when Remote mode turns off. How access is decided is in [Security](Security.md#the-terminal-websocket).
+Redeems the ticket, checks `Origin` against `Host`, then relays text frames to the session host unchanged. The frames are JSON. Out: `{type: "event" | "status" | "cleared" | "closed" | "error" | "exit", ...}`. In: `{type: "send", text}` (at most 100 KB), `{type: "interrupt"}` and `{type: "set_mode", mode}` (`default`, `acceptEdits` or `plan`). The host checks every inbound frame against its schema. The route sends `{type: "closed", reason}` before closing a viewer on revoke or when Remote mode turns off. How access is decided is in [Security](Security.md#the-terminal-websocket).
 
 ### Settings
 
