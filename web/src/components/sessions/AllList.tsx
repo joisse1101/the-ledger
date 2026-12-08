@@ -146,6 +146,11 @@ function ActionIcon({ children }: { children: ReactNode }) {
   );
 }
 
+/** The row opens the detail panel on a click; the action controls must not also trigger that. */
+function stopRowSelect(event: { stopPropagation: () => void }): void {
+  event.stopPropagation();
+}
+
 /** The Actions column: Resume (the play icon), an open arrow for a session the portal already runs,
  *  or a disabled Resume that says the folder is gone. */
 function actionsColumn(
@@ -159,34 +164,36 @@ function actionsColumn(
     priority: "high",
     weight: 0.7,
     cardPriority: "hidden",
-    render: (t) => {
-      const portalId = portalIdOf(t.session_id);
-      if (portalId !== undefined) {
-        const label = `Open ${t.title} in Terminals`;
-        return (
-          <Link className="icon-button" to={`/terminals/${encodeURIComponent(portalId)}`} aria-label={label} title={label}>
-            <ActionIcon>{OPEN_ICON}</ActionIcon>
-          </Link>
-        );
-      }
-      const label = `Resume ${t.title} in Terminals`;
-      if (isFolderGone(t.session_id)) {
-        return (
-          <>
-            <button type="button" className="icon-button" disabled aria-label={label} title="Folder is gone">
-              <ActionIcon>{PLAY_ICON}</ActionIcon>
-            </button>
-            <span className="muted">Folder is gone</span>
-          </>
-        );
-      }
-      return (
-        <button type="button" className="icon-button" aria-label={label} title={label} onClick={() => onResume(t)}>
-          <ActionIcon>{PLAY_ICON}</ActionIcon>
-        </button>
-      );
-    },
+    render: (t) => <span onClick={stopRowSelect} onKeyDown={stopRowSelect}>{controls(t)}</span>,
   };
+
+  function controls(t: TranscriptItem) {
+    const portalId = portalIdOf(t.session_id);
+    if (portalId !== undefined) {
+      const label = `Open ${t.title} in Terminals`;
+      return (
+        <Link className="icon-button" to={`/terminals/${encodeURIComponent(portalId)}`} aria-label={label} title={label}>
+          <ActionIcon>{OPEN_ICON}</ActionIcon>
+        </Link>
+      );
+    }
+    const label = `Resume ${t.title} in Terminals`;
+    if (isFolderGone(t.session_id)) {
+      return (
+        <>
+          <button type="button" className="icon-button" disabled aria-label={label} title="Folder is gone">
+            <ActionIcon>{PLAY_ICON}</ActionIcon>
+          </button>
+          <span className="muted">Folder is gone</span>
+        </>
+      );
+    }
+    return (
+      <button type="button" className="icon-button" aria-label={label} title={label} onClick={() => onResume(t)}>
+        <ActionIcon>{PLAY_ICON}</ActionIcon>
+      </button>
+    );
+  }
 }
 
 export interface AllListProps {

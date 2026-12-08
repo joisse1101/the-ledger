@@ -72,12 +72,12 @@ function stubApi(
   );
 }
 
-function renderList() {
+function renderList(onSelect: (session: TranscriptItem) => void = () => undefined) {
   render(
     <QueryClientProvider client={createQueryClient()}>
       <MemoryRouter>
         <Routes>
-          <Route path="/" element={<AllList onSelect={() => undefined} />} />
+          <Route path="/" element={<AllList onSelect={onSelect} />} />
           <Route path="/terminals/:id" element={<div>terminal view</div>} />
         </Routes>
       </MemoryRouter>
@@ -196,6 +196,41 @@ describe("the Actions column", () => {
     await waitFor(() => expect(screen.getByRole("button", { name })).toBeDisabled());
     expect(screen.getByRole("button", { name })).toHaveAttribute("title", "Folder is gone");
     expect(screen.getByText("Folder is gone")).toBeInTheDocument();
+  });
+
+  it("does not select the row when Resume or the open arrow is pressed", async () => {
+    const onSelect = vi.fn();
+    stubApi([item("a", ""), item("b", "")], { live: [{ session_id: "b", terminal_id: "b" }], terminals: [] });
+    renderList(onSelect);
+
+    const open = await screen.findByRole("link", { name: "Open title-b in Terminals" });
+    fireEvent.click(screen.getByRole("button", { name: "Resume title-a in Terminals" }));
+    fireEvent.click(open);
+
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it("shows the transfer dialog's reassurance as a quiet note, not an alert", async () => {
+    stubApi([item("a", "")]);
+    const listFetch = vi.mocked(fetch);
+    const json = (data: unknown, status = 200) =>
+      new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, init?: RequestInit) => {
+        if (input === "/api/terminals/resume") return json({ state: "running_elsewhere", session_id: "a" }, 409);
+        if (input.endsWith("/state")) {
+          return json({ state: "running_elsewhere", folder_exists: true, running: 0, max_running: 5 });
+        }
+        return listFetch(input, init);
+      }),
+    );
+    renderList();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Resume title-a in Terminals" }));
+
+    const note = await screen.findByText("Your conversation is kept. Nothing is lost by exiting.");
+    expect(note).not.toHaveAttribute("role", "alert");
   });
 
   it("does not ask the state route for every row on load", async () => {
