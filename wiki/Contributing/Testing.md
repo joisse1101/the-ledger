@@ -90,7 +90,7 @@ npm test          # Vitest (jsdom, see web/src/test-setup.ts): api/client, api/q
                    # GroupBarChart (hatched Cost, wrapped labels), GroupDonutChart (legend shares)
                    # overview/SummaryStats + projects/ProjectSummaryStats (headline row, groups, tooltips kept)
                    # components/Nav (Settings only on the local machine), pages/SettingsPage (add, remove,
-                   # refused folder, built-in row, pending state, non-local redirect)
+                   # refused folder, built-in row, scratch card, pending state, non-local redirect)
 npm run build      # tsc --noEmit, then vite build -> web/dist
 ```
 

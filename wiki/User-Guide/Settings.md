@@ -1,6 +1,6 @@
 # Guide: Settings
 
-Change how the dashboard groups worktree sessions, how the desktop widget behaves and which MCP keys exist.
+Change how the dashboard groups worktree and scratch sessions, how the desktop widget behaves and which MCP keys exist.
 The Settings page appears only in a browser on the PC that runs the Ledger. On any other device it is hidden and the address sends you home.
 
 ## Open the page
@@ -20,6 +20,21 @@ A session started in `<repo>/<folder>/<name>` then counts toward its repository 
 5. Read "Saving and re-filing sessions…" while it saves. The change applies at once.
 6. To undo it, click **Remove** beside the folder.
 7. If the folder is not accepted, a message says why.
+
+## Count scratch sessions under their repository
+
+A scratch folder holds throwaway test or spike runs inside a repository, such as `.scratch`.
+A session started in `<repo>/<folder>/<name>` counts toward its repository, and a project's charts show it as `scratch <name>`.
+The list starts with `.scratch`, and unlike the worktree entry it can be removed.
+
+1. Find the **Scratch folders** list.
+2. Read the entries. Each one has a **Remove** button, including `.scratch`.
+3. Type a folder name in **Add a scratch folder**, for example `tools/runs`. <!-- docs-check: ignore -->
+4. Click **Add**. Its button is named "Add scratch folder".
+5. Read "Saving and re-filing sessions…" while it saves. The change applies at once.
+6. To undo it, click **Remove** beside the folder. If you remove them all, the list stays empty and no session counts as scratch.
+7. If the folder is not accepted, a message says why. A folder cannot be in both the Worktree folders and the Scratch folders list, and the message says which list already has it.
+8. If a path holds both kinds of folder, the one closer to the repository root decides. A `.scratch` run inside a worktree counts as a worktree session.
 
 ## Choose how many projects the widget lists
 
@@ -72,7 +87,7 @@ See [MCP server](MCP-Server.md) for connecting Claude Code, trusting the certifi
 
 ## Checked and unchecked
 
-- Checked: every header, label and button above against `SettingsPage.tsx`, and the default and range of each number against `openspec/specs/dashboard-settings/spec.md`.
+- Checked: every header, label and button above against `SettingsPage.tsx` and `FolderListCard.tsx`, and the default and range of each number against `openspec/specs/dashboard-settings/spec.md`.
 - Unchecked: the page was not run in a browser, so no saved value was seen reaching the widget.
 
 ## More detail

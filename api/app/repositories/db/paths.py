@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Iterable, Optional
 
 from app.core import data_dir
-from app.core.worktrees import BUILT_IN_FOLDER, parse_worktree
+from app.core.worktrees import BUILT_IN_FOLDER, parse_placement
 from app.repositories import settings_store
 
 
@@ -52,19 +52,44 @@ def repo_folder_of_worktree(folder: str, worktree: str, folders: Iterable[str]) 
     return None
 
 
-def project_folder(transcript_path: Path, cwd: str, worktree: str) -> str:
+def repo_folder_of_scratch(folder: str, scratch: str, scratch_folders: Iterable[str]) -> Optional[str]:
+    """The repo's ~/.claude/projects/ folder name, when `folder` is that of a session in its scratch run.
+
+    A scratch session's folder is the repo's folder plus the sanitized `/<scratch folder>/<name>`, and
+    may go deeper (the session started in a subfolder of the run). So the first occurrence of that
+    segment that ends the name or is followed by a dash marks where the repo's folder ends.
+    """
+    best: Optional[int] = None
+    for candidate in set(scratch_folders):
+        segment = sanitize_project_path(f"/{candidate}/{scratch}")
+        start = folder.find(segment, 1)
+        while start != -1:
+            end = start + len(segment)
+            if end == len(folder) or folder[end] == "-":
+                if best is None or start < best:
+                    best = start
+                break
+            start = folder.find(segment, start + 1)
+    return folder[:best] if best else None
+
+
+def project_folder(transcript_path: Path, cwd: str, worktree: str, scratch: str = "") -> str:
     """The ~/.claude/projects/ folder name of the project a transcript belongs to.
 
-    That is the transcript's own folder, except for a worktree session, which belongs to the repo
-    the worktree was split from (see `repo_folder_of_worktree`). `cwd` is only the fallback: it is
-    the last directory seen, which a `cd` may have moved out of the worktree.
+    That is the transcript's own folder, except for a worktree or scratch session, which belongs to
+    the repo it was split from (see `repo_folder_of_worktree` and `repo_folder_of_scratch`). `cwd` is
+    only the fallback: it is the last directory seen, which a `cd` may have moved out of the run.
     """
     folder = transcript_path.parent.name
-    if not worktree:
+    if not worktree and not scratch:
         return folder
-    folders = settings_store.load_worktree_folders()
-    repo_folder = repo_folder_of_worktree(folder, worktree, folders)
+    worktree_folders = settings_store.load_worktree_folders()
+    scratch_folders = settings_store.load_scratch_folders()
+    if worktree:
+        repo_folder = repo_folder_of_worktree(folder, worktree, worktree_folders)
+    else:
+        repo_folder = repo_folder_of_scratch(folder, scratch, scratch_folders)
     if repo_folder is not None:
         return repo_folder
-    parsed = parse_worktree(cwd, folders)
+    parsed = parse_placement(cwd, worktree_folders, scratch_folders)
     return sanitize_project_path(parsed.repo_root) if parsed else folder

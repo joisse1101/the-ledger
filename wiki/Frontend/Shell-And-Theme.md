@@ -32,7 +32,7 @@ The Terminals entry (`remoteOrLocal`) shows to the machine running the app alway
 
 ## Settings
 
-Files: `web/src/pages/SettingsPage.tsx`, route `/settings`.
+Files: `web/src/pages/SettingsPage.tsx` and `web/src/pages/FolderListCard.tsx`, route `/settings`.
 
 ### Visibility
 
@@ -42,13 +42,13 @@ Files: `web/src/pages/SettingsPage.tsx`, route `/settings`.
 
 `/api/meta` reports `instance: {role, version, commit}`, read from the release manifest by `api/app/core/instance.py`. Version and commit are `null` for a dev copy (a checkout or worktree). `Brand` in `web/src/components/Nav.tsx` draws the app name in the header from `useMeta().data.instance`. A dev copy gets a small `dev` pill (`.dev-pill` in `app.css`) beside the name on every page, so it cannot be mistaken for the installed stable copy. The stable copy has no pill; its version shows as the app name's tooltip (`Version 1.4.0`), and the tooltip is left out when the manifest records no version.
 
-The page's main part is the worktree-folder list. The built-in `.claude/worktrees` is listed with a "Built in" label and no Remove button. User folders each have Remove, and an input adds one. <!-- docs-check: ignore -->
+The page's main part is two folder-list cards, Worktree folders and Scratch folders. Both are the page-local `FolderListCard` component (it shares `SettingsPage.module.css`), given a title, a tooltip, a hint, the folders and the save mutation. Only the worktree card passes a built-in row: `.claude/worktrees` is listed with a "Built in" label and no Remove button. <!-- docs-check: ignore --> Every user folder, in either card, has Remove, and an input adds one. The scratch card starts with `.scratch` (removable) and says that sessions started in `<repo>/<folder>/<name>` count under the repo's project, shown as `scratch <name>`. The scratch card's add input and button are named "Add a scratch folder" and "Add scratch folder", so they stay distinct from the worktree card's "Add a folder" and "Add". The add form appears once the settings have loaded, so an add never replaces a list that has not been seen.
 
-Every add or remove sends the whole user list to `PUT /api/settings` (`useSaveSettings`) at once. The controls are disabled and "Saving..." shows while the server re-files sessions. If a folder is refused, its reason shows inline and the input and list stay as they were. On success the transcripts, session, overview, projects and live queries reload.
+Every add or remove sends the whole list to `PUT /api/settings` at once: `useSaveSettings` sends `worktree_folders`, `useSaveScratchFolders` sends `scratch_folders`. The controls are disabled and "Saving..." shows while the server re-files sessions. If a folder is refused, its reason shows inline (for a folder already in the other list, the server says so) and the input and list stay as they were. On success the transcripts, session, overview, projects and live queries reload.
 
 ### Desktop widget section
 
-The page is a single column of full-width cards (one per topic: Worktree folders, Desktop widget, Break workouts, Remote mode, MCP keys), the same at every screen size. Each heading or field label carries a `Tooltip` "?" with the longer explanation, so the card shows at most one short sentence. The tooltip text is plain (no inline code), with folder names in quotes.
+The page is a single column of full-width cards (one per topic: Worktree folders, Scratch folders, Desktop widget, Break workouts, Remote mode, MCP keys), the same at every screen size. Each heading or field label carries a `Tooltip` "?" with the longer explanation, so the card shows at most one short sentence. The tooltip text is plain (no inline code), with folder names in quotes.
 
 Next to the folders, a "Desktop widget" card holds the widget's settings. Each Save sends only its own field, and the server saves it without re-filing sessions, so nothing else is reloaded. Each form is `noValidate`, so a rejected number shows the server's reason inline (same as a refused folder) and the typed value stays.
 

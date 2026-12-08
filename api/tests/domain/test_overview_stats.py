@@ -24,7 +24,7 @@ def frozen_now(monkeypatch):
 
 def _transcript(
     started_at=None, updated_at=None, message_count=0, cost=0.0, project="proj", session_id="s",
-    branch="main", path="x.jsonl", context=None, cost_source="estimated", cwd="/x", worktree="",
+    branch="main", path="x.jsonl", context=None, cost_source="estimated", cwd="/x", worktree="", scratch="",
 ):
     return ClaudeTranscript(
         session_id=session_id,
@@ -43,6 +43,7 @@ def _transcript(
         first_prompt="",
         context=context,
         worktree=worktree,
+        scratch=scratch,
     )
 
 
@@ -262,6 +263,30 @@ def test_group_totals_by_worktree_keeps_a_branch_and_a_worktree_of_one_name_apar
     transcripts = [_transcript(branch="fix"), _transcript(branch="other", worktree="fix")]
     groups = {row["group"] for row in overview.group_totals(transcripts, by_worktree)}
     assert groups == {"fix", "wt fix"}
+
+
+def test_group_totals_by_worktree_makes_a_scratch_run_its_own_entry():
+    transcripts = [
+        _transcript(branch="main", scratch="smoke"),
+        _transcript(branch="other", scratch="smoke"),
+        _transcript(branch="main"),
+    ]
+    rows = {row["group"]: row["sessions"] for row in overview.group_totals(transcripts, by_worktree)}
+    assert rows == {"scratch smoke": 2, "main": 1}
+
+
+def test_group_totals_by_worktree_keeps_a_branch_and_a_scratch_run_of_one_name_apart():
+    transcripts = [_transcript(branch="smoke"), _transcript(branch="main", scratch="smoke")]
+    groups = {row["group"] for row in overview.group_totals(transcripts, by_worktree)}
+    assert groups == {"smoke", "scratch smoke"}
+
+
+def test_summary_counts_a_scratch_session_under_its_repo_project():
+    transcripts = [
+        _transcript(project="repo", session_id="a"),
+        _transcript(project="repo", session_id="b", scratch="smoke"),
+    ]
+    assert overview.summary(transcripts)["projects"] == 1
 
 
 def test_group_totals_by_worktree_folds_mixed_streams_into_other():

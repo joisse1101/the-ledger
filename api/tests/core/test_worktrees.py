@@ -2,7 +2,7 @@
 
 import pytest
 
-from app.core.worktrees import Worktree, normalize_folder, parse_worktree
+from app.core.worktrees import Placement, Worktree, normalize_folder, parse_placement, parse_worktree
 
 
 def test_windows_path():
@@ -78,6 +78,43 @@ def test_built_in_folder_still_applies_with_configured_folders():
 
 def test_configured_folder_is_matched_literally():
     assert parse_worktree("/r/app/xtrees/feature", [".trees"]) is None
+
+
+def test_placement_scratch_run():
+    assert parse_placement(r"C:\repos\app\.scratch\perm-check", [".trees"], [".scratch"]) == Placement(
+        "scratch", "C:/repos/app", "perm-check", ".scratch"
+    )
+
+
+def test_placement_deeper_start_path_is_the_run():
+    result = parse_placement("/r/app/.scratch/perm-check/cases/ctl-a", [], [".scratch"])
+    assert result == Placement("scratch", "/r/app", "perm-check", ".scratch")
+
+
+def test_placement_worktree():
+    result = parse_placement("/r/app/.trees/fix", [".trees"], [".scratch"])
+    assert result == Placement("worktree", "/r/app", "fix", ".trees")
+
+
+def test_placement_built_in_worktree_folder():
+    result = parse_placement("/r/app/.claude/worktrees/fix", [], [".scratch"])
+    assert result == Placement("worktree", "/r/app", "fix", ".claude/worktrees")
+
+
+def test_placement_scratch_inside_a_worktree_stays_a_worktree():
+    result = parse_placement("/r/app/.trees/fix/.scratch/run", [".trees"], [".scratch"])
+    assert result == Placement("worktree", "/r/app", "fix", ".trees")
+
+
+def test_placement_worktree_inside_scratch_stays_scratch():
+    result = parse_placement("/r/app/.scratch/mock-app/.trees/fix", [".trees"], [".scratch"])
+    assert result == Placement("scratch", "/r/app", "mock-app", ".scratch")
+
+
+def test_placement_no_match():
+    assert parse_placement("/r/app/src", [".trees"], [".scratch"]) is None
+    assert parse_placement("/r/app/.scratch", [".trees"], [".scratch"]) is None
+    assert parse_placement("/r/app/.scratch/run", [".trees"], []) is None
 
 
 @pytest.mark.parametrize(

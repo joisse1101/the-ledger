@@ -1,4 +1,4 @@
-"""Dashboard settings: the worktree-folder list, and applying a saved list to both stores at once."""
+"""Dashboard settings: the worktree and scratch folder lists, and applying a saved list to both stores at once."""
 
 from __future__ import annotations
 
@@ -25,16 +25,43 @@ def get_worktree_folders() -> list[WorktreeFolder]:
     ]
 
 
-def _validated(raw_folders: list[str]) -> list[str]:
+def get_scratch_folders() -> list[WorktreeFolder]:
+    """The user's scratch folders in the order they were added; none is built in, so each is removable."""
+    return [WorktreeFolder(folder, False) for folder in settings_store.load_scratch_folders()]
+
+
+def _normalised_unique(raw_folders: list[str]) -> list[str]:
     folders: list[str] = []
     for raw in raw_folders:
         try:
             folder = normalize_folder(raw)
         except ValueError as err:
             raise InvalidInput(f"'{raw}': {err}") from err
-        if folder == BUILT_IN_FOLDER or folder in folders:
+        if folder in folders:
             raise InvalidInput(f"'{folder}' is already listed.")
         folders.append(folder)
+    return folders
+
+
+def _validated(raw_folders: list[str], saved_scratch: list[str], sent_scratch: Optional[list[str]]) -> list[str]:
+    folders = _normalised_unique(raw_folders)
+    scratch = saved_scratch if sent_scratch is None else _normalised_unique(sent_scratch)
+    for folder in folders:
+        if folder == BUILT_IN_FOLDER:
+            raise InvalidInput(f"'{folder}' is already listed.")
+        if folder in scratch:
+            raise InvalidInput(f"'{folder}' is already a scratch folder.")
+    return folders
+
+
+def _validated_scratch(
+    raw_folders: list[str], saved_worktree: list[str], sent_worktree: Optional[list[str]]
+) -> list[str]:
+    folders = _normalised_unique(raw_folders)
+    worktree = saved_worktree if sent_worktree is None else _normalised_unique(sent_worktree)
+    for folder in folders:
+        if folder == BUILT_IN_FOLDER or folder in worktree:
+            raise InvalidInput(f"'{folder}' is already a worktree folder.")
     return folders
 
 
@@ -87,15 +114,18 @@ def _validated_remote_hours(raw: object) -> int:
         raise InvalidInput(str(err)) from err
 
 
-def _apply_worktree_folders(folders: list[str]) -> None:
-    """Replace the user's folders, then bring history and the snapshot in line before returning.
+def _apply_folders(worktree_folders: Optional[list[str]], scratch_folders: Optional[list[str]]) -> None:
+    """Replace whichever folder lists were sent, then bring history and the snapshot in line before returning.
 
     History is reconciled before the rescan, so the rescan's live rows land on reconciled history.
     Both run under the refresh lock, so the timer's rescan can't interleave with a half-applied save.
     """
     with refresh.lock:
-        settings_store.save_worktree_folders(folders)
-        history.correct_worktree_rows()
+        if worktree_folders is not None:
+            settings_store.save_worktree_folders(worktree_folders)
+        if scratch_folders is not None:
+            settings_store.save_scratch_folders(scratch_folders)
+        history.correct_placement_rows()
         snapshot.refresh()
 
 
@@ -105,13 +135,23 @@ def save_settings(
     raw_afk_minutes: Optional[object] = None,
     raw_break_minutes: Optional[object] = None,
     raw_remote_hours: Optional[object] = None,
+    raw_scratch_folders: Optional[list[str]] = None,
 ) -> None:
     """Save whichever settings were sent; the others stay as they are.
 
     Everything is validated before anything is saved, so a bad value never leaves a half-applied
-    request. The widget's numbers are display preferences: saving them does not touch history or the snapshot.
+    request. A folder may be in only one list, checked against the other list as sent, else as saved. The widget's numbers are display preferences: saving them does not touch history or the snapshot.
     """
-    folders = None if raw_folders is None else _validated(raw_folders)
+    try:
+        saved_worktree = list(settings_store.load_worktree_folders())
+        saved_scratch = list(settings_store.load_scratch_folders())
+    except settings_store.SettingsUnreadable as err:
+        logger.warning("settings_save_refused error=%s", err)
+        raise OperationFailed(f"The settings file can't be read, so nothing was saved. Fix or delete it: {err}") from err
+    folders = None if raw_folders is None else _validated(raw_folders, saved_scratch, raw_scratch_folders)
+    scratch_folders = (
+        None if raw_scratch_folders is None else _validated_scratch(raw_scratch_folders, saved_worktree, raw_folders)
+    )
     max_projects = None if raw_max_projects is None else _validated_max_projects(raw_max_projects)
     afk_minutes = None if raw_afk_minutes is None else _validated_afk_minutes(raw_afk_minutes)
     break_minutes = None if raw_break_minutes is None else _validated_break_minutes(raw_break_minutes)
@@ -125,8 +165,8 @@ def save_settings(
             settings_store.save_break_minutes(break_minutes)
         if remote_hours is not None:
             settings_store.save_remote_hours(remote_hours)
-        if folders is not None:
-            _apply_worktree_folders(folders)
+        if folders is not None or scratch_folders is not None:
+            _apply_folders(folders, scratch_folders)
     except settings_store.SettingsUnreadable as err:
         logger.warning("settings_save_refused error=%s", err)
         raise OperationFailed(f"The settings file can't be read, so nothing was saved. Fix or delete it: {err}") from err

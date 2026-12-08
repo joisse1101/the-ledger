@@ -54,13 +54,13 @@ def delete_project_row(project_path: str) -> None:
 
 
 def _is_member(row: sqlite3.Row, folder: str) -> bool:
-    return paths.project_folder(Path(row["path"]), row["cwd"], row["worktree"]) == folder
+    return paths.project_folder(Path(row["path"]), row["cwd"], row["worktree"], row["scratch"]) == folder
 
 
 def _member_rows(folder: str) -> tuple[list[sqlite3.Row], list[sqlite3.Row]]:
     """`ledger.db`'s transcript rows split into (members of the project, everything else)."""
     with connection.connect() as conn:
-        rows = conn.execute("SELECT session_id, path, cwd, worktree FROM transcripts").fetchall()
+        rows = conn.execute("SELECT session_id, path, cwd, worktree, scratch FROM transcripts").fetchall()
     members = [row for row in rows if _is_member(row, folder)]
     return members, [row for row in rows if not _is_member(row, folder)]
 
@@ -88,7 +88,7 @@ def _delete_transcript_rows_by_project_in(
     connect: Callable[[], Any], folder: str
 ) -> None:
     with connect() as conn:
-        rows = conn.execute("SELECT session_id, path, cwd, worktree FROM transcripts").fetchall()
+        rows = conn.execute("SELECT session_id, path, cwd, worktree, scratch FROM transcripts").fetchall()
         session_ids = [row["session_id"] for row in rows if _is_member(row, folder)]
         if session_ids:
             conn.executemany(

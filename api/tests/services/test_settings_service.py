@@ -83,7 +83,7 @@ def test_the_widget_number_defaults_to_five(isolated_settings):
 def test_saving_the_widget_number_leaves_the_folders_and_the_stores_alone(isolated_db, monkeypatch):
     settings_service.save_settings([".trees"], None)
     reconciled = []
-    monkeypatch.setattr(history, "correct_worktree_rows", lambda: reconciled.append("history"))
+    monkeypatch.setattr(history, "correct_placement_rows", lambda: reconciled.append("history"))
     monkeypatch.setattr(snapshot, "refresh", lambda: reconciled.append("snapshot"))
 
     settings_service.save_settings(None, 3)
@@ -121,7 +121,7 @@ def test_the_afk_minutes_default_to_thirty(isolated_settings):
 def test_saving_the_afk_minutes_changes_only_them(isolated_db, monkeypatch):
     settings_service.save_settings([".trees"], 3)
     reconciled = []
-    monkeypatch.setattr(history, "correct_worktree_rows", lambda: reconciled.append("history"))
+    monkeypatch.setattr(history, "correct_placement_rows", lambda: reconciled.append("history"))
     monkeypatch.setattr(snapshot, "refresh", lambda: reconciled.append("snapshot"))
 
     settings_service.save_settings(None, None, 10)
@@ -166,7 +166,7 @@ def test_the_break_minutes_default_to_sixty(isolated_settings):
 def test_saving_the_break_minutes_changes_only_them(isolated_db, monkeypatch):
     settings_service.save_settings([".trees"], 3, 10)
     reconciled = []
-    monkeypatch.setattr(history, "correct_worktree_rows", lambda: reconciled.append("history"))
+    monkeypatch.setattr(history, "correct_placement_rows", lambda: reconciled.append("history"))
     monkeypatch.setattr(snapshot, "refresh", lambda: reconciled.append("snapshot"))
 
     settings_service.save_settings(None, None, None, 45)
@@ -207,7 +207,7 @@ def test_the_remote_mode_hours_default_to_eight_and_seconds_follow(isolated_sett
 def test_saving_the_remote_hours_changes_only_them(isolated_db, monkeypatch):
     settings_service.save_settings([".trees"], 3, 10, 45)
     reconciled = []
-    monkeypatch.setattr(history, "correct_worktree_rows", lambda: reconciled.append("history"))
+    monkeypatch.setattr(history, "correct_placement_rows", lambda: reconciled.append("history"))
     monkeypatch.setattr(snapshot, "refresh", lambda: reconciled.append("snapshot"))
 
     settings_service.save_settings(None, None, None, None, 12)
@@ -243,3 +243,79 @@ def test_bad_remote_hours_stop_the_other_settings_from_being_saved(isolated_db):
     assert settings_service.get_break_minutes() == 60
     assert settings_service.get_max_projects() == 5
     assert settings_service.get_remote_mode_hours() == 8
+
+
+def test_the_scratch_list_starts_with_a_removable_scratch_folder(isolated_settings):
+    assert [(f.path, f.built_in) for f in settings_service.get_scratch_folders()] == [(".scratch", False)]
+
+
+def test_saved_scratch_folders_are_normalised_and_an_empty_list_is_kept(isolated_db):
+    settings_service.save_settings(None, None, raw_scratch_folders=["tools\\scratch\\"])
+    assert [f.path for f in settings_service.get_scratch_folders()] == ["tools/scratch"]
+
+    settings_service.save_settings(None, None, raw_scratch_folders=[])
+    assert settings_service.get_scratch_folders() == []
+
+
+@pytest.mark.parametrize(
+    ("folders", "reason"),
+    [
+        (["../shared"], "inside the repo"),
+        (["C:/scratch"], "inside the repo"),
+        ([".s", ".s/"], "already listed"),
+        ([""], "Enter a folder"),
+        ([".trees"], "already a worktree folder"),
+        ([".claude/worktrees"], "already a worktree folder"),
+    ],
+)
+def test_an_invalid_scratch_list_is_refused_and_nothing_changes(isolated_db, folders, reason):
+    settings_store.save_worktree_folders([".trees"])
+    settings_store.save_scratch_folders([".keep"])
+    with pytest.raises(InvalidInput, match=reason):
+        settings_service.save_settings(None, None, raw_scratch_folders=folders)
+    assert settings_store.load_scratch_folders() == (".keep",)
+    assert settings_store.load_worktree_folders() == (".trees",)
+
+
+def test_a_worktree_folder_already_saved_as_scratch_is_refused(isolated_db):
+    with pytest.raises(InvalidInput, match="already a scratch folder"):
+        settings_service.save_settings([".scratch"], None)
+    assert settings_store.load_worktree_folders() == ()
+
+
+def test_the_same_folder_in_both_lists_of_one_request_is_refused_and_nothing_is_saved(isolated_db):
+    with pytest.raises(InvalidInput, match="already a"):
+        settings_service.save_settings([".shared"], None, raw_scratch_folders=[".shared"])
+    assert settings_store.load_worktree_folders() == ()
+    assert settings_store.load_scratch_folders() == (".scratch",)
+
+
+def test_moving_a_folder_between_lists_in_one_request_is_accepted(isolated_db):
+    settings_service.save_settings(None, None, raw_scratch_folders=[".shared"])
+    settings_service.save_settings([".shared"], None, raw_scratch_folders=[])
+    assert settings_store.load_worktree_folders() == (".shared",)
+    assert settings_store.load_scratch_folders() == ()
+
+
+def test_saving_both_lists_reconciles_history_and_the_snapshot_once(isolated_db, monkeypatch):
+    reconciled = []
+    monkeypatch.setattr(history, "correct_placement_rows", lambda: reconciled.append("history"))
+    monkeypatch.setattr(snapshot, "refresh", lambda: reconciled.append("snapshot"))
+
+    settings_service.save_settings([".trees"], None, raw_scratch_folders=[".spikes"])
+
+    assert reconciled == ["history", "snapshot"]
+    assert settings_store.load_worktree_folders() == (".trees",)
+    assert settings_store.load_scratch_folders() == (".spikes",)
+
+
+def test_saving_only_scratch_folders_reconciles_and_leaves_worktree_folders(isolated_db, monkeypatch):
+    settings_service.save_settings([".trees"], None)
+    reconciled = []
+    monkeypatch.setattr(history, "correct_placement_rows", lambda: reconciled.append("history"))
+    monkeypatch.setattr(snapshot, "refresh", lambda: reconciled.append("snapshot"))
+
+    settings_service.save_settings(None, None, raw_scratch_folders=[])
+
+    assert reconciled == ["history", "snapshot"]
+    assert settings_store.load_worktree_folders() == (".trees",)

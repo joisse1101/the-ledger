@@ -1,5 +1,7 @@
 """The scan attributes a Claude Code worktree session to the repo the worktree was split from."""
 
+from pathlib import Path
+
 from app.repositories import settings_store
 from app.repositories.db import paths, scanner
 
@@ -66,3 +68,38 @@ def test_configured_worktree_folder_is_not_listed_as_projects(isolated_db, write
     settings_store.save_worktree_folders([".trees"])
     write_config(isolated_db / "claude.json", {REPO: {}, TREES_WORKTREE: {}})
     assert [p["path"] for p in scanner.scan_projects()] == [REPO]
+
+
+SCRATCH_REPO = "C:/repos/eval"
+SCRATCH_RUN = f"{SCRATCH_REPO}/.scratch/orders-api"
+
+
+def test_scratch_session_belongs_to_the_repo(isolated_db, write_config, write_transcript):
+    row = _scan_one(isolated_db, write_config, write_transcript, [SCRATCH_RUN], SCRATCH_RUN)
+    assert (row["project"], row["scratch"], row["worktree"]) == ("eval", "orders-api", "")
+
+
+def test_worktree_session_has_no_scratch(isolated_db, write_config, write_transcript):
+    row = _scan_one(isolated_db, write_config, write_transcript, [WORKTREE], WORKTREE)
+    assert (row["project"], row["worktree"], row["scratch"]) == ("the-ledger", "add-wiki-docs", "")
+
+
+def test_scratch_session_in_a_folder_missing_from_disk_is_still_placed(
+    isolated_db, write_config, write_transcript
+):
+    assert not Path(SCRATCH_RUN).exists()
+    row = _scan_one(isolated_db, write_config, write_transcript, [SCRATCH_RUN, f"{SCRATCH_RUN}/sub"], SCRATCH_RUN)
+    assert (row["project"], row["scratch"]) == ("eval", "orders-api")
+
+
+def test_scratch_session_is_its_own_project_once_the_folder_is_unlisted(
+    isolated_db, write_config, write_transcript
+):
+    settings_store.save_scratch_folders([])
+    row = _scan_one(isolated_db, write_config, write_transcript, [SCRATCH_RUN], SCRATCH_RUN)
+    assert (row["project"], row["scratch"]) == ("orders-api", "")
+
+
+def test_scratch_directories_are_not_listed_as_projects(isolated_db, write_config):
+    write_config(isolated_db / "claude.json", {SCRATCH_REPO: {}, SCRATCH_RUN: {}, f"{SCRATCH_RUN}/sub": {}})
+    assert [p["path"] for p in scanner.scan_projects()] == [SCRATCH_REPO]

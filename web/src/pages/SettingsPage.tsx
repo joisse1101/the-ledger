@@ -7,6 +7,7 @@ import {
   useOpenWorkoutsFolder,
   useRevokeMcpKey,
   useSaveRemoteDuration,
+  useSaveScratchFolders,
   useSaveSettings,
   useSaveWidgetAfkMinutes,
   useSaveWidgetBreakMinutes,
@@ -16,6 +17,7 @@ import {
 import type { CreatedMcpKey, McpKey } from "../api/types";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { McpKeyDialog } from "../components/McpKeyDialog";
+import { FolderListCard } from "./FolderListCard";
 import { Tooltip } from "../components/Tooltip";
 import { formatDateTime } from "../lib/format";
 import styles from "./SettingsPage.module.css";
@@ -35,9 +37,9 @@ export function SettingsPage() {
   const isLocal = meta.data?.is_local === true;
   const settings = useSettings(isLocal);
   const save = useSaveSettings();
+  const saveScratch = useSaveScratchFolders();
   const saveWidget = useSaveWidgetMaxProjects();
   const saveAfk = useSaveWidgetAfkMinutes();
-  const [draft, setDraft] = useState("");
   // Null until the user types, so the field follows the saved number (including after a reload).
   const [maxProjectsDraft, setMaxProjectsDraft] = useState<string | null>(null);
   const [afkMinutesDraft, setAfkMinutesDraft] = useState<string | null>(null);
@@ -59,13 +61,9 @@ export function SettingsPage() {
   if (!meta.data) return null;
 
   const folders = settings.data?.worktree_folders ?? [];
-  const builtIn = folders.filter((folder) => folder.built_in);
+  const builtInPaths = folders.filter((folder) => folder.built_in).map((folder) => folder.path);
   const userFolders = folders.filter((folder) => !folder.built_in).map((folder) => folder.path);
-
-  function onAdd(event: FormEvent) {
-    event.preventDefault();
-    save.mutate([...userFolders, draft], { onSuccess: () => setDraft("") });
-  }
+  const scratchFolders = (settings.data?.scratch_folders ?? []).map((folder) => folder.path);
 
   const maxProjects = maxProjectsDraft ?? String(settings.data?.widget.max_projects ?? "");
 
@@ -132,70 +130,38 @@ export function SettingsPage() {
       <h1>Settings</h1>
 
       <div className={styles.grid}>
-        <section className={styles.card} aria-labelledby="worktree-heading">
-          <h2 id="worktree-heading" className={styles.heading}>
-            Worktree folders
-            <Tooltip
-              label="worktree folders"
-              tooltip={
-                "Folders inside a repo where its git worktrees live, such as '.trees'. A session started in '<repo>/<folder>/<name>' counts toward its repo instead of showing up as a project of its own. This applies to every repo, and takes effect at once."
-              }
-            />
-          </h2>
-          <p className={styles.hint}>Folders inside a repo where its git worktrees live.</p>
+        <FolderListCard
+          id="worktree"
+          title="Worktree folders"
+          tooltipLabel="worktree folders"
+          tooltip={
+            "Folders inside a repo where its git worktrees live, such as '.trees'. A session started in '<repo>/<folder>/<name>' counts toward its repo instead of showing up as a project of its own. This applies to every repo, and takes effect at once."
+          }
+          hint="Folders inside a repo where its git worktrees live."
+          builtIn={builtInPaths}
+          folders={userFolders}
+          addLabel="Add a folder"
+          placeholder=".trees"
+          save={save}
+          settingsPending={settings.isPending}
+          loadError={settings.isError ? messageOf(settings.error) : null}
+        />
 
-          {settings.isError && <p role="alert">Couldn't load the settings: {messageOf(settings.error)}</p>}
-
-          <ul className={styles.list} aria-label="Worktree folders">
-            {builtIn.map((folder) => (
-              <li key={folder.path} className={styles.row}>
-                <code className={styles.path}>{folder.path}</code>
-                <span className={styles.badge}>Built in</span>
-              </li>
-            ))}
-            {userFolders.map((path) => (
-              <li key={path} className={styles.row}>
-                <code className={styles.path}>{path}</code>
-                <button
-                  type="button"
-                  className="button button-danger"
-                  disabled={save.isPending}
-                  aria-label={`Remove ${path}`}
-                  onClick={() => save.mutate(userFolders.filter((folder) => folder !== path))}
-                >
-                  Remove
-                </button>
-              </li>
-            ))}
-          </ul>
-
-          <form className={styles.add} onSubmit={onAdd}>
-            <label htmlFor="worktree-folder">Add a folder</label>
-            <div className={styles.addRow}>
-              <input
-                id="worktree-folder"
-                className="field"
-                type="text"
-                value={draft}
-                placeholder=".trees"
-                autoComplete="off"
-                spellCheck={false}
-                disabled={save.isPending}
-                onChange={(event) => setDraft(event.target.value)}
-              />
-              <button type="submit" className="button" disabled={save.isPending || settings.isPending}>
-                Add
-              </button>
-            </div>
-          </form>
-
-          {save.isPending && (
-            <p role="status" className={styles.hint}>
-              Saving and re-filing sessions…
-            </p>
-          )}
-          {save.isError && <p role="alert">{messageOf(save.error)}</p>}
-        </section>
+        <FolderListCard
+          id="scratch"
+          title="Scratch folders"
+          tooltipLabel="scratch folders"
+          tooltip={
+            "Folders inside a repo where throwaway test or spike runs live, such as '.scratch'. A session started in '<repo>/<folder>/<name>' counts toward its repo, shown as 'scratch <name>' on the project's charts, instead of showing up as a project of its own. A folder can be a worktree folder or a scratch folder, not both. This applies to every repo, and takes effect at once."
+          }
+          hint="Sessions started inside one of these folders of a repo, such as <repo>/.scratch/<name>, count under that repo's project, shown as 'scratch <name>'."
+          folders={scratchFolders}
+          addLabel="Add a scratch folder"
+          addButtonLabel="Add scratch folder"
+          placeholder=".scratch"
+          save={saveScratch}
+          settingsPending={settings.isPending}
+        />
 
         <section className={styles.card} aria-labelledby="widget-heading">
           <h2 id="widget-heading" className={styles.heading}>

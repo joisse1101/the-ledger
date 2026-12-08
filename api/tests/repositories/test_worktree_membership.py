@@ -101,3 +101,49 @@ def test_delete_project_removes_configured_folder_worktree_sessions(isolated_db,
 def test_longer_configured_folder_strips_its_own_suffix(isolated_db):
     folder = paths.sanitize_project_path(f"{REPO}/wt/inner/spike")
     assert paths.repo_folder_of_worktree(folder, "spike", ["wt", "wt/inner"]) == paths.sanitize_project_path(REPO)
+
+
+DASHED_REPO = "/home/x/my-eval-repo"
+
+
+def test_scratch_session_is_a_member_of_its_repos_project(isolated_db, write_config, write_transcript):
+    write_config(isolated_db / "claude.json", {})
+    run = f"{REPO}/.scratch/smoke"
+    deeper = f"{run}/cases/ctl-a"
+    _write_session(isolated_db, write_transcript, deeper, "deep", [deeper, REPO])
+    snapshot.refresh()
+
+    (transcript,) = claude_transcripts.load_transcripts()
+    assert (transcript.project, transcript.scratch, transcript.worktree) == ("the-ledger", "smoke", "")
+    assert transcript.project_folder == paths.sanitize_project_path(REPO)
+
+
+def test_delete_project_removes_scratch_sessions_and_leaves_other_projects(
+    isolated_db, write_config, write_transcript
+):
+    write_config(isolated_db / "claude.json", {})
+    run = f"{REPO}/.scratch/smoke"
+    other_run = f"{OTHER}/.scratch/smoke"
+    own = _write_session(isolated_db, write_transcript, REPO, "own", [REPO])
+    inside = _write_session(isolated_db, write_transcript, run, "inside", [run])
+    foreign = _write_session(isolated_db, write_transcript, other_run, "foreign", [other_run])
+    snapshot.refresh()
+    history.upsert_history_transcripts(scanner.scan_transcripts({}))
+
+    assert claude_transcripts.delete_project_transcripts(REPO) == 2
+    assert not own.parent.exists() and not inside.parent.exists()
+    assert foreign.exists()
+    assert [t.session_id for t in claude_transcripts.load_transcripts()] == ["foreign"]
+    assert [r["session_id"] for r in history.fetch_history_transcripts()] == ["foreign"]
+
+
+def test_scratch_folder_name_with_dashes_maps_to_the_repo_folder(isolated_db):
+    folder = paths.sanitize_project_path(f"{DASHED_REPO}/.scratch/perm-check/cases/ctl-a")
+    assert paths.repo_folder_of_scratch(folder, "perm-check", [".scratch"]) == paths.sanitize_project_path(
+        DASHED_REPO
+    )
+
+
+def test_scratch_name_that_only_prefixes_another_name_does_not_match(isolated_db):
+    folder = paths.sanitize_project_path(f"{DASHED_REPO}/.scratch/perm-check2")
+    assert paths.repo_folder_of_scratch(folder, "perm-check", [".scratch"]) is None

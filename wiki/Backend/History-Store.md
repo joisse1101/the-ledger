@@ -8,7 +8,7 @@ This page explains the durable history database, which keeps transcripts after C
 
 ### Where it lives
 
-`api/app/repositories/db/` also owns a second, durable store at `history_db_path()`. The file is `history.db` inside the `.history` folder of the data folder, which is `api/.history/history.db` (gitignored) by default. `LEDGER_DATA_DIR` moves it, and the stable copy keeps it under its own data folder, so an upgrade never touches it. See [Data layer](Data-Layer.md). It holds the same `transcripts` table shape as `ledger.db`'s. `_ensure_history_schema()` shares that shape, and also adds the `worktree` column to an older file.
+`api/app/repositories/db/` also owns a second, durable store at `history_db_path()`. The file is `history.db` inside the `.history` folder of the data folder, which is `api/.history/history.db` (gitignored) by default. `LEDGER_DATA_DIR` moves it, and the stable copy keeps it under its own data folder, so an upgrade never touches it. See [Data layer](Data-Layer.md). It holds the same `transcripts` table shape as `ledger.db`'s. `_ensure_history_schema()` shares that shape, and also adds the `worktree` and `scratch` columns to an older file. Every existing row starts with an empty `scratch` until it is reconciled.
 
 ### It is never wiped
 
@@ -28,15 +28,18 @@ Unlike `ledger.db`, nothing ever wipes this file or its rows. There is no `atexi
 
 This merge is the only thing that changed for callers. `claude_transcripts.py`, `overview_stats.py` and `transcript_query.py` need no changes of their own. They already just consume `fetch_transcripts()`'s output.
 
-## Correcting worktree rows
+## Correcting placement rows
 
-`correct_worktree_rows()` runs at start from `startup()`, and after every Settings save. It reconciles every row, pruned sessions included, with the configured worktree folders, in both directions. It is idempotent.
+`correct_placement_rows()` runs at start from `startup()`, and after every Settings save of either folder list. It reconciles every row's `worktree`, `scratch` and `project`, pruned sessions included, with the configured worktree and scratch folders, in both directions. One pass covers both lists, so the result does not depend on the order they were saved in. It is idempotent.
 
 It applies these rules in order:
 
-- A row filed under a listed folder (its transcript folder's name) keeps its worktree.
-- Otherwise, a row whose stored `cwd` is in a worktree gains it and its repo's project.
-- Otherwise, a row whose worktree folder is no longer listed loses it and takes the worktree's name as its project.
+- A row filed under a listed worktree folder (its transcript folder's name) keeps its worktree.
+- Otherwise, a row filed under a listed scratch folder keeps its scratch run.
+- Otherwise, a row whose stored `cwd` is in a worktree or scratch run gains it and its repo's project.
+- Otherwise, a row whose folder is no longer listed loses its worktree or scratch run and takes the run's name as its project.
+
+A worktree row stays a worktree row when the scratch list changes, and the reverse.
 
 ## Deleting
 

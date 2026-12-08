@@ -14,7 +14,7 @@ Browse every project you have used Claude Code in, open a project's charts, jump
 
 1. Click a project's row. Its panel opens directly below the row.
 2. Pick a time range with the same buttons as the [Overview](Overview.md). A range with nothing in it is disabled.
-3. Read the charts. They group sessions by worktree. A worktree is a separate working copy of one repository. See [Settings](Settings.md) to make the Ledger count worktree folders under their repository.
+3. Read the charts. They group sessions by work stream. A work stream is a worktree (shown as `wt <name>`, a worktree being a separate working copy of one repository), a scratch run (shown as `scratch <name>`, a throwaway run in a folder such as `.scratch`) or else the git branch. A scratch run never merges with a worktree or a branch of the same name. See [Settings](Settings.md) to make the Ledger count worktree folders and scratch folders under their repository.
 4. Click the row again to close the panel. You can open several panels at once.
 5. Copy the page address to reopen the same panels later. Which panels are open is kept in the address.
 

@@ -20,6 +20,7 @@ def _require_local(request: Request) -> None:
 def _current() -> dict:
     return settings_body(
         settings_service.get_worktree_folders(),
+        settings_service.get_scratch_folders(),
         settings_service.get_max_projects(),
         settings_service.get_afk_minutes(),
         settings_service.get_break_minutes(),
@@ -40,5 +41,7 @@ def put_settings(body: SettingsRequest, request: Request) -> dict:
     afk_minutes = body.widget.afk_minutes if body.widget else None
     break_minutes = body.widget.break_minutes if body.widget else None
     remote_hours = body.remote.duration_hours if body.remote else None
-    settings_service.save_settings(body.worktree_folders, max_projects, afk_minutes, break_minutes, remote_hours)
+    settings_service.save_settings(
+        body.worktree_folders, max_projects, afk_minutes, break_minutes, remote_hours, body.scratch_folders
+    )
     return _current()

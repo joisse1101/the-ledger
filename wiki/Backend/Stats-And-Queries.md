@@ -14,7 +14,7 @@ This page explains the two pure modules behind the Overview numbers and the sess
 
 `filter_by_project` matches a transcript's project folder. The folder is `ClaudeTranscript.project_folder`: the on-disk parent folder, or the repo's for a worktree session. It does not match the `project` basename, so two same-named projects never merge.
 
-`group_totals` groups by a `GROUP_KEYS` key. The keys are project name, git branch, or work stream. The work stream key is `worktree`: `wt <name>`, else the branch. `""` is shown as `"(no branch)"`. It keeps the top 7 plus `"Other"`. It adds `share`, `messages_pct` and `cost_pct`.
+`group_totals` groups by a `GROUP_KEYS` key. The keys are project name, git branch, or work stream. The work stream key is `worktree`: `wt <name>` for a worktree session, `scratch <name>` for a scratch session, else the branch. `""` is shown as `"(no branch)"`. It keeps the top 7 plus `"Other"`. It adds `share`, `messages_pct` and `cost_pct`.
 
 `time_of_day_activity` makes 48 half-hour buckets. They are trimmed to the contiguous active range, zero-filled between. Each row is `{minute, label, sessions, messages}`.
 
