@@ -1,13 +1,11 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ApiError } from "../api/client";
 import { NotPairedError } from "../api/deviceAuth";
 import {
   keys,
   useDevices,
   useEndTerminal,
-  useResumeTerminal,
   useStartTerminal,
   useTerminalTargets,
   useTerminals,
@@ -15,12 +13,12 @@ import {
 import type { Device, PortalTerminalRow, StartMode, TerminalRow, TerminalTarget } from "../api/types";
 import { ButtonSelector } from "../components/ButtonSelector";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { runningElsewhereId, useResumeFlow } from "../components/sessions/ResumeDialog";
 import { useTerminalAccess } from "../hooks/useTerminalAccess";
 import { formatDateTime } from "../lib/format";
 import styles from "./Terminals.module.css";
 
 const LOCAL_STARTER = "local";
-const LIMIT_MESSAGE = "The limit of four running sessions is reached. End one to start another.";
 const NEW_WORKTREE = "+ new…";
 const DEFAULT_WORKTREE_TYPE = "feat";
 const NO_FOLDER_REASON = "The session's folder no longer exists.";
@@ -29,7 +27,6 @@ const NO_SESSION_REASON = "This session's id isn't known yet.";
 const MODE_OPTIONS: { value: StartMode; label: string }[] = [
   { value: "new", label: "New" },
   { value: "continue", label: "Continue" },
-  { value: "resume", label: "Resume" },
 ];
 
 interface Project {
@@ -42,10 +39,6 @@ interface Project {
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : "Something went wrong.";
-}
-
-function isLimit(error: unknown): boolean {
-  return error instanceof ApiError && error.status === 409;
 }
 
 function folderName(path: string): string {
@@ -86,9 +79,10 @@ function resumeReason(row: TerminalRow): string | null {
   return null;
 }
 
-/** The sessions Claude Code runs: start one in a listed project or worktree (new, continued or
- *  resumed), open or end a portal one, or resume one that ended or runs in a terminal. Another
- *  device needs to be paired first. */
+/** The sessions Claude Code runs: start one in a listed project or worktree (new or continued), open
+ *  or end a portal one, or resume one that ended or runs in a terminal. A resume or continue of a
+ *  session running outside the portal goes through the transfer dialog. Another device needs to be
+ *  paired first. */
 export function TerminalsPage() {
   const client = useQueryClient();
   const navigate = useNavigate();
@@ -98,7 +92,7 @@ export function TerminalsPage() {
   const targets = useTerminalTargets(ready);
   const devices = useDevices(ready);
   const start = useStartTerminal();
-  const resume = useResumeTerminal();
+  const resumeFlow = useResumeFlow();
   const end = useEndTerminal();
   const [pickedProject, setPickedProject] = useState("");
   const [pickedWorktree, setPickedWorktree] = useState("");
@@ -106,8 +100,6 @@ export function TerminalsPage() {
   const [worktreeName, setWorktreeName] = useState("");
   const [worktreeType, setWorktreeType] = useState(DEFAULT_WORKTREE_TYPE);
   const [toEnd, setToEnd] = useState<TerminalRow | null>(null);
-  const [toResume, setToResume] = useState<TerminalRow | null>(null);
-  const [confirmingContinue, setConfirmingContinue] = useState(false);
 
   // The server refused this device's proof: its pairing is gone, so offer pairing instead.
   const unpaired = sessions.error instanceof NotPairedError;
@@ -136,40 +128,24 @@ export function TerminalsPage() {
   const targetId = creating ? (project?.main?.id ?? "") : worktreeId;
   const rows = sessions.data?.sessions ?? [];
 
-  function runStart() {
+  function startSession() {
     const request = creating
       ? { target_id: targetId, mode, new_worktree: { name: worktreeName.trim(), type: worktreeType.trim() } }
       : { target_id: targetId, mode };
+    const label = worktreeChoices.find((t) => t.id === targetId)?.label ?? project?.label ?? "this folder";
     start.mutate(request, {
-      onSuccess: (session) => {
-        setConfirmingContinue(false);
-        navigate(`/terminals/${encodeURIComponent(session.id)}`);
+      onSuccess: (session) => navigate(`/terminals/${encodeURIComponent(session.id)}`),
+      onError: (error) => {
+        // Continue named a session that runs outside the portal: the dialog guides the user out of it.
+        const elsewhere = runningElsewhereId(error);
+        if (elsewhere !== null) resumeFlow.openTransfer({ sessionId: elsewhere, title: `Latest session in ${label}` });
       },
     });
-  }
-
-  function startSession() {
-    // Continue opens the folder's latest session, which may be the one already running there. A new
-    // worktree is an empty folder with nothing to open, so it needs no warning.
-    const target = creating ? undefined : worktreeChoices.find((t) => t.id === worktreeId);
-    if (mode === "continue" && target?.has_live_session) setConfirmingContinue(true);
-    else runStart();
   }
 
   function resumeRow(row: TerminalRow) {
     if (row.session_id === null) return;
-    resume.mutate(row.session_id, {
-      onSuccess: (session) => {
-        setToResume(null);
-        navigate(`/terminals/${encodeURIComponent(session.id)}`);
-      },
-    });
-  }
-
-  function askResume(row: TerminalRow) {
-    // Two Claude processes on one session would both write to it: ask first when the original runs.
-    if (row.origin === "terminal" && row.status === "running") setToResume(row);
-    else resumeRow(row);
+    resumeFlow.resume({ sessionId: row.session_id, title: row.label });
   }
 
   function confirmEnd() {
@@ -178,8 +154,9 @@ export function TerminalsPage() {
   }
 
   const startDisabled = !targetId || start.isPending || (creating && worktreeName.trim() === "");
-  const startError = start.isError ? (isLimit(start.error) ? LIMIT_MESSAGE : `Couldn't start: ${messageOf(start.error)}`) : null;
-  const resumeError = resume.isError ? (isLimit(resume.error) ? LIMIT_MESSAGE : `Couldn't resume: ${messageOf(resume.error)}`) : null;
+  // A continue that hit a running session opens the dialog instead of showing an error here.
+  const startError =
+    start.isError && runningElsewhereId(start.error) === null ? `Couldn't start: ${messageOf(start.error)}` : null;
 
   return (
     <>
@@ -244,18 +221,12 @@ export function TerminalsPage() {
           {start.isPending ? "Starting…" : "Start"}
         </button>
       </div>
-      {mode === "resume" && <p className={styles.hint}>Resume opens Claude Code's own list of past sessions.</p>}
       {targets.isSuccess && projects.length === 0 && (
         <p className={styles.empty}>No listed project has a folder to start in.</p>
       )}
-      {startError && !confirmingContinue && (
+      {startError && (
         <p role="alert" className={styles.error}>
           {startError}
-        </p>
-      )}
-      {resumeError && toResume === null && (
-        <p role="alert" className={styles.error}>
-          {resumeError}
         </p>
       )}
 
@@ -300,9 +271,9 @@ export function TerminalsPage() {
                     <button
                       type="button"
                       className="button"
-                      disabled={reason !== null || resume.isPending}
+                      disabled={reason !== null || resumeFlow.pending}
                       title={reason ?? undefined}
-                      onClick={() => askResume(row)}
+                      onClick={() => resumeRow(row)}
                     >
                       Resume
                     </button>
@@ -334,37 +305,7 @@ export function TerminalsPage() {
         {toEnd?.label} will stop, along with every process Claude Code started in it.
       </ConfirmDialog>
 
-      <ConfirmDialog
-        open={toResume !== null}
-        title="Resume a running session?"
-        confirmLabel="Resume anyway"
-        pending={resume.isPending}
-        error={toResume !== null ? resumeError : null}
-        onConfirm={() => toResume && resumeRow(toResume)}
-        onCancel={() => {
-          setToResume(null);
-          resume.reset();
-        }}
-      >
-        {toResume?.label} is still running in a terminal. Resuming it here starts a second Claude Code on the same
-        session, and both would write to it.
-      </ConfirmDialog>
-
-      <ConfirmDialog
-        open={confirmingContinue}
-        title="Continue a running session?"
-        confirmLabel="Continue anyway"
-        pending={start.isPending}
-        error={confirmingContinue ? startError : null}
-        onConfirm={runStart}
-        onCancel={() => {
-          setConfirmingContinue(false);
-          start.reset();
-        }}
-      >
-        A session is already running in this folder. Continue may open it again, which starts a second Claude Code on
-        the same session, and both would write to it.
-      </ConfirmDialog>
+      {resumeFlow.dialog}
     </>
   );
 }

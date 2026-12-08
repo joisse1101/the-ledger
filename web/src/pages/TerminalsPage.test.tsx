@@ -29,14 +29,18 @@ vi.mock("../api/deviceStorage", () => ({ indexedDbDeviceStorage: memory.storage 
 
 const REMOTE_ON = { enabled: true, expires_at: null, state: "ready", step: null, reason: null };
 const REMOTE_OFF = { ...REMOTE_ON, enabled: false, state: "off" };
+const RUNNING_STATE = { state: "running_elsewhere", folder_exists: true, running: 1, max_running: 4 };
+const ENDED_STATE = { ...RUNNING_STATE, state: "ended" };
 
 interface World {
   isLocal: boolean;
   remote: typeof REMOTE_ON;
   targets: TerminalTarget[];
   sessions: TerminalRow[];
-  startError: { status: number; detail: string } | null;
-  resumeError: { status: number; detail: string } | null;
+  startError: { status: number; detail: string; extra?: object } | null;
+  resumeError: { status: number; detail: string; extra?: object } | null;
+  /** The answers of the state route, in order; the last one repeats. */
+  states: object[];
   /** When set, a start request waits for it before answering. */
   holdStart: Promise<void> | null;
   calls: { method: string; url: string; body: unknown }[];
@@ -61,12 +65,19 @@ function stubServer(world: World) {
       if (input === "/api/terminals" && method === "GET") return json({ sessions: world.sessions });
       if (input === "/api/terminals" && method === "POST") {
         await world.holdStart;
-        if (world.startError) return json({ detail: world.startError.detail }, world.startError.status);
+        if (world.startError) {
+          return json({ detail: world.startError.detail, ...world.startError.extra }, world.startError.status);
+        }
         return json({ ...world.sessions[0], id: "new1" });
       }
       if (input === "/api/terminals/resume" && method === "POST") {
-        if (world.resumeError) return json({ detail: world.resumeError.detail }, world.resumeError.status);
+        if (world.resumeError) {
+          return json({ detail: world.resumeError.detail, ...world.resumeError.extra }, world.resumeError.status);
+        }
         return json({ ...world.sessions[0], id: "resumed1" });
+      }
+      if (input.startsWith("/api/terminals/sessions/") && input.endsWith("/state")) {
+        return json(world.states.length > 1 ? world.states.shift() : world.states[0]);
       }
       if (method === "DELETE") return json({ ...world.sessions[0], status: "exited" });
       return json({ detail: "unexpected" }, 500);
@@ -165,6 +176,7 @@ beforeEach(() => {
     sessions: [running, exited],
     startError: null,
     resumeError: null,
+    states: [RUNNING_STATE],
     holdStart: null,
     calls: [],
   };
@@ -248,97 +260,56 @@ describe("TerminalsPage", () => {
     expect(startBody()).toEqual({ target_id: "w1", mode: "new" });
   });
 
-  it.each([
-    ["Continue", "continue"],
-    ["Resume", "resume"],
-  ])("sends mode %s as %s", async (label, mode) => {
+  it("sends mode Continue as continue, and offers no Resume mode", async () => {
     await ready();
 
-    fireEvent.click(screen.getByRole("radio", { name: label }));
+    expect(screen.queryByRole("radio", { name: "Resume" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("radio", { name: "Continue" }));
     fireEvent.click(screen.getByRole("button", { name: "Start" }));
 
     await screen.findByText("terminal view");
-    expect(startBody()).toEqual({ target_id: "t1", mode });
+    expect(startBody()).toEqual({ target_id: "t1", mode: "continue" });
   });
 
-  describe("Continue in a folder with a running session", () => {
-    const TITLE = "Continue a running session?";
+  describe("Continue", () => {
+    const ELSEWHERE = {
+      status: 409,
+      detail: "this session runs in a terminal outside the portal: exit it there first",
+      extra: { state: "running_elsewhere", session_id: outside.session_id },
+    };
 
-    beforeEach(() => {
-      world.targets = [{ ...target("t1", "ledger"), has_live_session: true }, ...world.targets.slice(1)];
-    });
-
-    it("warns first, and starts only after Continue anyway", async () => {
+    async function startContinue() {
       await ready();
-
       fireEvent.click(screen.getByRole("radio", { name: "Continue" }));
       fireEvent.click(screen.getByRole("button", { name: "Start" }));
+    }
 
-      const dialog = await screen.findByRole("dialog", { name: TITLE, hidden: true });
-      expect(dialog).toHaveTextContent("both would write to it");
-      expect(startBody()).toBeUndefined();
+    it("opens the transfer dialog for the session the server names, without the old warning", async () => {
+      world.startError = ELSEWHERE;
+      await startContinue();
 
-      fireEvent.click(within(dialog).getByRole("button", { name: "Continue anyway", hidden: true }));
-
-      await screen.findByText("terminal view");
-      expect(startBody()).toEqual({ target_id: "t1", mode: "continue" });
+      const dialog = await screen.findByRole("dialog", { name: "Move this session to the Ledger", hidden: true });
+      expect(dialog).toHaveTextContent("Running in your terminal");
+      expect(screen.queryByRole("dialog", { name: "Continue a running session?", hidden: true })).toBeNull();
+      expect(within(dialog).getByRole("button", { name: "Resume in Ledger", hidden: true })).toBeDisabled();
+      await waitFor(() =>
+        expect(world.calls.some((c) => c.url === `/api/terminals/sessions/${outside.session_id}/state`)).toBe(true),
+      );
     });
 
-    it("starts nothing when the warning is cancelled", async () => {
-      await ready();
+    it("shows the 404 message when the folder has no previous session", async () => {
+      world.startError = { status: 404, detail: "this folder has no previous session to continue: start a new one" };
+      await startContinue();
 
-      fireEvent.click(screen.getByRole("radio", { name: "Continue" }));
-      fireEvent.click(screen.getByRole("button", { name: "Start" }));
-      const dialog = await screen.findByRole("dialog", { name: TITLE, hidden: true });
-      fireEvent.click(within(dialog).getByRole("button", { name: "Cancel", hidden: true }));
-
-      expect(startBody()).toBeUndefined();
-      expect(screen.queryByText("terminal view")).not.toBeInTheDocument();
+      expect(await screen.findByRole("alert")).toHaveTextContent("no previous session to continue");
     });
 
-    it("shows a refused start inside the dialog", async () => {
-      world.startError = { status: 409, detail: "the limit of portal sessions is reached: 4" };
-      await ready();
+    it("shows the server's limit message", async () => {
+      const detail = "4 of 4 portal sessions are running. The limit is set in Settings, under Terminals.";
+      world.startError = { status: 409, detail };
+      await startContinue();
 
-      fireEvent.click(screen.getByRole("radio", { name: "Continue" }));
-      fireEvent.click(screen.getByRole("button", { name: "Start" }));
-      const dialog = await screen.findByRole("dialog", { name: TITLE, hidden: true });
-      fireEvent.click(within(dialog).getByRole("button", { name: "Continue anyway", hidden: true }));
-
-      await waitFor(() => expect(dialog).toHaveTextContent("The limit of four running sessions is reached"));
-    });
-
-    it.each(["New", "Resume"])("does not warn in %s mode", async (label) => {
-      await ready();
-
-      fireEvent.click(screen.getByRole("radio", { name: label }));
-      fireEvent.click(screen.getByRole("button", { name: "Start" }));
-
-      await screen.findByText("terminal view");
-      expect(screen.queryByRole("dialog", { name: TITLE, hidden: true })).toBeNull();
-    });
-
-    it("does not warn for a target without the flag", async () => {
-      await ready();
-
-      fireEvent.change(screen.getByLabelText("Project"), { target: { value: "C:\\notes" } });
-      fireEvent.click(screen.getByRole("radio", { name: "Continue" }));
-      fireEvent.click(screen.getByRole("button", { name: "Start" }));
-
-      await screen.findByText("terminal view");
-      expect(startBody()).toEqual({ target_id: "t2", mode: "continue" });
-    });
-
-    it("does not warn when the start creates a new worktree", async () => {
-      await ready();
-
-      fireEvent.click(screen.getByRole("radio", { name: "Continue" }));
-      fireEvent.change(screen.getByLabelText("Worktree"), { target: { value: "+ new…" } });
-      fireEvent.change(screen.getByLabelText("Worktree name"), { target: { value: "login" } });
-      fireEvent.click(screen.getByRole("button", { name: "Start" }));
-
-      await screen.findByText("terminal view");
-      expect(startBody()).toMatchObject({ target_id: "t1", mode: "continue" });
+      expect(await screen.findByRole("alert")).toHaveTextContent(detail);
     });
   });
 
@@ -367,14 +338,6 @@ describe("TerminalsPage", () => {
     expect(screen.queryByLabelText("Worktree name")).not.toBeInTheDocument();
   });
 
-  it("shows the limit message when the server answers 409", async () => {
-    world.startError = { status: 409, detail: "the limit of portal sessions is reached: 4" };
-    await ready();
-
-    fireEvent.click(screen.getByRole("button", { name: "Start" }));
-
-    expect(await screen.findByRole("alert")).toHaveTextContent("The limit of four running sessions is reached");
-  });
 
   it("shows git's or the validator's message when a new worktree is refused", async () => {
     world.startError = { status: 400, detail: "fatal: a branch named 'feat/login' already exists" };
@@ -427,34 +390,115 @@ describe("TerminalsPage", () => {
     expect(resumeCall()?.body).toEqual({ session_id: exited.session_id });
   });
 
-  it("warns before resuming a session that still runs in a terminal", async () => {
-    world.sessions = [outside];
-    renderPage(world);
+  describe("the transfer dialog", () => {
+    const TITLE = "Move this session to the Ledger";
+    const ELSEWHERE = {
+      status: 409,
+      detail: "this session runs in a terminal outside the portal: exit it there first",
+      extra: { state: "running_elsewhere", session_id: outside.session_id },
+    };
 
-    const list = await screen.findByRole("list", { name: "Sessions" });
-    fireEvent.click(within(list).getByRole("button", { name: "Resume" }));
+    async function openDialog() {
+      world.sessions = [outside];
+      world.resumeError = ELSEWHERE;
+      renderPage(world);
+      const list = await screen.findByRole("list", { name: "Sessions" });
+      fireEvent.click(within(list).getByRole("button", { name: "Resume" }));
+      return screen.findByRole("dialog", { name: TITLE, hidden: true });
+    }
 
-    const dialog = await screen.findByRole("dialog", { name: "Resume a running session?", hidden: true });
-    expect(dialog).toHaveTextContent("both would write to it");
-    expect(resumeCall()).toBeUndefined();
+    const stateCalls = () => world.calls.filter((c) => c.url.endsWith("/state")).length;
 
-    fireEvent.click(within(dialog).getByRole("button", { name: "Resume anyway", hidden: true }));
+    it("opens, with the steps, when the session runs in the user's terminal", async () => {
+      const dialog = await openDialog();
 
-    await screen.findByText("terminal view");
-    expect(resumeCall()?.body).toEqual({ session_id: outside.session_id });
+      expect(dialog).toHaveTextContent("scratch");
+      expect(dialog).toHaveTextContent("Running in your terminal");
+      expect(dialog).toHaveTextContent("/exit");
+      expect(dialog).toHaveTextContent("Ctrl+C");
+      expect(within(dialog).getByRole("button", { name: "Resume in Ledger", hidden: true })).toBeDisabled();
+    });
+
+    it("enables Resume once the polled state turns from running to ended", async () => {
+      world.states = [RUNNING_STATE, ENDED_STATE];
+      const dialog = await openDialog();
+
+      await waitFor(() => expect(dialog).toHaveTextContent("Session ended in your terminal"), { timeout: 5000 });
+      expect(within(dialog).getByRole("button", { name: "Resume in Ledger", hidden: true })).toBeEnabled();
+    }, 10_000);
+
+    it("checks again at once when asked", async () => {
+      world.states = [RUNNING_STATE, ENDED_STATE];
+      const dialog = await openDialog();
+      await waitFor(() => expect(stateCalls()).toBe(1));
+
+      fireEvent.click(within(dialog).getByRole("button", { name: "Check again", hidden: true }));
+
+      await waitFor(() => expect(dialog).toHaveTextContent("Session ended in your terminal"));
+      expect(stateCalls()).toBe(2);
+    });
+
+    it("resumes by the session id and opens the new session", async () => {
+      world.states = [ENDED_STATE];
+      const dialog = await openDialog();
+      await waitFor(() => expect(dialog).toHaveTextContent("Session ended in your terminal"));
+      world.resumeError = null;
+
+      fireEvent.click(within(dialog).getByRole("button", { name: "Resume in Ledger", hidden: true }));
+
+      await screen.findByText("terminal view");
+      expect(world.calls.filter((c) => c.url === "/api/terminals/resume")).toHaveLength(2);
+      expect(resumeCall()?.body).toEqual({ session_id: outside.session_id });
+    });
+
+    it("starts nothing and stops polling when cancelled", async () => {
+      const dialog = await openDialog();
+      await waitFor(() => expect(stateCalls()).toBe(1));
+
+      fireEvent.click(within(dialog).getByRole("button", { name: "Cancel", hidden: true }));
+      const polled = stateCalls();
+      await new Promise((resolve) => setTimeout(resolve, 2400));
+
+      expect(stateCalls()).toBe(polled);
+      expect(world.calls.filter((c) => c.url === "/api/terminals/resume")).toHaveLength(1);
+      expect(screen.queryByText("terminal view")).not.toBeInTheDocument();
+    });
+
+    it("opens the portal session when the state says it is already there", async () => {
+      world.states = [{ state: "in_portal", portal_id: "s9", folder_exists: true, running: 1, max_running: 4 }];
+      await openDialog();
+
+      await screen.findByText("terminal view");
+    });
+
+    it("says the folder is gone, and keeps Resume disabled", async () => {
+      world.states = [{ ...ENDED_STATE, folder_exists: false }];
+      const dialog = await openDialog();
+
+      await waitFor(() => expect(dialog).toHaveTextContent("The session's folder no longer exists."));
+      expect(within(dialog).getByRole("button", { name: "Resume in Ledger", hidden: true })).toBeDisabled();
+    });
+
+    it("says the limit is reached, with links to Terminals and Settings", async () => {
+      world.states = [{ ...ENDED_STATE, running: 4, max_running: 4 }];
+      const dialog = await openDialog();
+
+      await waitFor(() => expect(dialog).toHaveTextContent("4 of 4 Ledger sessions are running."));
+      expect(within(dialog).getByRole("link", { name: "Open Terminals", hidden: true })).toHaveAttribute("href", "/terminals");
+      expect(within(dialog).getByRole("link", { name: "Open Settings", hidden: true })).toHaveAttribute("href", "/settings");
+      expect(within(dialog).getByRole("button", { name: "Resume in Ledger", hidden: true })).toBeDisabled();
+    });
   });
 
-  it("starts nothing when the warning is cancelled", async () => {
-    world.sessions = [outside];
+  it("resumes a session that runs nowhere without a dialog", async () => {
+    world.sessions = [outsideEnded];
     renderPage(world);
 
     const list = await screen.findByRole("list", { name: "Sessions" });
     fireEvent.click(within(list).getByRole("button", { name: "Resume" }));
-    const dialog = await screen.findByRole("dialog", { name: "Resume a running session?", hidden: true });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel", hidden: true }));
 
-    expect(resumeCall()).toBeUndefined();
-    expect(screen.queryByText("terminal view")).not.toBeInTheDocument();
+    await screen.findByText("terminal view");
+    expect(screen.queryByRole("dialog", { name: "Move this session to the Ledger", hidden: true })).toBeNull();
   });
 
   it("disables Resume with a reason when the folder is gone", async () => {
@@ -466,15 +510,18 @@ describe("TerminalsPage", () => {
     expect(list).toHaveTextContent("The session's folder no longer exists.");
   });
 
-  it("shows the limit message when a resume is refused with 409", async () => {
+  it("shows the server's limit message, with links, when a resume is refused with 409", async () => {
+    const detail = "4 of 4 portal sessions are running. The limit is set in Settings, under Terminals.";
     world.sessions = [exited];
-    world.resumeError = { status: 409, detail: "limit" };
+    world.resumeError = { status: 409, detail };
     renderPage(world);
 
     const list = await screen.findByRole("list", { name: "Sessions" });
     fireEvent.click(within(list).getByRole("button", { name: "Resume" }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("The limit of four running sessions is reached");
+    const dialog = await screen.findByRole("dialog", { name: "Session limit reached", hidden: true });
+    expect(dialog).toHaveTextContent(detail);
+    expect(within(dialog).getByRole("link", { name: "Open Settings", hidden: true })).toBeInTheDocument();
   });
 
   it("ends a session only after confirmation", async () => {

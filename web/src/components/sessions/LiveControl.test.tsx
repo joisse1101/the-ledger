@@ -1,10 +1,15 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createQueryClient } from "../../api/queryClient";
 import type { LiveSession } from "../../api/types";
 import { LiveControl } from "./LiveControl";
+
+// jsdom has no IndexedDB: a stand-in for the device key store (nothing paired).
+vi.mock("../../api/deviceStorage", () => ({
+  indexedDbDeviceStorage: { load: async () => null, save: async () => {}, clear: async () => {} },
+}));
 
 const REMOTE_OFF = { enabled: false, expires_at: null, state: "off", step: null, reason: null };
 
@@ -32,12 +37,20 @@ function session(lastAutoApproved: LiveSession["last_auto_approved"]): LiveSessi
 
 const fetched: string[] = [];
 
-function renderControl(live: LiveSession) {
+function renderControl(live: LiveSession, runsElsewhere = false) {
   fetched.length = 0;
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string) => {
       fetched.push(url);
+      const respond = (data: unknown, status = 200) =>
+        new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
+      if (runsElsewhere && url === "/api/terminals/resume") {
+        return respond({ detail: "exit it there first", state: "running_elsewhere", session_id: "abc" }, 409);
+      }
+      if (url.endsWith("/state")) {
+        return respond({ state: "running_elsewhere", folder_exists: true, running: 0, max_running: 4 });
+      }
       const body = url.endsWith("/pending-decision")
         ? { pending_decision: null }
         : { refreshed_at: null, is_local: true, remote_mode: REMOTE_OFF, relay_hook_seen: true };
@@ -136,13 +149,16 @@ describe("LiveControl resume button", () => {
     expect(screen.queryByRole("button", { name: "Resume" })).not.toBeInTheDocument();
   });
 
-  it("warns that both processes would write to the session before starting anything", async () => {
-    renderControl(session(null));
+  it("opens the transfer dialog when the server says the session runs outside the portal", async () => {
+    renderControl(session(null), true);
     await screen.findByText(/Nothing is waiting on you/);
 
     fireEvent.click(screen.getByRole("button", { name: "Resume" }));
 
-    expect(await screen.findByText(/both would write to it/)).toBeInTheDocument();
-    expect(fetched).not.toContain("/api/terminals/resume");
+    const dialog = await screen.findByRole("dialog", { name: "Move this session to the Ledger", hidden: true });
+    expect(dialog).toHaveTextContent("Running in your terminal");
+    expect(screen.queryByText(/both would write to it/)).not.toBeInTheDocument();
+    expect(fetched).toContain("/api/terminals/resume");
+    await waitFor(() => expect(fetched).toContain("/api/terminals/sessions/abc/state"));
   });
 });

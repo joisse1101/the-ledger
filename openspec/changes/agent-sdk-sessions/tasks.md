@@ -47,10 +47,10 @@
 
 ## 7. Resume from Manage Sessions and the transfer dialog (browser-terminal)
 
-- [ ] 7.1 Add the Actions column to the Manage Sessions page with the Resume icon, the open arrow for a session already in the portal, and the disabled state with a reason when the folder is gone, as on the `SessionsResume` board. Verify with Vitest tests for the three states
-- [ ] 7.2 Add the transfer dialog from the `SessionsTransfer` board. It polls the state route every 2 s, offers "Check again", enables Resume once the session has ended, and shows the folder-gone and limit errors with links to Terminals and Settings. Verify with Vitest tests using a mocked state sequence (running, then ended)
-- [ ] 7.3 Route Resume and Continue in the Terminals list through the same dialog, and offer Resume on phones only for rows in the Terminals list. Remove the old "both would write" confirmations. Verify with Vitest tests
-- [ ] 7.4 Update the Manage Sessions docs page and run `python scripts/check_docs.py`. Verify it passes
+- [x] 7.1 Add the Actions column to the Manage Sessions page with the Resume icon, the open arrow for a session already in the portal, and the disabled state with a reason when the folder is gone, as on the `SessionsResume` board. Verify with Vitest tests for the three states
+- [x] 7.2 Add the transfer dialog from the `SessionsTransfer` board. It polls the state route every 2 s, offers "Check again", enables Resume once the session has ended, and shows the folder-gone and limit errors with links to Terminals and Settings. Verify with Vitest tests using a mocked state sequence (running, then ended)
+- [x] 7.3 Route Resume and Continue in the Terminals list through the same dialog, and offer Resume on phones only for rows in the Terminals list. Remove the old "both would write" confirmations. Verify with Vitest tests
+- [x] 7.4 Update the Manage Sessions docs page and run `python scripts/check_docs.py`. Verify it passes
 
 ## 8. Integration checks
 

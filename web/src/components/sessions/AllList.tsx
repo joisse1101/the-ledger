@@ -1,5 +1,8 @@
-import { useMemo, useState } from "react";
-import { useTranscripts } from "../../api/queries";
+import { useMemo, useState, type ReactNode } from "react";
+import { Link } from "react-router-dom";
+import { useLive, useTerminals, useTranscripts } from "../../api/queries";
+import { useTerminalAccess } from "../../hooks/useTerminalAccess";
+import { useResumeFlow } from "./ResumeDialog";
 import type { SortDirection, SortField, TranscriptItem } from "../../api/types";
 import { useDebouncedValue } from "../../hooks/useDebouncedValue";
 import { useViewportClass } from "../../hooks/useViewportClass";
@@ -122,6 +125,70 @@ const columns: ListColumn<TranscriptItem>[] = [
 
 const sortableColumns = columns.filter((column) => column.sortKey);
 
+const PLAY_ICON = <path d="M7 4l13 8-13 8z" />;
+const OPEN_ICON = <path d="M7 17L17 7M8 7h9v9" />;
+
+function ActionIcon({ children }: { children: ReactNode }) {
+  return (
+    <svg
+      width="24"
+      height="24"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {children}
+    </svg>
+  );
+}
+
+/** The Actions column: Resume (the play icon), an open arrow for a session the portal already runs,
+ *  or a disabled Resume that says the folder is gone. */
+function actionsColumn(
+  portalIdOf: (sessionId: string) => string | undefined,
+  isFolderGone: (sessionId: string) => boolean,
+  onResume: (session: TranscriptItem) => void,
+): ListColumn<TranscriptItem> {
+  return {
+    key: "actions",
+    header: "Actions",
+    priority: "high",
+    weight: 0.7,
+    cardPriority: "hidden",
+    render: (t) => {
+      const portalId = portalIdOf(t.session_id);
+      if (portalId !== undefined) {
+        const label = `Open ${t.title} in Terminals`;
+        return (
+          <Link className="icon-button" to={`/terminals/${encodeURIComponent(portalId)}`} aria-label={label} title={label}>
+            <ActionIcon>{OPEN_ICON}</ActionIcon>
+          </Link>
+        );
+      }
+      const label = `Resume ${t.title} in Terminals`;
+      if (isFolderGone(t.session_id)) {
+        return (
+          <>
+            <button type="button" className="icon-button" disabled aria-label={label} title="Folder is gone">
+              <ActionIcon>{PLAY_ICON}</ActionIcon>
+            </button>
+            <span className="muted">Folder is gone</span>
+          </>
+        );
+      }
+      return (
+        <button type="button" className="icon-button" aria-label={label} title={label} onClick={() => onResume(t)}>
+          <ActionIcon>{PLAY_ICON}</ActionIcon>
+        </button>
+      );
+    },
+  };
+}
+
 export interface AllListProps {
   onSelect: (session: TranscriptItem) => void;
 }
@@ -154,6 +221,30 @@ export function AllList({ onSelect }: AllListProps) {
   );
 
   const transcripts = useTranscripts(query);
+
+  // Resume needs terminal access (the PC, or a paired device). What the page already knows decides
+  // each row: a Live item's `terminal_id` means the portal runs it, a Terminals row says whether its
+  // folder exists, and a refused Resume remembers the folder is gone. Nothing is asked per row.
+  const ready = useTerminalAccess() === "ready";
+  const live = useLive({ auto: false, enabled: ready });
+  const terminals = useTerminals(ready);
+  const [goneIds, setGoneIds] = useState<ReadonlySet<string>>(new Set());
+  const resumeFlow = useResumeFlow({ onFolderGone: (id) => setGoneIds((ids) => new Set(ids).add(id)) });
+  const portalIds = new Map<string, string>();
+  for (const item of live.data?.sessions ?? []) {
+    if (item.terminal_id) portalIds.set(item.session_id, item.terminal_id);
+  }
+  const goneFromList = new Set((terminals.data?.sessions ?? []).filter((r) => !r.folder_exists).map((r) => r.session_id));
+  const tableColumns = ready
+    ? [
+        ...columns,
+        actionsColumn(
+          (id) => portalIds.get(id),
+          (id) => goneIds.has(id) || goneFromList.has(id),
+          (t) => resumeFlow.resume({ sessionId: t.session_id, title: t.title, folder: t.project }),
+        ),
+      ]
+    : columns;
 
   const pages = transcripts.data?.pages ?? [];
   const rows = pages.flatMap((page) => page.items);
@@ -213,7 +304,7 @@ export function AllList({ onSelect }: AllListProps) {
       )}
 
       <ResponsiveList
-        columns={columns}
+        columns={tableColumns}
         rows={rows}
         rowId={(t) => t.session_id}
         onSelect={onSelect}
@@ -226,6 +317,7 @@ export function AllList({ onSelect }: AllListProps) {
       />
 
       {hasEstimatedCost && <p className="detail-caption">* Estimated cost.</p>}
+      {resumeFlow.dialog}
 
       {rows.length > 0 && (
         <div className="sessions-load-more">

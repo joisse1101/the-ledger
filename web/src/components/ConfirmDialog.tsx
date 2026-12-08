@@ -11,6 +11,12 @@ export interface ConfirmDialogProps {
   pending?: boolean;
   /** Shown inside the dialog, which stays open, when the confirmed action failed. */
   error?: string | null;
+  /** `danger` (the default) is for deletes; `primary` for a confirmation that is not destructive. */
+  confirmTone?: "danger" | "primary";
+  /** Keeps the confirm button disabled until the action is available. */
+  confirmDisabled?: boolean;
+  /** The dismiss button's text; "Cancel" by default. */
+  cancelLabel?: string;
   onConfirm: () => void;
   onCancel: () => void;
 }
@@ -28,6 +34,9 @@ export function ConfirmDialog({
   confirmLabel,
   pending = false,
   error = null,
+  confirmTone = "danger",
+  confirmDisabled = false,
+  cancelLabel = "Cancel",
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
@@ -76,9 +85,14 @@ export function ConfirmDialog({
         )}
         <div className={styles.actions}>
           <button type="button" className="button" disabled={pending} onClick={onCancel}>
-            Cancel
+            {cancelLabel}
           </button>
-          <button type="button" className="button button-danger" disabled={pending} onClick={onConfirm}>
+          <button
+            type="button"
+            className={confirmTone === "primary" ? "button button-primary" : "button button-danger"}
+            disabled={pending || confirmDisabled}
+            onClick={onConfirm}
+          >
             {error && !pending ? "Retry" : confirmLabel}
           </button>
         </div>

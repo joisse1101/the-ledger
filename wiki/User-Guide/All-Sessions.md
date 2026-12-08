@@ -30,6 +30,16 @@ A session is one conversation with Claude Code. See [Glossary](../Glossary.md#se
 - A `*` beside a cost marks an estimate. Hover it for what it leaves out.
 - Below the list, "Showing N of M" tells how many you see. Click **Load more** for the next page.
 
+## Resume a session in Terminals
+
+The **Actions** column appears on the PC, and on another device once it is paired. It is not on a phone: use [Terminals](Terminals.md) there.
+
+1. Click the play icon on a row to resume that session in Terminals. Its conversation opens.
+2. If the session still runs in a terminal of your own, a window guides you: exit Claude Code there (type `/exit`, or press `Ctrl+C` twice). The window notices within a few seconds, then **Resume in Ledger** turns on. **Check again** looks at once. **Cancel** changes nothing.
+3. A row whose session already runs in Terminals shows an arrow instead. Click it to open that session.
+4. The icon is greyed out, with "Folder is gone", when the session's folder no longer exists.
+5. If as many sessions run in Terminals as the limit allows, the window says so and links to **Open Terminals** and **Open Settings**.
+
 ## Open a session
 
 1. Click a row. A detail window opens over the list.

@@ -62,6 +62,16 @@ Its columns include `Model` and `Worktree` (`--` when none), and all of them are
 
 In the table, the row's select button sits in the Title cell (`AllList` passes `selectColumn="title"`), so the Project cell holds no button. The Session ID is cut with an ellipsis to keep each row on one line, and its full value is in the hover title. Under the list, a "* Estimated cost." note explains the asterisk on a cost figure. It shows only when a listed session's cost is an estimate.
 
+### Resume
+
+When `useTerminalAccess()` is `ready`, `AllList` adds an **Actions** column (`actionsColumn`). Each row shows one of three things, chosen from data the page already holds, so no row asks the server on load:
+
+- An open arrow (a link to `/terminals/<id>`) when a Live item has `terminal_id` for the session, meaning the portal runs it.
+- A disabled Resume icon with the note "Folder is gone" when the Terminals list (`useTerminals`) reports the session's `folder_exists` as false, or when a Resume was refused because the folder is missing.
+- Otherwise the Resume icon, which goes through `useResumeFlow` and the transfer dialog described in [Frontend: terminals pages](Terminals-Page.md#resume-and-the-transfer-dialog).
+
+The page is desktop only, so Resume on a phone is offered only in the Terminals list. A session that ended resumes at once and opens its conversation. One that still runs in the user's own terminal opens the dialog that guides the user out of it.
+
 ## Session detail
 
 A row opens `SessionDialog`, a native `<dialog>`. It opens with `showModal()`, so Esc, focus-trapping and an inert background come for free. CSS turns it into a full-screen sheet under 640px. It stays mounted across selections, so a poll updates it in place without losing scroll position.

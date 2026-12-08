@@ -1,9 +1,16 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createQueryClient } from "../../api/queryClient";
 import type { TranscriptItem } from "../../api/types";
 import { AllList } from "./AllList";
+
+// jsdom has no IndexedDB: a stand-in for the device key store (nothing paired), which the terminal
+// routes read before they ask the server.
+vi.mock("../../api/deviceStorage", () => ({
+  indexedDbDeviceStorage: { load: async () => null, save: async () => {}, clear: async () => {} },
+}));
 
 function item(id: string, worktree: string, costSource: TranscriptItem["cost_source"] = "exact"): TranscriptItem {
   return {
@@ -27,8 +34,20 @@ function item(id: string, worktree: string, costSource: TranscriptItem["cost_sou
   };
 }
 
+interface Known {
+  /** Live items: a `terminal_id` means a portal session runs it. */
+  live: { session_id: string; terminal_id?: string }[];
+  /** Terminals-list rows, which say whether a session's folder exists. */
+  terminals: { session_id: string; folder_exists: boolean }[];
+}
+
+const REMOTE_OFF = { enabled: false, expires_at: null, state: "off", step: null, reason: null };
+
 /** jsdom has no matchMedia; every query "matches", so the list renders as the wide table. */
-function stubApi(items: TranscriptItem[] = [item("a", "add-wiki-docs", "estimated"), item("b", "")]) {
+function stubApi(
+  items: TranscriptItem[] = [item("a", "add-wiki-docs", "estimated"), item("b", "")],
+  known: Known = { live: [], terminals: [] },
+) {
   vi.stubGlobal("matchMedia", (query: string) => ({
     matches: true,
     media: query,
@@ -37,7 +56,12 @@ function stubApi(items: TranscriptItem[] = [item("a", "add-wiki-docs", "estimate
   }));
   vi.stubGlobal(
     "fetch",
-    vi.fn(async () => {
+    vi.fn(async (input: string) => {
+      const respond = (data: unknown) =>
+        new Response(JSON.stringify(data), { status: 200, headers: { "content-type": "application/json" } });
+      if (input === "/api/meta") return respond({ refreshed_at: null, is_local: true, remote_mode: REMOTE_OFF });
+      if (input === "/api/live") return respond({ sessions: known.live });
+      if (input === "/api/terminals") return respond({ sessions: known.terminals });
       const body = {
         items,
         total: items.length,
@@ -51,12 +75,20 @@ function stubApi(items: TranscriptItem[] = [item("a", "add-wiki-docs", "estimate
 function renderList() {
   render(
     <QueryClientProvider client={createQueryClient()}>
-      <AllList onSelect={() => undefined} />
+      <MemoryRouter>
+        <Routes>
+          <Route path="/" element={<AllList onSelect={() => undefined} />} />
+          <Route path="/terminals/:id" element={<div>terminal view</div>} />
+        </Routes>
+      </MemoryRouter>
     </QueryClientProvider>,
   );
 }
 
-const lastUrl = () => new URL(vi.mocked(fetch).mock.calls.at(-1)![0] as string, "http://x");
+const lastUrl = () => {
+  const calls = vi.mocked(fetch).mock.calls.map((call) => call[0] as string);
+  return new URL(calls.filter((url) => url.startsWith("/api/transcripts")).at(-1)!, "http://x");
+};
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -135,5 +167,43 @@ describe("the All list's Worktree column", () => {
     fireEvent.click(await screen.findByRole("checkbox", { name: "add-wiki-docs" }));
 
     await waitFor(() => expect(lastUrl().searchParams.getAll("worktree")).toEqual(["add-wiki-docs"]));
+  });
+});
+
+describe("the Actions column", () => {
+  it("offers Resume on a session that runs nowhere", async () => {
+    stubApi([item("a", "")]);
+    renderList();
+
+    expect(await screen.findByRole("button", { name: "Resume title-a in Terminals" })).toBeEnabled();
+    expect(screen.getByRole("columnheader", { name: "Actions" })).toBeInTheDocument();
+  });
+
+  it("shows an open arrow, not Resume, for a session the portal already runs", async () => {
+    stubApi([item("a", "")], { live: [{ session_id: "a", terminal_id: "a" }], terminals: [] });
+    renderList();
+
+    const link = await screen.findByRole("link", { name: "Open title-a in Terminals" });
+    expect(link).toHaveAttribute("href", "/terminals/a");
+    expect(screen.queryByRole("button", { name: /^Resume/ })).toBeNull();
+  });
+
+  it("disables Resume with a reason when the folder is gone", async () => {
+    stubApi([item("a", "")], { live: [], terminals: [{ session_id: "a", folder_exists: false }] });
+    renderList();
+
+    const name = "Resume title-a in Terminals";
+    await waitFor(() => expect(screen.getByRole("button", { name })).toBeDisabled());
+    expect(screen.getByRole("button", { name })).toHaveAttribute("title", "Folder is gone");
+    expect(screen.getByText("Folder is gone")).toBeInTheDocument();
+  });
+
+  it("does not ask the state route for every row on load", async () => {
+    stubApi();
+    renderList();
+    await screen.findAllByRole("button", { name: /^Resume/ });
+
+    const urls = vi.mocked(fetch).mock.calls.map((call) => call[0] as string);
+    expect(urls.some((url) => url.includes("/state"))).toBe(false);
   });
 });

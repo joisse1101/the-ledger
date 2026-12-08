@@ -49,18 +49,26 @@ The start form has three controls and a Start button:
 
 - **Project** lists the projects the server offers as start targets, grouped by project folder.
 - **Worktree** lists that project's own folder and its worktrees, then "+ new…". Choosing "+ new…" shows a Name field (60 characters) and a Type field (20 characters, `feat` by default). It is offered only when the project's own folder is a target, because the new worktree is created from it.
-- **Mode** is New, Continue or Resume (`ButtonSelector`). Resume shows a hint that Claude Code's own list of past sessions opens in the terminal. Continue on a target whose `has_live_session` flag is set asks first through `ConfirmDialog` ("Continue anyway"), because Continue may open the session that is already running there and two Claude Code processes would write to it. A failed start shows its error inside that dialog. Starting a new worktree never asks, since a new folder has no session to open.
+- **Mode** is New or Continue (`ButtonSelector`; `StartMode` allows only those two). The server resumes the folder's latest session by its id for Continue. When that session runs in a process the portal did not start, the server answers 409 with `state: "running_elsewhere"` and that `session_id`, and the page opens the transfer dialog (see [Resume and the transfer dialog](#resume-and-the-transfer-dialog)) instead of an error.
 
-Start is the page's primary action (`button-primary`, kept while it reads "Starting…"). Start sends `{target_id, mode}`, plus `new_worktree: {name, type}` when "+ new…" is chosen, then opens the new session. It is disabled until a worktree name is typed. A 409 shows the limit message and any other refusal (a bad name, an existing folder, a git failure, an outdated session host) shows the server's message after "Couldn't start". The server names the kept worktree path when a start fails after the worktree was created.
+Start is the page's primary action (`button-primary`, kept while it reads "Starting…"). Start sends `{target_id, mode}`, plus `new_worktree: {name, type}` when "+ new…" is chosen, then opens the new session. It is disabled until a worktree name is typed. Any other refusal shows the server's message after "Couldn't start": the limit message (which names the limit and where to change it), a 404 "no previous session to continue", a bad name, an existing folder, a git failure or an outdated session host. The server names the kept worktree path when a start fails after the worktree was created.
 
 Each row shows the label, start time, and its status. A portal row adds who started it (this PC, the device's name from `useDevices`, or "a paired device") and its viewers, and an exited one shows the exit code. A terminal row says "in a terminal". The buttons follow the row:
 
 - **Open** appears only on a running portal row.
-- **Resume** appears on every exited row and on every terminal row, and calls `POST /api/terminals/resume` with the row's `session_id`. It is disabled with a reason when `folder_exists` is false or the id is not known yet.
-- A running terminal row asks first through `ConfirmDialog` ("Resume anyway"), because a second Claude Code on the same session would write to it as well.
+- **Resume** appears on every exited row and on every terminal row, and goes through `useResumeFlow` with the row's `session_id`. It is disabled with a reason when `folder_exists` is false or the id is not known yet. Resume is offered on phones only here, in the Terminals list: the Manage Sessions page is desktop only.
 - **End** appears only on a running portal row and is confirmed with `ConfirmDialog`.
 
-Resume opens the new session on success. A 409 shows the limit message.
+### Resume and the transfer dialog
+
+`web/src/components/sessions/ResumeDialog.tsx` holds `useResumeFlow`, shared by this page and Manage Sessions (see [Frontend: sessions page](Sessions-Page.md#resume)). `resume` calls `POST /api/terminals/resume`, which the server answers in one of these ways:
+
+- 200: the portal session record, which may be one already running. The page opens `/terminals/<id>`.
+- 409 `running_elsewhere`: the transfer dialog opens for the returned `session_id`.
+- 409 with another message: the limit, or an outdated host. The dialog shows "Session limit reached" with the server's message and links to Terminals and Settings.
+- 422 "the session's folder no longer exists": the dialog shows "Cannot resume this session".
+
+The transfer dialog is the shared `ConfirmDialog`, extended with `confirmTone`, `confirmDisabled` and `cancelLabel`. It names the session and tells the user to exit Claude Code where it runs (`/exit`, or `Ctrl+C` twice). It polls `GET /api/terminals/sessions/<id>/state` every two seconds through `useSessionRunState`, and "Check again" refetches at once. Resume in Ledger stays disabled until the state is `ended` and the folder exists and the limit has room, then calls the resume route and opens the session. A state of `in_portal` just opens that portal session. Cancel closes the dialog, which stops the polling, and starts nothing. The app never stops the other process. `ApiError.body` carries the 409's JSON, so `state` and `session_id` reach the page.
 
 ## Conversation view
 
@@ -106,12 +114,12 @@ The short code shows under a visible "Pairing code" caption, large and bold, bot
 
 ## Live list link
 
-`LiveControl` shows an "Open terminal" link to `/terminals/<id>` when the live item has `terminal_id`. When it has none, it shows a Resume button instead. The button asks first, because the session still runs outside the portal, then calls the same resume route and opens the new terminal.
+`LiveControl` shows an "Open terminal" link to `/terminals/<id>` when the live item has `terminal_id`. When it has none, it shows a Resume button instead. The button goes through `useResumeFlow`, so the server's 409 `running_elsewhere` opens the transfer dialog (see [Resume and the transfer dialog](#resume-and-the-transfer-dialog)), and success opens the new terminal.
 
 ## Tests
 
 - `deviceAuth.test.ts`: key, short code, polling, proofs, refresh, retry, refused proof. Uses a fake `crypto.subtle`, storage and request function.
-- `TerminalsPage.test.tsx`: list, the start form (each mode's body, new-worktree fields, limit and git messages), terminal and ended rows, Resume with and without confirmation, end, access states.
+- `TerminalsPage.test.tsx`: list, the start form (each mode's body, new-worktree fields, Continue's 409 and 404 answers, git messages), terminal and ended rows, Resume and the transfer dialog (a mocked running-then-ended state sequence, Check again, Cancel, folder gone, limit), end, access states.
 - `TerminalViewPage.test.tsx`: fake WebSocket. Connection states, history paging, live replies and dedupe, tool cards, the message box, Stop, the mode picker, the back arrow on a phone, the `/clear` marker and session id, and the header's auto-approve switch.
 - `PromptDock.test.tsx`: each permission, plan and question control posts the right answer, a 409 notice, and a prompt answered elsewhere shown as allowed.
 - `AppShell.test.tsx`: the tab bar is hidden on a phone inside a conversation only.

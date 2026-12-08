@@ -557,7 +557,19 @@ export interface TerminalsResponse {
   sessions: TerminalRow[];
 }
 
-export type StartMode = "new" | "continue" | "resume";
+/** What the browser may ask for: a fresh session, or the folder's latest one (resumed by its id). */
+export type StartMode = "new" | "continue";
+
+/** Where a Claude session runs: in a portal session, in a process the portal did not start, or nowhere. */
+export interface SessionRunState {
+  state: "in_portal" | "running_elsewhere" | "ended";
+  /** The portal session's id, when `state` is `in_portal`. */
+  portal_id?: string;
+  folder_exists: boolean;
+  /** Portal sessions running now, and how many may run at once. */
+  running: number;
+  max_running: number;
+}
 
 /** A worktree to create before the session starts: a name and a type, never a path. */
 export interface NewWorktree {
