@@ -20,6 +20,15 @@
   background: rgba(0, 0, 0, 0.45);
 }
 
+/* The handle that says the sheet can be dismissed. */
+.grab {
+  align-self: center;
+  width: 2.5rem;
+  height: 0.25rem;
+  border-radius: 999px;
+  background: var(--border-color);
+}
+
 .body {
   display: flex;
   flex-direction: column;
@@ -72,11 +81,9 @@
 }
 
 .activity {
-  overflow: hidden;
   color: var(--text-muted);
   font-size: var(--font-sm);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .status {

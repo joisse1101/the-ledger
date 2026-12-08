@@ -31,10 +31,10 @@
 
 ## 6. Check against the boards and run the suites
 
-- [ ] 6.1 Build a small FastAPI mock under `.scratch/` that serves `/api/terminals`, `/api/live`, history and the socket with fixture sessions covering needs-you, working, idle and ended, and point `npm run dev` at it with `BACKEND_PORT`. Verify by loading the list and a session in the browser against the mock only, never real sessions.
-- [ ] 6.2 Have an agent compare the running app at 390 x 844 with the `SessionPhone` and `SessionsListPhone` boards (local copies in `.scratch/boards/`), using `/playwright-cli` or the built-in browser, covering the header, strip, switch sheet, quick replies, list cards, legend and new-session sheet, and report each difference. Verify by a written list of differences, each fixed or explained, and screenshots saved under `.scratch/`.
-- [ ] 6.3 Fix every difference from 6.2 and have the agent re-check those screens. Verify by a second report with none left, or each remaining one named and accepted by the user.
-- [ ] 6.4 Run the suites one at a time: `cd web; npm run build`, then `cd web; npm test`, then `cd api; pytest` on pytest's default temp folder (about 28 minutes), then `python scripts/check_docs.py`. Verify each exits 0.
+- [x] 6.1 Build a small FastAPI mock under `.scratch/` that serves `/api/terminals`, `/api/live`, history and the socket with fixture sessions covering needs-you, working, idle and ended, and point `npm run dev` at it with `BACKEND_PORT`. Verify by loading the list and a session in the browser against the mock only, never real sessions.
+- [x] 6.2 Have an agent compare the running app at 390 x 844 with the `SessionPhone` and `SessionsListPhone` boards (local copies in `.scratch/boards/`), using `/playwright-cli` or the built-in browser, covering the header, strip, switch sheet, quick replies, list cards, legend and new-session sheet, and report each difference. Verify by a written list of differences, each fixed or explained, and screenshots saved under `.scratch/`.
+- [x] 6.3 Fix every difference from 6.2 and have the agent re-check those screens. Verify by a second report with none left, or each remaining one named and accepted by the user.
+- [x] 6.4 Run the suites one at a time: `cd web; npm run build`, then `cd web; npm test`, then `cd api; pytest` on pytest's default temp folder (about 28 minutes), then `python scripts/check_docs.py`. Verify each exits 0.
 
 ## Workflow follow-up
 

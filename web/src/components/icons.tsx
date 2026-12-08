@@ -151,6 +151,15 @@ export function SwitchTerminalIcon() {
   );
 }
 
+/** A left chevron: the phone header's back button. */
+export function ChevronLeftIcon() {
+  return (
+    <svg {...common} width={24} height={24}>
+      <path d="m15 18-6-6 6-6" />
+    </svg>
+  );
+}
+
 export function SendIcon() {
   return (
     <svg {...common} width={24} height={24}>

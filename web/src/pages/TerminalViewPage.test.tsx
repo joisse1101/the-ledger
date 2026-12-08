@@ -399,7 +399,10 @@ describe("TerminalViewPage on a phone and after /clear", () => {
     renderView(true);
     await openSocket();
 
-    expect(screen.getByRole("link", { name: "Back to Terminals" })).toHaveAttribute("href", "/terminals");
+    const back = screen.getByRole("link", { name: "Back to Terminals" });
+    expect(back).toHaveAttribute("href", "/terminals");
+    expect(back).toHaveClass("icon-button");
+    expect(back.querySelector("svg")).not.toBeNull();
   });
 
   it("shows the Terminals link with its name on a wide screen", async () => {
@@ -513,6 +516,16 @@ describe("the auto-approve switch", () => {
     renderView();
 
     expect(await screen.findByRole("switch", { name: /Auto-approve/ })).toBeInTheDocument();
+  });
+
+  it("sits under the header on a phone, so it cannot squeeze the title", async () => {
+    claudeSessionId = "claude-1";
+    liveSessions = [liveRow()];
+    renderView(true);
+
+    const toggle = await screen.findByRole("switch", { name: /Auto-approve/ });
+
+    expect(toggle.closest("header")).toBeNull();
   });
 
   it("follows the session id the socket reports after /clear", async () => {

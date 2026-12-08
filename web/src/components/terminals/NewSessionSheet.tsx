@@ -40,6 +40,7 @@ export function NewSessionSheet({ onClose, children, startButton }: Props) {
       }}
     >
       <div className={`${sheetStyles.body} ${styles.form}`}>
+        <span className={sheetStyles.grab} aria-hidden="true" />
         <h2 id={titleId} className={sheetStyles.title}>
           New session
         </h2>

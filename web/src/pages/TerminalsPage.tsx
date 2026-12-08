@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { NotPairedError } from "../api/deviceAuth";
 import {
@@ -179,8 +179,20 @@ export function TerminalsPage() {
   const startError =
     start.isError && runningElsewhereId(start.error) === null ? `Couldn't start: ${messageOf(start.error)}` : null;
 
-  const startFields = (
-    <>
+  // In the phone sheet each picker has a visible label (the selects keep their own accessible names).
+  function labeled(text: string, control: ReactNode) {
+    if (!narrow) return control;
+    return (
+      <div className={styles.labeled}>
+        <span className={styles.labelText} aria-hidden="true">
+          {text}
+        </span>
+        {control}
+      </div>
+    );
+  }
+
+  const projectPicker = (
       <select
         className={styles.picker}
         aria-label="Project"
@@ -197,6 +209,8 @@ export function TerminalsPage() {
           </option>
         ))}
       </select>
+  );
+  const worktreePicker = (
       <select
         className={styles.picker}
         aria-label="Worktree"
@@ -211,6 +225,11 @@ export function TerminalsPage() {
         ))}
         {canCreate && <option value={NEW_WORKTREE}>{NEW_WORKTREE}</option>}
       </select>
+  );
+  const startFields = (
+    <>
+      {labeled("Project", projectPicker)}
+      {labeled("Worktree", worktreePicker)}
       {creating && (
         <>
           <input
@@ -231,7 +250,7 @@ export function TerminalsPage() {
           />
         </>
       )}
-      <ButtonSelector label="Mode" options={MODE_OPTIONS} value={mode} onChange={setMode} />
+      <ButtonSelector label={narrow ? "Start" : "Mode"} options={MODE_OPTIONS} value={mode} onChange={setMode} />
     </>
   );
   const startButton = (

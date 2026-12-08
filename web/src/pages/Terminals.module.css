@@ -20,6 +20,42 @@
   border-bottom-color: var(--brand-accent);
 }
 
+/* On the phone the heading, the list's buttons (the page's `.toolbar`, a sibling of the heading) and the
+   tabs are laid out by `order`: heading and buttons share the first row, the tabs sit under them, and
+   whatever else the page renders takes a full row after. */
+@media (--narrow) {
+  .layout {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 0.75rem;
+  }
+
+  .layout > h1 {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+  }
+
+  .layout > .toolbar {
+    flex: none;
+    order: 1;
+    margin: 0;
+  }
+
+  .layout > .tabs {
+    flex: 0 0 100%;
+    order: 2;
+    margin-top: 0.5rem;
+  }
+
+  .layout > :not(h1, .toolbar, .tabs) {
+    flex: 0 0 100%;
+    order: 3;
+    min-width: 0;
+  }
+}
+
 /* The phone list's buttons: the legend toggle, then New session, at the right edge. */
 .toolbar {
   display: flex;
@@ -45,6 +81,18 @@
   align-items: center;
   gap: 0.5rem;
   margin: 1rem 0;
+}
+
+/* A phone-sheet field: its visible label over the control. */
+.labeled {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.labelText {
+  font-size: var(--font-sm);
+  font-weight: 600;
 }
 
 .picker {

@@ -48,6 +48,7 @@ export function SessionSheet({ open, rows, currentId, onClose }: Props) {
       }}
     >
       <div className={styles.body}>
+        <span className={styles.grab} aria-hidden="true" />
         <h2 id={titleId} className={styles.title}>
           Your terminals
         </h2>

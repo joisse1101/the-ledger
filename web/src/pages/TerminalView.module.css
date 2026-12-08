@@ -58,12 +58,28 @@
   min-width: 0;
 }
 
+/* The line wraps rather than cuts, so the mode always shows. */
 .subtitle {
-  overflow: hidden;
   color: var(--text-muted);
   font-size: var(--font-sm);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+}
+
+/* The phone's back button: an icon button 44 px square. */
+.backIcon {
+  width: var(--tap);
+  height: var(--tap);
+}
+
+.autoApprove {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+.autoApprove:empty {
+  display: none;
 }
 
 .switch {

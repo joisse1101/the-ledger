@@ -187,6 +187,18 @@ describe("the slash list", () => {
     expect(chips.every((chip) => chip.hasAttribute("disabled"))).toBe(true);
   });
 
+  it("shows a status dot beside the state on a narrow screen", () => {
+    renderDock({ narrow: true, state: "busy" });
+
+    expect(screen.getByRole("status").querySelector('[data-shape="spinner"]')).not.toBeNull();
+  });
+
+  it("shows no status dot beside the state on a wide screen", () => {
+    renderDock({ narrow: false, state: "busy" });
+
+    expect(screen.getByRole("status").querySelector("[data-shape]")).toBeNull();
+  });
+
   it("has no quick replies on a wide screen", () => {
     renderDock({ narrow: false });
 

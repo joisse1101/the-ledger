@@ -85,6 +85,16 @@ describe("SessionStrip", () => {
     expect(more).toHaveAttribute("href", "/terminals");
   });
 
+  it("shows two chips and the more-chip on a 390 px phone, even with long names", () => {
+    stubResizeObserver();
+    const rows = ["portal-2", "portal-1", "portal-3"].map((id) => row(id, "idle", `${id}-feat/phone-session-strip`));
+    renderStrip(rows, "portal-2");
+    reportWidth(343);
+
+    expect(screen.getAllByRole("link", { name: /portal-/ })).toHaveLength(2);
+    expect(screen.getByRole("link", { name: "1 more terminals. Open the terminals list" })).toBeInTheDocument();
+  });
+
   it("keeps the current session visible when it would not fit", () => {
     stubResizeObserver();
     const rows = ["s1", "s2", "s3", "s4", "s5", "s6"].map((id) => row(id, "idle", `terminal-${id}`));

@@ -747,6 +747,10 @@ describe("TerminalsPage", () => {
       expect(within(sheet).getByLabelText("Project")).toBeInTheDocument();
       expect(within(sheet).getByLabelText("Worktree")).toBeInTheDocument();
       expect(within(sheet).getByRole("radio", { name: "New" })).toBeInTheDocument();
+      // Visible labels over the pickers, and the choice group is named "Start".
+      expect(within(sheet).getByText("Project")).toBeVisible();
+      expect(within(sheet).getByText("Worktree")).toBeVisible();
+      expect(within(sheet).getByRole("radiogroup", { name: "Start" })).toBeInTheDocument();
 
       fireEvent.click(within(sheet).getByRole("button", { name: "Cancel" }));
 

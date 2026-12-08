@@ -4,7 +4,7 @@ import { useLive, useMeta, useTerminals } from "../api/queries";
 import { AutoApproveControl } from "../components/sessions/AutoApproveControl";
 import { ConversationView } from "../components/terminals/ConversationView";
 import { modeLabel } from "../components/terminals/ModePicker";
-import { SwitchTerminalIcon } from "../components/icons";
+import { ChevronLeftIcon, SwitchTerminalIcon } from "../components/icons";
 import { PromptDock } from "../components/terminals/PromptDock";
 import { SessionDock } from "../components/terminals/SessionDock";
 import { SessionSheet } from "../components/terminals/SessionSheet";
@@ -110,9 +110,15 @@ export function TerminalViewPage() {
       style={{ "--keyboard-inset": `${keyboardInset}px` } as CSSProperties}
     >
       <header className={styles.header}>
-        <Link to="/terminals" className={styles.back} aria-label={narrow ? "Back to Terminals" : undefined}>
-          {narrow ? "←" : "← Terminals"}
-        </Link>
+        {narrow ? (
+          <Link to="/terminals" className={`icon-button ${styles.backIcon}`} aria-label="Back to Terminals">
+            <ChevronLeftIcon />
+          </Link>
+        ) : (
+          <Link to="/terminals" className={styles.back}>
+            ← Terminals
+          </Link>
+        )}
         {narrow ? (
           <div className={styles.heading}>
             <h1 className={styles.title}>{label}</h1>
@@ -127,7 +133,7 @@ export function TerminalViewPage() {
             </span>
           </>
         )}
-        <AutoApproveControl session={liveSession} />
+        {!narrow && <AutoApproveControl session={liveSession} />}
         {narrow && (
           <button
             type="button"
@@ -146,6 +152,13 @@ export function TerminalViewPage() {
         )}
       </header>
 
+      {narrow && (
+        // Under the header, not in it, so the toggle cannot squeeze the title column; empty (hidden) when
+        // the control has nothing to show.
+        <div className={styles.autoApprove}>
+          <AutoApproveControl session={liveSession} />
+        </div>
+      )}
       {narrow && sessionRows.length > 1 && <SessionStrip rows={sessionRows} currentId={id} />}
       {narrow && <SessionSheet open={sheetOpen} rows={sessionRows} currentId={id} onClose={() => setSheetOpen(false)} />}
 

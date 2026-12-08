@@ -1,10 +1,13 @@
+import type { SessionStatus } from "../../lib/terminalRows";
 import type { PermissionMode, SessionState } from "../../api/types";
 import { StopIcon } from "../icons";
 import { MessageBox } from "./MessageBox";
 import { ModePicker } from "./ModePicker";
+import { StatusDot } from "./StatusDot";
 import styles from "./SessionDock.module.css";
 
 const STATE_TEXT: Record<SessionState, string> = { idle: "Idle", busy: "Working", exited: "Ended" };
+const STATE_STATUS: Record<SessionState, SessionStatus> = { idle: "idle", busy: "working", exited: "ended" };
 
 interface Props {
   /** What the session reports; null until its first status frame. */
@@ -27,6 +30,7 @@ export function SessionDock({ state, permissionMode, slashCommands, usable, narr
   return (
     <section className={styles.dock} aria-label="Session controls">
       <div className={styles.status} role="status">
+        {narrow && state !== null && <StatusDot status={STATE_STATUS[state]} />}
         <b>{state === null ? "Connecting…" : STATE_TEXT[state]}</b>
         {state === "busy" && usable && (
           <button type="button" className={`button ${styles.stop}`} onClick={onInterrupt}>

@@ -4,11 +4,14 @@ import type { SessionRow, SessionStatus } from "../../lib/terminalRows";
 import { STATUS_WORD, StatusDot } from "./StatusDot";
 import styles from "./SessionStrip.module.css";
 
-// Chip sizes in px. A chip's name is cut at `CHIP_MAX_PX` (the same value as `max-width` in the
-// stylesheet), so the estimate never undercounts a long name.
+// Chip sizes in px. A chip may shrink (its name is cut with an ellipsis), so the sizes only decide how
+// many chips are shown: `chipWidth` is the width a name wants (a slight underestimate is safe, the chip
+// shrinks to fit) and `CHIP_MIN_PX` is the least a chip is given (its dot and about seven characters).
+// `CHIP_MAX_PX` is the same value as `max-width` in the stylesheet.
 const CHIP_FIXED_PX = 36; // padding, status dot and the gap between dot and name
-const CHAR_PX = 7;
+const CHAR_PX = 6;
 const CHIP_MAX_PX = 144;
+const CHIP_MIN_PX = 96;
 const MORE_CHIP_PX = 44;
 const GAP_PX = 6;
 
@@ -18,29 +21,35 @@ function chipWidth(row: SessionRow): number {
   return Math.min(CHIP_MAX_PX, CHIP_FIXED_PX + row.name.length * CHAR_PX);
 }
 
+function chipMinWidth(row: SessionRow): number {
+  return Math.min(CHIP_MIN_PX, chipWidth(row));
+}
+
 /** The sessions that need the user first, then working, idle and ended; the list's order within each. */
 function orderByStatus(rows: SessionRow[]): SessionRow[] {
   return [...rows].sort((a, b) => STATUS_ORDER.indexOf(a.status) - STATUS_ORDER.indexOf(b.status));
 }
 
-/** The chips that fit in `available` px, in the given order. When some are left out, room is kept for
- *  the "…" chip, and the current session is always kept. */
+/** The chips that fit in `available` px, in the given order. When they do not all fit at their wanted
+ *  width, as many as fit at their least width are kept (the chips then shrink), with room kept for the
+ *  "…" chip; the current session is always kept. */
 function pickVisible(rows: SessionRow[], currentId: string, available: number): SessionRow[] {
   const widths = rows.map(chipWidth);
   const total = widths.reduce((sum, width) => sum + width, 0) + GAP_PX * (rows.length - 1);
   if (total <= available) return rows;
 
+  const minimums = rows.map(chipMinWidth);
   const budget = available - MORE_CHIP_PX - GAP_PX;
   const picked = new Set<number>();
   let used = 0;
   const currentIndex = rows.findIndex((row) => row.id === currentId);
   if (currentIndex >= 0) {
     picked.add(currentIndex);
-    used = widths[currentIndex];
+    used = minimums[currentIndex];
   }
   for (let index = 0; index < rows.length; index += 1) {
     if (picked.has(index)) continue;
-    const next = used + GAP_PX + widths[index];
+    const next = used + GAP_PX + minimums[index];
     if (next > budget) break;
     picked.add(index);
     used = next;
@@ -91,6 +100,7 @@ export function SessionStrip({ rows, currentId }: Props) {
           key={row.id}
           to={`/terminals/${row.id}`}
           className={styles.chip}
+          style={{ minWidth: chipMinWidth(row) }}
           aria-current={row.id === currentId ? "page" : undefined}
         >
           <StatusDot status={row.status} />
