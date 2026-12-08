@@ -30,7 +30,7 @@ from app.infra.terminal_host_client import (
     TerminalSpawnFailedError,
 )
 from app.repositories import claude_transcripts
-from app.services import device_service, settings_service, terminal_target_service
+from app.services import device_service, message_service, settings_service, terminal_target_service
 from app.services.errors import (
     Conflict,
     Forbidden,
@@ -290,6 +290,19 @@ async def end_session(session_id: str, caller: str) -> dict[str, Any]:
         session = await deps.terminal_host.end(session_id)
     log.info("terminal op=end session=%s by=%s", session_id, caller)
     return session
+
+
+async def history(portal_id: str, before: Optional[int], limit: int) -> message_service.HistoryPage:
+    """A page of the saved conversation of a portal session, newest first by page. 404 for an unknown
+    portal id or one whose Claude session id is not known yet. A transcript not written yet is an empty page."""
+    session = next((s for s in await list_sessions() if s.get("id") == portal_id), None)
+    claude_session_id = session.get("claude_session_id") if session else None
+    if not claude_session_id:
+        raise NotFound("no such terminal session, or its conversation has not started")
+    try:
+        return await asyncio.to_thread(message_service.read_newest, claude_session_id, before, limit)
+    except NotFound:
+        return message_service.HistoryPage([], None)
 
 
 async def issue_ticket(session_id: str, caller: str) -> tuple[str, float]:

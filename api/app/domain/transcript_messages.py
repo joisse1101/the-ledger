@@ -8,7 +8,7 @@ system and meta entries, compaction summaries and sub-agent (sidechain) entries 
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Iterable, Iterator, Optional
 
 MAX_FIELD_CHARS = 20_000
@@ -27,6 +27,7 @@ class Message:
     name: Optional[str] = None  # kind "tool_use"
     input: Optional[str] = None  # kind "tool_use": the input as JSON text
     truncated: bool = False
+    uuid: Optional[str] = None  # the transcript entry it came from; the browser merges history with live events by it
 
 
 def _cap(text: str) -> tuple[str, bool]:
@@ -96,7 +97,8 @@ def parse_entry(entry: Any, include_tool_activity: bool = False) -> list[Message
     parsed = (
         _block_message(role, timestamp, block, include_tool_activity) for block in _blocks(message.get("content"))
     )
-    return [m for m in parsed if m is not None]
+    entry_uuid = entry.get("uuid") if isinstance(entry.get("uuid"), str) else None
+    return [replace(m, uuid=entry_uuid) for m in parsed if m is not None]
 
 
 def parse_messages(lines: Iterable[str], include_tool_activity: bool = False) -> Iterator[Message]:

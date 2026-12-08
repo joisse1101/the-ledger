@@ -27,7 +27,7 @@ from app.repositories import claude_transcripts, settings_store
 from app.repositories import claude_sessions
 from app.repositories.claude_sessions import ClaudeSession
 from app.repositories.device_store import Device
-from app.services import device_service, settings_service, terminal_target_service
+from app.services import device_service, session_service, settings_service, terminal_target_service
 from tests.test_device_pairing import Clock
 
 TOKEN = "s3cret-token-value_0123456789"
@@ -949,3 +949,74 @@ def test_the_state_route_follows_the_other_terminal_routes_access_rules(remote_r
 
 def test_the_state_route_takes_only_a_plain_session_id(host):
     assert _state("not/an id").status_code == 404
+
+
+# --- GET /api/terminals/{id}/history ---------------------------------------------------------------
+
+CLAUDE_ID = "claude-hist"
+
+
+@pytest.fixture
+def transcript_of_250(tmp_path, monkeypatch, host):
+    """A portal session whose transcript holds 250 messages (uuid m000 oldest to m249 newest)."""
+    path = tmp_path / "hist.jsonl"
+    lines = [
+        {"type": "user" if i % 2 == 0 else "assistant", "uuid": f"m{i:03}", "timestamp": "2024-01-01T10:00:00Z",
+         "message": {"content": f"text {i}"}}
+        for i in range(250)
+    ]
+    lines.insert(5, {"type": "system", "uuid": "skipped"})  # not a message: must not shift the positions
+    path.write_text("\n".join(json.dumps(line) for line in lines) + "\n", encoding="utf-8")
+    monkeypatch.setattr(session_service, "transcript_file", lambda session_id: path if session_id == CLAUDE_ID else None)
+    host.add_session("portal-h", claude_session_id=CLAUDE_ID)
+    return path
+
+
+def _uuids(response):
+    return [entry["uuid"] for entry in response.json()["entries"]]
+
+
+def test_history_returns_the_newest_200_oldest_first_with_a_cursor(transcript_of_250):
+    response = local().get("/api/terminals/portal-h/history")
+
+    assert response.status_code == 200
+    assert _uuids(response) == [f"m{i:03}" for i in range(50, 250)]
+    assert response.json()["next_before"] == 50
+    assert response.json()["entries"][-1]["text"] == "text 249"
+
+
+def test_history_before_the_cursor_returns_the_earlier_entries_and_ends_with_null(transcript_of_250):
+    response = local().get("/api/terminals/portal-h/history", params={"before": 50})
+
+    assert _uuids(response) == [f"m{i:03}" for i in range(50)]
+    assert response.json()["next_before"] is None
+
+
+def test_history_limit_is_honoured_and_capped_at_200(transcript_of_250):
+    small = local().get("/api/terminals/portal-h/history", params={"limit": 3})
+
+    assert _uuids(small) == ["m247", "m248", "m249"]
+    assert small.json()["next_before"] == 247
+    assert local().get("/api/terminals/portal-h/history", params={"limit": 201}).status_code == 422
+    assert local().get("/api/terminals/portal-h/history", params={"before": -1}).status_code == 422
+
+
+def test_history_is_404_for_an_unknown_session_or_one_with_no_claude_id_yet(host):
+    host.add_session("portal-new", claude_session_id=None)
+
+    assert local().get("/api/terminals/portal-new/history").status_code == 404
+    assert local().get("/api/terminals/nope/history").status_code == 404
+
+
+def test_history_is_empty_when_the_transcript_is_not_written_yet(monkeypatch, host):
+    monkeypatch.setattr(session_service, "transcript_file", lambda session_id: None)
+    host.add_session("portal-h", claude_session_id=CLAUDE_ID)
+
+    response = local().get("/api/terminals/portal-h/history")
+
+    assert response.json() == {"entries": [], "next_before": None}
+
+
+def test_history_follows_the_other_terminal_routes_access_rules(remote_ready, paired_credential, transcript_of_250):
+    assert phone().get("/api/terminals/portal-h/history").status_code == 403
+    assert phone(paired_credential[1]).get("/api/terminals/portal-h/history").status_code == 200
