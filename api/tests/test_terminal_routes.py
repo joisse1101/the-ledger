@@ -898,6 +898,7 @@ def test_a_session_a_portal_session_runs_is_in_portal_with_its_portal_id(host, r
 
     body = _state().json()
 
+    assert Path(body.pop("folder")) == resume_world.worktree
     assert body == {"state": "in_portal", "portal_id": "portal-3", "folder_exists": True, "running": 2,
                     "max_running": 4}
 
@@ -918,7 +919,15 @@ def test_an_unlisted_session_is_ended_and_the_limit_is_the_setting(host, resume_
 
     body = _state().json()
 
+    assert Path(body.pop("folder")) == resume_world.worktree / "gone"
     assert body == {"state": "ended", "folder_exists": False, "running": 0, "max_running": 7}
+
+
+def test_a_session_with_no_recorded_folder_has_no_folder(host, resume_world):
+    body = _state("mock-unknown-session").json()
+
+    assert body["folder"] is None
+    assert body["folder_exists"] is False
 
 
 def test_a_stale_registry_file_with_a_dead_pid_counts_as_ended(monkeypatch, host, resume_world, tmp_path):

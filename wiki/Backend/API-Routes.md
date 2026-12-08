@@ -286,10 +286,11 @@ Body `{session_id, cols?, rows?}` and nothing else. Opens the session in the por
 
 #### `GET /api/terminals/sessions/{id}/state`
 
-Where a Claude session runs, for the dialog that guides a resume. Same access rules as every terminal route. Returns `{state, portal_id?, folder_exists, running, max_running}`:
+Where a Claude session runs, for the dialog that guides a resume. Same access rules as every terminal route. Returns `{state, portal_id?, folder, folder_exists, running, max_running}`:
 
 - `state` is `in_portal` (a running portal session runs it; `portal_id` is that session's id), `running_elsewhere` (a live registry entry with a living process that the portal did not start) or `ended`. A registry file whose process is dead counts as `ended`.
-- `folder_exists` is whether the session's recorded folder is still on disk.
+- `folder` is the session's recorded folder: from the live registry, else the remembered ended sessions, else its transcript. It is `null` when none of them knows it.
+- `folder_exists` is whether that folder is still on disk.
 - `running` is the portal sessions running now and `max_running` is the setting.
 
 #### `DELETE /api/terminals/{id}`

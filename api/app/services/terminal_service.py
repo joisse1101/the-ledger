@@ -245,7 +245,8 @@ async def _portal_session_for(session_id: str) -> Optional[dict[str, Any]]:
 async def session_state(session_id: str) -> dict[str, Any]:
     """Where a session runs, for the dialog that guides a resume: `in_portal` (with `portal_id`),
     `running_elsewhere` (a live process the portal did not start) or `ended`. A registry file whose
-    process is dead counts as ended. Also whether its folder exists, and the portal's count and limit."""
+    process is dead counts as ended. Also its folder (None when unknown), whether that folder exists,
+    and the portal's count and limit."""
     portal = await list_sessions()
     running = [s for s in portal if s.get("status") == STATUS_RUNNING]
     in_portal = next((s for s in running if s.get("claude_session_id") == session_id), None)
@@ -255,7 +256,7 @@ async def session_state(session_id: str) -> dict[str, Any]:
         state = {"state": STATE_IN_PORTAL, "portal_id": in_portal["id"]}
     elif await asyncio.to_thread(deps.live.is_live_now, session_id):
         state = {"state": STATE_RUNNING_ELSEWHERE}
-    return {**state, "folder_exists": _folder_exists(folder), "running": len(running),
+    return {**state, "folder": folder, "folder_exists": _folder_exists(folder), "running": len(running),
             "max_running": settings_service.get_terminal_max_sessions()}
 
 

@@ -565,6 +565,8 @@ export interface SessionRunState {
   state: "in_portal" | "running_elsewhere" | "ended";
   /** The portal session's id, when `state` is `in_portal`. */
   portal_id?: string;
+  /** The session's recorded folder path, or null when the server does not know it. */
+  folder: string | null;
   folder_exists: boolean;
   /** Portal sessions running now, and how many may run at once. */
   running: number;
