@@ -211,6 +211,12 @@ export interface TranscriptItem {
   /** The Claude Code worktree the session ran in; empty when it did not run in one. */
   worktree: string;
   live: boolean;
+  /** The session that started this one with `claude -p`; null for a top-level session or an orphan. */
+  parent_session_id: string | null;
+  /** Every subagent the session started, at any depth. Already inside `cost`. */
+  subagent_count: number;
+  /** Child sessions it started directly. Their costs are not inside `cost`. */
+  child_count: number;
 }
 
 export interface FilterOptions {
@@ -257,6 +263,8 @@ export interface TranscriptQuery {
 
 export interface SessionRecap {
   title: string;
+  /** The CLI version; null for a session only the live registry knows. */
+  version: string | null;
   last_message: string;
   first_prompt: string;
   started_at: string | null;
@@ -354,12 +362,44 @@ export interface SessionDetail {
   breakdown: ContextBreakdown | null;
 }
 
+/** One subagent of a session. Its cost is always an estimate. `children` are the subagents it started. */
+export interface SubagentNode {
+  agent_id: string;
+  agent_type: string;
+  description: string;
+  model: string;
+  started_at: string | null;
+  updated_at: string | null;
+  message_count: number;
+  cost: number;
+  unpriced_models: string[];
+  depth: number;
+  children: SubagentNode[];
+}
+
+export interface SessionParent {
+  session_id: string;
+  title: string;
+}
+
 export interface SessionResponse {
   session_id: string;
   live: boolean;
   recap: SessionRecap | null;
   readable: boolean;
   detail: SessionDetail | null;
+  parent: SessionParent | null;
+  subagents: SubagentNode[];
+  children: TranscriptItem[];
+  /** The session's cost plus its child sessions' costs at every depth; null for a session with no transcript row. */
+  total_with_children: number | null;
+}
+
+/** `GET /api/sessions/{id}/helpers`: what expanding a row shows. */
+export interface SessionHelpersResponse {
+  session_id: string;
+  subagents: SubagentNode[];
+  children: TranscriptItem[];
 }
 
 export interface Project {
