@@ -6,6 +6,7 @@ import {
   entriesFromEvent,
   entriesFromHistory,
   mergeEntries,
+  type RawEntry,
   toolSummary,
 } from "./conversation";
 
@@ -111,6 +112,32 @@ describe("buildTimeline", () => {
     const defaults = entries(buildTimeline(raw, NOW)).map((entry) => (entry.type === "tool" ? entry.defaultOpen : null));
 
     expect(defaults).toEqual([true, false, false]);
+  });
+
+  it("opens a failed shell command from saved history by its is_error flag", () => {
+    const saved: TerminalHistoryEntry[] = [
+      { role: "assistant", kind: "tool_use", name: "Bash", input: '{"command":"false"}', timestamp: AT },
+      { role: "user", kind: "tool_result", text: "exit 1", is_error: true, timestamp: AT },
+      { role: "assistant", kind: "tool_use", name: "Bash", input: '{"command":"true"}', timestamp: AT },
+      { role: "user", kind: "tool_result", text: "", timestamp: AT },
+    ];
+
+    const defaults = entries(buildTimeline(entriesFromHistory(saved, "newest"), NOW)).map((entry) =>
+      entry.type === "tool" ? [entry.defaultOpen, entry.result?.isError] : null,
+    );
+
+    expect(defaults).toEqual([[true, true], [false, false]]);
+  });
+
+  it("turns a cleared entry into a cleared marker", () => {
+    const marker: RawEntry = {
+      key: "cleared:1", uuid: null, role: "assistant", kind: "cleared", timestamp: AT,
+      text: "", name: "", input: "", toolId: null, isError: false, truncated: false,
+    };
+
+    const [entry] = entries(buildTimeline([marker], NOW));
+
+    expect(entry).toMatchObject({ type: "cleared", key: "cleared:1" });
   });
 
   it("adds a date break when the day changes, labelling today", () => {

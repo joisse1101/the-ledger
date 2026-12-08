@@ -133,7 +133,7 @@ export const QUESTION_TOOL = "AskUserQuestion";
 /** What the dashboard sends back: approve/deny a permission prompt, or answer a question by its
  *  text -> a label or free text (an array only for a multi-select question). */
 export type DecisionAnswer =
-  | { decision: "allow" }
+  | { decision: "allow"; always?: true }
   | { decision: "deny"; reason?: string }
   | { decision: "answer"; answers: Record<string, string | string[]> };
 
@@ -612,7 +612,7 @@ export type TerminalClientFrame =
   | { type: "set_mode"; mode: PermissionMode };
 
 /** One entry of a session's saved conversation (`GET /api/terminals/{id}/history`). Absent fields
- *  are left out of the JSON. A tool result carries no `is_error`: the saved file does not say. */
+ *  are left out of the JSON. A tool result carries `is_error` when the saved file says it failed. */
 export interface TerminalHistoryEntry {
   role: "user" | "assistant";
   kind: "text" | "tool_use" | "tool_result";
@@ -622,6 +622,7 @@ export interface TerminalHistoryEntry {
   /** The tool input as JSON text. */
   input?: string;
   truncated?: boolean;
+  is_error?: boolean;
   uuid?: string;
 }
 

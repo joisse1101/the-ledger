@@ -11,7 +11,7 @@
 @media (--narrow) {
   .view {
     height: calc(
-      100dvh - var(--header-h) - var(--tabbar-h) - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 2 *
+      100dvh - var(--header-h) - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 2 *
         var(--gutter) - var(--keyboard-inset, 0px)
     );
   }

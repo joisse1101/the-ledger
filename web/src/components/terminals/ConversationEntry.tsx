@@ -36,6 +36,12 @@ export function ConversationEntry({ entry }: { entry: DisplayEntry }) {
       );
     case "tool":
       return <ToolCard tool={entry} />;
+    case "cleared":
+      return (
+        <div className={styles.sep}>
+          <span>Conversation cleared</span>
+        </div>
+      );
     case "unsupported":
       return (
         <p className={styles.unsupported}>

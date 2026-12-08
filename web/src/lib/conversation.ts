@@ -4,7 +4,7 @@
 import type { SdkMessage, TerminalHistoryEntry } from "../api/types";
 
 export type EntryRole = "user" | "assistant";
-export type EntryKind = "text" | "thinking" | "tool_use" | "tool_result" | "unsupported";
+export type EntryKind = "text" | "thinking" | "tool_use" | "tool_result" | "unsupported" | "cleared";
 
 /** One piece of the conversation, before tool calls and their results are paired. */
 export interface RawEntry {
@@ -44,7 +44,8 @@ export type DisplayEntry =
       result: ToolResult | null;
       defaultOpen: boolean;
     }
-  | { type: "unsupported"; key: string; time: string; label: string };
+  | { type: "unsupported"; key: string; time: string; label: string }
+  | { type: "cleared"; key: string; time: string };
 
 export type TimelineItem = { type: "date"; key: string; label: string } | { type: "entry"; entry: DisplayEntry };
 
@@ -110,6 +111,7 @@ export function entriesFromHistory(entries: TerminalHistoryEntry[], pageId: stri
     name: entry.name ?? "",
     input: entry.input ?? "",
     truncated: entry.truncated === true,
+    isError: entry.is_error === true,
   }));
 }
 
@@ -170,6 +172,8 @@ export function buildTimeline(entries: RawEntry[], now: Date = new Date()): Time
       display.push({ type: "text", key: entry.key, role: entry.role, time, text: entry.text });
     } else if (entry.kind === "thinking") {
       display.push({ type: "thinking", key: entry.key, time, text: entry.text });
+    } else if (entry.kind === "cleared") {
+      display.push({ type: "cleared", key: entry.key, time });
     } else if (entry.kind === "unsupported") {
       display.push({ type: "unsupported", key: entry.key, time, label: entry.text });
     } else if (entry.kind === "tool_use") {

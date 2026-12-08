@@ -64,6 +64,7 @@ function stubEnvironment(narrow: boolean) {
       }
       if (input === "/api/terminals") return json({ sessions: [{ id: "s1", label: "ledger", session_id: claudeSessionId }] });
       if (input === "/api/live") return json({ sessions: liveSessions });
+      if (input.endsWith("/pending-decision")) return json({ pending_decision: null });
       if (input === "/api/sessions/claude-1/auto-approve") return json({ detail: "Remote mode is not ready" }, 403);
       if (input === "/api/terminals/s1/ticket") {
         return ticketStatus === 200 ? json({ ticket: "tick", expires_at: 1 }) : json({ detail: "no such terminal session" }, 404);
@@ -381,11 +382,57 @@ describe("TerminalViewPage conversation", () => {
   });
 });
 
+describe("TerminalViewPage on a phone and after /clear", () => {
+  it("shows a back arrow to the Terminals list on a narrow screen", async () => {
+    renderView(true);
+    await openSocket();
+
+    expect(screen.getByRole("link", { name: "Back to Terminals" })).toHaveAttribute("href", "/terminals");
+  });
+
+  it("shows the Terminals link with its name on a wide screen", async () => {
+    renderView(false);
+    await openSocket();
+
+    expect(screen.getByRole("link", { name: "← Terminals" })).toHaveAttribute("href", "/terminals");
+  });
+
+  it("shows a Conversation cleared marker and follows the new session id", async () => {
+    claudeSessionId = "claude-1";
+    liveSessions = [liveRow(), { ...liveRow(), session_id: "claude-2" }];
+    renderView();
+    const socket = await openSocket();
+    act(() => socket.receive(status()));
+    act(() => socket.receive(assistantText(1, "before the clear", "a1")));
+
+    act(() => socket.receive({ type: "cleared", claude_session_id: "claude-2" }));
+    act(() => socket.receive(assistantText(2, "after the clear", "a2")));
+
+    const text = feed().textContent ?? "";
+    expect(text.indexOf("before the clear")).toBeLessThan(text.indexOf("Conversation cleared"));
+    expect(text.indexOf("Conversation cleared")).toBeLessThan(text.indexOf("after the clear"));
+    await waitFor(() =>
+      expect(fetch).toHaveBeenCalledWith("/api/sessions/claude-2/pending-decision", expect.anything()),
+    );
+  });
+});
+
 describe("the auto-approve switch", () => {
   it("shows in the header for a session that is live", async () => {
     claudeSessionId = "claude-1";
     liveSessions = [liveRow()];
     renderView();
+
+    expect(await screen.findByRole("switch", { name: /Auto-approve/ })).toBeInTheDocument();
+  });
+
+  it("follows the session id the socket reports after /clear", async () => {
+    claudeSessionId = "claude-1";
+    liveSessions = [{ ...liveRow(), session_id: "claude-2" }];
+    renderView();
+    const socket = await openSocket();
+
+    act(() => socket.receive({ type: "cleared", claude_session_id: "claude-2" }));
 
     expect(await screen.findByRole("switch", { name: /Auto-approve/ })).toBeInTheDocument();
   });

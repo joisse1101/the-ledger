@@ -47,6 +47,7 @@ export function useTerminalSession(id: string, ready: boolean, attempt: number):
   const [error, setError] = useState<string | null>(null);
   const socketRef = useRef<WebSocket | null>(null);
   const sentCount = useRef(0);
+  const clearedCount = useRef(0);
 
   useEffect(() => {
     if (!ready) return;
@@ -82,8 +83,17 @@ export function useTerminalSession(id: string, ready: boolean, attempt: number):
         case "closed":
           setConnection({ kind: "closed", reason: frame.reason || LOST_MESSAGE });
           return;
-        case "cleared":
+        case "cleared": {
+          // `/clear` starts a new Claude session in the same view: later messages, prompts and the
+          // auto-approve switch belong to its id.
+          const marker: RawEntry = {
+            key: `cleared:${++clearedCount.current}`, uuid: null, role: "assistant", kind: "cleared",
+            timestamp: new Date().toISOString(), text: "", name: "", input: "", toolId: null, isError: false, truncated: false,
+          };
+          setLive((current) => [...current, marker]);
+          setSession((current) => ({ ...current, claudeSessionId: frame.claude_session_id ?? current.claudeSessionId }));
           return;
+        }
       }
     }
 

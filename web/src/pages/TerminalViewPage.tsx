@@ -4,6 +4,7 @@ import { useLive, useTerminals } from "../api/queries";
 import { AutoApproveControl } from "../components/sessions/AutoApproveControl";
 import { ConversationView } from "../components/terminals/ConversationView";
 import { modeLabel } from "../components/terminals/ModePicker";
+import { PromptDock } from "../components/terminals/PromptDock";
 import { SessionDock } from "../components/terminals/SessionDock";
 import { type Connection, useTerminalSession } from "../hooks/useTerminalSession";
 import { useSessionHistory } from "../hooks/useSessionHistory";
@@ -56,17 +57,17 @@ export function TerminalViewPage() {
   const row = sessions.data?.sessions.find((session) => session.id === id);
   const label = row?.label ?? id;
   const live = useLive({ auto: true, enabled: ready });
-  // The row names its Claude session once known; the control shows only for a session that is live.
-  const claudeSessionId = row?.session_id ?? null;
-  const liveSession =
-    claudeSessionId === null ? null : (live.data?.sessions.find((s) => s.session_id === claudeSessionId) ?? null);
-
   const [attempt, setAttempt] = useState(0);
   const keyboardInset = useKeyboardInset();
   const terminal = useTerminalSession(id, ready, attempt);
   const history = useSessionHistory(id, ready, attempt);
   const { connection, session } = terminal;
   const usable = connection.kind === "open" && session.state !== "exited";
+  // The socket names the Claude session (and its new id after /clear); the row does once known.
+  // The control and prompts show only for a session that is live.
+  const claudeSessionId = session.claudeSessionId ?? row?.session_id ?? null;
+  const liveSession =
+    claudeSessionId === null ? null : (live.data?.sessions.find((s) => s.session_id === claudeSessionId) ?? null);
 
   const timeline = useMemo(
     () => buildTimeline(mergeEntries(history.entries, terminal.live)),
@@ -90,8 +91,8 @@ export function TerminalViewPage() {
       style={{ "--keyboard-inset": `${keyboardInset}px` } as CSSProperties}
     >
       <header className={styles.header}>
-        <Link to="/terminals" className={styles.back}>
-          ← Terminals
+        <Link to="/terminals" className={styles.back} aria-label={narrow ? "Back to Terminals" : undefined}>
+          {narrow ? "←" : "← Terminals"}
         </Link>
         <h1 className={styles.title}>{label}</h1>
         <span className={styles.state} role="status">
@@ -132,6 +133,8 @@ export function TerminalViewPage() {
         loadingEarlier={history.loading}
         onLoadEarlier={history.loadEarlier}
       />
+
+      {usable && <PromptDock sessionId={claudeSessionId} />}
 
       <SessionDock
         state={session.state}

@@ -14,7 +14,8 @@ This page explains how the Terminals pages are built: the session list, the term
 - `web/src/api/deviceAuth.ts` and `deviceStorage.ts` hold the device key and proofs.
 - `web/src/api/terminalSocket.ts` builds the WebSocket address and parses status frames.
 - `web/src/hooks/useTerminalAccess.ts` says whether this browser may use terminals.
-- `web/src/hooks/useTouchScroll.ts` and `web/src/lib/touchScroll.ts` turn a swipe into wheel events.
+- `web/src/api/terminalSocket.ts`, `hooks/useTerminalSession.ts`, `hooks/useSessionHistory.ts` and `lib/conversation.ts` are the socket, the history and the conversation list.
+- `web/src/components/terminals/` holds `ConversationView`, `ConversationEntry`, `ToolCard`, `SessionDock`, `MessageBox`, `ModePicker` and `PromptDock`.
 
 ## Who may see what
 
@@ -61,28 +62,41 @@ Each row shows the label, start time, and its status. A portal row adds who star
 
 Resume opens the new session on success. A 409 shows the limit message.
 
-## Terminal view
+## Conversation view
 
-On mount (and on each Reconnect) the view:
+The view shows one portal session as a conversation, not a terminal screen. Its pieces are:
 
-1. creates an xterm.js `Terminal` with the fit add-on and colours read from `tokens.css`,
-2. fetches a single-use ticket with `POST /api/terminals/{id}/ticket`,
-3. opens `ws(s)://<page host>/api/terminals/{id}/ws?ticket=` with `binaryType = "arraybuffer"`,
-4. sends a resize frame when the socket opens, which makes the server redraw the screen.
+- `useTerminalSession(id, ready, attempt)` fetches a single-use ticket (`POST /api/terminals/{id}/ticket`), opens `ws(s)://<page host>/api/terminals/{id}/ws?ticket=` and turns the frames into connection state, session status and live entries.
+- `useSessionHistory(id, ready, reload)` fetches the saved conversation, newest 200 entries first, and older pages on `loadEarlier` (`GET /api/terminals/{id}/history`).
+- `web/src/lib/conversation.ts` turns both into one list: `entriesFromHistory` and `entriesFromEvent` make entries, `mergeEntries` puts history first and drops a live entry whose `uuid` history already holds, and `buildTimeline` pairs each tool call with its result, adds date breaks and opens a failed shell card.
+- `ConversationView` is the scrolling log. It follows the newest entry until the user scrolls up, loads earlier entries at the top and keeps its place when they arrive.
+- `ConversationEntry` and `ToolCard` draw a message, Claude's reasoning, a tool card or a "Conversation cleared" marker. A tool card is collapsed unless it is a shell command that failed. Saved history carries `is_error` on a failed tool result, so a failed command is open there too.
+- `SessionDock` holds the message box, Stop, the permission-mode picker and the slash-command chips.
 
-A session has one size, so the device in use sets it. The view sends a resize frame again when its container gets focus (`focusin`) and before each keystroke. The host skips an unchanged size, except each viewer's first resize, so these repeats cost nothing. When a phone opens a session the PC's view turns phone-sized until someone uses the PC again.
+The socket frames and what the view does with them:
 
-Binary frames are written to xterm as `Uint8Array`. Text frames are parsed by `parseTerminalFrame`: `exit` shows the exit code and stops sending, and `closed` shows the server's reason with a Reconnect button, which is the view's primary button. A bare socket drop shows "The connection was lost." A `ResizeObserver` on the container calls `fit()` and sends a resize frame. Unmounting closes the socket and disposes the terminal. The terminal is built with xterm's `screenReaderMode: true`, which gives it its own accessibility tree. The container is a `role="group"` named "Terminal output" and is not a tab stop, so keyboard focus goes straight to xterm's own input, and the exit notice is a `role="status"`.
+- `status` sets the state, permission mode, command list and Claude session id.
+- `event` adds entries once per sequence number, because a reconnect replays the current turn.
+- `error` shows the host's refusal in a `role="alert"` notice.
+- `exit` shows the exit code and disables the message box. `closed` shows the server's reason with a Reconnect button, and a bare drop says "The connection was lost."
+- `cleared` (after `/clear`) adds a "Conversation cleared" marker and switches the Claude session id, so prompts and the auto-approve switch follow the new session.
 
-The view stays above a phone's on-screen keyboard. `index.html` sets `interactive-widget=resizes-content`, so Android Chrome shrinks the page for the keyboard and the terminal refits. Safari ignores that, so `useKeyboardInset` measures how much of the window the keyboard covers from `visualViewport` and the view subtracts it (`--keyboard-inset`).
+The view sends `send`, `interrupt` and `set_mode` frames. The user's own message is added to the log when sent, because the host does not echo it.
 
-The header also carries the session's **Auto-approve** switch (`AutoApproveControl`, see [Frontend: sessions page](Sessions-Page.md#auto-approve)), so a phone can switch it without the Sessions page. The terminals row's `session_id` (null until known) is matched against `useLive({ auto: true, enabled: ready })`. When the id is null or that session is not in the live list, such as after it exited, nothing is rendered. The control also stays hidden until a prompt has been relayed. The switch is editable for any browser that may use terminals, so the PC opened through its network address (which the server treats as another device) needs to be paired first, as for terminals themselves.
+## Prompts
 
-On a narrow screen an extra-keys row sends Esc, Tab and Ctrl-C as the bytes a terminal sends, and has a fourth, icon-only keyboard button (accessible name "Type text to send", `aria-haspopup="dialog"`). The four sit in one row of a four-column grid of touch-sized keys. Each key goes through the same path as a typed key, so the terminal's size is sent first. The three keys keep focus on the terminal so the phone keyboard stays up. Shift-Tab, the arrows, PgUp and PgDn are not offered; a swipe scrolls the terminal (see below).
+Prompts do not travel on the socket. `PromptDock` (`web/src/components/terminals/PromptDock.tsx`) reads the session's oldest pending prompt with `usePendingDecision` (`GET /api/sessions/{claude_session_id}/pending-decision`, polled) and answers with `useAnswerDecision` (`POST .../decisions/{prompt_id}/answer`), the same hooks the Live list uses, so whichever surface answers first wins. It is shown while the session is usable and its Claude id is known.
 
-The keyboard button opens `TerminalTextDialog` (in `web/src/components/terminals/`), so the phone's own keyboard, with its suggestions and corrections, can be used. It follows the `ConfirmDialog` pattern: a native `<dialog>` kept mounted, with `showModal()` synced to `open`, `aria-modal`, `aria-labelledby` the title "Send text to the terminal", and Esc, a backdrop click and Cancel all calling `onClose`. It holds a multi-line text box, a hint, and Cancel, Insert and Send. Opening focuses the text box and closing returns focus to the element that was focused when it opened (the keyboard button). Enter in the text box adds a line. Edits stay in the box, and only the final text reaches the session. **Send** delivers the text and then `\r` as a second input frame, because Claude Code reads one chunk ending in `\r` as a pasted line break instead of a submit. An empty box sends `\r` alone, which confirms a menu choice. **Insert** delivers the text with no `\r` and only closes when the box is empty. Send and Insert clear the draft and close; Cancel and Esc close and keep the draft for next time. Both use the same resize-first path as a typed key. The keyboard button is disabled unless the connection is open, so the dialog cannot be opened once the session exits or the viewer is disconnected. Wide screens have neither the keys nor the dialog, because the terminal takes keys directly there.
+- **Permission card.** The tool's description above its command (or its input as JSON), then Deny, Allow and "Always allow" (`allow` with `always: true`).
+- **Question card.** `DecisionPrompt` from the Live list, which sends `answer` with the question text mapped to the chosen label.
+- **Plan card.** `ExitPlanMode` shows `tool_input.plan` with Approve and "Keep planning". Keep planning sends `deny` with the optional note as `reason`.
+- **Settled.** When a prompt disappears, the dock shows one line such as "Bash: Allowed". For an answer given here it names that answer. For a prompt settled elsewhere (the Live list, another device, auto-approve) it shows "Allowed", or "Answered" for a question, because the pending-decision route does not say which way it went. A 409 shows that the prompt was already answered.
 
-A swipe scrolls the terminal on a touch screen. Claude Code turns on mouse reporting, and xterm.js then has no history of its own to scroll, so `useTouchScroll` watches `touchstart` and `touchmove` on the container and dispatches a `WheelEvent` on xterm.js's element for every three rows of finger travel (`wheelSteps` in `web/src/lib/touchScroll.ts`), at the touch point. xterm.js turns each one into a wheel code, and Claude Code moves three lines per code. A finger moving down is a wheel turned up, so it shows earlier lines. Travel under 10 px counts as a tap and does nothing, so a tap still focuses the terminal. That is the path while `term.modes.mouseTrackingMode` is not `"none"`. When mouse reporting is off (a plain shell), xterm.js ignores both touch drags and synthetic wheel events on its own history, so the hook calls `term.scrollLines` with three rows per step instead (negative for a finger moving down). Past the threshold the hook cancels the browser's own scroll in both modes. The container has `touch-action: none` so the browser sends the page the `touchmove` events.
+## Phone layout
+
+On a narrow screen `AppShell` hides the bottom tab bar while `/terminals/:id` is open (not `/terminals/devices`) and sets `data-in-session` so the page gives the bar's height back. The header's link becomes a back arrow named "Back to Terminals". The view stays above the on-screen keyboard: `index.html` sets `interactive-widget=resizes-content` for Android Chrome, and `useKeyboardInset` measures `visualViewport` for Safari and the view subtracts it (`--keyboard-inset`).
+
+The header also carries the session's **Auto-approve** switch (`AutoApproveControl`, see [Frontend: sessions page](Sessions-Page.md#auto-approve)). The Claude session id comes from the socket (so it follows `/clear`), else the terminals row's `session_id`, and is matched against `useLive({ auto: true, enabled: ready })`. When the id is null or that session is not in the live list, such as after it exited, nothing is rendered. The control also stays hidden until a prompt has been relayed. The switch is editable for any browser that may use terminals, so the PC opened through its network address needs to be paired first, as for terminals themselves.
 
 ## Devices tab
 
@@ -98,10 +112,10 @@ The short code shows under a visible "Pairing code" caption, large and bold, bot
 
 - `deviceAuth.test.ts`: key, short code, polling, proofs, refresh, retry, refused proof. Uses a fake `crypto.subtle`, storage and request function.
 - `TerminalsPage.test.tsx`: list, the start form (each mode's body, new-worktree fields, limit and git messages), terminal and ended rows, Resume with and without confirmation, end, access states.
-- `TerminalViewPage.test.tsx`: fake xterm, fit add-on and WebSocket. Output, input, resize, exit, closed, reconnect, the extra keys (order, bytes, removed keys absent, absent on a wide screen), the keyboard button (opens the dialog, disabled until open and after exit or disconnect), and the header's auto-approve switch (live, no session id, exited, refused).
-- `web/src/components/terminals/TerminalTextDialog.test.tsx`: Send (text then Enter as two frames, Enter alone when empty), Insert (text only, nothing when empty), Cancel, Escape and backdrop close, draft kept after Cancel and cleared after Send or Insert, focus into the box and back to the opener.
-- `touchScroll.test.ts`: no step under the tap threshold, one step per three rows each way, leftover carried to the next move.
-- `useTouchScroll.test.ts`: a downward swipe dispatches wheel-up events, an upward swipe wheel-down, a tap dispatches none, mouse reporting off scrolls the history with `scrollLines` instead, and unmount removes the listeners.
+- `TerminalViewPage.test.tsx`: fake WebSocket. Connection states, history paging, live replies and dedupe, tool cards, the message box, Stop, the mode picker, the back arrow on a phone, the `/clear` marker and session id, and the header's auto-approve switch.
+- `PromptDock.test.tsx`: each permission, plan and question control posts the right answer, a 409 notice, and a prompt answered elsewhere shown as allowed.
+- `AppShell.test.tsx`: the tab bar is hidden on a phone inside a conversation only.
+- `conversation.test.ts`: pairing, date breaks, a failed command open from live events and from saved `is_error`, and the cleared marker.
 - `DevicesPage.test.tsx`: the PC view, the paired-device view, pairing, and the accessible names (Revoke buttons, "Pairing code" figure, "Device name" label).
 - `Nav.test.tsx` and `LiveControl.test.tsx`: the nav entry, the open-terminal button and the Resume button.
 
