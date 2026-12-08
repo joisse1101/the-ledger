@@ -16,3 +16,4 @@ class DecisionAnswer(BaseModel):
     decision: Literal["allow", "deny", "answer"]
     reason: Optional[str] = None
     answers: Optional[dict[str, Union[str, list[str]]]] = None
+    always: bool = False  # with "allow" only: also add the rule the session suggests

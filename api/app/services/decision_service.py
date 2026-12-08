@@ -43,8 +43,11 @@ def _checked_answer(
     decision: Literal["allow", "deny", "answer"],
     answers: Optional[Answers],
     reason: Optional[str],
+    always: bool,
 ) -> dict[str, Any]:
     """The answer the hook receives; InvalidInput when its shape doesn't fit the kind of prompt."""
+    if always and decision != "allow":
+        raise InvalidInput("always only goes with allow")
     is_question = prompt["tool_name"] == QUESTION_TOOL
     if decision == "answer":
         if not is_question:
@@ -55,7 +58,7 @@ def _checked_answer(
     if is_question:
         raise InvalidInput("this is a question: answer with answers")
     if decision == "allow":
-        return {"decision": "allow"}
+        return {"decision": "allow", "always": True} if always and prompt["portal"] else {"decision": "allow"}
     return {"decision": "deny", "reason": (reason or "").strip() or None}
 
 
@@ -65,12 +68,13 @@ def answer_prompt(
     decision: Literal["allow", "deny", "answer"],
     answers: Optional[Answers],
     reason: Optional[str],
+    always: bool = False,
 ) -> None:
     prompt_service.sweep()  # a prompt answered in the terminal a moment ago should 409, not "succeed"
     prompt = deps.decisions.get(session_id, prompt_id)
     if prompt is None:
         raise Conflict("this session already moved on")
-    answer = _checked_answer(prompt, decision, answers, reason)
+    answer = _checked_answer(prompt, decision, answers, reason, always)
     # A plain `def` route runs in Starlette's threadpool; answer() wakes the hook's waiting request
     # on that request's own event loop, so calling it from here is safe.
     if not deps.decisions.answer(session_id, prompt_id, answer):

@@ -1600,3 +1600,54 @@ def test_transcripts_worktree_filter_sort_and_options(
         rows = client.get("/api/transcripts", params={"sort": "worktree", "dir": direction}).json()["items"]
         assert [i["session_id"] for i in rows] == expected
         assert rows[-1]["worktree"] == ""
+
+
+def test_always_allow_on_a_portal_prompt_reaches_the_held_request(isolated_db, monkeypatch):
+    store = PendingDecisions()
+    monkeypatch.setattr(deps, "decisions", store)
+    _use_live(monkeypatch, [_live_session("live-1")])
+    thread, result, prompt = _start_portal_hook(store)
+
+    assert _answer("live-1", prompt["id"], {"decision": "allow", "always": True}).status_code == 200
+    thread.join(5)
+
+    assert result["response"].json() == {"decision": "allow", "always": True}
+
+
+def test_always_is_ignored_on_a_relayed_prompt(isolated_db, monkeypatch):
+    store = PendingDecisions()
+    monkeypatch.setattr(deps, "decisions", store)
+    _use_live(monkeypatch, [_live_session("live-1")])
+    thread, result, prompt = _start_hook(store)
+
+    assert _answer("live-1", prompt["id"], {"decision": "allow", "always": True}).status_code == 200
+    thread.join(5)
+
+    assert result["response"].json() == {"decision": "allow"}
+
+
+@pytest.mark.parametrize("decision", ["deny", "answer"])
+def test_always_only_goes_with_allow(isolated_db, monkeypatch, decision):
+    store = PendingDecisions()
+    monkeypatch.setattr(deps, "decisions", store)
+    _use_live(monkeypatch, [_live_session("live-1")])
+    thread, result, prompt = _start_portal_hook(store)
+
+    refused = _answer("live-1", prompt["id"], {"decision": decision, "always": True})
+
+    assert refused.status_code == 422
+    assert [p["id"] for p in store.for_session("live-1")] == [prompt["id"]]
+    store.clear("live-1", prompt["id"])
+    thread.join(5)
+
+
+def test_a_plain_allow_on_a_portal_prompt_carries_no_always(isolated_db, monkeypatch):
+    store = PendingDecisions()
+    monkeypatch.setattr(deps, "decisions", store)
+    _use_live(monkeypatch, [_live_session("live-1")])
+    thread, result, prompt = _start_portal_hook(store)
+
+    assert _answer("live-1", prompt["id"], {"decision": "allow"}).status_code == 200
+    thread.join(5)
+
+    assert result["response"].json() == {"decision": "allow"}

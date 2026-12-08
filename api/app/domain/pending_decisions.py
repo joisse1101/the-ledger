@@ -276,7 +276,8 @@ class PendingDecisions:
             prompt = self._find(session_id, prompt_id)
             if prompt is None:
                 return None
-            return {"id": prompt.id, "tool_name": prompt.tool_name, "tool_input": prompt.tool_input}
+            return {"id": prompt.id, "tool_name": prompt.tool_name, "tool_input": prompt.tool_input,
+                    "portal": prompt.portal}
 
     def answer(self, session_id: str, prompt_id: str, answer: dict[str, Any]) -> bool:
         """Resolve the prompt with `answer`. False means it is gone (answered, cleared or expired) -

@@ -135,7 +135,9 @@ def test_get_returns_one_prompt_or_none():
         task = asyncio.create_task(store.request_decision("s1", "Bash", {"command": "ls"}))
         await asyncio.sleep(0)
         prompt_id = store.peek("s1")["id"]
-        assert store.get("s1", prompt_id) == {"id": prompt_id, "tool_name": "Bash", "tool_input": {"command": "ls"}}
+        assert store.get("s1", prompt_id) == {
+            "id": prompt_id, "tool_name": "Bash", "tool_input": {"command": "ls"}, "portal": False
+        }
         assert store.get("s1", "other") is None
         assert store.get("s2", prompt_id) is None
         store.answer("s1", prompt_id, {"decision": "allow"})

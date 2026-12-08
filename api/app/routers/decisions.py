@@ -68,5 +68,5 @@ def post_decision_answer(
     # for another device.
     if not prompt_service.can_see(is_local(request)):
         raise HTTPException(status_code=403, detail="Remote mode is off")
-    decision_service.answer_prompt(session_id, prompt_id, body.decision, body.answers, body.reason)
+    decision_service.answer_prompt(session_id, prompt_id, body.decision, body.answers, body.reason, body.always)
     return {"answered": prompt_id}
