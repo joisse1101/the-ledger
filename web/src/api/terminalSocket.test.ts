@@ -1,0 +1,88 @@
+import { describe, expect, it } from "vitest";
+import { parseTerminalFrame, terminalSocketUrl } from "./terminalSocket";
+
+const frame = (body: unknown) => parseTerminalFrame(JSON.stringify(body));
+
+describe("terminalSocketUrl", () => {
+  it("uses wss on https and ws otherwise, with the ticket in the query", () => {
+    expect(terminalSocketUrl("s 1", "t&1", { protocol: "https:", host: "example.com" })).toBe(
+      "wss://example.com/api/terminals/s%201/ws?ticket=t%261",
+    );
+    expect(terminalSocketUrl("s1", "t", { protocol: "http:", host: "example.com:8501" })).toBe(
+      "ws://example.com:8501/api/terminals/s1/ws?ticket=t",
+    );
+  });
+});
+
+describe("parseTerminalFrame", () => {
+  it("parses an event frame with its sequence number and SDK message", () => {
+    const message = { kind: "AssistantMessage", content: [{ text: "hi" }] };
+
+    expect(frame({ type: "event", seq: 4, message })).toEqual({ type: "event", seq: 4, message });
+  });
+
+  it("keeps an event whose message kind it does not know", () => {
+    const parsed = frame({ type: "event", seq: 1, message: { kind: "FutureMessage", x: 1 } });
+
+    expect(parsed).toEqual({ type: "event", seq: 1, message: { kind: "FutureMessage", x: 1 } });
+  });
+
+  it("rejects an event without a numeric seq or a message kind", () => {
+    expect(frame({ type: "event", seq: "1", message: { kind: "X" } })).toBeNull();
+    expect(frame({ type: "event", seq: 1, message: {} })).toBeNull();
+    expect(frame({ type: "event", seq: 1 })).toBeNull();
+  });
+
+  it("parses a status frame with the session's state, mode and slash commands", () => {
+    const parsed = frame({
+      type: "status",
+      state: "busy",
+      claude_session_id: "c1",
+      permission_mode: "plan",
+      slash_commands: ["compact", "cost", 7],
+    });
+
+    expect(parsed).toEqual({
+      type: "status",
+      state: "busy",
+      claude_session_id: "c1",
+      permission_mode: "plan",
+      slash_commands: ["compact", "cost"],
+    });
+  });
+
+  it("fills a status frame's missing fields and rejects an unknown state", () => {
+    expect(frame({ type: "status", state: "idle" })).toEqual({
+      type: "status",
+      state: "idle",
+      claude_session_id: null,
+      permission_mode: null,
+      slash_commands: [],
+    });
+    expect(frame({ type: "status", state: "sleeping" })).toBeNull();
+  });
+
+  it("parses cleared, error, exit and closed frames", () => {
+    expect(frame({ type: "cleared", claude_session_id: "c2" })).toEqual({ type: "cleared", claude_session_id: "c2" });
+    expect(frame({ type: "error", message: "the session has ended" })).toEqual({
+      type: "error",
+      message: "the session has ended",
+    });
+    expect(frame({ type: "exit", code: 3, ended_at: "2026-11-23T10:30:00" })).toEqual({
+      type: "exit",
+      code: 3,
+      ended_at: "2026-11-23T10:30:00",
+    });
+    expect(frame({ type: "exit", code: null })).toEqual({ type: "exit", code: null, ended_at: "" });
+    expect(frame({ type: "closed", reason: "Remote mode turned off" })).toEqual({
+      type: "closed",
+      reason: "Remote mode turned off",
+    });
+  });
+
+  it("returns null for text that is not JSON, not an object or of an unknown type", () => {
+    expect(parseTerminalFrame("not json")).toBeNull();
+    expect(parseTerminalFrame("[1]")).toBeNull();
+    expect(frame({ type: "banana" })).toBeNull();
+  });
+});

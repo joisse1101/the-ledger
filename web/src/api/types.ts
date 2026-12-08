@@ -578,10 +578,58 @@ export interface TerminalTicket {
   expires_at: number;
 }
 
-/** What the server sends over a terminal WebSocket as text frames (output is binary frames). */
+export type SessionState = "idle" | "busy" | "exited";
+
+/** The permission modes the view offers. The session may report others (such as a bypass mode). */
+export type PermissionMode = "default" | "acceptEdits" | "plan";
+
+/** An Agent SDK message as the session host sends it: the message's fields as a plain object, plus
+ *  `kind`, the name of its class (`AssistantMessage`, `UserMessage`, `SystemMessage`, ...). */
+export interface SdkMessage {
+  kind: string;
+  [field: string]: unknown;
+}
+
+/** What the session host sends over a terminal WebSocket, every frame as JSON text. */
 export type TerminalFrame =
+  | { type: "event"; seq: number; message: SdkMessage }
+  | {
+      type: "status";
+      state: SessionState;
+      claude_session_id: string | null;
+      permission_mode: string | null;
+      slash_commands: string[];
+    }
+  | { type: "cleared"; claude_session_id: string | null }
+  | { type: "error"; message: string }
   | { type: "exit"; code: number | null; ended_at: string }
   | { type: "closed"; reason: string };
+
+/** What a viewer sends to the session host. */
+export type TerminalClientFrame =
+  | { type: "send"; text: string }
+  | { type: "interrupt" }
+  | { type: "set_mode"; mode: PermissionMode };
+
+/** One entry of a session's saved conversation (`GET /api/terminals/{id}/history`). Absent fields
+ *  are left out of the JSON. A tool result carries no `is_error`: the saved file does not say. */
+export interface TerminalHistoryEntry {
+  role: "user" | "assistant";
+  kind: "text" | "tool_use" | "tool_result";
+  timestamp?: string;
+  text?: string;
+  name?: string;
+  /** The tool input as JSON text. */
+  input?: string;
+  truncated?: boolean;
+  uuid?: string;
+}
+
+/** A page of history, oldest first. `next_before` is the cursor of the next older page, or null. */
+export interface TerminalHistoryPage {
+  entries: TerminalHistoryEntry[];
+  next_before: number | null;
+}
 
 export type PairStatus = "pending" | "approved" | "rejected";
 

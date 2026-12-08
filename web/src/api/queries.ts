@@ -28,6 +28,7 @@ import type {
   SessionResponse,
   Settings,
   StartTerminalRequest,
+  TerminalHistoryPage,
   TerminalSession,
   TerminalTargetsResponse,
   TerminalTicket,
@@ -627,6 +628,14 @@ export function fetchTerminalTicket(id: string): Promise<TerminalTicket> {
   return deviceAuth.terminalFetch<TerminalTicket>(`/api/terminals/${encodeURIComponent(id)}/ticket`, {
     method: "POST",
   });
+}
+
+/** One page of a session's saved conversation: the newest `limit` entries, or the ones just before
+ *  the cursor `before` (a page's `next_before`). */
+export function fetchTerminalHistory(id: string, before: number | null, limit: number): Promise<TerminalHistoryPage> {
+  const params = new URLSearchParams({ limit: String(limit) });
+  if (before !== null) params.set("before", String(before));
+  return deviceAuth.terminalFetch<TerminalHistoryPage>(`/api/terminals/${encodeURIComponent(id)}/history?${params}`);
 }
 
 /** Whether this browser holds a paired device identity (the PC's browser never does). */

@@ -37,9 +37,9 @@
 
 ## 6. Conversation view (browser-terminal)
 
-- [ ] 6.1 Change `web/src/api/terminalSocket.ts` to parse JSON events, with types shared with the server shape. Verify with Vitest tests for each event type and for an unknown message kind shown as an "unsupported entry"
-- [ ] 6.2 Build the conversation view in `web/src/pages/TerminalViewPage.tsx` from the `SessionPhone` board: entries with author and time, date breaks, wrapping with no sideways scroll, and expandable tool cards with failed commands open. Merge the history route with live events by uuid. Verify with Vitest tests for ordering, merging, expansion and the failed-command default
-- [ ] 6.3 Add the message box (100 KB cap, disabled when exited), the `/` list from the status event's `slash_commands` with the "/ Commands" chip on narrow screens, the Stop button and the mode picker. Verify with Vitest tests for each
+- [x] 6.1 Change `web/src/api/terminalSocket.ts` to parse JSON events, with types shared with the server shape. Verify with Vitest tests for each event type and for an unknown message kind shown as an "unsupported entry"
+- [x] 6.2 Build the conversation view in `web/src/pages/TerminalViewPage.tsx` from the `SessionPhone` board: entries with author and time, date breaks, wrapping with no sideways scroll, and expandable tool cards with failed commands open. Merge the history route with live events by uuid. Verify with Vitest tests for ordering, merging, expansion and the failed-command default
+- [x] 6.3 Add the message box (100 KB cap, disabled when exited), the `/` list from the status event's `slash_commands` with the "/ Commands" chip on narrow screens, the Stop button and the mode picker. Verify with Vitest tests for each
 - [ ] 6.4 Add the permission card (description above command, Deny, Allow, "Always allow"), the question card and the plan card (Approve, "Keep planning" with a note). All answer through the existing answer route. Verify with Vitest tests that each control posts the right answer
 - [ ] 6.5 Hide the tab bar and show a back arrow inside a session on narrow screens, show the "Conversation cleared" marker, and keep the auto-approve switch. Verify with Vitest tests
 - [ ] 6.6 Remove `TerminalTextDialog`, the extra keys and the xterm packages from `web/package.json`. Verify that `cd web; npm test` and `npm run build` pass

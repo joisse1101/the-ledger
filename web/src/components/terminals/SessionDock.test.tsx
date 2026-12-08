@@ -1,0 +1,228 @@
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { MAX_MESSAGE_BYTES } from "./MessageBox";
+import { SessionDock } from "./SessionDock";
+
+const COMMANDS = ["compact", "cost", "clear", "help"];
+
+function renderDock(overrides: Partial<Parameters<typeof SessionDock>[0]> = {}) {
+  const props = {
+    state: "idle" as const,
+    permissionMode: "default",
+    slashCommands: COMMANDS,
+    usable: true,
+    narrow: false,
+    onSend: vi.fn(() => true),
+    onInterrupt: vi.fn(),
+    onSetMode: vi.fn(),
+    ...overrides,
+  };
+  render(<SessionDock {...props} />);
+  return props;
+}
+
+const box = () => screen.getByRole("textbox", { name: "Message Claude" });
+const type = (text: string) => fireEvent.change(box(), { target: { value: text } });
+
+describe("the message box", () => {
+  it("sends the text as the next message and clears the box", () => {
+    const { onSend } = renderDock();
+
+    type("fix the failing test");
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+
+    expect(onSend).toHaveBeenCalledWith("fix the failing test");
+    expect(box()).toHaveValue("");
+  });
+
+  it("sends on Enter and breaks the line on Shift+Enter", () => {
+    const { onSend } = renderDock();
+    type("hello");
+
+    fireEvent.keyDown(box(), { key: "Enter", shiftKey: true });
+    expect(onSend).not.toHaveBeenCalled();
+    fireEvent.keyDown(box(), { key: "Enter" });
+
+    expect(onSend).toHaveBeenCalledWith("hello");
+  });
+
+  it("keeps the draft when the message could not be sent", () => {
+    renderDock({ onSend: vi.fn(() => false) });
+    type("hello");
+
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+
+    expect(box()).toHaveValue("hello");
+  });
+
+  it("refuses a message over 100 KB with a size message and sends nothing", () => {
+    const { onSend } = renderDock();
+    type("x".repeat(MAX_MESSAGE_BYTES + 1));
+
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+
+    expect(screen.getByRole("alert")).toHaveTextContent("larger than 100 KB");
+    expect(onSend).not.toHaveBeenCalled();
+  });
+
+  it("counts bytes, not characters", () => {
+    const { onSend } = renderDock();
+    // 3 bytes each in UTF-8: well under the cap in characters, over it in bytes.
+    type("€".repeat(Math.ceil(MAX_MESSAGE_BYTES / 3) + 1));
+
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+
+    expect(onSend).not.toHaveBeenCalled();
+  });
+
+  it("accepts a message of exactly 100 KB", () => {
+    const { onSend } = renderDock();
+    type("x".repeat(MAX_MESSAGE_BYTES));
+
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+
+    expect(onSend).toHaveBeenCalledTimes(1);
+  });
+
+  it("is disabled, with Send, when the session has ended", () => {
+    renderDock({ state: "exited", usable: false });
+
+    expect(box()).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Send message" })).toBeDisabled();
+  });
+
+  it("keeps Send disabled while the box is empty", () => {
+    renderDock();
+
+    expect(screen.getByRole("button", { name: "Send message" })).toBeDisabled();
+  });
+});
+
+describe("the slash list", () => {
+  const listed = () => within(screen.getByRole("group", { name: "Commands" })).getAllByRole("button").map((b) => b.textContent);
+
+  it("lists the session's commands when the draft is a slash", () => {
+    renderDock();
+
+    type("/");
+
+    expect(listed()).toEqual(["/compact", "/cost", "/clear", "/help"]);
+  });
+
+  it("narrows as the user types", () => {
+    renderDock();
+
+    type("/co");
+
+    expect(listed()).toEqual(["/compact", "/cost"]);
+  });
+
+  it("puts the chosen command in the box and closes the list", () => {
+    renderDock();
+    type("/co");
+
+    fireEvent.click(screen.getByRole("button", { name: "/compact" }));
+
+    expect(box()).toHaveValue("/compact ");
+    expect(screen.queryByRole("group", { name: "Commands" })).not.toBeInTheDocument();
+  });
+
+  it("does not offer a command the session does not report", () => {
+    renderDock();
+
+    type("/model");
+
+    expect(screen.queryByRole("button", { name: "/model" })).not.toBeInTheDocument();
+    expect(screen.getByText("No command starts with that.")).toBeInTheDocument();
+  });
+
+  it("accepts commands reported with their slash", () => {
+    renderDock({ slashCommands: ["/review"] });
+
+    type("/re");
+
+    expect(listed()).toEqual(["/review"]);
+  });
+
+  it("stays closed for text that does not start with a slash", () => {
+    renderDock();
+
+    type("run /co");
+
+    expect(screen.queryByRole("group", { name: "Commands" })).not.toBeInTheDocument();
+  });
+
+  it("has a / Commands chip on a narrow screen that types the slash", () => {
+    renderDock({ narrow: true });
+
+    fireEvent.click(screen.getByRole("button", { name: "/ Commands" }));
+
+    expect(box()).toHaveValue("/");
+    expect(screen.getByRole("group", { name: "Commands" })).toBeInTheDocument();
+  });
+
+  it("has no / Commands chip on a wide screen", () => {
+    renderDock({ narrow: false });
+
+    expect(screen.queryByRole("button", { name: "/ Commands" })).not.toBeInTheDocument();
+  });
+});
+
+describe("Stop", () => {
+  it("shows while a turn runs and sends an interrupt", () => {
+    const { onInterrupt } = renderDock({ state: "busy" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+
+    expect(onInterrupt).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("status")).toHaveTextContent("Working");
+  });
+
+  it("is absent while the session is idle", () => {
+    renderDock({ state: "idle" });
+
+    expect(screen.queryByRole("button", { name: "Stop" })).not.toBeInTheDocument();
+  });
+});
+
+describe("the mode picker", () => {
+  const open = () => fireEvent.click(screen.getByRole("button", { name: /^Permissions:/ }));
+
+  it("names the current mode on its button", () => {
+    renderDock({ permissionMode: "acceptEdits" });
+
+    expect(screen.getByRole("button", { name: "Permissions: Accept edits. Change" })).toBeInTheDocument();
+  });
+
+  it("offers only Default, Accept edits and Plan", () => {
+    renderDock();
+
+    open();
+
+    const labels = within(screen.getByRole("dialog")).getAllByRole("radio").map((radio) => radio.closest("label")?.querySelector("b")?.textContent);
+    expect(labels).toEqual(["Default", "Accept edits", "Plan"]);
+  });
+
+  it("sends the chosen mode and closes", () => {
+    const { onSetMode } = renderDock();
+    open();
+
+    fireEvent.click(screen.getByRole("radio", { name: /Accept edits/ }));
+
+    expect(onSetMode).toHaveBeenCalledWith("acceptEdits");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("checks the session's current mode", () => {
+    renderDock({ permissionMode: "plan" });
+    open();
+
+    expect(screen.getByRole("radio", { name: /Plan/ })).toBeChecked();
+  });
+
+  it("is disabled when the session is not usable", () => {
+    renderDock({ usable: false });
+
+    expect(screen.getByRole("button", { name: /^Permissions:/ })).toBeDisabled();
+  });
+});

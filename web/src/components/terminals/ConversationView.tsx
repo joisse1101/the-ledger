@@ -1,0 +1,71 @@
+import { useLayoutEffect, useRef } from "react";
+import type { TimelineItem } from "../../lib/conversation";
+import { ConversationEntry } from "./ConversationEntry";
+import styles from "./Conversation.module.css";
+
+/** How close to the top (px) a scroll must come to load earlier entries. */
+const TOP_EDGE = 40;
+/** How close to the bottom (px) still counts as following the newest entry. */
+const BOTTOM_EDGE = 80;
+
+interface Props {
+  items: TimelineItem[];
+  hasEarlier: boolean;
+  loadingEarlier: boolean;
+  onLoadEarlier: () => void;
+}
+
+/** The conversation as a scrolling log: newest at the bottom, earlier entries loaded when the user
+ *  scrolls to the top. It keeps following the newest entry until the user scrolls up, and keeps its
+ *  place when earlier entries are added above. */
+export function ConversationView({ items, hasEarlier, loadingEarlier, onLoadEarlier }: Props) {
+  const feedRef = useRef<HTMLDivElement>(null);
+  const followNewest = useRef(true);
+  // The height before earlier entries were requested; the difference afterwards is how far to move.
+  const heightBefore = useRef<number | null>(null);
+
+  function loadEarlier() {
+    heightBefore.current = feedRef.current?.scrollHeight ?? null;
+    onLoadEarlier();
+  }
+
+  function handleScroll() {
+    const feed = feedRef.current;
+    if (feed === null) return;
+    followNewest.current = feed.scrollHeight - feed.scrollTop - feed.clientHeight < BOTTOM_EDGE;
+    if (feed.scrollTop < TOP_EDGE && hasEarlier && !loadingEarlier) loadEarlier();
+  }
+
+  useLayoutEffect(() => {
+    const feed = feedRef.current;
+    if (feed === null) return;
+    if (heightBefore.current !== null) {
+      feed.scrollTop += feed.scrollHeight - heightBefore.current;
+      heightBefore.current = null;
+    } else if (followNewest.current) {
+      feed.scrollTop = feed.scrollHeight;
+    }
+  }, [items]);
+
+  return (
+    <div ref={feedRef} className={styles.feed} role="log" aria-label="Conversation with Claude" onScroll={handleScroll}>
+      <div className={styles.stream}>
+        {hasEarlier && (
+          <button type="button" className={`button ${styles.earlier}`} disabled={loadingEarlier} onClick={loadEarlier}>
+            {loadingEarlier ? "Loading earlier messages…" : "Load earlier messages"}
+          </button>
+        )}
+        {items.length === 0 && !hasEarlier && <p className={styles.empty}>No messages yet.</p>}
+        {items.map((item) =>
+          item.type === "date" ? (
+            <div key={item.key} className={styles.sep}>
+              <span>{item.label}</span>
+            </div>
+          ) : (
+            <ConversationEntry key={item.entry.key} entry={item.entry} />
+          ),
+        )}
+      </div>
+    </div>
+  );
+}

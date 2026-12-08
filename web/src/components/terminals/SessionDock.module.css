@@ -1,0 +1,28 @@
+.dock {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.status {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2rem;
+  font-size: var(--font-sm);
+  color: var(--text-muted);
+}
+
+.status b {
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.stop {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 2.25rem;
+  margin-left: auto;
+}

@@ -1,0 +1,208 @@
+// The conversation a portal session shows: its saved history and its live events turned into one
+// list of entries, then into what the page draws (entries, date breaks, tool cards). Pure functions.
+
+import type { SdkMessage, TerminalHistoryEntry } from "../api/types";
+
+export type EntryRole = "user" | "assistant";
+export type EntryKind = "text" | "thinking" | "tool_use" | "tool_result" | "unsupported";
+
+/** One piece of the conversation, before tool calls and their results are paired. */
+export interface RawEntry {
+  /** Unique in the list; stable while older history is added in front. */
+  key: string;
+  /** The transcript entry or SDK message it came from; history and live events are merged by it. */
+  uuid: string | null;
+  role: EntryRole;
+  kind: EntryKind;
+  timestamp: string | null;
+  /** Text, thinking, a tool result's output, or the kind of an unsupported message. */
+  text: string;
+  name: string;
+  /** A tool call's input as JSON text. */
+  input: string;
+  toolId: string | null;
+  isError: boolean;
+  truncated: boolean;
+}
+
+export interface ToolResult {
+  text: string;
+  isError: boolean;
+  truncated: boolean;
+}
+
+export type DisplayEntry =
+  | { type: "text"; key: string; role: EntryRole; time: string; text: string }
+  | { type: "thinking"; key: string; time: string; text: string }
+  | {
+      type: "tool";
+      key: string;
+      time: string;
+      name: string;
+      summary: string;
+      input: string;
+      result: ToolResult | null;
+      defaultOpen: boolean;
+    }
+  | { type: "unsupported"; key: string; time: string; label: string };
+
+export type TimelineItem = { type: "date"; key: string; label: string } | { type: "entry"; entry: DisplayEntry };
+
+/** Messages that are session bookkeeping, not conversation. */
+const SILENT_KINDS: ReadonlySet<string> = new Set(["SystemMessage", "ResultMessage", "ConversationResetMessage"]);
+const SHELL_TOOL = "Bash";
+/** Input fields that name what a tool works on, in the order they are tried. */
+const MAIN_ARGUMENTS = ["command", "file_path", "path", "pattern", "url", "query", "description"];
+
+function blank(key: string, role: EntryRole, kind: EntryKind, timestamp: string | null): RawEntry {
+  return { key, uuid: null, role, kind, timestamp, text: "", name: "", input: "", toolId: null, isError: false, truncated: false };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+const textOf = (value: unknown): string => (typeof value === "string" ? value : "");
+
+/** A tool result's content is text or a list of blocks whose text is joined. */
+function resultText(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content
+    .map((block) => (isRecord(block) ? textOf(block.text) : ""))
+    .filter((part) => part !== "")
+    .join("\n");
+}
+
+function entryFromBlock(block: unknown, role: EntryRole, key: string, uuid: string | null, timestamp: string): RawEntry {
+  const entry = { ...blank(key, role, "unsupported", timestamp), uuid };
+  if (!isRecord(block)) return { ...entry, text: "content" };
+  if (typeof block.text === "string") return { ...entry, kind: "text", text: block.text };
+  if (typeof block.thinking === "string") return { ...entry, kind: "thinking", text: block.thinking };
+  if (typeof block.name === "string" && typeof block.id === "string") {
+    return { ...entry, kind: "tool_use", name: block.name, toolId: block.id, input: JSON.stringify(block.input ?? {}, null, 2) };
+  }
+  if (typeof block.tool_use_id === "string") {
+    return { ...entry, kind: "tool_result", toolId: block.tool_use_id, text: resultText(block.content), isError: block.is_error === true };
+  }
+  return { ...entry, text: "content" };
+}
+
+/** The entries one live event adds. The SDK gives no time, so `receivedAt` (an ISO time) stands in. */
+export function entriesFromEvent(seq: number, message: SdkMessage, receivedAt: string): RawEntry[] {
+  if (SILENT_KINDS.has(message.kind)) return [];
+  const role: EntryRole | null =
+    message.kind === "AssistantMessage" ? "assistant" : message.kind === "UserMessage" ? "user" : null;
+  const key = `live:${seq}`;
+  if (role === null) return [{ ...blank(key, "assistant", "unsupported", receivedAt), text: message.kind }];
+  const uuid = typeof message.uuid === "string" ? message.uuid : null;
+  const content = message.content;
+  const blocks: unknown[] = typeof content === "string" ? [{ text: content }] : Array.isArray(content) ? content : [];
+  return blocks.map((block, index) => entryFromBlock(block, role, `${key}:${index}`, uuid, receivedAt));
+}
+
+/** The entries of one page of saved history. `pageId` keeps their keys apart from other pages'. */
+export function entriesFromHistory(entries: TerminalHistoryEntry[], pageId: string): RawEntry[] {
+  return entries.map((entry, index) => ({
+    ...blank(`history:${pageId}:${index}`, entry.role, entry.kind, entry.timestamp ?? null),
+    uuid: entry.uuid ?? null,
+    text: entry.text ?? "",
+    name: entry.name ?? "",
+    input: entry.input ?? "",
+    truncated: entry.truncated === true,
+  }));
+}
+
+/** History first (oldest to newest), then live entries in arrival order. A live entry whose uuid
+ *  history already holds is left out, so the saved copy is the one shown. */
+export function mergeEntries(history: RawEntry[], live: RawEntry[]): RawEntry[] {
+  const saved = new Set(history.flatMap((entry) => (entry.uuid === null ? [] : [entry.uuid])));
+  return [...history, ...live.filter((entry) => entry.uuid === null || !saved.has(entry.uuid))];
+}
+
+/** The tool's main argument: the first of the usual fields the input holds, else its first text. */
+export function toolSummary(inputJson: string): string {
+  let input: unknown;
+  try {
+    input = JSON.parse(inputJson);
+  } catch {
+    return "";
+  }
+  if (!isRecord(input)) return "";
+  for (const field of MAIN_ARGUMENTS) {
+    if (typeof input[field] === "string") return input[field];
+  }
+  const first = Object.values(input).find((value) => typeof value === "string");
+  return typeof first === "string" ? first : "";
+}
+
+export function formatTime(timestamp: string | null): string {
+  if (timestamp === null) return "";
+  const date = new Date(timestamp);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
+function dayKey(timestamp: string | null): string | null {
+  if (timestamp === null) return null;
+  const date = new Date(timestamp);
+  if (Number.isNaN(date.getTime())) return null;
+  return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
+}
+
+function dateLabel(timestamp: string, now: Date): string {
+  const date = new Date(timestamp);
+  const day = date.toLocaleDateString([], { day: "numeric", month: "short" });
+  if (dayKey(timestamp) === dayKey(now.toISOString())) return `Today, ${day}`;
+  return date.getFullYear() === now.getFullYear() ? day : `${day} ${date.getFullYear()}`;
+}
+
+/** Pairs each tool call with its result: by tool id when there is one, else the oldest call still
+ *  waiting (saved history carries no ids). Then adds a date break wherever the day changes. */
+export function buildTimeline(entries: RawEntry[], now: Date = new Date()): TimelineItem[] {
+  const display: DisplayEntry[] = [];
+  const waiting: { id: string | null; index: number }[] = [];
+  const keyDay = new Map<string, string | null>();
+  for (const entry of entries) {
+    const time = formatTime(entry.timestamp);
+    keyDay.set(entry.key, entry.timestamp);
+    if (entry.kind === "text") {
+      display.push({ type: "text", key: entry.key, role: entry.role, time, text: entry.text });
+    } else if (entry.kind === "thinking") {
+      display.push({ type: "thinking", key: entry.key, time, text: entry.text });
+    } else if (entry.kind === "unsupported") {
+      display.push({ type: "unsupported", key: entry.key, time, label: entry.text });
+    } else if (entry.kind === "tool_use") {
+      waiting.push({ id: entry.toolId, index: display.length });
+      display.push({
+        type: "tool", key: entry.key, time, name: entry.name, summary: toolSummary(entry.input),
+        input: entry.input, result: null, defaultOpen: false,
+      });
+    } else {
+      const result: ToolResult = { text: entry.text, isError: entry.isError, truncated: entry.truncated };
+      const slot = waiting.findIndex((call) => entry.toolId === null || call.id === entry.toolId);
+      const target = slot === -1 ? undefined : display[waiting.splice(slot, 1)[0].index];
+      if (target?.type === "tool") {
+        target.result = result;
+        target.defaultOpen = target.name === SHELL_TOOL && result.isError;
+      } else {
+        display.push({
+          type: "tool", key: entry.key, time, name: "Tool result", summary: "", input: "",
+          result, defaultOpen: result.isError,
+        });
+      }
+    }
+  }
+  const items: TimelineItem[] = [];
+  let lastDay: string | null = null;
+  for (const entry of display) {
+    const timestamp = keyDay.get(entry.key) ?? null;
+    const day = dayKey(timestamp);
+    if (day !== null && day !== lastDay && timestamp !== null) {
+      items.push({ type: "date", key: `date:${entry.key}`, label: dateLabel(timestamp, now) });
+      lastDay = day;
+    }
+    items.push({ type: "entry", entry });
+  }
+  return items;
+}

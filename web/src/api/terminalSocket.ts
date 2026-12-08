@@ -1,7 +1,7 @@
-// The terminal WebSocket's address and its text frames. Output arrives as binary frames and is
-// written to the terminal as it is; only the small JSON status frames are parsed here.
+// The terminal WebSocket's address and its frames. Every frame is JSON text: events carry Agent SDK
+// messages, and the other frames say what state the session is in.
 
-import type { TerminalFrame } from "./types";
+import type { SessionState, TerminalFrame } from "./types";
 
 /** Same origin as the page (so through the gateway when the page came that way), `wss:` on https. */
 export function terminalSocketUrl(
@@ -13,8 +13,17 @@ export function terminalSocketUrl(
   return `${scheme}//${location.host}/api/terminals/${encodeURIComponent(id)}/ws?ticket=${encodeURIComponent(ticket)}`;
 }
 
-/** Narrows a text frame to a status frame, or null for anything else (a frame this version doesn't
- *  know is ignored rather than breaking the screen). */
+const SESSION_STATES: readonly string[] = ["idle", "busy", "exited"];
+
+const textOrNull = (value: unknown): string | null => (typeof value === "string" ? value : null);
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Narrows a text frame to a known frame, or null for anything else (a frame this version doesn't
+ *  know is ignored rather than breaking the screen). A message of an unknown kind inside an event
+ *  frame is kept: the conversation shows it as an unsupported entry. */
 export function parseTerminalFrame(text: string): TerminalFrame | null {
   let frame: unknown;
   try {
@@ -22,11 +31,37 @@ export function parseTerminalFrame(text: string): TerminalFrame | null {
   } catch {
     return null;
   }
-  if (typeof frame !== "object" || frame === null) return null;
-  const { type, code, ended_at: endedAt, reason } = frame as Record<string, unknown>;
-  if (type === "exit") {
-    return { type, code: typeof code === "number" ? code : null, ended_at: typeof endedAt === "string" ? endedAt : "" };
+  if (!isRecord(frame)) return null;
+  switch (frame.type) {
+    case "event": {
+      const { seq, message } = frame;
+      if (typeof seq !== "number" || !isRecord(message) || typeof message.kind !== "string") return null;
+      return { type: "event", seq, message: { ...message, kind: message.kind } };
+    }
+    case "status": {
+      const { state, slash_commands: commands } = frame;
+      if (typeof state !== "string" || !SESSION_STATES.includes(state)) return null;
+      return {
+        type: "status",
+        state: state as SessionState,
+        claude_session_id: textOrNull(frame.claude_session_id),
+        permission_mode: textOrNull(frame.permission_mode),
+        slash_commands: Array.isArray(commands) ? commands.filter((c): c is string => typeof c === "string") : [],
+      };
+    }
+    case "cleared":
+      return { type: "cleared", claude_session_id: textOrNull(frame.claude_session_id) };
+    case "error":
+      return { type: "error", message: textOrNull(frame.message) ?? "" };
+    case "exit":
+      return {
+        type: "exit",
+        code: typeof frame.code === "number" ? frame.code : null,
+        ended_at: textOrNull(frame.ended_at) ?? "",
+      };
+    case "closed":
+      return { type: "closed", reason: textOrNull(frame.reason) ?? "" };
+    default:
+      return null;
   }
-  if (type === "closed") return { type, reason: typeof reason === "string" ? reason : "" };
-  return null;
 }
