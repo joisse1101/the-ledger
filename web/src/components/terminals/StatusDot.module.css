@@ -1,0 +1,38 @@
+.dot {
+  flex: none;
+  box-sizing: border-box;
+  width: 0.625rem;
+  height: 0.625rem;
+  border-radius: 50%;
+}
+
+.dot[data-shape="filled"] {
+  background: var(--color-warning);
+}
+
+.dot[data-shape="spinner"] {
+  border: 2px solid var(--color-info);
+  border-top-color: transparent;
+  animation: spin 1s linear infinite;
+}
+
+.dot[data-shape="ring"] {
+  border: 2px solid var(--text-muted);
+}
+
+.dot[data-shape="square"] {
+  border-radius: 1px;
+  background: var(--text-dim);
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dot[data-shape="spinner"] {
+    animation: none; /* the open ring still differs from the idle ring's closed one */
+  }
+}

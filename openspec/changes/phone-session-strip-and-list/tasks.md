@@ -13,10 +13,10 @@
 
 ## 3. Phone session header, strip and switcher
 
-- [ ] 3.1 Rework the narrow header in `TerminalViewPage`: back arrow, name, `branch · mode` second line, and the switch button with its badge and accessible name. Verify with `TerminalViewPage.test.tsx` cases for N waiting, none waiting and unknown branch.
-- [ ] 3.2 Add the "Your terminals" strip component: chips with status dot and name, current one marked, measured fit, a "…" chip naming the hidden count and linking to `/terminals`, no sideways scroll. Verify with a component test (chip tap switches session, overflow count, dot shapes differ).
-- [ ] 3.3 Add the "Your terminals" bottom sheet opened by the switch button: a row per session (dot, name, activity, status word), picking a row opens that session, and an "All terminals and new session" button. Verify with a component test (row pick, button link, Escape closes, fallback time with no live data).
-- [ ] 3.4 Document the strip, sheet and row model in `wiki/Frontend/Terminals-Page.md`. Verify with `python scripts/check_docs.py`.
+- [x] 3.1 Rework the narrow header in `TerminalViewPage`: back arrow, name, `branch · mode` second line, and the switch button with its badge and accessible name. Verify with `TerminalViewPage.test.tsx` cases for N waiting, none waiting and unknown branch.
+- [x] 3.2 Add the "Your terminals" strip component: chips with status dot and name, current one marked, measured fit, a "…" chip naming the hidden count and linking to `/terminals`, no sideways scroll. Verify with a component test (chip tap switches session, overflow count, dot shapes differ).
+- [x] 3.3 Add the "Your terminals" bottom sheet opened by the switch button: a row per session (dot, name, activity, status word), picking a row opens that session, and an "All terminals and new session" button. Verify with a component test (row pick, button link, Escape closes, fallback time with no live data).
+- [x] 3.4 Document the strip, sheet and row model in `wiki/Frontend/Terminals-Page.md`. Verify with `python scripts/check_docs.py`.
 
 ## 4. Quick replies
 

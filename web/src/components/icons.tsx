@@ -141,6 +141,16 @@ export function StopIcon() {
   );
 }
 
+/** Two stacked windows: the switch-terminal button. */
+export function SwitchTerminalIcon() {
+  return (
+    <svg {...common}>
+      <rect x="3" y="7" width="14" height="13" rx="2" />
+      <path d="M7 7V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-2" />
+    </svg>
+  );
+}
+
 export function SendIcon() {
   return (
     <svg {...common} width={24} height={24}>

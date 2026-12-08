@@ -38,11 +38,20 @@ const TODAY = new Date().toISOString();
 let ticketStatus = 200;
 let claudeSessionId: string | null = null;
 let liveSessions: Partial<LiveSession>[] = [];
+// Terminals rows besides s1 (the page's own), as the list route returns them.
+let otherTerminalRows: object[] = [];
 // The history pages the server holds, newest page first, keyed by the `before` cursor it is asked for.
 let historyPages: Record<string, { entries: TerminalHistoryEntry[]; next_before: number | null }> = {};
 let historyRequests: string[] = [];
 
-const liveRow = (): Partial<LiveSession> => ({ session_id: "claude-1", auto_approve: false, auto_approve_by: null });
+const liveRow = (): Partial<LiveSession> => ({
+  session_id: "claude-1",
+  status: "idle",
+  last_message: "",
+  pending_decision: null,
+  auto_approve: false,
+  auto_approve_by: null,
+});
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -62,7 +71,9 @@ function stubEnvironment(narrow: boolean) {
       if (input === "/api/meta") {
         return json({ refreshed_at: null, is_local: true, remote_mode: REMOTE_OFF, relay_hook_seen: true });
       }
-      if (input === "/api/terminals") return json({ sessions: [{ id: "s1", label: "ledger", session_id: claudeSessionId }] });
+      if (input === "/api/terminals") {
+        return json({ sessions: [{ id: "s1", label: "ledger", session_id: claudeSessionId }, ...otherTerminalRows] });
+      }
       if (input === "/api/live") return json({ sessions: liveSessions });
       if (input.endsWith("/pending-decision")) return json({ pending_decision: null });
       if (input === "/api/sessions/claude-1/auto-approve") return json({ detail: "Remote mode is not ready" }, 403);
@@ -118,6 +129,7 @@ beforeEach(() => {
   ticketStatus = 200;
   claudeSessionId = null;
   liveSessions = [];
+  otherTerminalRows = [];
   historyPages = {};
   historyRequests = [];
   FakeSocket.all = [];
@@ -414,6 +426,83 @@ describe("TerminalViewPage on a phone and after /clear", () => {
     await waitFor(() =>
       expect(fetch).toHaveBeenCalledWith("/api/sessions/claude-2/pending-decision", expect.anything()),
     );
+  });
+});
+
+describe("the phone header", () => {
+  const waitingDecision = { id: "d1", tool_name: "Bash", tool_input: {} };
+  const portalRow = (id: string, sessionId: string, label: string) => ({
+    id,
+    origin: "portal",
+    label,
+    session_id: sessionId,
+    status: "running",
+    started_at: TODAY,
+    ended_at: null,
+  });
+
+  it("names the switch button for the sessions waiting and badges their number", async () => {
+    claudeSessionId = "claude-1";
+    otherTerminalRows = [portalRow("s2", "claude-2", "billing"), portalRow("s3", "claude-3", "docs")];
+    liveSessions = [
+      { ...liveRow(), name: "ledger", git_branch: "main" },
+      { ...liveRow(), session_id: "claude-2", name: "billing", pending_decision: waitingDecision },
+      { ...liveRow(), session_id: "claude-3", name: "docs", pending_decision: waitingDecision },
+    ];
+    renderView(true);
+
+    const button = await screen.findByRole("button", { name: "Switch terminal, 2 waiting for you" });
+    expect(button).toHaveTextContent("2");
+  });
+
+  it("names the switch button plainly and shows no badge when no session waits", async () => {
+    claudeSessionId = "claude-1";
+    liveSessions = [liveRow()];
+    renderView(true);
+    await openSocket();
+
+    const button = await screen.findByRole("button", { name: "Switch terminal" });
+    expect(button.textContent).toBe("");
+  });
+
+  it("shows the branch and the mode on the second line", async () => {
+    claudeSessionId = "claude-1";
+    liveSessions = [{ ...liveRow(), git_branch: "fix-tax-rounding" }];
+    renderView(true);
+    const socket = await openSocket();
+    act(() => socket.receive(status("idle", { permission_mode: "acceptEdits" })));
+
+    expect(await screen.findByText("fix-tax-rounding · Accept edits")).toBeInTheDocument();
+  });
+
+  it("shows only the mode when the branch is unknown", async () => {
+    claudeSessionId = null;
+    renderView(true);
+    const socket = await openSocket();
+    act(() => socket.receive(status("idle", { permission_mode: "acceptEdits" })));
+
+    expect(await screen.findByText("Accept edits")).toBeInTheDocument();
+    expect(screen.queryByText(/ · /)).not.toBeInTheDocument();
+  });
+
+  it("shows no switch button or strip on a wide screen", async () => {
+    otherTerminalRows = [portalRow("s2", "claude-2", "billing")];
+    renderView(false);
+    await openSocket();
+
+    expect(screen.queryByRole("button", { name: /Switch terminal/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Your terminals" })).not.toBeInTheDocument();
+  });
+
+  it("opens the Your terminals sheet from the switch button and shows the strip", async () => {
+    otherTerminalRows = [portalRow("s2", "claude-2", "billing")];
+    renderView(true);
+    await openSocket();
+
+    expect(await screen.findByRole("navigation", { name: "Your terminals" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Switch terminal" }));
+
+    expect(screen.getByRole("dialog", { name: "Your terminals" })).toBeInTheDocument();
   });
 });
 

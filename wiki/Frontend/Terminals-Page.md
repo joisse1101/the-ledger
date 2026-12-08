@@ -15,7 +15,7 @@ This page explains how the Terminals pages are built: the session list, the term
 - `web/src/api/terminalSocket.ts` builds the WebSocket address and parses status frames.
 - `web/src/hooks/useTerminalAccess.ts` says whether this browser may use terminals.
 - `web/src/api/terminalSocket.ts`, `hooks/useTerminalSession.ts`, `hooks/useSessionHistory.ts` and `lib/conversation.ts` are the socket, the history and the conversation list.
-- `web/src/components/terminals/` holds `ConversationView`, `ConversationEntry`, `ToolCard`, `SessionDock`, `MessageBox`, `ModePicker` and `PromptDock`.
+- `web/src/components/terminals/` holds `ConversationView`, `ConversationEntry`, `ToolCard`, `SessionDock`, `MessageBox`, `ModePicker`, `PromptDock`, `SessionStrip`, `SessionSheet` and `StatusDot`.
 
 ## Who may see what
 
@@ -106,6 +106,18 @@ On a narrow screen `AppShell` hides the bottom tab bar while `/terminals/:id` is
 
 The header also carries the session's **Auto-approve** switch (`AutoApproveControl`, see [Frontend: sessions page](Sessions-Page.md#auto-approve)). The Claude session id comes from the socket (so it follows `/clear`), else the terminals row's `session_id`, and is matched against `useLive({ auto: true, enabled: ready })`. When the id is null or that session is not in the live list, such as after it exited, nothing is rendered. The control also stays hidden until a prompt has been relayed. The switch is editable for any browser that may use terminals, so the PC opened through its network address needs to be paired first, as for terminals themselves.
 
+### Session strip and switch sheet
+
+On a narrow screen the header shows the back arrow, the session name over a second line `branch · mode` (each part left out when unknown; the branch comes from the live item, the mode from the socket, else the terminals row), and a switch button. The switch button is named "Switch terminal, N waiting for you", or "Switch terminal" when none wait, and carries a badge with N. N counts the other sessions that wait, because the user is already looking at this one. The wide header is unchanged.
+
+Under the header a strip labelled "Your terminals" (`SessionStrip`) holds one chip per listed session, shown when more than one is listed. A chip has a status dot and the name, and the current session's chip carries `aria-current="page"`. Sessions that need the user come first, then working, idle and ended, and the current one is always kept. The strip never scrolls sideways: it measures its width with a `ResizeObserver`, estimates each chip's width from its name (capped, as the stylesheet caps it) and shows the chips that fit. The rest hide behind a "…" chip named "N more terminals. Open the terminals list", which links to `/terminals`. Until a width is known, such as in a test with no layout, every chip shows.
+
+The switch button opens the "Your terminals" sheet (`SessionSheet`): a modal `<dialog>` pinned to the bottom edge, kept mounted and synced to `open` by `showModal()` and `close()` as `ConfirmDialog` is. Each row shows the status dot, the name, the last activity with its age, and the status word "Waiting for you", "Working", "Idle" or "Ended". A session with no live data has no last message, so its row shows only the time it started or ended. Picking a row opens that session and closes the sheet, "All terminals and new session" links to `/terminals`, and Esc, the scrim and both links close it.
+
+`StatusDot` draws the status as a shape as well as a colour: a filled dot (needs you), a spinning open ring (working), an empty ring (idle) and a square (ended).
+
+The strip, the sheet and the phone list all render from one derived row, `SessionRow`, built by `buildSessionRows` in `web/src/lib/terminalRows.ts`. It joins each terminals row to its live item (by Claude session id, else by portal id) and gives `{ id, name, status, activity, activityAt, age, branch, mode, onPc, autoApprove, changes }`. Status is `needs-you` for a pending decision, `working` for a busy live item, `idle` for a live item that is not busy, and `ended` for an exited row. The page reuses the two polls it already runs, `useTerminals` and `useLive`, so the surfaces cannot disagree and nothing new is polled. `countWaiting` counts the rows that need the user.
+
 ## Devices tab
 
 On the PC the tab lists pending requests with their short codes (Approve is the primary button; Reject is a plain one, not red, since a rejected device can just ask again) and the paired devices (Revoke, confirmed). On a paired device it lists the devices without those controls and offers "Remove this device" on its own row, confirmed. A device with nothing paired sees `PairingFlow`: a name field with a primary Request pairing button, then the short code while it waits.
@@ -121,6 +133,7 @@ The short code shows under a visible "Pairing code" caption, large and bold, bot
 - `deviceAuth.test.ts`: key, short code, polling, proofs, refresh, retry, refused proof. Uses a fake `crypto.subtle`, storage and request function.
 - `TerminalsPage.test.tsx`: list, the start form (each mode's body, new-worktree fields, Continue's 409 and 404 answers, git messages), terminal and ended rows, Resume and the transfer dialog (a mocked running-then-ended state sequence, Check again, Cancel, folder gone, limit), end, access states.
 - `TerminalViewPage.test.tsx`: fake WebSocket. Connection states, history paging, live replies and dedupe, tool cards, the message box, Stop, the mode picker, the back arrow on a phone, the `/clear` marker and session id, and the header's auto-approve switch.
+- `SessionStrip.test.tsx` and `SessionSheet.test.tsx`: chip order, current chip, switching, the measured fit and the "…" chip (a mocked `ResizeObserver`), shape per status, the sheet's rows, row pick, list link, Esc and scrim, and the fallback time. The phone header cases (badge and name, second line) are in `TerminalViewPage.test.tsx`.
 - `PromptDock.test.tsx`: each permission, plan and question control posts the right answer, a 409 notice, and a prompt answered elsewhere shown as allowed.
 - `AppShell.test.tsx`: the tab bar is hidden on a phone inside a conversation only.
 - `conversation.test.ts`: pairing, date breaks, a failed command open from live events and from saved `is_error`, and the cleared marker.
