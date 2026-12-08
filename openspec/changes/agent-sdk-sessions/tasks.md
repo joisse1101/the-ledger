@@ -55,8 +55,8 @@
 ## 8. Integration checks
 
 - [x] 8.1 Run `cd api; pytest`, `cd web; npm test`, `cd web; npm run build` and `python scripts/check_docs.py`. Verify every one exits 0
-- [ ] 8.2 With the app running from this worktree and a throwaway project folder under `.scratch/`, start an interactive `claude` session there in a terminal, then choose Resume on it in Manage Sessions. Verify that the dialog waits, flips within a few seconds of `/exit`, and resumes the same session id in Terminals, with exactly one live process for that id
-- [ ] 8.3 In the same throwaway setup, check that a permission prompt in the conversation can be approved from the Live list, that killing the session's process mid-turn lists it as exited with an error (not as live) and lets it resume, and that `/clear` shows the marker and the new id. Verify each by its observable result, then delete the throwaway folder and its transcripts
+- [x] 8.2 With the app running from this worktree and a throwaway project folder under `.scratch/`, start an interactive `claude` session there in a terminal, then choose Resume on it in Manage Sessions. Verify that the dialog waits, flips within a few seconds of `/exit`, and resumes the same session id in Terminals, with exactly one live process for that id
+- [x] 8.3 In the same throwaway setup, check that a permission prompt in the conversation can be approved from the Live list, that killing the session's process mid-turn lists it as exited with an error (not as live) and lets it resume, and that `/clear` shows the marker and the new id. Verify each by its observable result, then delete the throwaway folder and its transcripts
 
 ## Workflow follow-up
 
