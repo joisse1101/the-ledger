@@ -5,6 +5,7 @@ import {
   type DisplayEntry,
   entriesFromEvent,
   entriesFromHistory,
+  formatTime,
   mergeEntries,
   type RawEntry,
   toolSummary,
@@ -18,6 +19,16 @@ const user = (content: unknown, uuid?: string): SdkMessage => ({ kind: "UserMess
 const live = (seq: number, message: SdkMessage, at = AT) => entriesFromEvent(seq, message, at);
 const entries = (items: ReturnType<typeof buildTimeline>): DisplayEntry[] =>
   items.flatMap((item) => (item.type === "entry" ? [item.entry] : []));
+
+describe("formatTime", () => {
+  it("shows an afternoon time in 24-hour form", () => {
+    expect(formatTime("2026-12-07T15:05:00")).toBe("15:05");
+  });
+
+  it("keeps the leading zero of an early hour", () => {
+    expect(formatTime("2026-12-07T09:30:00")).toBe("09:30");
+  });
+});
 
 describe("entriesFromEvent", () => {
   it("turns an assistant message into one entry per block, in order", () => {

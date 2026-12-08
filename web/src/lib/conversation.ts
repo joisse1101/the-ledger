@@ -154,7 +154,7 @@ export function formatTime(timestamp: string | null): string {
   if (timestamp === null) return "";
   const date = new Date(timestamp);
   if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 }
 
 function dayKey(timestamp: string | null): string | null {
