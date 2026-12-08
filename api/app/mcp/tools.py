@@ -86,8 +86,9 @@ def list_sessions(
         direction == "asc",
         limit,
         offset,
+        top_level_only=False,
     )
-    return transcript_page_json(result.page, result.live_ids)
+    return transcript_page_json(result.page, result.live_ids, result.lineage)
 
 
 def get_session(session_id: str) -> dict[str, Any]:
@@ -158,12 +159,14 @@ def register(server: MCPServer) -> None:
         "List recorded sessions, newest first by default, with the total number that match. Optional "
         f"filters: project ({_PROJECT_HELP}), branch (git branch), worktree, version (Claude Code "
         "version) and q (text search). sort is a session field such as updated_at, started_at, cost or "
-        "message_count; direction is 'asc' or 'desc'. Paged by offset (from 0) and limit (1 to "
+        "message_count; direction is 'asc' or 'desc'. Every session is listed, child sessions included, each "
+        "with its parent_session_id (null for a top-level session). Paged by offset (from 0) and limit (1 to "
         f"{MAX_LIMIT}); a larger limit is an error."
     ))
     add(get_session, (
         "Get one session's summary and details (the dashboard's session detail): title, first prompt, "
-        "cost, context use and breakdown. Parameter session_id: letters, digits and dashes only, as "
+        "cost, context use and breakdown, plus its parent session, its subagents (with type, model, times and "
+        "estimated cost) and its child sessions. Parameter session_id: letters, digits and dashes only, as "
         "list_sessions returns it. An unknown or malformed id is an error."
     ))
     add(read_messages, (

@@ -35,6 +35,7 @@ Rules shared by the tools:
 
 - `limit` must be 1 to 200 (`MAX_LIMIT`), and `offset` must not be negative. Anything else is an error and no data is read. `list_sessions` takes its default `limit` from `transcript_service.DEFAULT_PAGE_SIZE`.
 - `session_id` is checked against the same `SESSION_ID_PATTERN` the routes use (letters, digits and dashes, at most 64), before any service runs. So an id with a path in it is an error and no file is read.
+- `list_sessions` lists every session, child sessions included, unlike the dashboard's list. Each entry carries `parent_session_id` (null for a top-level session). `get_session` also returns `parent`, `subagents` (a tree, with type, model, times and estimated cost) and `children`, shaped by the same `session_json`.
 - `list_sessions` takes one value for each filter, and passes it to the service as a one-item list. The `sort` field is the `SortField` set the Sessions page sorts by.
 - `get_overview` takes `time_range` from the Overview page's labels (`All time`, `Today`, `Yesterday`, `Past week`, `Past month`, `Past quarter`, `Past year`) and `group_by` from `project`, `branch` and `worktree`. `bucket_minutes` is 30 or 60.
 - `list_live_sessions` leaves out terminal linking, because terminals are not part of MCP. Like the Live page, it shows pending prompts only to a local caller. The tool reads the request from the SDK's context and counts an unreadable request as remote.
