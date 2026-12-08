@@ -26,30 +26,42 @@ function commandText(input: Record<string, unknown>): string {
   return JSON.stringify(rest, null, 2);
 }
 
-/** A tool-permission request: the description above the command, then Deny, Allow and Always allow. */
+const SHELL_TOOLS = new Set(["Bash", "PowerShell"]);
+
+/** A tool-permission request: the description above the command, then Deny and Allow as a pair
+ *  and Always allow as a link-style button below them. */
 function PermissionCard({ decision, busy, onAnswer }: CardProps) {
   const description = textField(decision.tool_input, "description");
+  const shell = SHELL_TOOLS.has(decision.tool_name);
   return (
     <div className={styles.card} role="group" aria-label={`Permission request: ${decision.tool_name}`}>
-      <p className={styles.heading}>Claude wants to use {decision.tool_name}</p>
-      {description !== "" && <p className={styles.description}>{description}</p>}
-      <pre className={styles.command}>{commandText(decision.tool_input)}</pre>
-      <div className={styles.actions}>
+      <p className={styles.heading}>{shell ? "Claude wants to run a command" : `Claude wants to use ${decision.tool_name}`}</p>
+      {description !== "" && (
+        <div className={styles.field}>
+          <span className={styles.label}>Description</span>
+          <p className={styles.description}>{description}</p>
+        </div>
+      )}
+      <div className={styles.field}>
+        <span className={styles.label}>{shell ? "Command" : "Input"}</span>
+        <pre className={styles.command}>{commandText(decision.tool_input)}</pre>
+      </div>
+      <div className={styles.pair}>
         <button type="button" className="button button-danger" disabled={busy} onClick={() => onAnswer({ decision: "deny" }, "Denied")}>
           Deny
         </button>
         <button type="button" className="button button-primary" disabled={busy} onClick={() => onAnswer({ decision: "allow" }, "Allowed")}>
           Allow
         </button>
-        <button
-          type="button"
-          className="button"
-          disabled={busy}
-          onClick={() => onAnswer({ decision: "allow", always: true }, "Always allowed")}
-        >
-          Always allow
-        </button>
       </div>
+      <button
+        type="button"
+        className={styles.linkbtn}
+        disabled={busy}
+        onClick={() => onAnswer({ decision: "allow", always: true }, "Always allowed")}
+      >
+        Always allow
+      </button>
     </div>
   );
 }

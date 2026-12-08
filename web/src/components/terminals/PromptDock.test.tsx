@@ -62,6 +62,24 @@ describe("the permission card", () => {
     expect(description.compareDocumentPosition(command) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
+  it("labels the fields and words the heading for a shell tool", async () => {
+    pending = bash;
+    renderDock();
+
+    expect(await screen.findByText("Claude wants to run a command")).toBeInTheDocument();
+    expect(screen.getByText("Description")).toBeInTheDocument();
+    expect(screen.getByText("Command")).toBeInTheDocument();
+  });
+
+  it("keeps the tool name in the heading and labels the input for other tools", async () => {
+    pending = { ...bash, tool_name: "Edit", tool_input: { file_path: "a.txt" } };
+    renderDock();
+
+    expect(await screen.findByText("Claude wants to use Edit")).toBeInTheDocument();
+    expect(screen.getByText("Input")).toBeInTheDocument();
+    expect(screen.queryByText("Command")).toBeNull();
+  });
+
   it("posts allow for Allow", async () => {
     pending = bash;
     renderDock();

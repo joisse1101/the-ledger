@@ -2,7 +2,10 @@
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
-  max-height: 45%;
+  /* Never shrink below the card: the conversation above gives way, and a very long prompt scrolls here. */
+  flex: 0 0 auto;
+  max-height: 60%;
+  min-height: 0;
   overflow-y: auto;
 }
 
@@ -61,4 +64,43 @@
   margin: 0;
   font-size: var(--font-sm);
   color: var(--text-muted);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.label {
+  font-size: var(--font-xs);
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.pair button {
+  min-height: var(--tap);
+}
+
+.linkbtn {
+  align-self: flex-start;
+  min-height: var(--tap);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--brand-text);
+  font: inherit;
+  font-size: var(--font-sm);
+  cursor: pointer;
+}
+
+.linkbtn:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
