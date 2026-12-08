@@ -29,7 +29,8 @@ vi.mock("../api/deviceStorage", () => ({ indexedDbDeviceStorage: memory.storage 
 
 const REMOTE_ON = { enabled: true, expires_at: null, state: "ready", step: null, reason: null };
 const REMOTE_OFF = { ...REMOTE_ON, enabled: false, state: "off" };
-const RUNNING_STATE = { state: "running_elsewhere", folder_exists: true, running: 1, max_running: 4 };
+const MOCK_FOLDER = "C:/repos/mock-shop";
+const RUNNING_STATE = { state: "running_elsewhere", folder: MOCK_FOLDER, folder_exists: true, running: 1, max_running: 4 };
 const ENDED_STATE = { ...RUNNING_STATE, state: "ended" };
 
 interface World {
@@ -291,7 +292,14 @@ describe("TerminalsPage", () => {
       const dialog = await screen.findByRole("dialog", { name: "Move this session to the Ledger", hidden: true });
       expect(dialog).toHaveTextContent("Running in your terminal");
       expect(screen.queryByRole("dialog", { name: "Continue a running session?", hidden: true })).toBeNull();
-      expect(within(dialog).getByRole("button", { name: "Resume in Ledger", hidden: true })).toBeDisabled();
+      const resume = within(dialog).getByRole("button", { name: "Resume in Ledger", hidden: true });
+      expect(resume).toBeDisabled();
+      // The reason sits beside the buttons and describes the disabled one; the steps are numbered.
+      expect(resume).toHaveAccessibleDescription("Available once the session has ended in your terminal.");
+      expect(within(dialog).getByText("1")).toBeInTheDocument();
+      expect(within(dialog).getByText("3")).toBeInTheDocument();
+      // The folder is the path the server recorded, not the project name.
+      expect(await within(dialog).findByText(MOCK_FOLDER)).toBeInTheDocument();
       await waitFor(() =>
         expect(world.calls.some((c) => c.url === `/api/terminals/sessions/${outside.session_id}/state`)).toBe(true),
       );

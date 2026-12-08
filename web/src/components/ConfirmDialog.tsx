@@ -17,6 +17,8 @@ export interface ConfirmDialogProps {
   confirmDisabled?: boolean;
   /** The dismiss button's text; "Cancel" by default. */
   cancelLabel?: string;
+  /** A short reason shown beside the buttons, e.g. why the confirm button is disabled. */
+  actionsNote?: ReactNode;
   onConfirm: () => void;
   onCancel: () => void;
 }
@@ -37,11 +39,13 @@ export function ConfirmDialog({
   confirmTone = "danger",
   confirmDisabled = false,
   cancelLabel = "Cancel",
+  actionsNote = null,
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
+  const noteId = useId();
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -91,10 +95,16 @@ export function ConfirmDialog({
             type="button"
             className={confirmTone === "primary" ? "button button-primary" : "button button-danger"}
             disabled={pending || confirmDisabled}
+            aria-describedby={actionsNote ? noteId : undefined}
             onClick={onConfirm}
           >
             {error && !pending ? "Retry" : confirmLabel}
           </button>
+          {actionsNote && (
+            <span id={noteId} className={styles.actionsNote}>
+              {actionsNote}
+            </span>
+          )}
         </div>
       </div>
     </dialog>

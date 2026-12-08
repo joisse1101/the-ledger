@@ -48,6 +48,27 @@ interface ResumeDialogProps {
   onClose: () => void;
 }
 
+/** One numbered step: a done step shows a check in its circle, the current one is outlined. */
+function Step({ n, done = false, current = false, children }: { n: number; done?: boolean; current?: boolean; children: ReactNode }) {
+  let circle = styles.n;
+  if (done) circle = `${styles.n} ${styles.nDone}`;
+  else if (current) circle = `${styles.n} ${styles.nCurrent}`;
+  return (
+    <li className={done ? styles.stepDone : undefined}>
+      <span className={circle} aria-hidden="true">
+        {done ? (
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M5 12.5l4.5 4.5L19 7.5" />
+          </svg>
+        ) : (
+          n
+        )}
+      </span>
+      <span>{children}</span>
+    </li>
+  );
+}
+
 /** Moves a session that runs outside the portal into it: names the session, guides the user to exit
  *  Claude Code where it runs, watches (every two seconds) for it to end, then enables Resume. The
  *  Ledger never stops that process. A refused resume (folder gone, limit reached) shows here too. */
@@ -72,7 +93,9 @@ function ResumeDialog({ target, refusal, resuming, onResume, onOpenExisting, onC
     message = `${data.running} of ${data.max_running} Ledger sessions are running.`;
   }
 
-  const folder = target?.folder ? <code>{target.folder}</code> : null;
+  // The server's recorded folder path once the state arrives; until then, the name the caller knows.
+  const folderText = data?.folder ?? target?.folder ?? null;
+  const folder = folderText ? <code>{folderText}</code> : null;
   let title = "Move this session to the Ledger";
   let body: ReactNode;
   if (kind === "folder") {
@@ -101,7 +124,7 @@ function ResumeDialog({ target, refusal, resuming, onResume, onOpenExisting, onC
       <>
         <div className={styles.session}>
           <b>{target?.title}</b>
-          {target?.folder && <span className={styles.folder}>{target.folder}</span>}
+          {folderText && <span className={styles.folder}>{folderText}</span>}
           {ended ? (
             <span role="status" className={`${styles.status} ${styles.ended}`}>
               Session ended in your terminal
@@ -112,26 +135,29 @@ function ResumeDialog({ target, refusal, resuming, onResume, onOpenExisting, onC
             </span>
           )}
         </div>
-        {ended ? (
-          <p className={styles.note}>Your conversation is kept. It resumes with the same session ID.</p>
-        ) : (
-          <>
-            <ol className={styles.steps}>
-              <li>In that terminal, let Claude finish its current reply, or press <code>Esc</code> to stop it.</li>
-              <li>
-                Exit Claude Code: type <code>/exit</code>, or press <code>Ctrl+C</code> twice.
-              </li>
-              <li>
+        <ol className={styles.steps}>
+          <Step n={1} done={ended}>
+            In that terminal, let Claude finish its current reply, or press <code>Esc</code> to stop it.
+          </Step>
+          <Step n={2} done={ended}>
+            Exit Claude Code: type <code>/exit</code>, or press <code>Ctrl+C</code> twice.
+          </Step>
+          <Step n={3} current={ended}>
+            {ended ? (
+              "You are back. Resume the session below."
+            ) : (
+              <>
                 Come back here. This window updates by itself.{" "}
                 <button type="button" className={styles.checkAgain} onClick={() => void state.refetch()}>
                   Check again
                 </button>
-              </li>
-            </ol>
-            <p className={styles.note}>Your conversation is kept. Nothing is lost by exiting.</p>
-            <p className={styles.hint}>Available once the session has ended in your terminal.</p>
-          </>
-        )}
+              </>
+            )}
+          </Step>
+        </ol>
+        <p className={styles.note}>
+          {ended ? "Your conversation is kept. It resumes with the same session ID." : "Your conversation is kept. Nothing is lost by exiting."}
+        </p>
         {state.isError && <p role="alert">Couldn't check the session: {state.error.message}</p>}
       </>
     );
@@ -146,6 +172,7 @@ function ResumeDialog({ target, refusal, resuming, onResume, onOpenExisting, onC
       confirmTone="primary"
       confirmDisabled={!canResume}
       cancelLabel={kind === null ? "Cancel" : "Close"}
+      actionsNote={kind === null && !ended ? "Available once the session has ended in your terminal." : null}
       pending={resuming}
       error={kind === "other" ? message : null}
       onConfirm={onResume}

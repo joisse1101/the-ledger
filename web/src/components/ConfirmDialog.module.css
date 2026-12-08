@@ -48,3 +48,10 @@
   justify-content: flex-end;
   gap: 0.5rem;
 }
+
+.actionsNote {
+  width: 100%;
+  text-align: right;
+  font-size: var(--font-xs);
+  color: var(--text-muted);
+}
