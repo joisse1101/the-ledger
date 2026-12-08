@@ -485,6 +485,22 @@ export function useSaveRemoteDuration() {
   });
 }
 
+/** Saves how many portal sessions may run at once. It applies to the next start or resume and ends nothing,
+ *  so nothing is reloaded. Rejects with an ApiError carrying the server's reason (422 for a value outside
+ *  1 to 10 or not a whole number). */
+export function useSaveTerminalMaxSessions() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (maxSessions: number) =>
+      apiFetch<Settings>("/api/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ terminals: { max_sessions: maxSessions } }),
+      }),
+    onSuccess: (settings) => client.setQueryData(keys.settings, settings),
+  });
+}
+
 /** This copy's MCP keys: name, created and last used, never the value. Local requests only, so pass
  *  `enabled` false for any other device. */
 export function useMcpKeys(enabled: boolean) {

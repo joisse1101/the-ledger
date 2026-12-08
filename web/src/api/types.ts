@@ -101,6 +101,10 @@ export interface Settings {
     /** Hours Remote mode stays on after it becomes ready: a whole number from 1 to 24, 8 until set. */
     duration_hours: number;
   };
+  terminals: {
+    /** How many portal sessions may run at once: a whole number from 1 to 10, 4 until set. */
+    max_sessions: number;
+  };
 }
 
 export interface LiveContext {

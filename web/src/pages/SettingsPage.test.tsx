@@ -15,12 +15,13 @@ interface World {
   afkMinutes: number;
   breakMinutes: number;
   remoteHours: number;
+  terminalMaxSessions: number;
   /** What the fake server answers to Open folder: a path on success, or a failure message. */
   openResult: { path: string } | { detail: string };
   /** Folders the fake server refuses, with its reason. */
   refused: Record<string, string>;
   /** The body of each save, as the server received it. */
-  puts: { worktree_folders?: string[]; scratch_folders?: string[]; widget?: { max_projects?: number; afk_minutes?: number; break_minutes?: number }; remote?: { duration_hours?: number } }[];
+  puts: { worktree_folders?: string[]; scratch_folders?: string[]; widget?: { max_projects?: number; afk_minutes?: number; break_minutes?: number }; remote?: { duration_hours?: number }; terminals?: { max_sessions?: number } }[];
   /** How many times the folder was asked to open. */
   opens: number;
   /** The keys the fake server holds. */
@@ -43,6 +44,7 @@ function settingsBody(world: World) {
     scratch_folders: world.scratchFolders.map((path) => ({ path, built_in: false })),
     widget: { max_projects: world.maxProjects, afk_minutes: world.afkMinutes, break_minutes: world.breakMinutes },
     remote: { duration_hours: world.remoteHours },
+    terminals: { max_sessions: world.terminalMaxSessions },
   };
 }
 
@@ -111,6 +113,11 @@ function stubServer(world: World) {
         if (remoteHours !== undefined && !(Number.isInteger(remoteHours) && remoteHours >= 1 && remoteHours <= 24)) {
           return json({ detail: "Must be a whole number from 1 to 24." }, 422);
         }
+        const maxSessions = body.terminals?.max_sessions;
+        if (maxSessions !== undefined && !(Number.isInteger(maxSessions) && maxSessions >= 1 && maxSessions <= 10)) {
+          return json({ detail: "Must be a whole number from 1 to 10." }, 422);
+        }
+        if (maxSessions !== undefined) world.terminalMaxSessions = maxSessions;
         if (remoteHours !== undefined) world.remoteHours = remoteHours;
         if (body.worktree_folders) world.userFolders = body.worktree_folders;
         if (body.scratch_folders) world.scratchFolders = body.scratch_folders;
@@ -148,6 +155,7 @@ beforeEach(() => {
     isLocal: true, userFolders: [], scratchFolders: [".scratch"], maxProjects: 5, afkMinutes: 30,
     breakMinutes: 60,
     remoteHours: 8,
+    terminalMaxSessions: 4,
     openResult: { path: "C:/ledger/widget/workouts/mine" },
     refused: {},
     puts: [],
@@ -478,6 +486,49 @@ describe("SettingsPage", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("whole number from 1 to 24");
     expect(screen.getByLabelText("Remote hours (1 to 24)")).toHaveValue(Number(typed));
     expect(world.remoteHours).toBe(8);
+  });
+
+  it("shows 4 sessions running at once when the number was never set, with its tooltip", async () => {
+    renderPage(world);
+
+    const input = await screen.findByLabelText("Sessions running at once (1 to 10)");
+    await waitFor(() => expect(input).toHaveValue(4));
+    expect(screen.getByRole("heading", { name: "Terminals" })).toBeInTheDocument();
+    expect(input).toHaveAttribute("min", "1");
+    expect(input).toHaveAttribute("max", "10");
+    const tip = screen.getByRole("button", { name: "About sessions running at once" });
+    expect(document.getElementById(tip.getAttribute("aria-describedby")!)).toHaveTextContent(
+      "lowering it ends nothing already running",
+    );
+  });
+
+  it("saves 6 sessions running at once on their own, leaving the other settings", async () => {
+    world.userFolders = [".trees"];
+    renderPage(world);
+
+    const input = await screen.findByLabelText("Sessions running at once (1 to 10)");
+    await waitFor(() => expect(input).toHaveValue(4));
+    fireEvent.change(input, { target: { value: "6" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save sessions running at once" }));
+
+    await waitFor(() => expect(world.terminalMaxSessions).toBe(6));
+    expect(world.puts).toEqual([{ terminals: { max_sessions: 6 } }]);
+    expect(world.userFolders).toEqual([".trees"]);
+    expect(world.remoteHours).toBe(8);
+    await waitFor(() => expect(screen.getByLabelText("Sessions running at once (1 to 10)")).toHaveValue(6));
+  });
+
+  it.each(["0", "11", "2.5"])("shows the server's reason for %s sessions running at once and keeps the stored number", async (typed) => {
+    renderPage(world);
+
+    const input = await screen.findByLabelText("Sessions running at once (1 to 10)");
+    await waitFor(() => expect(input).toHaveValue(4));
+    fireEvent.change(input, { target: { value: typed } });
+    fireEvent.click(screen.getByRole("button", { name: "Save sessions running at once" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("whole number from 1 to 10");
+    expect(screen.getByLabelText("Sessions running at once (1 to 10)")).toHaveValue(Number(typed));
+    expect(world.terminalMaxSessions).toBe(4);
   });
 
   it("shows the personal folder's path and asks the server to open it", async () => {

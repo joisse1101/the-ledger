@@ -7,9 +7,9 @@
 
 ## 2. Session limit setting (dashboard-settings, browser-terminal limit)
 
-- [ ] 2.1 Add `terminal_max_sessions` (whole number 1 to 10, 4 when unset) to `api/app/repositories/settings_store.py`, `api/app/services/settings_service.py`, `api/app/schemas/settings.py` and `api/app/routers/settings.py`, local-only like the other settings. Verify with new tests in `api/tests` for default, save, out-of-range and non-local refusal
-- [ ] 2.2 Add the "Terminals" card with "Sessions running at once (1 to 10)" to the Settings page, as on the `Settings` canvas board. Verify with a Vitest test for showing 4, saving 6 and showing the server's rejection
-- [ ] 2.3 Document the setting on the Settings docs page and run `python scripts/check_docs.py`. Verify it passes
+- [x] 2.1 Add `terminal_max_sessions` (whole number 1 to 10, 4 when unset) to `api/app/repositories/settings_store.py`, `api/app/services/settings_service.py`, `api/app/schemas/settings.py` and `api/app/routers/settings.py`, local-only like the other settings. Verify with new tests in `api/tests` for default, save, out-of-range and non-local refusal
+- [x] 2.2 Add the "Terminals" card with "Sessions running at once (1 to 10)" to the Settings page, as on the `Settings` canvas board. Verify with a Vitest test for showing 4, saving 6 and showing the server's rejection
+- [x] 2.3 Document the setting on the Settings docs page and run `python scripts/check_docs.py`. Verify it passes
 
 ## 3. One prompt store for portal sessions (remote-session-control)
 
