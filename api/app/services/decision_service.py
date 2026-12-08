@@ -43,7 +43,7 @@ def _checked_answer(
     decision: Literal["allow", "deny", "answer"],
     answers: Optional[Answers],
     reason: Optional[str],
-    always: bool,
+    always: bool = False,
 ) -> dict[str, Any]:
     """The answer the hook receives; InvalidInput when its shape doesn't fit the kind of prompt."""
     if always and decision != "allow":

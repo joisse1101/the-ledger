@@ -18,6 +18,18 @@ def test_allow_and_deny_on_a_permission_prompt():
     assert _checked_answer(PERMISSION, "deny", None, " ") == {"decision": "deny", "reason": None}
 
 
+def test_always_allow_reaches_a_portal_prompt_only():
+    portal = {**PERMISSION, "portal": True}
+    relayed = {**PERMISSION, "portal": False}
+    assert _checked_answer(portal, "allow", None, None, always=True) == {"decision": "allow", "always": True}
+    assert _checked_answer(relayed, "allow", None, None, always=True) == {"decision": "allow"}
+
+
+def test_always_with_deny_is_invalid():
+    with pytest.raises(InvalidInput):
+        _checked_answer({**PERMISSION, "portal": True}, "deny", None, None, always=True)
+
+
 def test_question_takes_answers_keyed_by_its_text():
     assert _checked_answer(QUESTION, "answer", {"Which?": "A"}, None) == {
         "decision": "answer",
