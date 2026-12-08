@@ -50,7 +50,19 @@ export type DisplayEntry =
 export type TimelineItem = { type: "date"; key: string; label: string } | { type: "entry"; entry: DisplayEntry };
 
 /** Messages that are session bookkeeping, not conversation. */
-const SILENT_KINDS: ReadonlySet<string> = new Set(["SystemMessage", "ResultMessage", "ConversationResetMessage"]);
+const SILENT_KINDS: ReadonlySet<string> = new Set([
+  "SystemMessage",
+  "ResultMessage",
+  "ConversationResetMessage",
+  "RateLimitEvent",
+  "StreamEvent",
+  "TaskStartedMessage",
+  "TaskProgressMessage",
+  "TaskNotificationMessage",
+  "TaskUpdatedMessage",
+  "MirrorErrorMessage",
+  "HookEventMessage",
+]);
 const SHELL_TOOL = "Bash";
 /** Input fields that name what a tool works on, in the order they are tried. */
 const MAIN_ARGUMENTS = ["command", "file_path", "path", "pattern", "url", "query", "description"];

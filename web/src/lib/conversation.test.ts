@@ -44,7 +44,9 @@ describe("entriesFromEvent", () => {
   });
 
   it("shows no entry for session bookkeeping messages", () => {
-    for (const kind of ["SystemMessage", "ResultMessage", "ConversationResetMessage"]) {
+    for (const kind of [
+      "SystemMessage", "ResultMessage", "ConversationResetMessage", "RateLimitEvent", "StreamEvent", "TaskProgressMessage",
+    ]) {
       expect(live(4, { kind })).toEqual([]);
     }
   });
