@@ -7,12 +7,16 @@ historical usage keeps showing in the app after the original session files are p
 
 ### Requirement: Durable retention of transcript summaries
 The system SHALL retain a summary row for every session transcript it has ever scanned, in a store
-that is never deleted by the app's own startup, shutdown, or refresh cycle, keyed by session ID.
+that is never deleted by the app's own startup, shutdown, or refresh cycle, keyed by session ID. Each row SHALL also keep the session's parent session id and a summary of each of its subagents.
 
 #### Scenario: Session pruned from disk
 - **WHEN** a session's transcript file is removed from disk (by Claude Code's own cleanup) and a
   subsequent scan runs
 - **THEN** the session's previously recorded summary row SHALL remain present in the durable store
+
+#### Scenario: Pruned session keeps its helpers
+- **WHEN** a session that started subagents is pruned from disk and a later scan runs
+- **THEN** its preserved row still has its parent session id and its subagent summaries
 
 ### Requirement: Backup runs independent of the app, and is idempotent
 The backup SHALL be runnable as a standalone process without the API server running, and SHALL be
@@ -48,7 +52,7 @@ present on disk) alongside sessions currently on disk, for any time range or vie
 
 ### Requirement: Deletion purges the durable store too
 Deleting a session's transcript, or a project's transcripts, through the app's existing delete
-flows SHALL also remove the matching row(s) from the durable store. A project's transcripts include
+flows SHALL also remove the matching row(s), and their subagent summaries, from the durable store. A project's transcripts include
 those of sessions that ran in its Claude Code worktrees.
 
 #### Scenario: Session deleted by the user

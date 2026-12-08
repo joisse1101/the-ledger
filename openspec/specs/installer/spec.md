@@ -7,7 +7,7 @@ Gives the user one place to set up the optional extras on a machine, explaining 
 ## Requirements
 
 ### Requirement: One installer offers each optional extra
-The app SHALL provide one installer that offers, one at a time, the desktop widget shortcut (with the choice of also starting it at sign-in), the toast hooks, the chime hooks, the relay hook, and the daily history backup task. Before each question it SHALL say what the extra does, what it changes on the machine, and what declining means, and it SHALL install only what the user accepts.
+The app SHALL provide one installer that offers, one at a time, the desktop widget shortcut (with the choice of also starting it at sign-in), the toast hooks, the chime hooks, the relay hook, the lineage hook, and the daily history backup task. Before each question it SHALL say what the extra does, what it changes on the machine, and what declining means, and it SHALL install only what the user accepts.
 
 #### Scenario: Accepting some extras
 - **WHEN** the user accepts the shortcut and the backup task and declines the hooks
@@ -28,6 +28,10 @@ The app SHALL provide one installer that offers, one at a time, the desktop widg
 #### Scenario: Declining
 - **WHEN** the user declines an extra
 - **THEN** nothing for that extra is installed or changed, and the installer moves on to the next
+
+#### Scenario: Lineage hook is stated up front
+- **WHEN** the installer is about to offer the lineage hook
+- **THEN** it first says that it edits the Claude Code settings file to add a session-start hook, copies one script into the user's Claude Code hooks folder, and lets the dashboard show which session started which
 
 ### Requirement: Accepting the shortcut also prepares the widget
 When the user accepts the widget shortcut, the installer SHALL make sure the widget's dependencies are installed before finishing, so the first launch from the shortcut, which shows no window while it prepares, is not slow or silently broken.
@@ -127,7 +131,7 @@ never move, and SHALL NOT overwrite a data folder that already holds data.
 ### Requirement: Extras target the stable copy when one is installed
 When a stable copy is installed, every extra the installer sets up SHALL target the stable copy, even
 when the installer runs from a checkout. The shortcuts SHALL start the current stable version, the
-backup task SHALL use the stable copy's data, and the relay hook SHALL use the stable copy's port. An
+backup task SHALL use the stable copy's data, the relay hook SHALL use the stable copy's port, and the lineage hook SHALL record links where the stable copy reads them. An
 extra SHALL keep working after an upgrade or rollback without being reinstalled.
 
 #### Scenario: Shortcut after upgrade
@@ -137,3 +141,7 @@ extra SHALL keep working after an upgrade or rollback without being reinstalled.
 #### Scenario: Installer run from a checkout
 - **WHEN** a stable copy is installed and the user runs the installer from a checkout and accepts the relay hook
 - **THEN** the relay hook is installed for the stable copy's backend port, not a port of the checkout
+
+#### Scenario: Lineage hook with a stable copy
+- **WHEN** a stable copy is installed and the user accepts the lineage hook from a checkout
+- **THEN** the links the hook records are read by the stable copy
