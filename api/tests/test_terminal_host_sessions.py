@@ -35,6 +35,8 @@ from terminal_host_fakes import (
     text_message,
 )
 
+from claude_agent_sdk import ClaudeSDKError  # noqa: E402
+
 TARGET = SessionTarget(target_id="t1", path="C:\\repo\\wt", guard_root="C:\\repo", label="repo wt")
 RESUME_ID = "0f6c1c2e-1d3b-4a8e-9c55-2b7f4e5a9d10"
 CLAUDE_ID = "6a5d1f0e-3c2b-4b7a-8d19-0e4f5a6b7c8d"
@@ -250,6 +252,50 @@ def test_the_claude_session_id_comes_from_the_init_message(factory, tmp_path):
             "type": "status", "state": "idle", "claude_session_id": CLAUDE_ID,
             "permission_mode": "plan", "slash_commands": ["compact", "review"],
         }
+
+    asyncio.run(scenario())
+
+
+def test_status_has_the_slash_commands_and_default_mode_before_the_first_turn(factory, tmp_path):
+    async def scenario():
+        factory.server_info = {"commands": [{"name": "compact", "description": "x"}, {"name": "/review"}]}
+        manager = make_manager(factory, tmp_path)
+        record = await manager.start(TARGET, "local")
+
+        status = manager.attach(record["id"]).initial[0]
+        assert status["slash_commands"] == ["compact", "review"]
+        assert status["permission_mode"] == "default"
+
+        factory.clients[0].feed(init_message(CLAUDE_ID, commands=("compact", "init"), mode="plan"))
+        await settle()
+        session = manager.get(record["id"])
+        assert session.slash_commands == ["compact", "init"] and session.permission_mode == "plan"
+
+    asyncio.run(scenario())
+
+
+def test_status_takes_the_mode_the_server_info_reports(factory, tmp_path):
+    async def scenario():
+        # The CLI's initialize answer names the mode `current_permission_mode` (seen in a real run).
+        factory.server_info = {"commands": [], "current_permission_mode": "acceptEdits"}
+        manager = make_manager(factory, tmp_path)
+        record = await manager.start(TARGET, "local")
+
+        assert manager.get(record["id"]).permission_mode == "acceptEdits"
+
+    asyncio.run(scenario())
+
+
+def test_a_start_still_works_when_the_server_info_is_missing_or_fails(factory, tmp_path):
+    async def scenario():
+        manager = make_manager(factory, tmp_path)
+        record = await manager.start(TARGET, "local")  # the fake answers None
+        assert manager.get(record["id"]).slash_commands == []
+
+        factory.server_info_error = ClaudeSDKError("not ready")
+        failing = await manager.start(TARGET, "local")
+        session = manager.get(failing["id"])
+        assert session.slash_commands == [] and session.permission_mode == "default"
 
     asyncio.run(scenario())
 

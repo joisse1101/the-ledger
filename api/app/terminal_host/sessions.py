@@ -76,6 +76,7 @@ STATE_IDLE = "idle"
 STATE_BUSY = "busy"
 STATE_EXITED = "exited"
 INIT_SUBTYPE = "init"
+DEFAULT_PERMISSION_MODE = "default"
 
 
 class SessionLimitError(Exception):
@@ -259,6 +260,20 @@ class Session:
         frame = {"type": "event", "seq": self._seq, "message": json_safe(message_to_dict(message))}
         self._turn_events.append(frame)
         self._broadcast(frame)
+
+    def apply_server_info(self, info: Optional[Mapping[str, Any]]) -> None:
+        """Fill the status from the CLI's initialize answer, which arrives before the first turn (the init
+        message only follows the first query). Without a mode in it the session is in the default mode."""
+        commands = info.get("commands") if info else None
+        names = []
+        for command in commands if isinstance(commands, list) else []:
+            name = command.get("name") if isinstance(command, Mapping) else command
+            if isinstance(name, str) and name:
+                names.append(name.removeprefix("/"))
+        self.slash_commands = names
+        mode = info.get("current_permission_mode") if info else None
+        self.permission_mode = mode if isinstance(mode, str) else DEFAULT_PERMISSION_MODE
+        self._broadcast(self.status_frame())
 
     def _on_init(self, data: Mapping[str, Any]) -> None:
         commands = data.get("slash_commands")
@@ -487,8 +502,18 @@ class SessionManager:
             raise SpawnFailedError(f"could not start claude: {err}") from err
         session.client = client
         session.pid = self._pid_of(client)
+        await self._read_server_info(session)
         session.reader = asyncio.create_task(self._read_messages(session), name=f"sdk-{portal_id[:8]}")
         return session
+
+    async def _read_server_info(self, session: Session) -> None:
+        """Show the slash commands and mode before the first turn. A failure only leaves them empty."""
+        try:
+            info = await session.client.get_server_info()
+        except (ClaudeSDKError, OSError) as err:
+            log.info("terminal op=server_info portal=%s result=failed error=%s", session.id, err)
+            info = None
+        session.apply_server_info(info)
 
     async def _read_messages(self, session: Session) -> None:
         code: Optional[int] = 0

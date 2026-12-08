@@ -29,11 +29,18 @@ class FakeSdkClient:
         self.interrupts = 0
         self.modes: list[str] = []
         self.refuse_input: Optional[Exception] = None
+        self.server_info: Optional[dict] = None  # what `get_server_info` answers; None as before the CLI replies
+        self.server_info_error: Optional[Exception] = None
         self.stuck = False  # True: `disconnect` does not end the message stream, as a hung child would
         self._messages: asyncio.Queue = asyncio.Queue()
 
     async def connect(self) -> None:
         self.connected = True
+
+    async def get_server_info(self) -> Optional[dict]:
+        if self.server_info_error is not None:
+            raise self.server_info_error
+        return self.server_info
 
     async def query(self, text: str) -> None:
         self._check_input()
@@ -81,9 +88,13 @@ class FakeSdkFactory:
     def __init__(self) -> None:
         self.clients: list[FakeSdkClient] = []
         self.connect_error: Optional[Exception] = None
+        self.server_info: Optional[dict] = None  # handed to each client built next
+        self.server_info_error: Optional[Exception] = None
 
     def __call__(self, options: Any) -> FakeSdkClient:
         client = FakeSdkClient(options, 1000 + len(self.clients))
+        client.server_info = self.server_info
+        client.server_info_error = self.server_info_error
         if self.connect_error is not None:
             error = self.connect_error
 
