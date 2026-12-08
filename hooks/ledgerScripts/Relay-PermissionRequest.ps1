@@ -19,7 +19,8 @@ hookSpecificOutput.decision:
 Whichever surface answers first wins (the terminal dialog, the dashboard on this PC, the dashboard on
 another device); Claude Code discards a hook result that arrives after the dialog was already resolved.
 
-Any other outcome - no answer, the prompt cleared because the terminal answered first, backend not
+Also silent when the environment variable LEDGER_PORTAL_SESSION is set (a portal session registers its
+own prompts). Any other outcome - no answer, the prompt cleared because the terminal answered first, backend not
 running, a malformed payload - prints NOTHING and exits 0. Output of any kind is a decision, so silence
 is what leaves the terminal dialog as the only way to answer, exactly as without this hook.
 
@@ -61,6 +62,10 @@ if ($Help) {
     Get-Help $PSCommandPath -Detailed
     return
 }
+
+# A portal session (run by the Ledger's session host) registers its own prompts, so relaying here too
+# would show each one twice. Exit silently: Claude Code carries on to its normal permission flow.
+if ($env:LEDGER_PORTAL_SESSION) { exit 0 }
 
 try {
     # Read stdin as UTF-8 explicitly: [Console]::In uses the OEM code page on Windows PowerShell 5.1

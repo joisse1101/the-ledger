@@ -34,6 +34,8 @@ The relay hook is defined in the [Glossary](../Glossary.md#relay-hook). Without 
 
 The hook is machine-wide, so it fires for every session, not just ones the dashboard shows.
 
+It exits at once, printing nothing, when the environment variable `LEDGER_PORTAL_SESSION` is set. The Ledger's session host sets it on portal sessions, which register their own prompts, so the prompt is not relayed twice.
+
 ### Which port it uses
 
 The port is `-Port`, baked in by the installer from the shared port rules. Those rules are: parameter, root `.env`, saved port, first free port in 8501-8599. Otherwise it uses `$env:LEDGER_PORT`. Otherwise it uses 8501.

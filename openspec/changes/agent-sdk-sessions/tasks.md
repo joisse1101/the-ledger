@@ -13,10 +13,10 @@
 
 ## 3. One prompt store for portal sessions (remote-session-control)
 
-- [ ] 3.1 Add a `portal` flag to prompts in `api/app/domain/pending_decisions.py`. Portal prompts skip the max-age backstop and the transcript sweep, and are withdrawn when their wait is cancelled. Verify with unit tests for no expiry after the max age and withdrawal on cancel
-- [ ] 3.2 Let `POST /api/sessions/{id}/decisions` take `portal: true`, and make auto-approve available while a portal session runs. Verify with route tests, including that a relayed prompt still expires as before
-- [ ] 3.3 Make `hooks/ledgerScripts/Relay-PermissionRequest.ps1` exit without relaying when `LEDGER_PORTAL_SESSION` is set. Verify with a test in the hooks test suite that runs the script with and without the variable
-- [ ] 3.4 Update `wiki/Backend/Live-Sessions-And-Prompts.md` for portal prompts and run `python scripts/check_docs.py`. Verify it passes
+- [x] 3.1 Add a `portal` flag to prompts in `api/app/domain/pending_decisions.py`. Portal prompts skip the max-age backstop and the transcript sweep, and are withdrawn when their wait is cancelled. Verify with unit tests for no expiry after the max age and withdrawal on cancel
+- [x] 3.2 Let `POST /api/sessions/{id}/decisions` take `portal: true`, and make auto-approve available while a portal session runs. Verify with route tests, including that a relayed prompt still expires as before
+- [x] 3.3 Make `hooks/ledgerScripts/Relay-PermissionRequest.ps1` exit without relaying when `LEDGER_PORTAL_SESSION` is set. Verify with a test in the hooks test suite that runs the script with and without the variable
+- [x] 3.4 Update `wiki/Backend/Live-Sessions-And-Prompts.md` for portal prompts and run `python scripts/check_docs.py`. Verify it passes
 
 ## 4. Session host on the Agent SDK (browser-terminal)
 
