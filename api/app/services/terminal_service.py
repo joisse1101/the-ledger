@@ -8,7 +8,9 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import time
 from contextlib import contextmanager
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Callable, Iterator, Optional
 from urllib.parse import urlsplit
@@ -22,6 +24,7 @@ from app.domain.new_worktree import NewWorktree
 from app.domain.start_targets import MODE_CONTINUE, StartTarget
 from app.domain.terminal_connections import Connection
 from app.domain.terminal_tickets import LOCAL_BOUND
+from app.infra import git_diff
 from app.infra.terminal_host_client import (
     TerminalHostError,
     TerminalHostOutdatedError,
@@ -53,6 +56,11 @@ ORIGIN_TERMINAL = "terminal"
 STATE_IN_PORTAL = "in_portal"
 STATE_RUNNING_ELSEWHERE = "running_elsewhere"
 STATE_ENDED = "ended"
+
+CHANGES_CACHE_SECONDS = 15
+# Folder -> (time it was read, changes). The clock is replaceable so tests can move time.
+_changes_cache: dict[str, tuple[float, Optional[dict[str, int]]]] = {}
+_changes_clock: Callable[[], float] = time.monotonic
 
 
 def authorize(local: bool, device_credential: Optional[str]) -> str:
@@ -110,16 +118,17 @@ async def list_all_sessions() -> list[dict[str, Any]]:
     (started in the user's own console), then recently ended ones from the session memory.
 
     A portal session wins: a live or remembered session it runs is not listed again. Portal rows keep
-    their fields and gain `origin`, `session_id` (the Claude session it runs: its `claude_session_id`, or
-    None while that is not known yet) and `folder_exists`.
-    Terminal rows carry no exit code.
+    their fields (including `permission_mode`) and gain `origin`, `session_id` (the Claude session it runs:
+    its `claude_session_id`, or None while that is not known yet) and `folder_exists`.
+    Terminal rows carry no exit code. Every row gains `changes`: `{files, added, removed}` of the folder's
+    uncommitted changes, or None when they are unknown (see `_changes_for`).
     """
     portal = await list_sessions()
     live_items = await asyncio.to_thread(deps.live.get)
     links = await link_terminals(live_items, portal)
     rows = [
         {**s, "origin": ORIGIN_PORTAL, "session_id": s.get("claude_session_id"),
-         "folder_exists": _folder_exists(s.get("cwd"))}
+         "folder_exists": _folder_exists(s.get("cwd")), "changes": await _changes_for(s.get("cwd"))}
         for s in portal
     ]
     portal_ids = {s["id"] for s in portal} | {s["claude_session_id"] for s in portal if s.get("claude_session_id")}
@@ -127,25 +136,46 @@ async def list_all_sessions() -> list[dict[str, Any]]:
         if item["session_id"] in links:
             continue
         folder = await asyncio.to_thread(deps.live.cwd_for, item["session_id"])
-        rows.append(_terminal_row(item["session_id"], item["project"], STATUS_RUNNING, item["started_at"], None, folder))
+        rows.append(_terminal_row(item["session_id"], item["project"], STATUS_RUNNING, item["started_at"], None, folder,
+                                  await _changes_for(folder)))
     live_ids = {item["session_id"] for item in live_items}
     for gone in deps.session_memory.ended():
         if gone.terminal_id is not None or gone.session_id in portal_ids or gone.session_id in live_ids:
             continue
         rows.append(_terminal_row(gone.session_id, gone.label, STATUS_EXITED, gone.started_at,
-                                  gone.ended_at.isoformat(), gone.folder))
+                                  gone.ended_at.isoformat(), gone.folder, await _changes_for(gone.folder)))
     return rows
 
 
 def _terminal_row(
-    session_id: str, label: str, status: str, started_at: Optional[str], ended_at: Optional[str], folder: Optional[str]
+    session_id: str, label: str, status: str, started_at: Optional[str], ended_at: Optional[str],
+    folder: Optional[str], changes: Optional[dict[str, int]],
 ) -> dict[str, Any]:
     return {"id": session_id, "origin": ORIGIN_TERMINAL, "session_id": session_id, "label": label,
-            "status": status, "started_at": started_at, "ended_at": ended_at, "folder_exists": _folder_exists(folder)}
+            "status": status, "started_at": started_at, "ended_at": ended_at, "folder_exists": _folder_exists(folder),
+            "changes": changes}
 
 
 def _folder_exists(folder: Optional[str]) -> bool:
     return bool(folder) and Path(folder).is_dir()
+
+
+async def _changes_for(folder: Optional[str]) -> Optional[dict[str, int]]:
+    """`{files, added, removed}` for the folder's uncommitted changes, or None for an unknown folder, a
+    folder that is not a git work tree, or a git failure (never an error). A clean tree is all zeros.
+
+    Each folder's answer, a failure included, is kept for `CHANGES_CACHE_SECONDS`, so the list poll runs
+    git at most once per folder in that time."""
+    if not folder or not _folder_exists(folder):
+        return None
+    now = _changes_clock()
+    cached = _changes_cache.get(folder)
+    if cached is not None and now - cached[0] < CHANGES_CACHE_SECONDS:
+        return cached[1]
+    stat = await asyncio.to_thread(git_diff.diff_stat, folder)
+    changes = asdict(stat) if stat is not None else None
+    _changes_cache[folder] = (now, changes)
+    return changes
 
 
 async def start_session(

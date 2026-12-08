@@ -2,9 +2,9 @@
 
 ## 1. Backend: line counts and mode on list rows
 
-- [ ] 1.1 Add a git helper in `api/app/infra/` that returns files changed, lines added and removed from `git diff HEAD --shortstat` for a folder, with a 5 s timeout and `None` on a non-git folder, a failure or a timeout. Verify with a pytest on a temp git repo (made under pytest's own temp folder) with an edit, a clean tree, a non-git folder and a forced timeout.
-- [ ] 1.2 In `terminal_service.list_all_sessions`, add `changes` to every row from the helper, cached per folder for 15 s (injectable clock), and make sure portal rows keep `permission_mode`. Verify with tests: two lists within 15 s run git once; after 15 s it runs again; a git failure still returns the list.
-- [ ] 1.3 Update `schemas/terminals.py` and `wiki/Backend/API-Routes.md` for the new row fields. Verify with `python scripts/check_docs.py` and the existing terminals route tests still passing.
+- [x] 1.1 Add a git helper in `api/app/infra/` that returns files changed, lines added and removed from `git diff HEAD --shortstat` for a folder, with a 5 s timeout and `None` on a non-git folder, a failure or a timeout. Verify with a pytest on a temp git repo (made under pytest's own temp folder) with an edit, a clean tree, a non-git folder and a forced timeout.
+- [x] 1.2 In `terminal_service.list_all_sessions`, add `changes` to every row from the helper, cached per folder for 15 s (injectable clock), and make sure portal rows keep `permission_mode`. Verify with tests: two lists within 15 s run git once; after 15 s it runs again; a git failure still returns the list.
+- [x] 1.3 Update `schemas/terminals.py` and `wiki/Backend/API-Routes.md` for the new row fields. Verify with `python scripts/check_docs.py` and the existing terminals route tests still passing.
 
 ## 2. Frontend: shared row model and types
 
