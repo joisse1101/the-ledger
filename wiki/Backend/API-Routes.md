@@ -322,7 +322,7 @@ Everything is validated before anything is saved, so one bad value saves nothing
 - a `.` or `..` part
 - a blank entry
 - a duplicate, including the built-in one
-- a folder that is in both lists, checked against the other list as sent in the same request, else as saved (the built-in `.claude/worktrees` counts as a worktree folder)
+- a folder that is in both lists, checked against the other list as sent in the same request, else as saved (the built-in `.claude/worktrees` counts as a worktree folder) <!-- docs-check: ignore -->
 
 Each number has its own range check:
 

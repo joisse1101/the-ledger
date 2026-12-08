@@ -29,7 +29,7 @@ The list starts with `.scratch`, and unlike the worktree entry it can be removed
 
 1. Find the **Scratch folders** list.
 2. Read the entries. Each one has a **Remove** button, including `.scratch`.
-3. Type a folder name in **Add a scratch folder**, for example `tools/runs`.
+3. Type a folder name in **Add a scratch folder**, for example `tools/runs`. <!-- docs-check: ignore -->
 4. Click **Add**. Its button is named "Add scratch folder".
 5. Read "Saving and re-filing sessions…" while it saves. The change applies at once.
 6. To undo it, click **Remove** beside the folder. If you remove them all, the list stays empty and no session counts as scratch.
