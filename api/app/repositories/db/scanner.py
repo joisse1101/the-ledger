@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Optional
@@ -63,6 +64,7 @@ def scan_projects() -> list[dict[str, Any]]:
 
 # model id -> (input $/1M tokens, output $/1M tokens)
 _MODEL_PRICING: dict[str, tuple[float, float]] = {
+    "claude-fable-5-2": (8.00, 40.00),
     "claude-fable-5-1": (10.00, 50.00),
     "claude-mythos-5-1": (10.00, 50.00),
     "claude-fable-5": (10.00, 50.00),
@@ -75,6 +77,8 @@ _MODEL_PRICING: dict[str, tuple[float, float]] = {
     "claude-sonnet-5": (2.00, 10.00),
     "claude-sonnet-4-6": (3.00, 15.00),
     "claude-haiku-4-5": (1.00, 5.00),
+    # Prompts over 100K tokens cost $0.50 / $2.50 on this model; that tier is not modelled.
+    "claude-haiku-5-5": (0.10, 0.50),
 }
 
 # Prompt-cache multipliers, applied to a model's input price.
@@ -455,6 +459,204 @@ def _scan_transcript_file(
     }
 
 
+@dataclass(frozen=True)
+class _SubagentFile:
+    """What one subagent transcript (and its side file) holds."""
+
+    record: dict[str, Any]
+    started_tool_use_ids: frozenset[str]  # `Agent` tool calls made inside this transcript
+    parent_tool_use_id: str  # the `Agent` tool call that started this subagent
+
+
+_UNKNOWN_AGENT_TYPE = "unknown"
+
+# path -> ((size, mtime_ns), parsed file). A refresh re-reads only subagent files that changed.
+_subagent_cache: dict[str, tuple[tuple[int, int], _SubagentFile]] = {}
+
+
+def _agent_tool_use_ids(content: Any) -> set[str]:
+    if not isinstance(content, list):
+        return set()
+    return {
+        block["id"]
+        for block in content
+        if isinstance(block, dict)
+        and block.get("type") == "tool_use"
+        and block.get("name") == "Agent"
+        and isinstance(block.get("id"), str)
+    }
+
+
+def _read_agent_meta(path: Path) -> dict[str, Any]:
+    """The `agent-<id>.meta.json` beside a subagent transcript, or {} when missing or unreadable."""
+    meta_path = path.with_name(path.name.removesuffix(".jsonl") + ".meta.json")
+    try:
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return meta if isinstance(meta, dict) else {}
+
+
+def _parse_subagent_file(path: Path) -> Optional[_SubagentFile]:
+    """Parse one subagent transcript; None when it is unreadable or holds no JSON line."""
+    started_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
+    message_count = 0
+    cost = 0.0
+    unpriced_models: set[str] = set()
+    model_turns: Counter[str] = Counter()
+    seen_message_ids: set[str] = set()
+    started_tool_use_ids: set[str] = set()
+    parsed_any = False
+
+    try:
+        with path.open("r", encoding="utf-8") as f:
+            for line in f:
+                try:
+                    entry = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if not isinstance(entry, dict):
+                    continue
+                parsed_any = True
+
+                timestamp = parse_iso_timestamp(entry.get("timestamp"))
+                if timestamp is not None:
+                    started_at = timestamp if started_at is None else min(started_at, timestamp)
+                    updated_at = timestamp if updated_at is None else max(updated_at, timestamp)
+
+                if entry.get("type") in ("user", "assistant") and not entry.get("isMeta"):
+                    message_count += 1
+
+                message = entry.get("message")
+                if entry.get("type") != "assistant" or not isinstance(message, dict):
+                    continue
+                started_tool_use_ids |= _agent_tool_use_ids(message.get("content"))
+                message_id = message.get("id")
+                if not message_id or message_id in seen_message_ids:
+                    continue
+                seen_message_ids.add(message_id)
+                model = message.get("model")
+                if model and model != "<synthetic>":
+                    model_turns[model] += 1
+                usage = message.get("usage")
+                if isinstance(usage, dict) and model:
+                    turn_cost = _message_cost(model, usage)
+                    if turn_cost is None:
+                        unpriced_models.add(model)
+                    else:
+                        cost += turn_cost
+    except (OSError, UnicodeDecodeError):
+        return None
+    if not parsed_any:
+        return None
+
+    meta = _read_agent_meta(path)
+    meta_model = meta.get("model")
+    turn_model = model_turns.most_common(1)[0][0] if model_turns else ""
+    spawn_depth = meta.get("spawnDepth")
+    record = {
+        "session_id": path.parent.parent.name,
+        "agent_id": path.stem.removeprefix("agent-"),
+        "parent_agent_id": None,
+        "agent_type": meta.get("agentType") or _UNKNOWN_AGENT_TYPE,
+        "description": meta.get("description") or "",
+        "model": meta_model if isinstance(meta_model, str) and meta_model else turn_model,
+        "started_at": started_at,
+        "updated_at": updated_at,
+        "message_count": message_count,
+        "cost": cost,
+        "unpriced_models": sorted(unpriced_models),
+        "depth": spawn_depth if isinstance(spawn_depth, int) else None,
+    }
+    parent_tool_use_id = meta.get("toolUseId")
+    return _SubagentFile(
+        record=record,
+        started_tool_use_ids=frozenset(started_tool_use_ids),
+        parent_tool_use_id=parent_tool_use_id if isinstance(parent_tool_use_id, str) else "",
+    )
+
+
+def _scan_subagent_file(path: Path) -> Optional[_SubagentFile]:
+    try:
+        stat = path.stat()
+    except OSError:
+        return None
+    key = (stat.st_size, stat.st_mtime_ns)
+    cached = _subagent_cache.get(str(path))
+    if cached is not None and cached[0] == key:
+        return cached[1]
+    parsed = _parse_subagent_file(path)
+    if parsed is not None:
+        _subagent_cache[str(path)] = (key, parsed)
+    return parsed
+
+
+def _place_subagents(files: list[_SubagentFile]) -> None:
+    """Set each record's `parent_agent_id` to the subagent whose file holds its starting call.
+
+    A subagent whose call is in the main thread, or in no file, keeps no parent subagent. A link
+    that would make a subagent its own ancestor is dropped.
+    """
+    starter_of: dict[str, str] = {}
+    for file in files:
+        for tool_use_id in file.started_tool_use_ids:
+            starter_of[tool_use_id] = file.record["agent_id"]
+    parents: dict[str, str] = {}
+    for file in files:
+        parent = starter_of.get(file.parent_tool_use_id)
+        agent_id = file.record["agent_id"]
+        if parent is None or parent == agent_id:
+            continue
+        ancestor = parent
+        while ancestor in parents and ancestor != agent_id:
+            ancestor = parents[ancestor]
+        if ancestor != agent_id:
+            parents[agent_id] = parent
+    for file in files:
+        file.record["parent_agent_id"] = parents.get(file.record["agent_id"])
+
+
+def scan_subagents(directory: Path) -> dict[str, list[dict[str, Any]]]:
+    """Subagent records under `directory`, keyed by the session whose folder holds them."""
+    files_by_session: dict[str, list[_SubagentFile]] = {}
+    seen_paths: set[str] = set()
+    for path in sorted(directory.glob("*/*/subagents/agent-*.jsonl")):
+        file = _scan_subagent_file(path)
+        if file is None:
+            continue
+        seen_paths.add(str(path))
+        # The cache hands back the same object each time, so place on a copy of the record.
+        copy = _SubagentFile(
+            record=dict(file.record),
+            started_tool_use_ids=file.started_tool_use_ids,
+            parent_tool_use_id=file.parent_tool_use_id,
+        )
+        files_by_session.setdefault(copy.record["session_id"], []).append(copy)
+    for stale in set(_subagent_cache) - seen_paths:
+        del _subagent_cache[stale]
+
+    records_by_session: dict[str, list[dict[str, Any]]] = {}
+    for session_id, files in files_by_session.items():
+        _place_subagents(files)
+        records_by_session[session_id] = [file.record for file in files]
+    return records_by_session
+
+
+def _add_subagent_spend(row: dict[str, Any], subagents: list[dict[str, Any]]) -> None:
+    """Attach `subagents` to a session row; an estimated cost also counts their spend.
+
+    An exact cost comes from Claude Code's own tracker, which already includes subagents.
+    """
+    row["subagents"] = subagents
+    if row["cost_source"] != "estimated":
+        return
+    row["cost"] += sum(agent["cost"] for agent in subagents)
+    row["unpriced_models"] = sorted(
+        set(row["unpriced_models"]).union(*(agent["unpriced_models"] for agent in subagents))
+    )
+
+
 def scan_transcripts(project_by_folder: dict[str, str]) -> list[dict[str, Any]]:
     directory = paths.projects_dir()
     if not directory.is_dir():
@@ -471,6 +673,9 @@ def scan_transcripts(project_by_folder: dict[str, str]) -> list[dict[str, Any]]:
         kept = rows_by_session.get(row["session_id"])
         if kept is None or _is_newer(row, kept):
             rows_by_session[row["session_id"]] = row
+    subagents_by_session = scan_subagents(directory)
+    for session_id, row in rows_by_session.items():
+        _add_subagent_spend(row, subagents_by_session.get(session_id, []))
     return list(rows_by_session.values())
 
 
