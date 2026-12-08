@@ -13,7 +13,7 @@ import json
 
 from app.core.worktrees import parse_placement
 from app.repositories import settings_store
-from app.repositories.db import paths
+from app.repositories.db import history, links, paths
 
 
 # ---------------------------------------------------------------------------
@@ -676,7 +676,23 @@ def scan_transcripts(project_by_folder: dict[str, str]) -> list[dict[str, Any]]:
     subagents_by_session = scan_subagents(directory)
     for session_id, row in rows_by_session.items():
         _add_subagent_spend(row, subagents_by_session.get(session_id, []))
+    _add_parent_ids(rows_by_session)
     return list(rows_by_session.values())
+
+
+def _add_parent_ids(rows_by_session: dict[str, dict[str, Any]]) -> None:
+    """Set each row's `parent_session_id` from the links file; None when it has no usable link.
+
+    A parent counts as present when either the scan or `history.db` holds it, so a parent pruned
+    from disk keeps its children. `history.db` is opened only when a parent is not in the scan.
+    """
+    parent_of = links.read_links()
+    known_ids: set[str] = set(rows_by_session)
+    if any(parent not in known_ids for parent in parent_of.values()):
+        known_ids |= history.history_session_ids()
+    parents = links.resolve_parents(parent_of, known_ids)
+    for session_id, row in rows_by_session.items():
+        row["parent_session_id"] = parents.get(session_id)
 
 
 def _is_newer(row: dict[str, Any], than: dict[str, Any]) -> bool:

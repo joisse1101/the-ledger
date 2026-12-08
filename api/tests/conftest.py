@@ -19,6 +19,7 @@ def isolated_db(tmp_path, monkeypatch):
 
     monkeypatch.setattr(paths, "db_path", lambda: db_file)
     monkeypatch.setattr(paths, "history_db_path", lambda: history_db_file)
+    monkeypatch.setattr(paths, "session_links_path", lambda: tmp_path / "session-links.jsonl")
     monkeypatch.setattr(paths, "config_path", lambda: config_file)
     monkeypatch.setattr(paths, "projects_dir", lambda: projects_dir)
 

@@ -76,7 +76,7 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
 
 
 def ensure_history_schema(conn: sqlite3.Connection) -> None:
-    """`transcripts` table shape shared by ledger.db (disposable) and history.db (durable)."""
+    """`transcripts` and `subagents` table shapes shared by ledger.db (disposable) and history.db (durable)."""
     conn.executescript(
         """
         CREATE TABLE IF NOT EXISTS transcripts (
@@ -100,7 +100,23 @@ def ensure_history_schema(conn: sqlite3.Connection) -> None:
             scratch TEXT NOT NULL DEFAULT '',
             title TEXT NOT NULL DEFAULT '',
             last_message TEXT NOT NULL DEFAULT '',
-            first_prompt TEXT NOT NULL DEFAULT ''
+            first_prompt TEXT NOT NULL DEFAULT '',
+            parent_session_id TEXT
+        );
+        CREATE TABLE IF NOT EXISTS subagents (
+            session_id TEXT NOT NULL,
+            agent_id TEXT NOT NULL,
+            parent_agent_id TEXT,
+            agent_type TEXT NOT NULL DEFAULT '',
+            description TEXT NOT NULL DEFAULT '',
+            model TEXT NOT NULL DEFAULT '',
+            started_at TEXT,
+            updated_at TEXT,
+            message_count INTEGER NOT NULL DEFAULT 0,
+            cost REAL NOT NULL DEFAULT 0,
+            unpriced_models TEXT NOT NULL DEFAULT '[]',
+            depth INTEGER,
+            PRIMARY KEY (session_id, agent_id)
         );
         """
     )
@@ -116,6 +132,7 @@ def ensure_history_schema(conn: sqlite3.Connection) -> None:
         "ALTER TABLE transcripts ADD COLUMN used_openspec INTEGER NOT NULL DEFAULT 0",
         "ALTER TABLE transcripts ADD COLUMN worktree TEXT NOT NULL DEFAULT ''",
         "ALTER TABLE transcripts ADD COLUMN scratch TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE transcripts ADD COLUMN parent_session_id TEXT",
     ):
         try:
             conn.execute(ddl)
