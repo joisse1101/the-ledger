@@ -985,6 +985,23 @@ def test_history_returns_the_newest_200_oldest_first_with_a_cursor(transcript_of
     assert response.json()["entries"][-1]["text"] == "text 249"
 
 
+def test_history_marks_a_failed_tool_result_with_is_error(tmp_path, monkeypatch, host):
+    path = tmp_path / "failed.jsonl"
+    lines = [
+        {"type": "user", "uuid": "r1", "timestamp": "2024-01-01T10:00:00Z",
+         "message": {"content": [{"type": "tool_result", "tool_use_id": "t1", "content": "exit 1", "is_error": True}]}},
+        {"type": "user", "uuid": "r2", "timestamp": "2024-01-01T10:00:01Z",
+         "message": {"content": [{"type": "tool_result", "tool_use_id": "t2", "content": "fine"}]}},
+    ]
+    path.write_text("\n".join(json.dumps(line) for line in lines) + "\n", encoding="utf-8")
+    monkeypatch.setattr(session_service, "transcript_file", lambda session_id: path if session_id == CLAUDE_ID else None)
+    host.add_session("portal-h", claude_session_id=CLAUDE_ID)
+
+    entries = local().get("/api/terminals/portal-h/history").json()["entries"]
+
+    assert [entry.get("is_error") for entry in entries] == [True, None]
+
+
 def test_history_before_the_cursor_returns_the_earlier_entries_and_ends_with_null(transcript_of_250):
     response = local().get("/api/terminals/portal-h/history", params={"before": 50})
 

@@ -27,6 +27,7 @@ class Message:
     name: Optional[str] = None  # kind "tool_use"
     input: Optional[str] = None  # kind "tool_use": the input as JSON text
     truncated: bool = False
+    is_error: Optional[bool] = None  # kind "tool_result": True when the tool reported a failure, else left out
     uuid: Optional[str] = None  # the transcript entry it came from; the browser merges history with live events by it
 
 
@@ -77,7 +78,8 @@ def _block_message(
         return Message(role, "tool_use", timestamp, name=name, input=capped, truncated=truncated)
     if kind == "tool_result":
         capped, truncated = _cap(_result_text(block.get("content")))
-        return Message(role, "tool_result", timestamp, text=capped, truncated=truncated)
+        failed = True if block.get("is_error") is True else None
+        return Message(role, "tool_result", timestamp, text=capped, truncated=truncated, is_error=failed)
     return None  # thinking and any block type not known
 
 
