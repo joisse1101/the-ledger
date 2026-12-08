@@ -2,8 +2,8 @@
 
 ## 1. Dependencies and the last SDK check
 
-- [ ] 1.1 Add `claude-agent-sdk==0.2.190` to `api/requirements.txt` and remove `pywinpty`, then install into `api/.venv` and verify `python -c "import claude_agent_sdk"` succeeds
-- [ ] 1.2 With a throwaway SDK session in a `.scratch/` folder, ask a multi-select AskUserQuestion and find how several chosen labels are passed in `answers`. Verify Claude echoes both choices, and record the shape in design.md's Open Questions as answered
+- [x] 1.1 Add `claude-agent-sdk==0.2.190` to `api/requirements.txt` and remove `pywinpty`, then install into `api/.venv` and verify `python -c "import claude_agent_sdk"` succeeds
+- [x] 1.2 With a throwaway SDK session in a `.scratch/` folder, ask a multi-select AskUserQuestion and find how several chosen labels are passed in `answers`. Verify Claude echoes both choices, and record the shape in design.md's Open Questions as answered
 
 ## 2. Session limit setting (dashboard-settings, browser-terminal limit)
 

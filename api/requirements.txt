@@ -1,7 +1,7 @@
 fastapi
 uvicorn
 qrcode
-pywinpty
 websockets
 cryptography
 mcp>=2.3,<2.4
+claude-agent-sdk==0.2.190

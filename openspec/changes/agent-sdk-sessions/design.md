@@ -134,7 +134,7 @@ The host and the backend log `op`, the portal id, the Claude session id, the dev
 
 ## Risks / Trade-offs
 
-- **[Risk]** How the answers of a multi-select question are joined is unknown. The spike tested a single choice only. → **Mitigation:** the first apply task checks it with a throwaway session. Until then the host joins labels with ", ".
+- **[Risk]** The answers of a multi-select question are passed as one string. A throwaway session showed that labels joined with ", " are read correctly by Claude. → **Mitigation:** the host joins the chosen labels with ", ".
 - **[Risk]** `/clear` changes the session id under a running view. → **Mitigation:** decision 2, plus a spec scenario.
 - **[Risk]** A stale registry file could make an ended session look like it is running elsewhere, and block Resume. → **Mitigation:** the pid liveness check in decision 6, plus cleanup by the host.
 - **[Risk]** The user's own hooks, such as the Stop hook and the chimes, now run in portal sessions too. → **Mitigation:** none needed. That is the same as a CLI session, and the requirement that the user's global setup is loaded asks for it.
@@ -152,4 +152,4 @@ The host reports `protocol: 2` in its info file and in its list answer. A backen
 
 ## Open Questions
 
-- How the answers of a multi-select question are joined. Settled by the first apply task, without changing the specs.
+- ~~How the answers of a multi-select question are joined.~~ Answered: the value for the question is one string with the chosen labels joined by ", " (for example `"Apple, Banana"`). In a throwaway session Claude echoed both labels and named the unchosen ones correctly.
