@@ -156,8 +156,10 @@ class TerminalHostClient:
         rows: int = DEFAULT_ROWS,
         mode: str = MODE_NEW,
         resume_id: Optional[str] = None,
+        max_running: Optional[int] = None,
     ) -> dict[str, Any]:
-        """Start a session. `target` holds `target_id`, `path`, `guard_root` and `label`. A mode other
+        """Start a session. `target` holds `target_id`, `path`, `guard_root` and `label`. `max_running`
+        is the user's session limit; the host falls back to its default when it is not given. A mode other
         than `new` is refused against a host too old to know it, so it never starts a plain new session."""
         info = await self.ensure_host()
         if mode != MODE_NEW and info.protocol < MODE_PROTOCOL:
@@ -171,13 +173,15 @@ class TerminalHostClient:
         }
         if resume_id is not None:
             request["resume_id"] = resume_id
+        if max_running is not None:
+            request["max_running"] = max_running
         return (await self._control(request, info))["session"]
 
     async def end(self, session_id: str) -> dict[str, Any]:
         return (await self._control({"op": "end", "id": session_id}))["session"]
 
     async def attach(self, session_id: str) -> ClientConnection:
-        """An open attach connection: binary output frames, JSON status frames, JSON control frames out."""
+        """An open attach connection: JSON event frames from the host, JSON input frames to it."""
         info = await self.ensure_host()
         url = info.url(f"{ATTACH_PATH_PREFIX}{session_id}{ATTACH_PATH_SUFFIX}")
         try:

@@ -1,6 +1,6 @@
-"""The host's WebSocket server (real, on loopback, with a fake pty) and the backend's host client.
+"""The host's WebSocket server (real, on loopback, with a fake SDK client) and the backend's host client.
 
-No real `claude` starts: the host runs on `FakeBackend`, and the client's process spawner is a fake
+No real `claude` starts: the host runs on `FakeSdkFactory`, and the client's process spawner is a fake
 that copies a running in-process host's file into the client's ledger folder.
 """
 
@@ -13,6 +13,7 @@ import shutil
 from pathlib import Path
 
 import pytest
+from claude_agent_sdk import CLIConnectionError
 from websockets.asyncio.client import connect
 from websockets.exceptions import InvalidStatus
 
@@ -26,15 +27,25 @@ from app.infra.terminal_host_client import (
     pid_is_alive,
 )
 from app.terminal_host.server import HostServer
-from app.terminal_host.sessions import EXIT_KEYS, SessionManager
-from terminal_host_fakes import FakeBackend, FakeClock, FakeKiller
+from app.terminal_host.sessions import SessionManager
+from terminal_host_fakes import (
+    FakeClock,
+    FakeKiller,
+    FakeSdkFactory,
+    init_message,
+    pid_of,
+    reset_message,
+    result_message,
+    text_message,
+)
 
 TARGET = {"target_id": "t1", "path": "C:\\repo", "guard_root": "C:\\repo", "label": "repo"}
+RESUME_ID = "0f6c1c2e-1d3b-4a8e-9c55-2b7f4e5a9d10"
 
 
 class HostFixture:
-    def __init__(self, ledger: Path, backend: FakeBackend, server: HostServer, clock: FakeClock) -> None:
-        self.ledger, self.backend, self.server, self.clock = ledger, backend, server, clock
+    def __init__(self, ledger: Path, factory: FakeSdkFactory, server: HostServer, clock: FakeClock) -> None:
+        self.ledger, self.factory, self.server, self.clock = ledger, factory, server, clock
 
     @property
     def info(self) -> dict:
@@ -49,22 +60,21 @@ class HostFixture:
 
 async def with_host(tmp_path: Path, body, **manager_kwargs) -> None:
     ledger = tmp_path / "host-ledger"
-    backend, clock = FakeBackend(), FakeClock()
+    factory, clock = FakeSdkFactory(), FakeClock()
     manager = SessionManager(
-        backend,
-        FakeKiller(backend),
+        FakeKiller(),
         ledger,
+        client_factory=factory,
         clock=clock,
-        find_claude=lambda: "claude.exe",
-        environ={},
-        **{"exit_grace": 0.05, "exit_key_pause": 0, **manager_kwargs},
+        pid_of=pid_of,
+        **{"exit_grace": 0.05, **manager_kwargs},
     )
     server = HostServer(manager, ledger, tick_seconds=0.02)
     await server.start()
     try:
-        await body(HostFixture(ledger, backend, server, clock))
+        await body(HostFixture(ledger, factory, server, clock))
     finally:
-        backend.finish_all()
+        factory.finish_all()
         await server.stop()
 
 
@@ -79,14 +89,25 @@ async def control(host: HostFixture, request: dict) -> dict:
 
 
 def start_request() -> dict:
-    return {"op": "start", "target": TARGET, "started_by": "local", "cols": 90, "rows": 20}
+    return {"op": "start", "target": TARGET, "started_by": "local"}
+
+
+async def recv_json(ws, timeout: float = 2) -> dict:
+    return json.loads(await asyncio.wait_for(ws.recv(), timeout))
+
+
+async def started_session(host: HostFixture) -> str:
+    return (await control(host, start_request()))["session"]["id"]
+
+
+def attach_url(host: HostFixture, session_id: str) -> str:
+    return host.url(f"/sessions/{session_id}/attach")
 
 
 def test_host_file_holds_port_secret_pid_and_protocol_and_goes_on_clean_exit(tmp_path):
     async def body(host):
         assert set(host.info) == {"port", "secret", "pid", "protocol"}
-        assert host.info["pid"] == os.getpid()
-        assert host.info["protocol"] == HOST_PROTOCOL
+        assert host.info["protocol"] == HOST_PROTOCOL and host.info["pid"] == os.getpid()
 
     asyncio.run(with_host(tmp_path, body))
     assert not (tmp_path / "host-ledger" / HOST_FILE_NAME).exists()
@@ -94,14 +115,11 @@ def test_host_file_holds_port_secret_pid_and_protocol_and_goes_on_clean_exit(tmp
 
 def test_connection_without_the_secret_is_refused(tmp_path):
     async def body(host):
-        with pytest.raises(InvalidStatus) as missing:
-            async with connect(host.url("/control")):
-                pass
-        assert missing.value.response.status_code == 403
-        with pytest.raises(InvalidStatus) as wrong:
-            async with connect(host.url("/control"), additional_headers={SECRET_HEADER: "nope"}):
-                pass
-        assert wrong.value.response.status_code == 403
+        for headers in ({}, {SECRET_HEADER: "wrong"}):
+            with pytest.raises(InvalidStatus) as err:
+                async with connect(host.url("/control"), additional_headers=headers):
+                    pass
+            assert err.value.response.status_code == 403
 
     asyncio.run(with_host(tmp_path, body))
 
@@ -118,7 +136,6 @@ def test_control_start_list_end_and_errors(tmp_path):
     async def body(host):
         started = await control(host, start_request())
         assert started["ok"] and started["session"]["status"] == "running"
-        assert host.backend.spawned[0].size == (90, 20)
 
         listed = await control(host, {"op": "list"})
         assert [s["id"] for s in listed["sessions"]] == [started["session"]["id"]]
@@ -134,7 +151,21 @@ def test_control_start_list_end_and_errors(tmp_path):
     asyncio.run(with_host(tmp_path, body))
 
 
-def test_fifth_start_over_the_wire_answers_limit(tmp_path):
+def test_start_over_the_wire_obeys_the_max_running_of_the_request(tmp_path):
+    async def body(host):
+        assert (await control(host, {**start_request(), "max_running": 2}))["ok"]
+        assert (await control(host, {**start_request(), "max_running": 2}))["ok"]
+        refused = await control(host, {**start_request(), "max_running": 2})
+        assert (refused["ok"], refused["error"]) == (False, "limit")
+        for bad in (0, 11, "3", True):
+            reply = await control(host, {**start_request(), "max_running": bad})
+            assert (reply["ok"], reply["error"]) == (False, "bad_request")
+        assert len(host.factory.clients) == 2
+
+    asyncio.run(with_host(tmp_path, body))
+
+
+def test_without_max_running_the_default_of_four_applies(tmp_path):
     async def body(host):
         for _ in range(4):
             assert (await control(host, start_request()))["ok"]
@@ -144,30 +175,139 @@ def test_fifth_start_over_the_wire_answers_limit(tmp_path):
     asyncio.run(with_host(tmp_path, body))
 
 
-def test_attach_sends_replay_then_live_and_two_viewers_both_see_output(tmp_path):
+def test_attach_sends_status_then_the_current_turn_then_live_events_to_every_viewer(tmp_path):
     async def body(host):
-        session_id = (await control(host, start_request()))["session"]["id"]
-        pty = host.backend.spawned[0]
-        pty.feed("before ")
+        session_id = await started_session(host)
+        client = host.factory.clients[0]
+        client.feed(init_message("cid-1", commands=("compact", "review")))
+        client.feed(text_message("turn one", "cid-1"))
+        client.feed(result_message("cid-1"))
+        client.feed(text_message("replayed", "cid-1"))
         await asyncio.sleep(0.1)
 
-        url = host.url(f"/sessions/{session_id}/attach")
-        async with connect(url, additional_headers=host.headers()) as first:
-            async with connect(url, additional_headers=host.headers()) as second:
-                assert await asyncio.wait_for(first.recv(), 2) == b"before "
-                assert await asyncio.wait_for(second.recv(), 2) == b"before "
-                pty.feed("live")
-                assert await asyncio.wait_for(first.recv(), 2) == b"live"
-                assert await asyncio.wait_for(second.recv(), 2) == b"live"
+        async with connect(attach_url(host, session_id), additional_headers=host.headers()) as first:
+            async with connect(attach_url(host, session_id), additional_headers=host.headers()) as second:
+                for ws in (first, second):
+                    status = await recv_json(ws)
+                    assert status == {
+                        "type": "status", "state": "idle", "claude_session_id": "cid-1",
+                        "permission_mode": "default", "slash_commands": ["compact", "review"],
+                    }
+                    replay = await recv_json(ws)
+                    assert replay["type"] == "event" and replay["message"]["content"][0]["text"] == "replayed"
+                    assert replay["message"]["kind"] == "AssistantMessage"
+                client.feed(text_message("live", "cid-1"))
+                for ws in (first, second):
+                    live = await recv_json(ws)
+                    assert live["seq"] == replay["seq"] + 1 and live["message"]["content"][0]["text"] == "live"
                 assert (await control(host, {"op": "list"}))["sessions"][0]["viewers"] == 2
-
-                await first.send(json.dumps({"type": "input", "data": "ls\r"}))
-                await second.send(json.dumps({"type": "resize", "cols": 120, "rows": 40}))
-                await asyncio.sleep(0.1)
-                assert pty.written == ["ls\r"]
-                assert pty.size == (120, 40)
         await asyncio.sleep(0.1)
         assert (await control(host, {"op": "list"}))["sessions"][0]["viewers"] == 0
+
+    asyncio.run(with_host(tmp_path, body))
+
+
+def test_inbound_send_interrupt_and_set_mode_reach_the_client(tmp_path):
+    async def body(host):
+        session_id = await started_session(host)
+        client = host.factory.clients[0]
+        async with connect(attach_url(host, session_id), additional_headers=host.headers()) as ws:
+            await recv_json(ws)  # the status
+            await ws.send(json.dumps({"type": "send", "text": "héllo"}))
+            await ws.send(json.dumps({"type": "interrupt"}))
+            await ws.send(json.dumps({"type": "set_mode", "mode": "plan"}))
+            await asyncio.sleep(0.1)
+
+            assert client.queries == ["héllo"] and client.interrupts == 1 and client.modes == ["plan"]
+            states = [await recv_json(ws) for _ in range(2)]  # busy after the send, then the new mode
+            assert [f["state"] for f in states] == ["busy", "busy"]
+            assert states[-1]["permission_mode"] == "plan"
+
+    asyncio.run(with_host(tmp_path, body))
+
+
+def test_an_oversized_message_gets_an_error_event_and_the_connection_stays(tmp_path):
+    async def body(host):
+        session_id = await started_session(host)
+        client = host.factory.clients[0]
+        async with connect(attach_url(host, session_id), additional_headers=host.headers()) as ws:
+            await recv_json(ws)
+            await ws.send(json.dumps({"type": "send", "text": "x" * (100 * 1024 + 1)}))
+            error = await recv_json(ws)
+            assert error["type"] == "error" and "100 KB" in error["message"]
+            assert client.queries == []
+
+            await ws.send(json.dumps({"type": "send", "text": "é" * (50 * 1024 + 1)}))  # 2 bytes each
+            assert (await recv_json(ws))["type"] == "error"
+
+            await ws.send(json.dumps({"type": "send", "text": "x" * (100 * 1024)}))  # exactly the cap
+            await asyncio.sleep(0.1)
+            assert len(client.queries[0]) == 100 * 1024
+
+    asyncio.run(with_host(tmp_path, body))
+
+
+@pytest.mark.parametrize(
+    "frame",
+    [
+        "not json",
+        "[1, 2]",
+        '"send"',
+        json.dumps({"type": "resize", "cols": 1, "rows": 1}),
+        json.dumps({"type": "input", "data": "ls"}),
+        json.dumps({"text": "no type"}),
+        json.dumps({"type": "send"}),
+        json.dumps({"type": "send", "text": 5}),
+        json.dumps({"type": "send", "text": ""}),
+        json.dumps({"type": "set_mode", "mode": "yolo"}),
+        json.dumps({"type": "set_mode"}),
+        b"\x00binary",
+    ],
+)
+def test_an_unknown_or_malformed_frame_gets_an_error_event_and_is_dropped(tmp_path, frame):
+    async def body(host):
+        session_id = await started_session(host)
+        client = host.factory.clients[0]
+        async with connect(attach_url(host, session_id), additional_headers=host.headers()) as ws:
+            await recv_json(ws)
+            await ws.send(frame)
+            error = await recv_json(ws)
+            assert error["type"] == "error" and error["message"]
+
+            await ws.send(json.dumps({"type": "interrupt"}))  # the connection still works
+            await asyncio.sleep(0.1)
+            assert client.interrupts == 1 and client.queries == [] and client.modes == []
+
+    asyncio.run(with_host(tmp_path, body))
+
+
+def test_input_the_client_refuses_gets_an_error_event_without_the_sdk_text(tmp_path):
+    async def body(host):
+        session_id = await started_session(host)
+        host.factory.clients[0].refuse_input = CLIConnectionError("secret detail")
+        async with connect(attach_url(host, session_id), additional_headers=host.headers()) as ws:
+            await recv_json(ws)
+            await ws.send(json.dumps({"type": "send", "text": "hi"}))
+            error = await recv_json(ws)
+            assert error["type"] == "error" and "secret" not in error["message"]
+
+    asyncio.run(with_host(tmp_path, body))
+
+
+def test_clear_sends_a_cleared_event_to_an_attached_viewer(tmp_path):
+    async def body(host):
+        session_id = await started_session(host)
+        client = host.factory.clients[0]
+        client.feed(init_message("cid-1"))
+        await asyncio.sleep(0.05)
+        async with connect(attach_url(host, session_id), additional_headers=host.headers()) as ws:
+            await recv_json(ws)  # the status
+            await recv_json(ws)  # the replayed init
+            client.feed(reset_message("cid-1"))
+            client.feed(init_message("cid-2"))
+            seen = [await recv_json(ws) for _ in range(4)]
+            assert {"type": "cleared", "claude_session_id": "cid-2"} in seen
+            assert seen[0]["message"]["kind"] == "ConversationResetMessage"
 
     asyncio.run(with_host(tmp_path, body))
 
@@ -180,40 +320,19 @@ def test_shutdown_replies_then_stops_the_host(tmp_path):
     asyncio.run(with_host(tmp_path, body))
 
 
-def test_a_viewers_first_resize_always_reaches_the_pty_but_an_unchanged_repeat_does_not(tmp_path):
+def test_attach_to_an_exited_session_gets_status_then_exit_and_input_gets_an_error(tmp_path):
     async def body(host):
-        session_id = (await control(host, start_request()))["session"]["id"]
-        pty = host.backend.spawned[0]
-        resized = []
-        pty.resize = lambda cols, rows: resized.append((cols, rows))
-        same_size = json.dumps({"type": "resize", "cols": 90, "rows": 20})
-
-        url = host.url(f"/sessions/{session_id}/attach")
-        async with connect(url, additional_headers=host.headers()) as viewer:
-            await viewer.send(same_size)  # the first one makes Claude redraw after the replay
-            await viewer.send(same_size)
-            await asyncio.sleep(0.1)
-
-        assert resized == [(90, 20)]
-
-    asyncio.run(with_host(tmp_path, body))
-
-
-def test_attach_to_an_exited_session_gets_replay_then_exit_and_input_is_ignored(tmp_path):
-    async def body(host):
-        session_id = (await control(host, start_request()))["session"]["id"]
-        pty = host.backend.spawned[0]
-        pty.feed("done")
-        await asyncio.sleep(0.1)
+        session_id = await started_session(host)
         await control(host, {"op": "end", "id": session_id})
 
-        async with connect(host.url(f"/sessions/{session_id}/attach"), additional_headers=host.headers()) as ws:
-            assert await asyncio.wait_for(ws.recv(), 2) == b"done"
-            frame = json.loads(await asyncio.wait_for(ws.recv(), 2))
-            assert frame["type"] == "exit" and frame["code"] == 1 and frame["ended_at"]
-            await ws.send(json.dumps({"type": "input", "data": "x"}))
-            await asyncio.sleep(0.05)
-        assert pty.written == list(EXIT_KEYS)  # only the ask to exit, not "x"
+        async with connect(attach_url(host, session_id), additional_headers=host.headers()) as ws:
+            assert (await recv_json(ws))["state"] == "exited"
+            frame = await recv_json(ws)
+            assert frame["type"] == "exit" and frame["code"] == 0 and frame["ended_at"]
+            await ws.send(json.dumps({"type": "send", "text": "x"}))
+            error = await recv_json(ws)
+            assert error["type"] == "error" and "ended" in error["message"]
+        assert host.factory.clients[0].queries == []
 
     asyncio.run(with_host(tmp_path, body))
 
@@ -299,13 +418,14 @@ def test_client_starts_a_host_when_there_is_no_file(tmp_path):
 def test_client_start_list_end_and_attach_through_the_host(tmp_path):
     async def body(host):
         client = client_for(host.ledger, spawn=spawner_copying(host, host.ledger, []))
-        session = await client.start(TARGET, "local", 100, 30)
+        session = await client.start(TARGET, "local", 100, 30, max_running=3)
         assert [s["id"] for s in await client.list_sessions()] == [session["id"]]
 
-        host.backend.spawned[0].feed("hi")
+        host.factory.clients[0].feed(text_message("hi", "cid-1"))
         await asyncio.sleep(0.1)
         ws = await client.attach(session["id"])
-        assert await asyncio.wait_for(ws.recv(), 2) == b"hi"
+        assert (await recv_json(ws))["type"] == "status"
+        assert (await recv_json(ws))["message"]["content"][0]["text"] == "hi"
         await ws.close()
 
         assert (await client.end(session["id"]))["status"] == "exited"
@@ -320,15 +440,14 @@ def test_client_start_list_end_and_attach_through_the_host(tmp_path):
 def test_client_maps_limit_and_spawn_failures(tmp_path):
     async def body(host):
         client = client_for(host.ledger, spawn=spawner_copying(host, host.ledger, []))
-        for _ in range(4):
-            await client.start(TARGET, "local")
+        await client.start(TARGET, "local", max_running=1)
         with pytest.raises(TerminalSessionLimitError):
-            await client.start(TARGET, "local")
+            await client.start(TARGET, "local", max_running=1)
 
     asyncio.run(with_host(tmp_path, body))
 
     async def failing(host):
-        host.backend.fail_with = OSError("no conpty")
+        host.factory.connect_error = CLIConnectionError("no claude")
         client = client_for(host.ledger, spawn=spawner_copying(host, host.ledger, []))
         with pytest.raises(TerminalSpawnFailedError):
             await client.start(TARGET, "local")
@@ -341,25 +460,24 @@ def test_pid_is_alive_tells_this_process_from_a_dead_one():
     assert not pid_is_alive(2_000_000_000)
 
 
-def test_client_sends_the_mode_and_resume_id_to_a_current_host(tmp_path):
+def test_client_sends_the_resume_id_to_a_current_host(tmp_path):
     async def body(host):
         client = client_for(host.ledger, spawn=spawner_copying(host, host.ledger, []))
-        resume_id = "0f6c1c2e-1d3b-4a8e-9c55-2b7f4e5a9d10"
 
-        await client.start(TARGET, "local", mode="continue")
-        await client.start(TARGET, "local", mode="resume", resume_id=resume_id)
+        record = await client.start(TARGET, "local", mode="resume", resume_id=RESUME_ID)
 
-        assert host.backend.spawned[0].argv[1] == "--continue"
-        assert host.backend.spawned[1].argv[1:3] == ["--resume", resume_id]
+        assert host.factory.clients[0].options.resume == RESUME_ID
+        assert record["claude_session_id"] == RESUME_ID
 
     asyncio.run(with_host(tmp_path, body))
 
 
-def test_the_host_refuses_an_unknown_mode_over_the_wire(tmp_path):
+def test_the_host_refuses_an_unknown_mode_and_continue_over_the_wire(tmp_path):
     async def body(host):
-        reply = await control(host, {**start_request(), "mode": "fork"})
-        assert reply["ok"] is False and reply["error"] == "bad_request"
-        assert host.backend.spawned == []
+        for mode in ("fork", "continue"):
+            reply = await control(host, {**start_request(), "mode": mode})
+            assert reply["ok"] is False and reply["error"] == "bad_request"
+        assert host.factory.clients == []
 
     asyncio.run(with_host(tmp_path, body))
 
@@ -371,12 +489,11 @@ def test_client_refuses_a_non_new_start_against_a_host_without_a_protocol_number
         (host.ledger / HOST_FILE_NAME).write_text(json.dumps(published), encoding="utf-8")
         client = client_for(host.ledger, spawn=spawner_copying(host, host.ledger, []))
 
-        for mode in ("continue", "resume"):
-            with pytest.raises(TerminalHostOutdatedError, match="restart"):
-                await client.start(TARGET, "local", mode=mode)
-        assert host.backend.spawned == []
+        with pytest.raises(TerminalHostOutdatedError, match="restart"):
+            await client.start(TARGET, "local", mode="resume", resume_id=RESUME_ID)
+        assert host.factory.clients == []
 
         await client.start(TARGET, "local")  # a new session needs no protocol
-        assert len(host.backend.spawned) == 1
+        assert len(host.factory.clients) == 1
 
     asyncio.run(with_host(tmp_path, body))

@@ -12,6 +12,7 @@ import json
 import logging
 import os
 import secrets
+from dataclasses import dataclass
 from http import HTTPStatus
 from pathlib import Path
 from typing import Optional
@@ -24,8 +25,6 @@ from app.core.terminal_host import (
     ATTACH_PATH_PREFIX,
     ATTACH_PATH_SUFFIX,
     CONTROL_PATH,
-    DEFAULT_COLS,
-    DEFAULT_ROWS,
     ERROR_BAD_REQUEST,
     ERROR_LIMIT,
     ERROR_NOT_FOUND,
@@ -33,13 +32,19 @@ from app.core.terminal_host import (
     HOST_FILE_NAME,
     HOST_PROTOCOL,
     LOOPBACK,
+    MAX_MAX_RUNNING,
+    MAX_MESSAGE_BYTES,
+    MIN_MAX_RUNNING,
     MODE_NEW,
     SECRET_HEADER,
 )
 from app.repositories.json_file import write_json_atomic
 from app.terminal_host.sessions import (
+    PERMISSION_MODES,
     BadStartError,
     ExitEvent,
+    InputFailedError,
+    SessionEndedError,
     SessionLimitError,
     SessionManager,
     SessionNotFoundError,
@@ -50,17 +55,62 @@ from app.terminal_host.sessions import (
 log = logging.getLogger(__name__)
 
 TICK_SECONDS = 5.0
-MAX_DIMENSION = 1000
+# The WebSocket's own frame cap; the 100 KB message cap (`MAX_MESSAGE_BYTES`) is checked on the text.
+MAX_FRAME_BYTES = 2**20
 
 
 class BadRequestError(Exception):
     """A control message the host cannot act on."""
 
 
-def _dimension(value: object, default: int) -> int:
-    if isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= MAX_DIMENSION:
-        return value
-    return default
+class InboundError(Exception):
+    """A viewer's frame that does not match the schema. The message is safe to send back: it never
+    repeats what the viewer sent."""
+
+
+@dataclass(frozen=True)
+class Inbound:
+    """A checked viewer frame: `send` carries `text`, `set_mode` carries `mode`, `interrupt` nothing."""
+
+    type: str
+    value: Optional[str] = None
+
+
+def parse_inbound(message: str | bytes) -> Inbound:
+    """Check one frame from a viewer against the schema, or raise `InboundError`."""
+    if isinstance(message, bytes):
+        raise InboundError("binary frames are not accepted")
+    try:
+        frame = json.loads(message)
+    except ValueError as err:
+        raise InboundError("the frame is not valid JSON") from err
+    if not isinstance(frame, dict):
+        raise InboundError("a frame is a JSON object")
+    kind = frame.get("type")
+    if kind == "send":
+        text = frame.get("text")
+        if not isinstance(text, str) or not text:
+            raise InboundError("`text` must be a non-empty string")
+        if len(text.encode("utf-8")) > MAX_MESSAGE_BYTES:
+            raise InboundError(f"the message is larger than {MAX_MESSAGE_BYTES // 1024} KB")
+        return Inbound("send", text)
+    if kind == "interrupt":
+        return Inbound("interrupt")
+    if kind == "set_mode":
+        mode = frame.get("mode")
+        if mode not in PERMISSION_MODES:
+            raise InboundError("`mode` must be one of: " + ", ".join(PERMISSION_MODES))
+        return Inbound("set_mode", mode)
+    raise InboundError("unknown frame type")
+
+
+def _max_running(payload: dict) -> Optional[int]:
+    value = payload.get("max_running")
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int) or not MIN_MAX_RUNNING <= value <= MAX_MAX_RUNNING:
+        raise BadRequestError(f"`max_running` must be an integer from {MIN_MAX_RUNNING} to {MAX_MAX_RUNNING}")
+    return value
 
 
 def _text(payload: dict, key: str) -> str:
@@ -107,7 +157,7 @@ class HostServer:
     async def start(self) -> int:
         """Bind a free loopback port and publish `{port, secret, pid, protocol}`. Returns the port."""
         self._server = await serve(
-            self._handle, LOOPBACK, 0, process_request=self._check_request, max_size=2**20
+            self._handle, LOOPBACK, 0, process_request=self._check_request, max_size=MAX_FRAME_BYTES
         )
         port = self._server.sockets[0].getsockname()[1]
         self._host_file.parent.mkdir(parents=True, exist_ok=True)
@@ -197,13 +247,12 @@ class HostServer:
         if op == "list":
             return {"sessions": self._manager.list_sessions()}
         if op == "start":
-            session = self._manager.start(
+            session = await self._manager.start(
                 _parse_target(payload.get("target")),
                 _text(payload, "started_by"),
-                _dimension(payload.get("cols"), DEFAULT_COLS),
-                _dimension(payload.get("rows"), DEFAULT_ROWS),
                 _mode(payload),
                 payload.get("resume_id"),
+                _max_running(payload),
             )
             return {"session": session}
         if op == "end":
@@ -222,13 +271,15 @@ class HostServer:
         except SessionNotFoundError:
             await connection.close(code=1008, reason="no such session")
             return
-        sender = asyncio.create_task(self._pump_output(connection, viewer))
+        sender: Optional[asyncio.Task] = None
         try:
-            if viewer.replay:
-                await connection.send(viewer.replay)
+            for frame in viewer.initial:  # the status, then the current turn's events
+                await connection.send(json.dumps(frame))
+            sender = asyncio.create_task(self._pump_output(connection, viewer))
             await self._pump_input(connection, viewer)
         finally:
-            sender.cancel()
+            if sender is not None:
+                sender.cancel()
             viewer.close()
 
     async def _pump_output(self, connection: ServerConnection, viewer) -> None:
@@ -237,24 +288,30 @@ class HostServer:
             if isinstance(item, ExitEvent):
                 await connection.send(json.dumps({"type": "exit", "code": item.code, "ended_at": item.ended_at}))
                 return
-            await connection.send(item)
+            await connection.send(json.dumps(item))
 
     async def _pump_input(self, connection: ServerConnection, viewer) -> None:
         session = viewer.session
-        first_resize = True
         async for message in connection:
-            if isinstance(message, bytes):
-                continue
             try:
-                frame = json.loads(message)
-            except ValueError:
-                continue
-            if not isinstance(frame, dict):
-                continue
-            if frame.get("type") == "input" and isinstance(frame.get("data"), str):
-                session.write(frame["data"])
-            elif frame.get("type") == "resize":
-                cols = _dimension(frame.get("cols"), DEFAULT_COLS)
-                rows = _dimension(frame.get("rows"), DEFAULT_ROWS)
-                session.resize(cols, rows, force=first_resize)
-                first_resize = False
+                inbound = parse_inbound(message)
+                await self._apply(session, inbound)
+            except InboundError as err:
+                await self._send_error(connection, str(err))
+            except SessionEndedError:
+                await self._send_error(connection, "the session has ended")
+            except InputFailedError:
+                await self._send_error(connection, f"claude did not accept the {inbound.type}")
+
+    @staticmethod
+    async def _apply(session, inbound: Inbound) -> None:
+        if inbound.type == "send":
+            await session.send(inbound.value)
+        elif inbound.type == "interrupt":
+            await session.interrupt()
+        else:
+            await session.set_mode(inbound.value)
+
+    @staticmethod
+    async def _send_error(connection: ServerConnection, message: str) -> None:
+        await connection.send(json.dumps({"type": "error", "message": message}))

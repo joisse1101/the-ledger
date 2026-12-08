@@ -29,14 +29,18 @@ MODE_CONTINUE = "continue"
 MODE_RESUME = "resume"
 START_MODES = (MODE_NEW, MODE_CONTINUE, MODE_RESUME)
 
+# The default only: the backend sends the user's `max_running` setting in every start request.
 MAX_RUNNING_SESSIONS = 4
-REPLAY_BUFFER_BYTES = 256 * 1024
+MIN_MAX_RUNNING = 1
+MAX_MAX_RUNNING = 10
 EXITED_RETENTION_SECONDS = 600.0
 IDLE_EXIT_SECONDS = 600.0
-# Ending a session asks Claude to exit, then waits this long before killing its process tree.
-EXIT_GRACE_SECONDS = 10.0
-# Between the keys that ask Claude to exit, so it handles each before the next arrives.
-EXIT_KEY_PAUSE_SECONDS = 0.3
+# Ending a session interrupts and disconnects its client, then waits this long per step before
+# stopping the process tree.
+EXIT_GRACE_SECONDS = 5.0
+# A `send` message is refused above this many UTF-8 bytes.
+MAX_MESSAGE_BYTES = 100 * 1024
+# The terminal size no longer matters (the view is not a terminal); the start request still carries it.
 DEFAULT_COLS = 80
 DEFAULT_ROWS = 24
 
