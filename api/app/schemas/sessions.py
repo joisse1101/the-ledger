@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from typing import Optional
 
+from app.domain import lineage
 from app.domain.context import models
 from app.repositories import claude_transcripts
 from app.schemas.common import iso
+from app.schemas.transcripts import transcript_item
 
 def breakdown_json(breakdown: Optional[models.Breakdown]) -> Optional[dict]:
     if breakdown is None:
@@ -78,6 +80,7 @@ def recap_json(transcript: Optional[claude_transcripts.ClaudeTranscript], live_i
         messages = transcript.message_count
         recap = {
             "title": transcript.title,
+            "version": transcript.version,
             "last_message": transcript.last_message,
             "first_prompt": transcript.first_prompt,
             "started_at": iso(transcript.started_at),
@@ -94,6 +97,7 @@ def recap_json(transcript: Optional[claude_transcripts.ClaudeTranscript], live_i
         messages = None
         recap = {
             "title": live_item["title"],
+            "version": None,
             "last_message": live_item["last_message"],
             "first_prompt": live_item["first_prompt"],
             "started_at": live_item["started_at"],
@@ -111,12 +115,49 @@ def recap_json(transcript: Optional[claude_transcripts.ClaudeTranscript], live_i
     return recap
 
 
+def subagent_json(node: lineage.SubagentNode) -> dict:
+    agent = node.agent
+    return {
+        "agent_id": agent.agent_id,
+        "agent_type": agent.agent_type,
+        "description": agent.description,
+        "model": agent.model,
+        "started_at": iso(agent.started_at),
+        "updated_at": iso(agent.updated_at),
+        "message_count": agent.message_count,
+        "cost": agent.cost,
+        "unpriced_models": agent.unpriced_models,
+        "depth": agent.depth,
+        "children": [subagent_json(child) for child in node.children],
+    }
+
+
+def _children_json(children, live_ids: set[str], lineage_: lineage.Lineage) -> list[dict]:
+    return [transcript_item(child, live_ids, lineage_) for child in children]
+
+
+def helpers_json(helpers) -> dict:
+    """A session's subagents and child sessions: `helpers` is a `session_service.SessionHelpers`."""
+    return {
+        "session_id": helpers.session_id,
+        "subagents": [subagent_json(node) for node in helpers.subagents],
+        "children": _children_json(helpers.children, helpers.live_ids, helpers.lineage),
+    }
+
+
 def session_json(view) -> dict:
     """One session's body: `view` is a `session_service.SessionView`."""
+    session_id = view.session_id
+    known = view.transcript is not None
+    parent = view.lineage.parent(session_id)
     return {
-        "session_id": view.session_id,
+        "session_id": session_id,
         "live": view.live,
         "recap": recap_json(view.transcript, view.live_item),
         "readable": view.detail is not None,
         "detail": detail_json(view.detail) if view.detail is not None else None,
+        "parent": {"session_id": parent.session_id, "title": parent.title} if parent else None,
+        "subagents": [subagent_json(node) for node in lineage.subagent_tree(view.lineage.subagents(session_id))],
+        "children": _children_json(view.lineage.children(session_id), view.live_ids, view.lineage),
+        "total_with_children": view.lineage.total_with_children(session_id) if known else None,
     }

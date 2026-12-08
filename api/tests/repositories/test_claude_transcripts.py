@@ -1,6 +1,7 @@
+import json
 from pathlib import Path
 
-from app.repositories.db import history, paths, snapshot
+from app.repositories.db import connection, history, paths, snapshot
 from app.repositories import claude_transcripts
 
 
@@ -221,3 +222,66 @@ def test_plain_session_belongs_to_its_own_folder(isolated_db, write_config, writ
     t = _scan_and_load(isolated_db, write_config, write_transcript, "/home/x/proj", ["/home/x/proj"])
     assert t.worktree == ""
     assert t.project_folder == paths.sanitize_project_path("/home/x/proj")
+
+
+def _write_links(*pairs):
+    lines = [json.dumps({"child": c, "parent": p, "at": "2024-01-01T10:00:00Z", "source": "hook"}) for c, p in pairs]
+    paths.session_links_path().write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def _two_linked_sessions(isolated_db, write_config, write_transcript):
+    write_config(isolated_db / "claude.json", {})
+    folder = isolated_db / "projects" / paths.sanitize_project_path("/home/x/proj")
+    for session_id in ("mock-parent", "mock-child"):
+        write_transcript(
+            folder / f"{session_id}.jsonl",
+            [{"type": "user", "timestamp": "2024-01-01T10:00:00Z", "sessionId": session_id}],
+        )
+    agent_file = folder / "mock-parent" / "subagents" / "agent-mock-agent-a.jsonl"
+    agent_file.parent.mkdir(parents=True)
+    agent_file.write_text(
+        json.dumps({"type": "assistant", "timestamp": "2024-01-01T10:05:00Z",
+                    "message": {"id": "m1", "model": "claude-sonnet-5", "usage": {"output_tokens": 5}}}) + "\n",
+        encoding="utf-8",
+    )
+    _write_links(("mock-child", "mock-parent"))
+    snapshot.refresh()
+    return folder
+
+
+def test_delete_transcript_removes_the_session_folder_and_subagent_rows_in_both_stores(
+    isolated_db, write_config, write_transcript
+):
+    folder = _two_linked_sessions(isolated_db, write_config, write_transcript)
+    history.upsert_history_transcripts(
+        [{**row, "path": Path(row["path"]), "started_at": None, "updated_at": None,
+          "unpriced_models": [], "cost_state_flagged": False, "subagents": []}
+         for row in map(dict, history.fetch_history_transcripts())]
+    )
+    with connection.connect_history() as conn:
+        conn.execute(
+            "INSERT INTO subagents (session_id, agent_id) VALUES ('mock-parent', 'mock-agent-a')"
+        )
+
+    assert claude_transcripts.delete_transcript("mock-parent") is True
+
+    assert not (folder / "mock-parent").exists()
+    assert claude_transcripts.load_subagents() == []
+    with connection.connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM subagents").fetchone()[0] == 0
+    assert history.fetch_history_subagents() == []
+
+
+def test_a_child_of_a_deleted_session_lists_as_an_orphan_in_a_top_level_row(
+    isolated_db, write_config, write_transcript
+):
+    _two_linked_sessions(isolated_db, write_config, write_transcript)
+
+    claude_transcripts.delete_transcript("mock-parent")
+
+    from app.services import transcript_service
+
+    result = transcript_service.list_transcripts("", [], [], [], [], "updated_at", False, 50, 0)
+    assert [t.session_id for t in result.page.items] == ["mock-child"]
+    assert result.page.total == 1
+    assert result.lineage.parent_id("mock-child") is None

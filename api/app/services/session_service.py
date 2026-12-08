@@ -9,6 +9,7 @@ from typing import Optional
 from urllib.parse import quote
 
 from app import deps, refresh
+from app.domain import lineage as lineage_domain
 from app.domain.context import detail, models, tail
 from app.infra.no_window import NO_WINDOW
 from app.repositories import claude_transcripts
@@ -27,6 +28,23 @@ class SessionView:
     transcript: Optional[claude_transcripts.ClaudeTranscript]
     live_item: Optional[dict]
     detail: Optional[models.SessionDetail]
+    lineage: lineage_domain.Lineage
+    live_ids: set[str]
+
+
+@dataclass(frozen=True)
+class SessionHelpers:
+    """A session's subagents (a tree) and child sessions, read from SQLite only."""
+
+    session_id: str
+    subagents: list[lineage_domain.SubagentNode]
+    children: list[claude_transcripts.ClaudeTranscript]
+    lineage: lineage_domain.Lineage
+    live_ids: set[str]
+
+
+def _load_lineage() -> lineage_domain.Lineage:
+    return lineage_domain.Lineage(claude_transcripts.load_transcripts(), claude_transcripts.load_subagents())
 
 
 def _find_transcript(session_id: str) -> Optional[claude_transcripts.ClaudeTranscript]:
@@ -48,6 +66,22 @@ def get_session(session_id: str) -> SessionView:
         transcript=transcript,
         live_item=live_item,
         detail=detail.load_detail(session_id, cwd),
+        lineage=_load_lineage(),
+        live_ids=live_ids,
+    )
+
+
+def get_helpers(session_id: str) -> SessionHelpers:
+    """The subagents and child sessions of a recorded session. Raises NotFound for any other id."""
+    lineage = _load_lineage()
+    if _find_transcript(session_id) is None:
+        raise NotFound("unknown session")
+    return SessionHelpers(
+        session_id=session_id,
+        subagents=lineage_domain.subagent_tree(lineage.subagents(session_id)),
+        children=lineage.children(session_id),
+        lineage=lineage,
+        live_ids=deps.live.live_ids(),
     )
 
 

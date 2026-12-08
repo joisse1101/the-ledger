@@ -36,6 +36,20 @@ def fetch_transcripts(session_ids: Optional[list[str]] = None) -> list[sqlite3.R
     return sorted(merged.values(), key=lambda row: row["updated_at"] or "", reverse=True)
 
 
+def fetch_subagents(session_ids: Optional[list[str]] = None) -> list[sqlite3.Row]:
+    """Every subagent row (or only those of `session_ids`), `ledger.db`'s merged with `history.db`'s
+    by `(session_id, agent_id)` - the live row wins, and a subagent whose file is gone stays from
+    history - oldest-started first (NULLs last)."""
+    if session_ids is not None and not session_ids:
+        return []
+    where, params = connection.session_id_filter(session_ids)
+    with connection.connect() as conn:
+        live_rows = conn.execute(f"SELECT * FROM subagents{where}", params).fetchall()
+    merged = {(row["session_id"], row["agent_id"]): row for row in history.fetch_history_subagents(session_ids)}
+    merged.update({(row["session_id"], row["agent_id"]): row for row in live_rows})
+    return sorted(merged.values(), key=lambda row: (row["started_at"] is None, row["started_at"] or ""))
+
+
 def git_branches(session_ids: list[str]) -> dict[str, str]:
     """`git_branch` per session id from `ledger.db`; ids it has no row for are left out."""
     if not session_ids:
@@ -127,8 +141,10 @@ def transcript_path_for_session(session_id: str) -> Optional[Path]:
 
 
 def delete_transcript_row(session_id: str) -> None:
-    """Remove one session's row from whichever of `ledger.db`/`history.db` has it."""
+    """Remove one session's row and its subagent rows from whichever of `ledger.db`/`history.db` has it."""
     with connection.connect() as conn:
         conn.execute("DELETE FROM transcripts WHERE session_id = ?", (session_id,))
+        conn.execute("DELETE FROM subagents WHERE session_id = ?", (session_id,))
     with connection.connect_history() as conn:
         conn.execute("DELETE FROM transcripts WHERE session_id = ?", (session_id,))
+        conn.execute("DELETE FROM subagents WHERE session_id = ?", (session_id,))

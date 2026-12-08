@@ -27,4 +27,4 @@ def get_transcripts(
     result = transcript_service.list_transcripts(
         q, project, version, branch, worktree, sort, dir == "asc", limit, offset
     )
-    return transcript_page_json(result.page, result.live_ids)
+    return transcript_page_json(result.page, result.live_ids, result.lineage)

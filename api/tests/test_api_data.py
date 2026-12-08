@@ -1,5 +1,6 @@
 """The data endpoints (/api/live, /api/transcripts, ...) over throwaway ~/.claude fixtures."""
 
+import json
 import subprocess
 import threading
 import time
@@ -13,7 +14,7 @@ from app.infra import banner
 from app.infra.no_window import NO_WINDOW
 from app.infra.repo_cli import OpenCounts
 from app.repositories import claude_transcripts
-from app.repositories.db import history, paths, queries, scanner, snapshot
+from app.repositories.db import connection, history, paths, queries, scanner, snapshot
 from app import main as app_main
 from app import deps
 from app.repositories.device_store import Device
@@ -1651,3 +1652,113 @@ def test_a_plain_allow_on_a_portal_prompt_carries_no_always(isolated_db, monkeyp
     thread.join(5)
 
     assert result["response"].json() == {"decision": "allow"}
+
+
+# ---------------------------------------------------------------- lineage: parents, children, subagents
+
+
+def _lineage_fixture(root, write_config, write_transcript, links):
+    """mock-parent (/h/alpha), mock-child, mock-orphan and mock-solo, linked by `links` (child, parent)."""
+    write_config(root / "claude.json", {})
+    for index, session_id in enumerate(("mock-parent", "mock-child", "mock-orphan", "mock-solo")):
+        _add_session(root, write_transcript, session_id, "/h/alpha", ts=f"2024-01-0{index + 1}T10:00:00Z")
+    lines = [json.dumps({"child": c, "parent": p, "at": "2024-01-01T10:00:00Z", "source": "hook"}) for c, p in links]
+    paths.session_links_path().write_text("\n".join(lines) + "\n", encoding="utf-8")
+    snapshot.refresh()
+
+
+def _set_costs(**costs):
+    with connection.connect() as conn:
+        for session_id, cost in costs.items():
+            conn.execute("UPDATE transcripts SET cost = ? WHERE session_id = ?", (cost, session_id.replace("_", "-")))
+
+
+def _add_subagent(session_id, agent_id, *, parent_agent_id=None, cost=0.5, started="2024-01-01T10:01:00+00:00"):
+    with connection.connect() as conn:
+        conn.execute(
+            "INSERT INTO subagents (session_id, agent_id, parent_agent_id, agent_type, description, model,"
+            " started_at, updated_at, message_count, cost, unpriced_models, depth)"
+            " VALUES (?, ?, ?, 'Explore', 'look around', 'claude-sonnet-5', ?, ?, 2, ?, '[]', NULL)",
+            (session_id, agent_id, parent_agent_id, started, started, cost),
+        )
+
+
+@pytest.fixture
+def lineage_api(isolated_db, write_config, write_transcript, monkeypatch):
+    _lineage_fixture(
+        isolated_db, write_config, write_transcript,
+        [("mock-child", "mock-parent"), ("mock-orphan", "mock-gone")],
+    )
+    _set_costs(mock_parent=2.0, mock_child=0.4)
+    _add_subagent("mock-parent", "mock-agent-a")
+    _add_subagent("mock-parent", "mock-agent-b", parent_agent_id="mock-agent-a", cost=0.25)
+    _use_live(monkeypatch)
+    return _client()
+
+
+def test_list_omits_a_child_while_its_parent_is_listed_and_counts_top_level_only(lineage_api):
+    body = lineage_api.get("/api/transcripts").json()
+    assert sorted(item["session_id"] for item in body["items"]) == ["mock-orphan", "mock-parent", "mock-solo"]
+    assert body["total"] == 3
+    assert lineage_api.get("/api/transcripts", params={"limit": 1}).json()["total"] == 3
+
+
+def test_list_shows_an_orphan_top_level_with_no_parent(lineage_api):
+    rows = {item["session_id"]: item for item in lineage_api.get("/api/transcripts").json()["items"]}
+    assert rows["mock-orphan"]["parent_session_id"] is None
+
+
+def test_list_rows_carry_helper_counts(lineage_api):
+    rows = {item["session_id"]: item for item in lineage_api.get("/api/transcripts").json()["items"]}
+    assert (rows["mock-parent"]["subagent_count"], rows["mock-parent"]["child_count"]) == (2, 1)
+    assert (rows["mock-solo"]["subagent_count"], rows["mock-solo"]["child_count"]) == (0, 0)
+
+
+def test_detail_totals_a_parent_with_its_child(lineage_api):
+    body = lineage_api.get("/api/sessions/mock-parent").json()
+    assert body["recap"]["cost"] == 2.0
+    assert body["total_with_children"] == pytest.approx(2.40)
+    assert [c["session_id"] for c in body["children"]] == ["mock-child"]
+    assert body["children"][0]["parent_session_id"] == "mock-parent"
+    assert body["parent"] is None
+
+
+def test_detail_subagents_are_a_tree_and_do_not_change_the_total(lineage_api):
+    body = lineage_api.get("/api/sessions/mock-parent").json()
+    (top,) = body["subagents"]
+    assert top["agent_id"] == "mock-agent-a"
+    assert [c["agent_id"] for c in top["children"]] == ["mock-agent-b"]
+    assert body["total_with_children"] == pytest.approx(2.40)
+
+
+def test_detail_of_a_child_names_its_parent(lineage_api):
+    body = lineage_api.get("/api/sessions/mock-child").json()
+    assert body["parent"]["session_id"] == "mock-parent"
+    assert body["total_with_children"] == pytest.approx(0.4)
+
+
+def test_detail_recap_carries_first_prompt_and_version(isolated_db, write_config, write_transcript, monkeypatch):
+    write_config(isolated_db / "claude.json", {})
+    _add_session(isolated_db, write_transcript, "mock-solo", "/h/alpha", version="9.9.9", text="start here")
+    snapshot.refresh()
+    _use_live(monkeypatch)
+    recap = _client().get("/api/sessions/mock-solo").json()["recap"]
+    assert (recap["first_prompt"], recap["version"]) == ("start here", "9.9.9")
+
+
+def test_helpers_route_returns_subagents_and_children_from_sqlite_only(lineage_api, monkeypatch):
+    def forbidden(*args, **kwargs):
+        raise AssertionError("a transcript was read")
+
+    monkeypatch.setattr(session_service.detail, "load_detail", forbidden)
+    body = lineage_api.get("/api/sessions/mock-parent/helpers").json()
+    assert [n["agent_id"] for n in body["subagents"]] == ["mock-agent-a"]
+    assert [c["session_id"] for c in body["children"]] == ["mock-child"]
+
+
+def test_helpers_route_refuses_a_malformed_id(lineage_api):
+    assert lineage_api.get("/api/sessions/bad.id/helpers").status_code == 422
+
+
+def test_helpers_route_is_404_for_an_unknown_session(lineage_api):
+    assert lineage_api.get("/api/sessions/mock-missing/helpers").status_code == 404
