@@ -228,3 +228,36 @@ def test_hand_edited_scratch_entries_are_normalised_and_bad_ones_skipped(isolate
     )
     assert settings_store.load_scratch_folders() == ("tools/scratch", ".scratch")
     assert "settings_folder_skipped" in caplog.text
+
+
+def test_terminal_max_sessions_default_to_four_when_the_file_is_missing(isolated_settings):
+    assert settings_store.load_terminal_max_sessions() == 4
+
+
+def test_terminal_max_sessions_round_trip_and_survive_a_restart(isolated_settings, monkeypatch):
+    settings_store.save_terminal_max_sessions(6)
+    monkeypatch.setattr(settings_store, "_cache", None)
+    assert settings_store.load_terminal_max_sessions() == 6
+
+
+def test_saving_terminal_max_sessions_keeps_the_other_settings_and_the_other_way_round(isolated_settings):
+    settings_store.save_terminal_max_sessions(6)
+    settings_store.save_remote_hours(12)
+    settings_store.save_break_minutes(45)
+    settings_store.save_worktree_folders([".trees"])
+    assert settings_store.load_terminal_max_sessions() == 6
+
+    settings_store.save_terminal_max_sessions(2)
+    assert settings_store.load_remote_hours() == 12
+    assert settings_store.load_break_minutes() == 45
+    assert settings_store.load_worktree_folders() == (".trees",)
+    assert settings_store.load_terminal_max_sessions() == 2
+
+
+@pytest.mark.parametrize("stored", [0, 11, 2.5, True, "4", None, [4]])
+def test_an_invalid_stored_terminal_max_sessions_reads_as_the_default_and_logs_a_warning(
+    isolated_settings, caplog, stored
+):
+    isolated_settings.write_text(json.dumps({"terminal_max_sessions": stored}), encoding="utf-8")
+    assert settings_store.load_terminal_max_sessions() == 4
+    assert "settings_terminal_max_sessions_skipped" in caplog.text

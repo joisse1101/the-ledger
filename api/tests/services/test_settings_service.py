@@ -319,3 +319,46 @@ def test_saving_only_scratch_folders_reconciles_and_leaves_worktree_folders(isol
 
     assert reconciled == ["history", "snapshot"]
     assert settings_store.load_worktree_folders() == (".trees",)
+
+
+def test_the_terminal_max_sessions_default_to_four(isolated_settings):
+    assert settings_service.get_terminal_max_sessions() == 4
+
+
+def test_saving_the_terminal_max_sessions_changes_only_them(isolated_db, monkeypatch):
+    settings_service.save_settings([".trees"], 3, 10, 45, 12)
+    reconciled = []
+    monkeypatch.setattr(history, "correct_placement_rows", lambda: reconciled.append("history"))
+    monkeypatch.setattr(snapshot, "refresh", lambda: reconciled.append("snapshot"))
+
+    settings_service.save_settings(None, None, raw_terminal_max_sessions=6)
+
+    assert settings_service.get_terminal_max_sessions() == 6
+    assert settings_service.get_remote_mode_hours() == 12
+    assert settings_service.get_break_minutes() == 45
+    assert settings_service.get_afk_minutes() == 10
+    assert settings_service.get_max_projects() == 3
+    assert settings_store.load_worktree_folders() == (".trees",)
+    assert reconciled == []
+
+
+def test_saving_the_other_settings_leaves_the_terminal_max_sessions(isolated_db):
+    settings_service.save_settings(None, None, raw_terminal_max_sessions=6)
+    settings_service.save_settings([".trees"], 3, 10, 45, 12)
+    assert settings_service.get_terminal_max_sessions() == 6
+
+
+@pytest.mark.parametrize("value", [0, 11, -1, 2.5, True, "3", [3]])
+def test_invalid_terminal_max_sessions_are_refused_and_nothing_changes(isolated_db, value):
+    settings_service.save_settings(None, None, raw_terminal_max_sessions=6)
+    with pytest.raises(InvalidInput):
+        settings_service.save_settings(None, None, raw_terminal_max_sessions=value)
+    assert settings_service.get_terminal_max_sessions() == 6
+
+
+def test_bad_terminal_max_sessions_stop_the_other_settings_from_being_saved(isolated_db):
+    with pytest.raises(InvalidInput):
+        settings_service.save_settings([".trees"], 3, 10, 45, 12, raw_terminal_max_sessions=99)
+    assert settings_store.load_worktree_folders() == ()
+    assert settings_service.get_remote_mode_hours() == 8
+    assert settings_service.get_terminal_max_sessions() == 4

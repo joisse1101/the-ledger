@@ -37,6 +37,7 @@ def test_local_read_needs_no_token(api):
         "scratch_folders": [{"path": ".scratch", "built_in": False}],
         "widget": {"max_projects": 5, "afk_minutes": 30, "break_minutes": 60},
         "remote": {"duration_hours": 8},
+        "terminals": {"max_sessions": 4},
     }
 
 
@@ -222,3 +223,49 @@ def test_a_scratch_folder_that_is_a_worktree_folder_returns_its_reason_and_chang
 
 def test_a_phone_with_the_token_cannot_save_scratch_folders(api):
     assert _phone().put("/api/settings", json={"scratch_folders": []}).status_code == 403
+
+
+def test_terminal_max_sessions_default_to_four(api):
+    assert _local().get("/api/settings").json()["terminals"] == {"max_sessions": 4}
+
+
+def test_terminal_max_sessions_save_on_their_own_and_return_the_new_number(api):
+    _local().put("/api/settings", json={"worktree_folders": [".trees"], "remote": {"duration_hours": 12}})
+    response = _local().put("/api/settings", json={"terminals": {"max_sessions": 6}})
+    assert response.status_code == 200
+    assert response.json()["terminals"] == {"max_sessions": 6}
+    assert response.json()["remote"] == {"duration_hours": 12}
+    assert response.json()["worktree_folders"][1] == {"path": ".trees", "built_in": False}
+
+
+def test_other_settings_save_without_changing_the_terminal_max_sessions(api):
+    _local().put("/api/settings", json={"terminals": {"max_sessions": 6}})
+    response = _local().put("/api/settings", json={"remote": {"duration_hours": 3}, "widget": {"max_projects": 7}})
+    assert response.json()["terminals"] == {"max_sessions": 6}
+
+
+def test_terminal_max_sessions_persist_across_a_fresh_read(api):
+    _local().put("/api/settings", json={"terminals": {"max_sessions": 6}})
+    assert _local().get("/api/settings").json()["terminals"]["max_sessions"] == 6
+
+
+@pytest.mark.parametrize(
+    ("value", "reason"),
+    [(0, "from 1 to 10"), (11, "from 1 to 10"), (2.5, "whole number"), (True, "whole number"), ("text", "whole number")],
+)
+def test_a_bad_terminal_max_sessions_returns_its_reason_and_changes_nothing(api, isolated_settings, value, reason):
+    response = _local().put(
+        "/api/settings", json={"worktree_folders": [".trees"], "terminals": {"max_sessions": value}}
+    )
+    assert response.status_code == 422
+    assert reason in response.json()["detail"]
+    assert not isolated_settings.exists()
+
+
+def test_a_phone_with_the_token_cannot_read_or_save_the_terminal_max_sessions(api, isolated_settings):
+    _local().put("/api/settings", json={"terminals": {"max_sessions": 6}})
+    saved = isolated_settings.read_bytes()
+
+    assert _phone().get("/api/settings").status_code == 403
+    assert _phone().put("/api/settings", json={"terminals": {"max_sessions": 2}}).status_code == 403
+    assert isolated_settings.read_bytes() == saved

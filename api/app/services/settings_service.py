@@ -7,6 +7,7 @@ from typing import Optional
 
 from app import refresh
 from app.core.remote_settings import validate_remote_hours
+from app.core.terminal_settings import validate_terminal_max_sessions
 from app.core.widget_settings import validate_afk_minutes, validate_break_minutes, validate_max_projects
 from app.core.worktrees import BUILT_IN_FOLDER, WorktreeFolder, normalize_folder
 from app.repositories import settings_store
@@ -114,6 +115,17 @@ def _validated_remote_hours(raw: object) -> int:
         raise InvalidInput(str(err)) from err
 
 
+def get_terminal_max_sessions() -> int:
+    return settings_store.load_terminal_max_sessions()
+
+
+def _validated_terminal_max_sessions(raw: object) -> int:
+    try:
+        return validate_terminal_max_sessions(raw)
+    except ValueError as err:
+        raise InvalidInput(str(err)) from err
+
+
 def _apply_folders(worktree_folders: Optional[list[str]], scratch_folders: Optional[list[str]]) -> None:
     """Replace whichever folder lists were sent, then bring history and the snapshot in line before returning.
 
@@ -136,6 +148,7 @@ def save_settings(
     raw_break_minutes: Optional[object] = None,
     raw_remote_hours: Optional[object] = None,
     raw_scratch_folders: Optional[list[str]] = None,
+    raw_terminal_max_sessions: Optional[object] = None,
 ) -> None:
     """Save whichever settings were sent; the others stay as they are.
 
@@ -156,6 +169,9 @@ def save_settings(
     afk_minutes = None if raw_afk_minutes is None else _validated_afk_minutes(raw_afk_minutes)
     break_minutes = None if raw_break_minutes is None else _validated_break_minutes(raw_break_minutes)
     remote_hours = None if raw_remote_hours is None else _validated_remote_hours(raw_remote_hours)
+    terminal_max_sessions = (
+        None if raw_terminal_max_sessions is None else _validated_terminal_max_sessions(raw_terminal_max_sessions)
+    )
     try:
         if max_projects is not None:
             settings_store.save_max_projects(max_projects)
@@ -165,6 +181,8 @@ def save_settings(
             settings_store.save_break_minutes(break_minutes)
         if remote_hours is not None:
             settings_store.save_remote_hours(remote_hours)
+        if terminal_max_sessions is not None:
+            settings_store.save_terminal_max_sessions(terminal_max_sessions)
         if folders is not None or scratch_folders is not None:
             _apply_folders(folders, scratch_folders)
     except settings_store.SettingsUnreadable as err:

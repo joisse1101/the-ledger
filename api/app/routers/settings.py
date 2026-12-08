@@ -25,6 +25,7 @@ def _current() -> dict:
         settings_service.get_afk_minutes(),
         settings_service.get_break_minutes(),
         settings_service.get_remote_mode_hours(),
+        settings_service.get_terminal_max_sessions(),
     )
 
 
@@ -41,7 +42,14 @@ def put_settings(body: SettingsRequest, request: Request) -> dict:
     afk_minutes = body.widget.afk_minutes if body.widget else None
     break_minutes = body.widget.break_minutes if body.widget else None
     remote_hours = body.remote.duration_hours if body.remote else None
+    terminal_max_sessions = body.terminals.max_sessions if body.terminals else None
     settings_service.save_settings(
-        body.worktree_folders, max_projects, afk_minutes, break_minutes, remote_hours, body.scratch_folders
+        body.worktree_folders,
+        max_projects,
+        afk_minutes,
+        break_minutes,
+        remote_hours,
+        body.scratch_folders,
+        terminal_max_sessions,
     )
     return _current()
