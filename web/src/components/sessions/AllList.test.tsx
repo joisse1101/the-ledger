@@ -188,6 +188,23 @@ describe("the Actions column", () => {
     expect(screen.queryByRole("button", { name: /^Resume/ })).toBeNull();
   });
 
+  it("badges a session the portal runs as In Terminals, and none that it does not", async () => {
+    stubApi([item("a", ""), item("b", "")], { live: [{ session_id: "a", terminal_id: "a" }], terminals: [] });
+    renderList();
+
+    await screen.findByRole("link", { name: "Open title-a in Terminals" });
+    expect(screen.getAllByText("In Terminals")).toHaveLength(1);
+  });
+
+  it("explains the play icon and the arrow under the table", async () => {
+    stubApi([item("a", "")]);
+    renderList();
+
+    expect(
+      await screen.findByText("The play icon resumes a session in Terminals; the arrow opens one already there."),
+    ).toBeInTheDocument();
+  });
+
   it("disables Resume with a reason when the folder is gone", async () => {
     stubApi([item("a", "")], { live: [], terminals: [{ session_id: "a", folder_exists: false }] });
     renderList();

@@ -113,15 +113,29 @@ const columns: ListColumn<TranscriptItem>[] = [
     sortKey: "session_id",
     render: (t) => <code title={t.session_id}>{t.session_id}</code>,
   },
-  {
+];
+
+/** "Live" while the session runs anywhere, "In Terminals" when the portal runs it; nothing otherwise. */
+function LiveBadges({ live, inTerminals }: { live: boolean; inTerminals: boolean }) {
+  if (!live && !inTerminals) return null;
+  return (
+    <>
+      {live && <span className="live-badge">Live</span>}
+      {inTerminals && <span className="live-badge">In Terminals</span>}
+    </>
+  );
+}
+
+function liveColumn(inTerminals: (sessionId: string) => boolean): ListColumn<TranscriptItem> {
+  return {
     key: "live",
     header: "Live",
     priority: "high",
     weight: 0.55,
     cardPriority: "hidden",
-    render: (t) => (t.live ? <span className="live-badge">Live</span> : null),
-  },
-];
+    render: (t) => <LiveBadges live={t.live} inTerminals={inTerminals(t.session_id)} />,
+  };
+}
 
 const sortableColumns = columns.filter((column) => column.sortKey);
 
@@ -164,7 +178,7 @@ function actionsColumn(
     priority: "high",
     weight: 0.7,
     cardPriority: "hidden",
-    render: (t) => <span onClick={stopRowSelect} onKeyDown={stopRowSelect}>{controls(t)}</span>,
+    render: (t) => <span className="act" onClick={stopRowSelect} onKeyDown={stopRowSelect}>{controls(t)}</span>,
   };
 
   function controls(t: TranscriptItem) {
@@ -184,7 +198,7 @@ function actionsColumn(
           <button type="button" className="icon-button" disabled aria-label={label} title="Folder is gone">
             <ActionIcon>{PLAY_ICON}</ActionIcon>
           </button>
-          <span className="muted">Folder is gone</span>
+          <span className="muted act-reason">Folder is gone</span>
         </>
       );
     }
@@ -242,16 +256,17 @@ export function AllList({ onSelect }: AllListProps) {
     if (item.terminal_id) portalIds.set(item.session_id, item.terminal_id);
   }
   const goneFromList = new Set((terminals.data?.sessions ?? []).filter((r) => !r.folder_exists).map((r) => r.session_id));
+  const baseColumns = [...columns, liveColumn((id) => portalIds.has(id))];
   const tableColumns = ready
     ? [
-        ...columns,
+        ...baseColumns,
         actionsColumn(
           (id) => portalIds.get(id),
           (id) => goneIds.has(id) || goneFromList.has(id),
           (t) => resumeFlow.resume({ sessionId: t.session_id, title: t.title, folder: t.project }),
         ),
       ]
-    : columns;
+    : baseColumns;
 
   const pages = transcripts.data?.pages ?? [];
   const rows = pages.flatMap((page) => page.items);
@@ -319,10 +334,13 @@ export function AllList({ onSelect }: AllListProps) {
         ariaLabel="All sessions"
         sort={{ field: sortField, dir: sortDir, onChange: handleSortChange }}
         rowClassName={(t) => (t.live ? "row-live" : undefined)}
-        rowBadge={(t) => (t.live ? <span className="live-badge">Live</span> : null)}
+        rowBadge={(t) => <LiveBadges live={t.live} inTerminals={portalIds.has(t.session_id)} />}
         selectColumn="title"
       />
 
+      {ready && (
+        <p className="detail-caption">The play icon resumes a session in Terminals; the arrow opens one already there.</p>
+      )}
       {hasEstimatedCost && <p className="detail-caption">* Estimated cost.</p>}
       {resumeFlow.dialog}
 

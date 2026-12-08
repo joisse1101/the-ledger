@@ -66,9 +66,11 @@ In the table, the row's select button sits in the Title cell (`AllList` passes `
 
 When `useTerminalAccess()` is `ready`, `AllList` adds an **Actions** column (`actionsColumn`). Each row shows one of three things, chosen from data the page already holds, so no row asks the server on load:
 
-- An open arrow (a link to `/terminals/<id>`) when a Live item has `terminal_id` for the session, meaning the portal runs it.
-- A disabled Resume icon with the note "Folder is gone" when the Terminals list (`useTerminals`) reports the session's `folder_exists` as false, or when a Resume was refused because the folder is missing.
+- An open arrow (a link to `/terminals/<id>`) when a Live item has `terminal_id` for the session, meaning the portal runs it. The Live cell of that row also shows an "In Terminals" badge.
+- A disabled Resume icon with the note "Folder is gone" stacked under it, so the note wraps inside the column, when the Terminals list (`useTerminals`) reports the session's `folder_exists` as false, or when a Resume was refused because the folder is missing.
 - Otherwise the Resume icon, which goes through `useResumeFlow` and the transfer dialog described in [Frontend: terminals pages](Terminals-Page.md#resume-and-the-transfer-dialog).
+
+Under the list, a note explains the icons: "The play icon resumes a session in Terminals; the arrow opens one already there."
 
 The page is desktop only, so Resume on a phone is offered only in the Terminals list. A session that ended resumes at once and opens its conversation. One that still runs in the user's own terminal opens the dialog that guides the user out of it.
 
