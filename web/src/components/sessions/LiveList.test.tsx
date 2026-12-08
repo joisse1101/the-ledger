@@ -20,6 +20,7 @@ function session(id: string, autoApprove: boolean): LiveSession {
     updated_at: null,
     last_message: "",
     first_prompt: "",
+    git_branch: "",
     context: null,
     compact: null,
     pending_decision: null,

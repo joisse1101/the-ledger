@@ -29,6 +29,7 @@ function session(autoApprove: boolean, autoApproveBy: string | null = null): Liv
     updated_at: null,
     last_message: "",
     first_prompt: "",
+    git_branch: "",
     context: null,
     compact: null,
     pending_decision: null,

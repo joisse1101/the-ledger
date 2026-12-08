@@ -166,6 +166,8 @@ export interface LiveSession {
   updated_at: string | null;
   last_message: string;
   first_prompt: string;
+  /** The git branch the session runs on; empty when unknown. */
+  git_branch: string;
   context: LiveContext | null;
   compact: CompactGrade | null;
   pending_decision: PendingDecision | null;
@@ -570,12 +572,22 @@ export interface TerminalSession {
   ended_at: string | null;
 }
 
+/** A folder's uncommitted changes (`git diff HEAD`): files changed, lines added and removed. */
+export interface TerminalChanges {
+  files: number;
+  added: number;
+  removed: number;
+}
+
 /** A row of the terminals list for a session the portal runs. `session_id` is the Claude session
  *  it runs, or null while that is not known yet. */
 export interface PortalTerminalRow extends TerminalSession {
   origin: "portal";
   session_id: string | null;
   folder_exists: boolean;
+  /** The session's permission mode as the host reports it; null until known. */
+  permission_mode: string | null;
+  changes: TerminalChanges | null;
 }
 
 /** A row for a session Claude Code runs outside the portal (running, or ended in the last ten
@@ -589,6 +601,9 @@ export interface ExternalTerminalRow {
   started_at: string | null;
   ended_at: string | null;
   folder_exists: boolean;
+  /** Terminal rows have no mode. */
+  permission_mode?: undefined;
+  changes: TerminalChanges | null;
 }
 
 export type TerminalRow = PortalTerminalRow | ExternalTerminalRow;

@@ -136,6 +136,8 @@ const running: PortalTerminalRow = {
   status: "running",
   exit_code: null,
   ended_at: null,
+  permission_mode: null,
+  changes: null,
 };
 const exited: PortalTerminalRow = {
   ...running,
@@ -157,6 +159,7 @@ const outside: ExternalTerminalRow = {
   started_at: "2026-11-23T11:00:00",
   ended_at: null,
   folder_exists: true,
+  changes: null,
 };
 const outsideEnded: ExternalTerminalRow = {
   ...outside,

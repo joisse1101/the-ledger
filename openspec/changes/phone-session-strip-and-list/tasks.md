@@ -8,8 +8,8 @@
 
 ## 2. Frontend: shared row model and types
 
-- [ ] 2.1 Add `git_branch` to `LiveSession` and `permission_mode` and `changes` to `TerminalRow` in `web/src/api/types.ts`. Verify with `npm run build`.
-- [ ] 2.2 Write `web/src/lib/terminalRows.ts`, which joins terminals rows with live items into one row each (name, status, activity text, age, branch, mode, on-PC, changes) and counts sessions that wait. Verify with `terminalRows.test.ts`: needs-you from a pending decision, working, idle, ended, a row with no live match falling back to its start or end time, and the waiting count.
+- [x] 2.1 Add `git_branch` to `LiveSession` and `permission_mode` and `changes` to `TerminalRow` in `web/src/api/types.ts`. Verify with `npm run build`.
+- [x] 2.2 Write `web/src/lib/terminalRows.ts`, which joins terminals rows with live items into one row each (name, status, activity text, age, branch, mode, on-PC, changes) and counts sessions that wait. Verify with `terminalRows.test.ts`: needs-you from a pending decision, working, idle, ended, a row with no live match falling back to its start or end time, and the waiting count.
 
 ## 3. Phone session header, strip and switcher
 
