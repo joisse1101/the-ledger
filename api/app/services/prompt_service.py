@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Optional
 
 from app import deps
-from app.services import device_service
+from app.services import device_service, terminal_service
 
 
 def sweep() -> None:
@@ -52,6 +52,15 @@ def relay_hook_seen() -> bool:
     return deps.decisions.relay_hook_seen()
 
 
-async def register(session_id: str, tool_name: str, tool_input: dict) -> dict:
-    """Register a prompt and hold until it is answered, cleared or the wait elapses."""
-    return await deps.decisions.request_decision(session_id, tool_name, tool_input)
+async def register(session_id: str, tool_name: str, tool_input: dict, portal: bool = False) -> dict:
+    """Register a prompt and hold until it is answered, cleared or the wait elapses (never, for a portal prompt)."""
+    return await deps.decisions.request_decision(session_id, tool_name, tool_input, portal)
+
+
+async def auto_approve_available() -> bool:
+    """Whether the app offers auto-approve: a prompt has registered since the backend started (relayed or
+    portal), or the session host reports a running session (a portal session runs, even before its first prompt)."""
+    if deps.decisions.relay_hook_seen():
+        return True
+    running = await terminal_service.sessions_if_host_running()
+    return any(session.get("status") == "running" for session in running)

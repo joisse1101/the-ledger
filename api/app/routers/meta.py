@@ -20,13 +20,13 @@ def _instance_info() -> dict:
 
 
 @router.get("/api/meta")
-def get_meta(request: Request) -> dict:
+async def get_meta(request: Request) -> dict:
     return {
         "instance": _instance_info(),
         "refreshed_at": iso(snapshot_service.refreshed_at()),
         "is_local": is_local(request),
         "remote_mode": remote_service.remote_mode_status(),
-        "relay_hook_seen": prompt_service.relay_hook_seen(),
+        "relay_hook_seen": await prompt_service.auto_approve_available(),
     }
 
 

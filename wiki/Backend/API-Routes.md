@@ -54,7 +54,7 @@ There is no `CORSMiddleware` at all. The frontend only ever calls relative `/api
 
 Returns `{refreshed_at, is_local, remote_mode: {enabled, expires_at, state, step, reason}, relay_hook_seen}`. `state` is `off`, `starting`, `ready` or `failed`.
 
-`relay_hook_seen` is true once any prompt has been relayed since the backend started. Auto-approve controls wait for `relay_hook_seen`.
+`relay_hook_seen` is true once any prompt has been registered (relayed or portal) since the backend started, or while the session host lists a running session. Auto-approve controls wait for `relay_hook_seen`.
 
 `is_local` is `security.is_local(request)` for this request. So the frontend can hide controls a remote device cannot use.
 
@@ -107,7 +107,7 @@ Returns `{pending_decision}`. It follows the same visibility rule as `/api/live`
 
 #### `POST /api/sessions/{id}/decisions`
 
-Relay hook only: local requests only, 403 otherwise. Body is `{tool_name, tool_input}`. It registers the prompt and holds the request open until the prompt is answered, cleared or times out.
+Relay hook only: local requests only, 403 otherwise. Body is `{tool_name, tool_input, portal?}`. It registers the prompt and holds the request open until the prompt is answered, cleared or times out. With `portal: true` (a portal session's prompt) there is no timeout, and the prompt is withdrawn when the caller disconnects.
 
 It then returns `{decision: "allow" | "deny" | "answer" | null, ...}`. `null` means "no answer", and the hook then prints nothing.
 

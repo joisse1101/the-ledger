@@ -9,6 +9,7 @@ from pydantic import BaseModel
 class DecisionRequest(BaseModel):
     tool_name: str
     tool_input: dict
+    portal: bool = False  # set by the session host for a portal session's prompt: it waits until answered
 
 
 class DecisionAnswer(BaseModel):

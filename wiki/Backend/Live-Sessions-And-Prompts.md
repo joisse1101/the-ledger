@@ -60,6 +60,14 @@ A terminal answer is never heard directly. So `sweep()` clears the prompt when t
 
 `sweep()` then releases the hook with "no answer", so it exits. A 30-minute maximum age is the backstop.
 
+### Portal prompts
+
+A portal session is one the Ledger's own session host runs through the Claude Agent SDK. It has no terminal dialog, so the host registers each permission request itself by posting to the same `POST /api/sessions/{id}/decisions` route with `portal: true`. The prompt carries a `portal` flag in `PendingDecisions`.
+
+A portal prompt skips both the transcript sweep and the 30-minute maximum age, because nothing else could have answered it and a timeout would silently decide for the person. It waits until a person or auto-approve answers it. If the held request is cancelled, the prompt is withdrawn so no surface shows it. A relayed prompt keeps the behaviour above unchanged.
+
+The route watches the host's connection (`request.is_disconnected()`, polled every half second) and cancels the wait when it drops, which happens on Stop, end or process death. The session host sets `LEDGER_PORTAL_SESSION=1` on its Claude processes, and the relay hook exits silently when it is set (see [Hooks](../Services/Hooks.md)), so a prompt is never registered twice. Auto-approve and the Remote mode gate apply to portal prompts exactly as to relayed ones.
+
 ### When `sweep()` runs
 
 `sweep()` is not on a timer. `/api/live`, the pending-decision route and the answer route each run it first (`prompt_service.sweep`). So an already-answered prompt gives a 409 rather than "succeeding".
@@ -102,7 +110,7 @@ That list is a best-effort regex guard, **not a security boundary**. Obfuscation
 
 ### Logging and the UI wait
 
-Each approval logs the session id and tool name, never `tool_input`. `relay_hook_seen` is set by the first `register()` since the backend started. It is reported in `/api/meta`. It is what the UIs wait for before offering the switch.
+Each approval logs the session id and tool name, never `tool_input`. `relay_hook_seen` is set by the first `register()` since the backend started, relayed or portal. `/api/meta` reports it as true also while the session host lists a running session (`prompt_service.auto_approve_available`), so a portal session offers the switch before its first prompt. It is what the UIs wait for before offering the switch.
 
 ## `RemoteGateway`
 
