@@ -10,7 +10,7 @@ export function TerminalsLayout() {
   if (access === "loading") return null;
 
   return (
-    <section>
+    <section className={styles.layout}>
       <h1>Terminals</h1>
       <nav className={styles.tabs} aria-label="Terminal sections">
         <NavLink to="/terminals" end className={styles.tab}>

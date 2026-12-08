@@ -1,0 +1,19 @@
+.form {
+  overflow-y: auto;
+}
+
+/* The page's fields grow sideways in the wide layout; in the sheet they stack at their own height. */
+.form :is(select, input) {
+  flex: none;
+}
+
+.actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: 0.5rem;
+}
+
+.actions :global(.button) {
+  justify-content: center;
+  min-height: var(--tap);
+}

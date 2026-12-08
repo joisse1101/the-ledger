@@ -72,6 +72,22 @@ def target_json(target: StartTarget, has_live_session: bool) -> dict:
             "project_path": target.project_path, "has_live_session": has_live_session}
 
 
+class Changes(BaseModel):
+    """A folder's uncommitted changes on a session row: files changed and lines added and removed.
+    A clean tree is all zeros; a row whose folder is unknown, not a git work tree or failed has `null`."""
+
+    files: int
+    added: int
+    removed: int
+
+
+def session_row_json(row: dict) -> dict:
+    """A row of the Terminals list as sent: the row's own fields (a portal row's `permission_mode`
+    included) with `changes` shaped as `{files, added, removed}` or `null`."""
+    changes = row.get("changes")
+    return {**row, "changes": Changes(**changes).model_dump() if changes is not None else None}
+
+
 def ticket_json(ticket: str, expires_at: float) -> dict:
     return {"ticket": ticket, "expires_at": expires_at}
 

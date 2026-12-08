@@ -14,8 +14,8 @@ This page explains how the Terminals pages are built: the session list, the term
 - `web/src/api/deviceAuth.ts` and `deviceStorage.ts` hold the device key and proofs.
 - `web/src/api/terminalSocket.ts` builds the WebSocket address and parses status frames.
 - `web/src/hooks/useTerminalAccess.ts` says whether this browser may use terminals.
-- `web/src/api/terminalSocket.ts`, `hooks/useTerminalSession.ts`, `hooks/useSessionHistory.ts` and `lib/conversation.ts` are the socket, the history and the conversation list.
-- `web/src/components/terminals/` holds `ConversationView`, `ConversationEntry`, `ToolCard`, `SessionDock`, `MessageBox`, `ModePicker` and `PromptDock`.
+- `web/src/api/terminalSocket.ts`, `web/src/hooks/useTerminalSession.ts`, `web/src/hooks/useSessionHistory.ts` and `web/src/lib/conversation.ts` are the socket, the history and the conversation list.
+- `web/src/components/terminals/` holds `ConversationView`, `ConversationEntry`, `ToolCard`, `SessionDock`, `MessageBox`, `ModePicker`, `PromptDock`, `SessionStrip`, `SessionSheet`, `StatusDot`, `PhoneSessionList`, `IconLegend`, `ModeIcon` and `NewSessionSheet`.
 
 ## Who may see what
 
@@ -59,6 +59,24 @@ Each row shows the label, start time, and its status. A portal row adds who star
 - **Resume** appears on every exited row and on every terminal row, and goes through `useResumeFlow` with the row's `session_id`. It is disabled with a reason when `folder_exists` is false or the id is not known yet. Resume is offered on phones only here, in the Terminals list: the Manage Sessions page is desktop only.
 - **End** appears only on a running portal row and is confirmed with `ConfirmDialog`.
 
+### Phone list and New session sheet
+
+On a narrow screen (`useViewportClass() === "narrow"`) the page swaps the wide list and inline start form for a phone layout. The wide layouts are unchanged, and the wide page does not request the Live list at all.
+
+The list groups sessions into cards (`PhoneSessionList`) under "Needs you", "Working" and "Idle and ended" (idle and ended share the last group). A group with no sessions is left out. The cards render from the same `SessionRow` as the strip and the switch sheet (see [Session strip and switch sheet](#session-strip-and-switch-sheet)), so the page also runs `useLive` here, enabled on a narrow screen only. A card shows a `StatusDot`, the name, the age of the last activity, one line of what the session is doing or last said (with a warning icon when it needs the user) and a row of tags. The card of a running portal session is a link to its conversation. Any other card has no link: an ended session, or one running in a terminal, shows a Resume button that goes through `useResumeFlow` as the wide list does, disabled with its reason (folder gone, id unknown) written under it. The phone card follows the board and has no End button; End stays on the wide list.
+
+Each tag is a `role="img"` with an accessible name, and is left out when its fact is unknown:
+
+- **Branch or worktree:** "Branch main", from the live item.
+- **Lines added and removed:** `+4−1`, named "4 lines added, 1 removed". It is left out when the counts are unknown or both zero, so a card with no changes has no +/- tag.
+- **Permission mode:** an icon named by the mode ("Ask each time", "Accept edits", "Plan only", "Ask nothing"), from `ModeIcon`. A terminal row has no mode and shows none.
+- **Auto-approve:** a bolt named "Auto-approve on", shown when the live item has it on.
+- **Runs on the PC:** a monitor named "Runs on the PC", shown on every session that has not ended.
+
+The heading, the info button named "What the icons mean" and "New session" share one row above the tabs (`TerminalsLayout` owns the heading and the tabs; the list's buttons are placed beside the heading with CSS `order`). The info button carries `aria-expanded`. It opens `IconLegend`, which lists the four status dots, branch, lines added and removed, each of the four modes, auto-approve and runs on the PC, each beside its meaning. Both live in `web/src/components/terminals/`.
+
+The "New session" button opens the start form in a bottom sheet (`NewSessionSheet`), with a grab handle, visible "Project" and "Worktree" labels and the New / Continue choice grouped as "Start" (on the wide page the group is "Mode"). The sheet is the shell of `SessionSheet` (a native modal `<dialog>` pinned to the bottom edge) around the same fields, messages and Start button the wide page uses; the page builds them once, so the behaviour and the errors are the same. It is mounted when opened and holds Cancel beside Start. Cancel, Esc and a tap on the scrim close it, clear a start error and start nothing. A successful start opens the new session's conversation. A continue that hits a session running elsewhere opens the transfer dialog over the sheet.
+
 ### Resume and the transfer dialog
 
 `web/src/components/sessions/ResumeDialog.tsx` holds `useResumeFlow`, shared by this page and Manage Sessions (see [Frontend: sessions page](Sessions-Page.md#resume)). `resume` calls `POST /api/terminals/resume`, which the server answers in one of these ways:
@@ -81,6 +99,8 @@ The view shows one portal session as a conversation, not a terminal screen. Its 
 - `ConversationEntry` and `ToolCard` draw a message, Claude's reasoning, a tool card or a "Conversation cleared" marker. A tool card is collapsed unless it is a shell command that failed. Saved history carries `is_error` on a failed tool result, so a failed command is open there too.
 - `SessionDock` holds the message box, Stop, the permission-mode picker and the slash-command chips. The picker offers Ask each time, Accept edits and Plan only everywhere, and adds Ask nothing (`bypassPermissions`) on the PC only.
 
+On a narrow screen `MessageBox` shows a "Quick replies" row above the box with the chips Continue, Summarize, Run the tests and "/ Commands". A text chip puts its text in the box and focuses it; it never sends, so the user taps Send. "/ Commands" puts "/" in the box, which opens the slash-command list. Every chip is disabled while the box is, for example when the session has ended. The chips wrap onto more lines instead of scrolling sideways.
+
 The socket frames and what the view does with them:
 
 - `status` sets the state, permission mode, command list and Claude session id.
@@ -102,9 +122,21 @@ Prompts do not travel on the socket. `PromptDock` (`web/src/components/terminals
 
 ## Phone layout
 
-On a narrow screen `AppShell` hides the bottom tab bar while `/terminals/:id` is open (not `/terminals/devices`) and sets `data-in-session` so the page gives the bar's height back. The header's link becomes a back arrow named "Back to Terminals". The view stays above the on-screen keyboard: `index.html` sets `interactive-widget=resizes-content` for Android Chrome, and `useKeyboardInset` measures `visualViewport` for Safari and the view subtracts it (`--keyboard-inset`).
+On a narrow screen `AppShell` hides the bottom tab bar while `/terminals/:id` is open (not `/terminals/devices`) and sets `data-in-session` so the page gives the bar's height back. The header's link becomes a 44 px chevron icon button named "Back to Terminals". The view stays above the on-screen keyboard: `index.html` sets `interactive-widget=resizes-content` for Android Chrome, and `useKeyboardInset` measures `visualViewport` for Safari and the view subtracts it (`--keyboard-inset`).
 
-The header also carries the session's **Auto-approve** switch (`AutoApproveControl`, see [Frontend: sessions page](Sessions-Page.md#auto-approve)). The Claude session id comes from the socket (so it follows `/clear`), else the terminals row's `session_id`, and is matched against `useLive({ auto: true, enabled: ready })`. When the id is null or that session is not in the live list, such as after it exited, nothing is rendered. The control also stays hidden until a prompt has been relayed. The switch is editable for any browser that may use terminals, so the PC opened through its network address needs to be paired first, as for terminals themselves.
+The header (on a phone, a row under it, so the switch cannot squeeze the title) also carries the session's **Auto-approve** switch (`AutoApproveControl`, see [Frontend: sessions page](Sessions-Page.md#auto-approve)). The Claude session id comes from the socket (so it follows `/clear`), else the terminals row's `session_id`, and is matched against `useLive({ auto: true, enabled: ready })`. When the id is null or that session is not in the live list, such as after it exited, nothing is rendered. The control also stays hidden until a prompt has been relayed. The switch is editable for any browser that may use terminals, so the PC opened through its network address needs to be paired first, as for terminals themselves.
+
+### Session strip and switch sheet
+
+On a narrow screen the header shows the back arrow, the session name over a second line `branch · mode` (each part left out when unknown; the branch comes from the live item, the mode from the socket, else the terminals row), and a switch button. The second line wraps instead of being cut, so the mode always shows. The switch button is named "Switch terminal, N waiting for you", or "Switch terminal" when none wait, and carries a badge with N. N counts the other sessions that wait, because the user is already looking at this one. The wide header is unchanged.
+
+Under the header a strip labelled "Your terminals" (`SessionStrip`) holds one chip per listed session, shown when more than one is listed. A chip has a status dot and the name, and the current session's chip carries `aria-current="page"`. Sessions that need the user come first, then working, idle and ended, and the current one is always kept. The strip never scrolls sideways: it measures its width with a `ResizeObserver`, estimates each chip's width from its name (capped, as the stylesheet caps it) and shows as many chips as fit at their least width; the chips then shrink, cutting a name with an ellipsis, so two chips and the "…" chip fit a 390 px phone. The rest hide behind a "…" chip named "N more terminals. Open the terminals list", which links to `/terminals`. Until a width is known, such as in a test with no layout, every chip shows.
+
+The switch button opens the "Your terminals" sheet (`SessionSheet`): a modal `<dialog>` pinned to the bottom edge, kept mounted and synced to `open` by `showModal()` and `close()` as `ConfirmDialog` is. The sheet starts with a grab handle. Each row shows the status dot, the name, the last activity with its age (the activity wraps rather than being cut), and the status word "Waiting for you", "Working", "Idle" or "Ended". A session with no live data has no last message, so its row shows only the time it started or ended. Picking a row opens that session and closes the sheet, "All terminals and new session" links to `/terminals`, and Esc, the scrim and both links close it.
+
+`StatusDot` draws the status as a shape as well as a colour: a filled dot (needs you), a spinning open ring (working), an empty ring (idle) and a square (ended).
+
+The strip, the sheet and the phone list all render from one derived row, `SessionRow`, built by `buildSessionRows` in `web/src/lib/terminalRows.ts`. It joins each terminals row to its live item (by Claude session id, else by portal id) and gives `{ id, name, status, activity, activityAt, age, branch, mode, onPc, autoApprove, changes }`. Status is `needs-you` for a pending decision, `working` for a busy live item, `idle` for a live item that is not busy, and `ended` for an exited row. The page reuses the two polls it already runs, `useTerminals` and `useLive`, so the surfaces cannot disagree and nothing new is polled. `countWaiting` counts the rows that need the user.
 
 ## Devices tab
 
@@ -119,8 +151,9 @@ The short code shows under a visible "Pairing code" caption, large and bold, bot
 ## Tests
 
 - `deviceAuth.test.ts`: key, short code, polling, proofs, refresh, retry, refused proof. Uses a fake `crypto.subtle`, storage and request function.
-- `TerminalsPage.test.tsx`: list, the start form (each mode's body, new-worktree fields, Continue's 409 and 404 answers, git messages), terminal and ended rows, Resume and the transfer dialog (a mocked running-then-ended state sequence, Check again, Cancel, folder gone, limit), end, access states.
+- `TerminalsPage.test.tsx`: list, the start form (each mode's body, new-worktree fields, Continue's 409 and 404 answers, git messages; run on a wide window and again on a phone, where the form is in the New session sheet), the phone cards (groups, dot shapes, tags and their names, no +/- tag without changes, Resume), the icon legend toggle and the sheet's Cancel, terminal and ended rows, Resume and the transfer dialog (a mocked running-then-ended state sequence, Check again, Cancel, folder gone, limit), end, access states.
 - `TerminalViewPage.test.tsx`: fake WebSocket. Connection states, history paging, live replies and dedupe, tool cards, the message box, Stop, the mode picker, the back arrow on a phone, the `/clear` marker and session id, and the header's auto-approve switch.
+- `SessionStrip.test.tsx` and `SessionSheet.test.tsx`: chip order, current chip, switching, the measured fit and the "…" chip (a mocked `ResizeObserver`), shape per status, the sheet's rows, row pick, list link, Esc and scrim, and the fallback time. The phone header cases (badge and name, second line) are in `TerminalViewPage.test.tsx`.
 - `PromptDock.test.tsx`: each permission, plan and question control posts the right answer, a 409 notice, and a prompt answered elsewhere shown as allowed.
 - `AppShell.test.tsx`: the tab bar is hidden on a phone inside a conversation only.
 - `conversation.test.ts`: pairing, date breaks, a failed command open from live events and from saved `is_error`, and the cleared marker.

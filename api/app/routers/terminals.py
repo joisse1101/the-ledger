@@ -10,7 +10,7 @@ from fastapi import APIRouter, Header, Query, Request, WebSocket
 from app.core.security import is_local
 from app.routers.terminal_relay import Viewer
 from app.schemas.common import SessionId
-from app.schemas.terminals import ResumeBody, StartBody, history_json, target_json, ticket_json
+from app.schemas.terminals import ResumeBody, StartBody, history_json, session_row_json, target_json, ticket_json
 from app.services import message_service, terminal_service
 from app.services.errors import NotFound, ServiceError
 
@@ -36,7 +36,7 @@ def get_targets(request: Request, x_ledger_device: DeviceHeader = None) -> dict:
 @router.get("/api/terminals")
 async def get_terminals(request: Request, x_ledger_device: DeviceHeader = None) -> dict:
     _caller(request, x_ledger_device)
-    return {"sessions": await terminal_service.list_all_sessions()}
+    return {"sessions": [session_row_json(row) for row in await terminal_service.list_all_sessions()]}
 
 
 @router.post("/api/terminals")

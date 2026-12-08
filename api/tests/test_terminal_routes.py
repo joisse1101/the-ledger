@@ -538,6 +538,112 @@ def test_a_terminal_session_that_ends_stays_listed_as_exited_then_disappears(mon
     assert "own-terminal" not in _rows()
 
 
+# --- line counts and mode per row ----------------------------------------------------------------------------
+
+
+@pytest.fixture
+def diff(monkeypatch):
+    """A fake `git diff` helper with a movable clock for the 15 s cache: `.calls` lists the folders asked,
+    `.answer` is what git answers (a DiffStat, or None for a failure) and `.now[0]` is the time."""
+    from app.infra.git_diff import DiffStat
+    from app.services import terminal_service
+
+    class Diff:
+        def __init__(self):
+            self.calls = []
+            self.answer = DiffStat(files=2, added=5, removed=1)
+            self.now = [1000.0]
+
+        def __call__(self, folder):
+            self.calls.append(folder)
+            return self.answer
+
+    fake = Diff()
+    monkeypatch.setattr(terminal_service.git_diff, "diff_stat", fake)
+    monkeypatch.setattr(terminal_service, "_changes_clock", lambda: fake.now[0])
+    monkeypatch.setattr(terminal_service, "_changes_cache", {})
+    return fake
+
+
+def test_a_portal_row_carries_its_permission_mode_and_the_folders_changes(host, diff, tmp_path):
+    host.add_session("s1")
+    host.sessions["s1"]["cwd"] = str(tmp_path)
+    host.sessions["s1"]["permission_mode"] = "acceptEdits"
+
+    row = _rows()["s1"]
+
+    assert row["permission_mode"] == "acceptEdits"
+    assert row["changes"] == {"files": 2, "added": 5, "removed": 1}
+
+
+def test_a_terminal_row_carries_the_folders_changes_and_no_mode(monkeypatch, host, diff, tmp_path):
+    session = _live_session("own-terminal")
+    session.cwd = str(tmp_path)
+    _use_live(monkeypatch, [session])
+
+    row = _rows()["own-terminal"]
+
+    assert row["changes"] == {"files": 2, "added": 5, "removed": 1}
+    assert "permission_mode" not in row
+
+
+def test_a_clean_tree_reports_zeros_and_a_failure_reports_null(host, diff, tmp_path):
+    from app.infra.git_diff import DiffStat
+
+    host.add_session("s1")
+    host.sessions["s1"]["cwd"] = str(tmp_path)
+    diff.answer = DiffStat(files=0, added=0, removed=0)
+    assert _rows()["s1"]["changes"] == {"files": 0, "added": 0, "removed": 0}
+
+    diff.now[0] += 16
+    diff.answer = None
+    assert _rows()["s1"]["changes"] is None
+
+
+def test_two_lists_within_fifteen_seconds_run_git_once_per_folder(host, diff, tmp_path):
+    host.add_session("s1")
+    host.add_session("s2")
+    host.sessions["s1"]["cwd"] = host.sessions["s2"]["cwd"] = str(tmp_path)
+
+    _rows()
+    diff.now[0] += 14
+    _rows()
+
+    assert diff.calls == [str(tmp_path)]
+
+
+def test_git_runs_again_after_fifteen_seconds(host, diff, tmp_path):
+    host.add_session("s1")
+    host.sessions["s1"]["cwd"] = str(tmp_path)
+
+    _rows()
+    diff.now[0] += 15
+    _rows()
+
+    assert diff.calls == [str(tmp_path), str(tmp_path)]
+
+
+def test_a_git_failure_still_returns_the_list(host, diff, tmp_path):
+    host.add_session("s1")
+    host.add_session("s2")
+    host.sessions["s1"]["cwd"] = str(tmp_path)
+    diff.answer = None
+
+    rows = _rows()
+
+    assert set(rows) == {"s1", "s2"}
+    assert rows["s1"]["changes"] is None
+    assert rows["s2"]["changes"] is None
+
+
+def test_a_missing_folder_gives_null_changes_without_running_git(host, diff, tmp_path):
+    host.add_session("s1")
+    host.sessions["s1"]["cwd"] = str(tmp_path / "gone")
+
+    assert _rows()["s1"]["changes"] is None
+    assert diff.calls == []
+
+
 def test_a_portal_session_is_listed_once_while_it_runs(monkeypatch, host):
     host.add_session("portal-1")
     _use_live(monkeypatch, [_live_session("portal-1"), _live_session("own-terminal")])

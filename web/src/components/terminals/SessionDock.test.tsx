@@ -161,6 +161,50 @@ describe("the slash list", () => {
     expect(screen.getByRole("group", { name: "Commands" })).toBeInTheDocument();
   });
 
+  it("fills the box from a quick reply chip and does not send", () => {
+    const { onSend } = renderDock({ narrow: true });
+
+    expect(screen.getByRole("group", { name: "Quick replies" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Summarize" }));
+
+    expect(box()).toHaveValue("Summarize");
+    expect(onSend).not.toHaveBeenCalled();
+  });
+
+  it("offers Continue, Summarize, Run the tests and / Commands in order", () => {
+    renderDock({ narrow: true });
+
+    const chips = within(screen.getByRole("group", { name: "Quick replies" })).getAllByRole("button");
+
+    expect(chips.map((chip) => chip.textContent)).toEqual(["Continue", "Summarize", "Run the tests", "/ Commands"]);
+  });
+
+  it("disables every quick reply chip when the session has ended", () => {
+    renderDock({ narrow: true, state: "exited", usable: false });
+
+    const chips = within(screen.getByRole("group", { name: "Quick replies" })).getAllByRole("button");
+
+    expect(chips.every((chip) => chip.hasAttribute("disabled"))).toBe(true);
+  });
+
+  it("shows a status dot beside the state on a narrow screen", () => {
+    renderDock({ narrow: true, state: "busy" });
+
+    expect(screen.getByRole("status").querySelector('[data-shape="spinner"]')).not.toBeNull();
+  });
+
+  it("shows no status dot beside the state on a wide screen", () => {
+    renderDock({ narrow: false, state: "busy" });
+
+    expect(screen.getByRole("status").querySelector("[data-shape]")).toBeNull();
+  });
+
+  it("has no quick replies on a wide screen", () => {
+    renderDock({ narrow: false });
+
+    expect(screen.queryByRole("group", { name: "Quick replies" })).not.toBeInTheDocument();
+  });
+
   it("has no / Commands chip on a wide screen", () => {
     renderDock({ narrow: false });
 

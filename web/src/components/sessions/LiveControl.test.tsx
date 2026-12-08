@@ -26,6 +26,7 @@ function session(lastAutoApproved: LiveSession["last_auto_approved"]): LiveSessi
     updated_at: null,
     last_message: "",
     first_prompt: "",
+    git_branch: "",
     context: null,
     compact: null,
     pending_decision: null,

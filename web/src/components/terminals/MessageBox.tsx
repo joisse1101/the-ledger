@@ -8,6 +8,9 @@ const TOO_LARGE = "This message is larger than 100 KB, so it was not sent. Short
 /** A draft that is only a slash and the start of a command name. */
 const COMMAND_DRAFT = /^\/(\S*)$/;
 
+/** The text chips of the narrow "Quick replies" row; each fills the box. */
+const QUICK_REPLIES = ["Continue", "Summarize", "Run the tests"];
+
 interface Props {
   /** The session is not running (or not connected): nothing can be typed or sent. */
   disabled: boolean;
@@ -48,9 +51,14 @@ export function MessageBox({ disabled, narrow, commands, onSend, leading }: Prop
     if (onSend(draft)) update("");
   }
 
-  function startCommand() {
-    update("/");
+  /** Puts text in the box and focuses it; never sends. */
+  function fillBox(text: string) {
+    update(text);
     field.current?.focus();
+  }
+
+  function startCommand() {
+    fillBox("/");
   }
 
   function handleKey(event: KeyboardEvent<HTMLTextAreaElement>) {
@@ -73,7 +81,15 @@ export function MessageBox({ disabled, narrow, commands, onSend, leading }: Prop
         </div>
       )}
       {narrow && (
-        <div className={styles.quick}>
+        <div className={styles.quick} role="group" aria-labelledby="quick-replies-label">
+          <span id="quick-replies-label" className={styles.quickLabel}>
+            Quick replies
+          </span>
+          {QUICK_REPLIES.map((text) => (
+            <button key={text} type="button" className={styles.chip} disabled={disabled} onClick={() => fillBox(text)}>
+              {text}
+            </button>
+          ))}
           <button type="button" className={styles.chip} disabled={disabled} onClick={startCommand}>
             / Commands
           </button>

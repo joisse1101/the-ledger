@@ -49,3 +49,74 @@
   align-items: center;
   min-height: var(--tap);
 }
+
+/* The phone header: back arrow, the name over `branch · mode`, then the switch button. */
+.heading {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* The line wraps rather than cuts, so the mode always shows. */
+.subtitle {
+  color: var(--text-muted);
+  font-size: var(--font-sm);
+  overflow-wrap: anywhere;
+}
+
+/* The phone's back button: an icon button 44 px square. */
+.backIcon {
+  width: var(--tap);
+  height: var(--tap);
+}
+
+.autoApprove {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+.autoApprove:empty {
+  display: none;
+}
+
+.switch {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--tap);
+  min-height: var(--tap);
+  padding: 0;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  color: var(--text-main);
+  cursor: pointer;
+}
+
+.badge {
+  position: absolute;
+  top: -0.25rem;
+  right: -0.25rem;
+  min-width: 1.125rem;
+  box-sizing: border-box;
+  padding: 0 0.25rem;
+  border-radius: 999px;
+  background: var(--color-warning);
+  color: var(--text-on-accent);
+  font-size: var(--font-xs);
+  font-weight: 700;
+  line-height: 1.125rem;
+  text-align: center;
+}
+
+@media (--narrow) {
+  .header {
+    flex-wrap: nowrap;
+    gap: 0.5rem;
+  }
+}

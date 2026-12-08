@@ -4,13 +4,17 @@ import { useLive, useMeta, useTerminals } from "../api/queries";
 import { AutoApproveControl } from "../components/sessions/AutoApproveControl";
 import { ConversationView } from "../components/terminals/ConversationView";
 import { modeLabel } from "../components/terminals/ModePicker";
+import { ChevronLeftIcon, SwitchTerminalIcon } from "../components/icons";
 import { PromptDock } from "../components/terminals/PromptDock";
 import { SessionDock } from "../components/terminals/SessionDock";
+import { SessionSheet } from "../components/terminals/SessionSheet";
+import { SessionStrip } from "../components/terminals/SessionStrip";
 import { type Connection, useTerminalSession } from "../hooks/useTerminalSession";
 import { useSessionHistory } from "../hooks/useSessionHistory";
 import { useTerminalAccess } from "../hooks/useTerminalAccess";
 import { useViewportClass } from "../hooks/useViewportClass";
 import { buildTimeline, mergeEntries } from "../lib/conversation";
+import { buildSessionRows, countWaiting } from "../lib/terminalRows";
 import styles from "./TerminalView.module.css";
 
 function connectionText(connection: Connection): string {
@@ -76,6 +80,19 @@ export function TerminalViewPage() {
     [history.entries, terminal.live],
   );
 
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const sessionRows = useMemo(
+    () => buildSessionRows(sessions.data?.sessions ?? [], live.data?.sessions ?? [], Date.now()),
+    [sessions.data, live.data],
+  );
+  const current = sessionRows.find((sessionRow) => sessionRow.id === id);
+  // The badge counts the other sessions: the user is already looking at this one.
+  const waiting = countWaiting(sessionRows.filter((sessionRow) => sessionRow.id !== id));
+  const branch = liveSession?.git_branch || current?.branch || "";
+  const mode = session.permissionMode ?? current?.mode ?? null;
+  // The phone's second line: `branch · mode`, each left out when unknown.
+  const subtitle = [branch, mode === null ? "" : modeLabel(mode)].filter((part) => part !== "").join(" · ");
+
   if (access === "unavailable") return <Navigate to="/" replace />;
   if (access === "loading") return null;
   if (access === "needs-pairing") {
@@ -93,16 +110,57 @@ export function TerminalViewPage() {
       style={{ "--keyboard-inset": `${keyboardInset}px` } as CSSProperties}
     >
       <header className={styles.header}>
-        <Link to="/terminals" className={styles.back} aria-label={narrow ? "Back to Terminals" : undefined}>
-          {narrow ? "←" : "← Terminals"}
-        </Link>
-        <h1 className={styles.title}>{label}</h1>
-        <span className={styles.state} role="status">
-          {connectionText(connection)}
-          {session.permissionMode === null ? "" : ` · ${modeLabel(session.permissionMode)}`}
-        </span>
-        <AutoApproveControl session={liveSession} />
+        {narrow ? (
+          <Link to="/terminals" className={`icon-button ${styles.backIcon}`} aria-label="Back to Terminals">
+            <ChevronLeftIcon />
+          </Link>
+        ) : (
+          <Link to="/terminals" className={styles.back}>
+            ← Terminals
+          </Link>
+        )}
+        {narrow ? (
+          <div className={styles.heading}>
+            <h1 className={styles.title}>{label}</h1>
+            {subtitle !== "" && <span className={styles.subtitle}>{subtitle}</span>}
+          </div>
+        ) : (
+          <>
+            <h1 className={styles.title}>{label}</h1>
+            <span className={styles.state} role="status">
+              {connectionText(connection)}
+              {session.permissionMode === null ? "" : ` · ${modeLabel(session.permissionMode)}`}
+            </span>
+          </>
+        )}
+        {!narrow && <AutoApproveControl session={liveSession} />}
+        {narrow && (
+          <button
+            type="button"
+            className={styles.switch}
+            aria-label={waiting === 0 ? "Switch terminal" : `Switch terminal, ${waiting} waiting for you`}
+            aria-haspopup="dialog"
+            onClick={() => setSheetOpen(true)}
+          >
+            <SwitchTerminalIcon />
+            {waiting > 0 && (
+              <span className={styles.badge} aria-hidden="true">
+                {waiting}
+              </span>
+            )}
+          </button>
+        )}
       </header>
+
+      {narrow && (
+        // Under the header, not in it, so the toggle cannot squeeze the title column; empty (hidden) when
+        // the control has nothing to show.
+        <div className={styles.autoApprove}>
+          <AutoApproveControl session={liveSession} />
+        </div>
+      )}
+      {narrow && sessionRows.length > 1 && <SessionStrip rows={sessionRows} currentId={id} />}
+      {narrow && <SessionSheet open={sheetOpen} rows={sessionRows} currentId={id} onClose={() => setSheetOpen(false)} />}
 
       {connection.kind === "exited" && (
         <p className={styles.notice} role="status">
