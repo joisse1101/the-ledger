@@ -194,13 +194,33 @@ describe("the mode picker", () => {
     expect(screen.getByRole("button", { name: "Permissions: Accept edits. Change" })).toBeInTheDocument();
   });
 
-  it("offers only Default, Accept edits and Plan", () => {
+  const offered = () =>
+    within(screen.getByRole("dialog"))
+      .getAllByRole("radio")
+      .map((radio) => radio.closest("label")?.querySelector("b")?.textContent);
+
+  it("offers three modes away from the PC, without Ask nothing", () => {
     renderDock();
 
     open();
 
-    const labels = within(screen.getByRole("dialog")).getAllByRole("radio").map((radio) => radio.closest("label")?.querySelector("b")?.textContent);
-    expect(labels).toEqual(["Default", "Accept edits", "Plan"]);
+    expect(offered()).toEqual(["Ask each time", "Accept edits", "Plan only"]);
+  });
+
+  it("adds Ask nothing on the PC and sends it when picked", () => {
+    const { onSetMode } = renderDock({ onPc: true });
+    open();
+
+    expect(offered()).toEqual(["Ask each time", "Accept edits", "Plan only", "Ask nothing"]);
+    fireEvent.click(screen.getByRole("radio", { name: /Ask nothing/ }));
+
+    expect(onSetMode).toHaveBeenCalledWith("bypassPermissions");
+  });
+
+  it("names a session already in Ask nothing on a device that cannot pick it", () => {
+    renderDock({ permissionMode: "bypassPermissions" });
+
+    expect(screen.getByRole("button", { name: "Permissions: Ask nothing. Change" })).toBeInTheDocument();
   });
 
   it("sends the chosen mode and closes", () => {
@@ -217,7 +237,7 @@ describe("the mode picker", () => {
     renderDock({ permissionMode: "plan" });
     open();
 
-    expect(screen.getByRole("radio", { name: /Plan/ })).toBeChecked();
+    expect(screen.getByRole("radio", { name: /Plan only/ })).toBeChecked();
   });
 
   it("is disabled when the session is not usable", () => {

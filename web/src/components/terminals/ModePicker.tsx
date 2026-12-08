@@ -7,13 +7,21 @@ interface ModeOption {
   mode: PermissionMode;
   label: string;
   description: string;
+  /** Offered only on the PC running the Ledger; the server refuses it from any other device. */
+  pcOnly: boolean;
 }
 
-/** The modes a viewer may pick. Other modes (such as one that skips every question) are not offered. */
+/** The modes a viewer may pick. Other SDK modes are shown by name but not offered. */
 export const MODE_OPTIONS: readonly ModeOption[] = [
-  { mode: "default", label: "Default", description: "Claude asks before it edits a file or runs a command." },
-  { mode: "acceptEdits", label: "Accept edits", description: "File edits go through. Commands still ask." },
-  { mode: "plan", label: "Plan", description: "Claude says what it would do and changes nothing." },
+  { mode: "default", label: "Ask each time", description: "Claude asks before it edits a file or runs a command.", pcOnly: false },
+  { mode: "acceptEdits", label: "Accept edits", description: "File edits go through. Commands still ask.", pcOnly: false },
+  { mode: "plan", label: "Plan only", description: "Claude says what it would do and changes nothing.", pcOnly: false },
+  {
+    mode: "bypassPermissions",
+    label: "Ask nothing",
+    description: "Nothing asks first. Use it only on a project you trust. Available on this PC only.",
+    pcOnly: true,
+  },
 ];
 
 /** The name of a mode for display; a mode the view does not offer is shown as the session reports it. */
@@ -25,13 +33,16 @@ interface Props {
   /** The mode the session reports. */
   mode: string | null;
   disabled: boolean;
+  /** The page runs on the PC, so the PC-only mode is offered too. */
+  onPc: boolean;
   onPick: (mode: PermissionMode) => void;
 }
 
-/** A button naming the session's permission mode that opens the three choices. The change applies to
- *  the session's next tool call. */
-export function ModePicker({ mode, disabled, onPick }: Props) {
+/** A button naming the session's permission mode that opens the choices: three anywhere, four on the PC.
+ *  The change applies to the session's next tool call. */
+export function ModePicker({ mode, disabled, onPc, onPick }: Props) {
   const [open, setOpen] = useState(false);
+  const options = MODE_OPTIONS.filter((option) => onPc || !option.pcOnly);
 
   return (
     <div className={styles.picker}>
@@ -49,7 +60,7 @@ export function ModePicker({ mode, disabled, onPick }: Props) {
       {open && !disabled && (
         <div className={styles.panel} role="dialog" aria-label="When should Claude ask first?">
           <h2 className={styles.title}>When should Claude ask first?</h2>
-          {MODE_OPTIONS.map((option) => (
+          {options.map((option) => (
             <label key={option.mode} className={option.mode === mode ? `${styles.row} ${styles.selected}` : styles.row}>
               <input
                 type="radio"

@@ -79,7 +79,7 @@ The view shows one portal session as a conversation, not a terminal screen. Its 
 - `web/src/lib/conversation.ts` turns both into one list: `entriesFromHistory` and `entriesFromEvent` make entries, `mergeEntries` puts history first and drops a live entry whose `uuid` history already holds, and `buildTimeline` pairs each tool call with its result, adds date breaks and opens a failed shell card.
 - `ConversationView` is the scrolling log. It follows the newest entry until the user scrolls up, loads earlier entries at the top and keeps its place when they arrive.
 - `ConversationEntry` and `ToolCard` draw a message, Claude's reasoning, a tool card or a "Conversation cleared" marker. A tool card is collapsed unless it is a shell command that failed. Saved history carries `is_error` on a failed tool result, so a failed command is open there too.
-- `SessionDock` holds the message box, Stop, the permission-mode picker and the slash-command chips.
+- `SessionDock` holds the message box, Stop, the permission-mode picker and the slash-command chips. The picker offers Ask each time, Accept edits and Plan only everywhere, and adds Ask nothing (`bypassPermissions`) on the PC only.
 
 The socket frames and what the view does with them:
 

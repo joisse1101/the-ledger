@@ -14,6 +14,8 @@ interface Props {
   /** The connection is open and the session has not exited. */
   usable: boolean;
   narrow: boolean;
+  /** The page runs on the PC, which may pick the PC-only permission mode. */
+  onPc?: boolean;
   onSend: (text: string) => boolean;
   onInterrupt: () => void;
   onSetMode: (mode: PermissionMode) => void;
@@ -21,7 +23,7 @@ interface Props {
 
 /** What sits under the conversation: the session's state with Stop while it works on a turn, then
  *  the mode picker and the message box. */
-export function SessionDock({ state, permissionMode, slashCommands, usable, narrow, onSend, onInterrupt, onSetMode }: Props) {
+export function SessionDock({ state, permissionMode, slashCommands, usable, narrow, onPc = false, onSend, onInterrupt, onSetMode }: Props) {
   return (
     <section className={styles.dock} aria-label="Session controls">
       <div className={styles.status} role="status">
@@ -38,7 +40,7 @@ export function SessionDock({ state, permissionMode, slashCommands, usable, narr
         narrow={narrow}
         commands={slashCommands}
         onSend={onSend}
-        leading={<ModePicker mode={permissionMode} disabled={!usable} onPick={onSetMode} />}
+        leading={<ModePicker mode={permissionMode} disabled={!usable} onPc={onPc} onPick={onSetMode} />}
       />
     </section>
   );

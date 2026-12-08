@@ -1,6 +1,6 @@
 import { type CSSProperties, useEffect, useMemo, useState } from "react";
 import { Link, Navigate, useParams } from "react-router-dom";
-import { useLive, useTerminals } from "../api/queries";
+import { useLive, useMeta, useTerminals } from "../api/queries";
 import { AutoApproveControl } from "../components/sessions/AutoApproveControl";
 import { ConversationView } from "../components/terminals/ConversationView";
 import { modeLabel } from "../components/terminals/ModePicker";
@@ -53,6 +53,8 @@ export function TerminalViewPage() {
   const access = useTerminalAccess();
   const ready = access === "ready";
   const narrow = useViewportClass() === "narrow";
+  // "Ask nothing" is offered only on the PC running the Ledger; the relay refuses it from elsewhere too.
+  const onPc = useMeta().data?.is_local === true;
   const sessions = useTerminals(ready);
   const row = sessions.data?.sessions.find((session) => session.id === id);
   const label = row?.label ?? id;
@@ -145,6 +147,7 @@ export function TerminalViewPage() {
         onSend={terminal.send}
         onInterrupt={terminal.interrupt}
         onSetMode={terminal.setMode}
+        onPc={onPc}
       />
     </section>
   );

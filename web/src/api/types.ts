@@ -592,8 +592,8 @@ export interface TerminalTicket {
 
 export type SessionState = "idle" | "busy" | "exited";
 
-/** The permission modes the view offers. The session may report others (such as a bypass mode). */
-export type PermissionMode = "default" | "acceptEdits" | "plan";
+/** The permission modes the view offers. `bypassPermissions` ("Ask nothing") is offered on the PC only. */
+export type PermissionMode = "default" | "acceptEdits" | "plan" | "bypassPermissions";
 
 /** An Agent SDK message as the session host sends it: the message's fields as a plain object, plus
  *  `kind`, the name of its class (`AssistantMessage`, `UserMessage`, `SystemMessage`, ...). */
