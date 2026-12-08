@@ -218,9 +218,11 @@ def test_inbound_send_interrupt_and_set_mode_reach_the_client(tmp_path):
             await ws.send(json.dumps({"type": "send", "text": "héllo"}))
             await ws.send(json.dumps({"type": "interrupt"}))
             await ws.send(json.dumps({"type": "set_mode", "mode": "plan"}))
+            await ws.send(json.dumps({"type": "set_mode", "mode": "bypassPermissions"}))
             await asyncio.sleep(0.1)
 
-            assert client.queries == ["héllo"] and client.interrupts == 1 and client.modes == ["plan"]
+            assert client.queries == ["héllo"] and client.interrupts == 1
+            assert client.modes == ["plan", "bypassPermissions"]
             states = [await recv_json(ws) for _ in range(2)]  # busy after the send, then the new mode
             assert [f["state"] for f in states] == ["busy", "busy"]
             assert states[-1]["permission_mode"] == "plan"
@@ -262,7 +264,6 @@ def test_an_oversized_message_gets_an_error_event_and_the_connection_stays(tmp_p
         json.dumps({"type": "send", "text": 5}),
         json.dumps({"type": "send", "text": ""}),
         json.dumps({"type": "set_mode", "mode": "yolo"}),
-        json.dumps({"type": "set_mode", "mode": "bypassPermissions"}),
         json.dumps({"type": "set_mode", "mode": "dontAsk"}),
         json.dumps({"type": "set_mode", "mode": "auto"}),
         json.dumps({"type": "set_mode"}),

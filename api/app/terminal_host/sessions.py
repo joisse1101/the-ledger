@@ -32,6 +32,7 @@ from claude_agent_sdk import (
 )
 
 from app.core.terminal_host import (
+    ALLOW_BYPASS_FLAG,
     EXIT_GRACE_SECONDS,
     EXITED_RETENTION_SECONDS,
     IDLE_EXIT_SECONDS,
@@ -51,9 +52,6 @@ GUARD_MATCHER = "Read|Edit|Write|MultiEdit|NotebookEdit|Glob|Grep|Bash|PowerShel
 GUARD_ROOT_ENV = "LEDGER_TERMINAL_ROOT"
 PORTAL_SESSION_ENV = "LEDGER_PORTAL_SESSION"
 SETTING_SOURCES = ["user", "project", "local"]
-# The modes a terminal user reached with Shift-Tab before portal sessions. The riskier SDK modes
-# (bypassPermissions, dontAsk, auto) are not offered to a viewer.
-PERMISSION_MODES = ("default", "acceptEdits", "plan")
 PARENT_SESSION_MARKERS = frozenset(
     {
         "AI_AGENT",
@@ -492,6 +490,7 @@ class SessionManager:
             fork_session=False,
             env={PORTAL_SESSION_ENV: "1", GUARD_ROOT_ENV: target.guard_root},
             can_use_tool=session.can_use_tool,
+            extra_args={ALLOW_BYPASS_FLAG: None},
         )
         try:
             client = self._client_factory(options)

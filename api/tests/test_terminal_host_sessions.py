@@ -97,6 +97,7 @@ def test_start_new_builds_the_sdk_options_from_the_design(factory, tmp_path):
         assert options.env[PORTAL_SESSION_ENV] == "1"
         assert options.env[GUARD_ROOT_ENV] == TARGET.guard_root
         assert options.can_use_tool is None  # wired by task 4.4
+        assert options.extra_args == {"allow-dangerously-skip-permissions": None}
         assert record["status"] == "running" and record["started_by"] == "local"
         assert record["cwd"] == TARGET.path and record["guard_root"] == TARGET.guard_root
         assert record["claude_session_id"] is None  # known once the init message arrives

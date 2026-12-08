@@ -289,11 +289,19 @@ While Claude is working on a turn, the view SHALL offer a Stop button. Stop SHAL
 - **THEN** the turn ends, the session stays running, and the message box accepts a new message
 
 ### Requirement: The user can change the permission mode
-The view SHALL show the session's permission mode and SHALL let the user change it from a mode picker. The change SHALL apply to the session's next tool call.
+The view SHALL show the session's permission mode and SHALL let the user change it from a mode picker. The change SHALL apply to the session's next tool call. The picker SHALL offer "Ask each time", "Accept edits" and "Plan only" on every device, and "Ask nothing", which skips every question, only on the PC running the app. The server SHALL refuse a switch to "Ask nothing" from any other device.
 
 #### Scenario: Switch to accept edits
 - **WHEN** the user picks "Accept edits" in the mode picker
 - **THEN** the view shows the new mode and the next file edit is not asked about
+
+#### Scenario: Ask nothing on the PC
+- **WHEN** the user on the PC picks "Ask nothing"
+- **THEN** the session runs its next tool calls without asking, and the out-of-project guard still refuses calls outside the project
+
+#### Scenario: Ask nothing from a paired device
+- **WHEN** a paired phone sends a switch to "Ask nothing"
+- **THEN** the switch is refused with an error, the session keeps its mode, and the phone's picker does not offer that mode
 
 ### Requirement: Permission requests are answered with buttons
 When a portal session asks to use a tool, the view SHALL show a permission card with the tool's description above its command or input, and Deny, Allow and "Always allow" controls. The answer SHALL reach the session. "Always allow" SHALL add the rule the session suggests for that tool.

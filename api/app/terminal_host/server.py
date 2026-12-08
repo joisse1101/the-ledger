@@ -36,12 +36,12 @@ from app.core.terminal_host import (
     MAX_MESSAGE_BYTES,
     MIN_MAX_RUNNING,
     MODE_NEW,
+    PERMISSION_MODES,
     SECRET_HEADER,
 )
 from app.repositories.json_file import write_json_atomic
 from app.terminal_host.permissions import BadBackendUrlError, checked_backend_url
 from app.terminal_host.sessions import (
-    PERMISSION_MODES,
     BadStartError,
     ExitEvent,
     InputFailedError,

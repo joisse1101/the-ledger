@@ -46,6 +46,12 @@ IDLE_EXIT_SECONDS = 600.0
 EXIT_GRACE_SECONDS = 5.0
 # A `send` message is refused above this many UTF-8 bytes.
 MAX_MESSAGE_BYTES = 100 * 1024
+# Permission modes a viewer may pick. Bypass skips every question, so only a viewer on this PC may
+# switch to it; a paired device gets the other three.
+PERMISSION_MODES = ("default", "acceptEdits", "plan", "bypassPermissions")
+PC_ONLY_PERMISSION_MODES = frozenset({"bypassPermissions"})
+# Lets a session switch into bypass later without starting in it.
+ALLOW_BYPASS_FLAG = "allow-dangerously-skip-permissions"
 # The terminal size no longer matters (the view is not a terminal); the start request still carries it.
 DEFAULT_COLS = 80
 DEFAULT_ROWS = 24

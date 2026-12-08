@@ -6,6 +6,7 @@ The sessions themselves live in the session host process; `deps.terminal_host` i
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 from contextlib import contextmanager
 from pathlib import Path
@@ -15,7 +16,7 @@ from urllib.parse import urlsplit
 from websockets.asyncio.client import ClientConnection
 
 from app import deps
-from app.core.terminal_host import DEFAULT_COLS, DEFAULT_ROWS, MODE_NEW, MODE_RESUME
+from app.core.terminal_host import DEFAULT_COLS, DEFAULT_ROWS, MODE_NEW, MODE_RESUME, PC_ONLY_PERMISSION_MODES
 from app.domain import start_targets
 from app.domain.new_worktree import NewWorktree
 from app.domain.start_targets import MODE_CONTINUE, StartTarget
@@ -368,6 +369,26 @@ def redeem_ticket(ticket: Optional[str], session_id: str, connection_is_local: b
 async def attach(session_id: str) -> ClientConnection:
     with _host_errors():
         return await deps.terminal_host.attach(session_id)
+
+
+PC_ONLY_MODE_MESSAGE = "Only the PC running the Ledger can switch a session to Ask nothing."
+
+
+def refused_frame(frame: str | bytes, connection_is_local: bool) -> Optional[str]:
+    """Why a viewer's frame may not reach the host, or None to pass it on.
+
+    Only a viewer on the PC may switch a session to a mode that skips every question. Every other frame,
+    malformed ones too, goes through: the host checks the schema itself.
+    """
+    if connection_is_local:
+        return None
+    try:
+        data = json.loads(frame)
+    except (ValueError, UnicodeDecodeError):
+        return None
+    if isinstance(data, dict) and data.get("type") == "set_mode" and data.get("mode") in PC_ONLY_PERMISSION_MODES:
+        return PC_ONLY_MODE_MESSAGE
+    return None
 
 
 def register_connection(session_id: str, caller: str, close: Callable[[str], None]) -> Connection:

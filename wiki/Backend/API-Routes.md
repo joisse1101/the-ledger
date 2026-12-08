@@ -306,7 +306,7 @@ The saved conversation of a portal session, read from its transcript through `me
 
 #### `WS /api/terminals/{id}/ws?ticket=`
 
-Redeems the ticket, checks `Origin` against `Host`, then relays text frames to the session host unchanged. The frames are JSON. Out: `{type: "event" | "status" | "cleared" | "closed" | "error" | "exit", ...}`. In: `{type: "send", text}` (at most 100 KB), `{type: "interrupt"}` and `{type: "set_mode", mode}` (`default`, `acceptEdits` or `plan`). The host checks every inbound frame against its schema. The route sends `{type: "closed", reason}` before closing a viewer on revoke or when Remote mode turns off. How access is decided is in [Security](Security.md#the-terminal-websocket).
+Redeems the ticket, checks `Origin` against `Host`, then relays text frames to the session host unchanged, except one: a `set_mode` to `bypassPermissions` from a viewer that is not on the PC gets `{type: "error", message}` and never reaches the host. The frames are JSON. Out: `{type: "event" | "status" | "cleared" | "closed" | "error" | "exit", ...}`. In: `{type: "send", text}` (at most 100 KB), `{type: "interrupt"}` and `{type: "set_mode", mode}` (`default`, `acceptEdits`, `plan`, or `bypassPermissions` from the PC only). The host checks every inbound frame against its schema. The route sends `{type: "closed", reason}` before closing a viewer on revoke or when Remote mode turns off. How access is decided is in [Security](Security.md#the-terminal-websocket).
 
 ### Settings
 

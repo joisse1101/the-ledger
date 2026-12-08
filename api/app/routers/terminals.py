@@ -109,7 +109,7 @@ async def terminal_socket(
         await websocket.close(INTERNAL_ERROR, reason=str(err)[:MAX_CLOSE_REASON])
         return
     await websocket.accept()
-    viewer = Viewer(websocket, host)
+    viewer = Viewer(websocket, host, is_local(websocket))
     loop = asyncio.get_running_loop()
 
     def close(reason: str) -> None:
