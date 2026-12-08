@@ -85,6 +85,17 @@ See [MCP server](MCP-Server.md) for connecting Claude Code, trusting the certifi
 2. Click **Revoke** beside the key.
 3. Confirm in the window. The key is revoked only then, and its client is refused from its next request.
 
+## Choose how many sessions run at once
+
+The **Terminals** section sets how many sessions may run at once inside the Ledger. It counts only sessions started in the Ledger, not Claude Code running elsewhere.
+
+1. Find the **Terminals** section, right after **Remote mode**.
+2. Enter a whole number in **Sessions running at once (1 to 10)**. It shows 4 until you save another number. The hint under it reads "Default 4. Counts only sessions running inside the Ledger."
+3. Click **Save**. Its button is named "Save sessions running at once". A number outside 1 to 10, or one that is not whole, is refused with a message next to the field and the saved number stays as it was.
+4. Know that a new number applies to the next start or resume. Lowering it ends nothing already running.
+
+The number is stored only on this PC, and the Settings page is the only place that changes it.
+
 ## Checked and unchecked
 
 - Checked: every header, label and button above against `SettingsPage.tsx` and `FolderListCard.tsx`, and the default and range of each number against `openspec/specs/dashboard-settings/spec.md`.

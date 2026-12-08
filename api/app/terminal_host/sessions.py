@@ -1,7 +1,9 @@
-"""Portal sessions: start `claude` in a pseudo-terminal, buffer its output, fan it out to viewers.
+"""Portal sessions: one Claude Agent SDK client per session, its messages fanned out to viewers.
 
-All state lives on the event loop that created the manager. Each pty has a reader thread that hands
-chunks to the loop with `call_soon_threadsafe`; everything else runs on the loop, so no locks.
+All state lives on the event loop that created the manager, so there are no thread locks. A background
+task per session reads the client's messages, keeps the Claude session id (it changes on `/clear`),
+keeps the events of the current turn for replay, and hands each message to the attached viewers.
+Logs carry the operation, the ids, the result and the timing, never message text, tool input or answers.
 """
 
 from __future__ import annotations
@@ -9,39 +11,47 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import os
-import shutil
+import subprocess
 import sys
-import threading
+import time
 import uuid
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Callable, Mapping, Optional
+from typing import Any, Callable, Mapping, MutableMapping, Optional
+
+from claude_agent_sdk import (
+    CanUseTool,
+    ClaudeAgentOptions,
+    ClaudeSDKClient,
+    ClaudeSDKError,
+    ConversationResetMessage,
+    PermissionMode,
+    ResultMessage,
+    SystemMessage,
+)
 
 from app.core.terminal_host import (
-    DEFAULT_COLS,
-    DEFAULT_ROWS,
+    ALLOW_BYPASS_FLAG,
     EXIT_GRACE_SECONDS,
-    EXIT_KEY_PAUSE_SECONDS,
     EXITED_RETENTION_SECONDS,
     IDLE_EXIT_SECONDS,
     MAX_RUNNING_SESSIONS,
-    MODE_CONTINUE,
     MODE_NEW,
     MODE_RESUME,
-    REPLAY_BUFFER_BYTES,
     START_MODES,
     TERMINALS_DIR_NAME,
 )
-from app.terminal_host.pty_backend import PtyBackend, PtyHandle, TreeKiller
+from app.infra.terminal_host_client import pid_is_alive
+from app.terminal_host.tree_killer import TreeKiller
 
 log = logging.getLogger(__name__)
 
 GUARD_SCRIPT = Path(__file__).resolve().parents[1] / "terminal_guard.py"
 GUARD_MATCHER = "Read|Edit|Write|MultiEdit|NotebookEdit|Glob|Grep|Bash|PowerShell"
 GUARD_ROOT_ENV = "LEDGER_TERMINAL_ROOT"
-SHELL_SCRIPT_SUFFIXES = {".cmd", ".bat"}
+PORTAL_SESSION_ENV = "LEDGER_PORTAL_SESSION"
+SETTING_SOURCES = ["user", "project", "local"]
 PARENT_SESSION_MARKERS = frozenset(
     {
         "AI_AGENT",
@@ -58,17 +68,17 @@ PARENT_SESSION_MARKERS = frozenset(
         "CLAUDE_PID",
     }
 )
-# What a user types to quit: Ctrl-C clears a half-typed prompt (or stops a running turn), then `/exit`.
-# Enter goes separately, so Claude doesn't read `/exit` and Enter as one paste.
-CTRL_C = chr(3)
-ENTER = chr(13)
-EXIT_KEYS = (CTRL_C, "/exit", ENTER)
 STATUS_RUNNING = "running"
 STATUS_EXITED = "exited"
+STATE_IDLE = "idle"
+STATE_BUSY = "busy"
+STATE_EXITED = "exited"
+INIT_SUBTYPE = "init"
+DEFAULT_PERMISSION_MODE = "default"
 
 
 class SessionLimitError(Exception):
-    """Four sessions already run."""
+    """As many sessions run as the start request allows."""
 
 
 class BadStartError(Exception):
@@ -80,7 +90,15 @@ class SessionNotFoundError(Exception):
 
 
 class SpawnFailedError(Exception):
-    """`claude` could not be found or started."""
+    """The Claude process could not be started."""
+
+
+class SessionEndedError(Exception):
+    """The session no longer runs, so it cannot take input."""
+
+
+class InputFailedError(Exception):
+    """The SDK client refused an input (send, interrupt or set_mode)."""
 
 
 @dataclass(frozen=True)
@@ -99,46 +117,76 @@ class ExitEvent:
     ended_at: str
 
 
-class Viewer:
-    """One attached client: the replay bytes, then a queue of live chunks and a final `ExitEvent`."""
+# What a viewer's queue carries: a ready-to-send JSON frame, or the final exit.
+Frame = dict[str, Any]
+SdkClient = Any  # a ClaudeSDKClient, or a fake with the same connect/query/receive_messages/... calls
+ClientFactory = Callable[[ClaudeAgentOptions], SdkClient]
 
-    def __init__(self, session: "Session", replay: bytes) -> None:
-        self.replay = replay
-        self.queue: asyncio.Queue[bytes | ExitEvent] = asyncio.Queue()
+
+class Viewer:
+    """One attached client: the frames to send first (status, then the current turn), then a live queue."""
+
+    def __init__(self, session: "Session", initial: list[Frame]) -> None:
+        self.initial = initial
+        self.queue: asyncio.Queue[Frame | ExitEvent] = asyncio.Queue()
         self.session = session
 
     def close(self) -> None:
         self.session.detach(self)
 
 
+def message_to_dict(message: object) -> dict[str, Any]:
+    """The SDK message as plain data plus a `kind` naming its class."""
+    return {"kind": type(message).__name__, **asdict(message)}  # type: ignore[call-overload]
+
+
+def json_safe(value: Any) -> Any:
+    """Round-trip through JSON so an event holds only JSON types; anything else becomes its string."""
+    return json.loads(json.dumps(value, default=str))
+
+
+def _elapsed_ms(started: float) -> int:
+    return int((time.monotonic() - started) * 1000)
+
+
 class Session:
     def __init__(
         self,
-        session_id: str,
+        portal_id: str,
         target: SessionTarget,
         started_by: str,
         started_at: str,
-        handle: PtyHandle,
         settings_file: Path,
-        replay_limit: int,
-        size: tuple[int, int],
+        claude_session_id: Optional[str],
     ) -> None:
-        self.id = session_id
+        self.id = portal_id
         self.target = target
         self.started_by = started_by
         self.started_at = started_at
-        self.handle = handle
         self.settings_file = settings_file
+        self.claude_session_id = claude_session_id
+        self.client: SdkClient = None
+        self.pid: Optional[int] = None
+        self.reader: Optional[asyncio.Task] = None
+        # The hook point for the permission callback (task 4.4): `SessionManager` fills it from its
+        # `can_use_tool_factory` before the client is built, and passes it to the SDK as `can_use_tool`.
+        self.can_use_tool: Optional[CanUseTool] = None
+        # Withdraws the permission requests this session holds open at the backend. The broker that builds
+        # `can_use_tool` replaces it; stop, end and death call it.
+        self.cancel_decisions: Callable[[], None] = lambda: None
         self.status = STATUS_RUNNING
+        self.state = STATE_IDLE
+        self.permission_mode: Optional[str] = None
+        self.slash_commands: list[str] = []
         self.exit_code: Optional[int] = None
         self.ended_at: Optional[str] = None
         self.ended_at_time: Optional[datetime] = None
-        self._buffer = bytearray()
-        self._replay_limit = replay_limit
-        self._viewers: list[Viewer] = []
-        self._size = size
         self.exited = asyncio.Event()
         self.ending = False
+        self._seq = 0
+        self._turn_events: list[Frame] = []
+        self._awaiting_reset_id = False
+        self._viewers: list[Viewer] = []
 
     @property
     def viewer_count(self) -> int:
@@ -147,9 +195,7 @@ class Session:
     def record(self) -> dict:
         return {
             "id": self.id,
-            # The pty child's process id: the backend links a continued or resumed session to its Live
-            # entry by finding this pid among the Live entry's ancestors.
-            "pid": self.handle.pid,
+            "claude_session_id": self.claude_session_id,
             "target_id": self.target.target_id,
             "label": self.target.label,
             "cwd": self.target.path,
@@ -158,12 +204,24 @@ class Session:
             "started_by": self.started_by,
             "viewers": self.viewer_count,
             "status": self.status,
+            "state": self.state,
+            "permission_mode": self.permission_mode,
             "exit_code": self.exit_code,
             "ended_at": self.ended_at,
         }
 
+    def status_frame(self) -> Frame:
+        return {
+            "type": "status",
+            "state": self.state,
+            "claude_session_id": self.claude_session_id,
+            "permission_mode": self.permission_mode,
+            "slash_commands": list(self.slash_commands),
+        }
+
     def attach(self) -> Viewer:
-        viewer = Viewer(self, bytes(self._buffer))
+        initial = [self.status_frame(), *self._turn_events]
+        viewer = Viewer(self, initial)
         self._viewers.append(viewer)
         if self.status == STATUS_EXITED:
             viewer.queue.put_nowait(ExitEvent(self.exit_code, self.ended_at or ""))
@@ -173,127 +231,206 @@ class Session:
         if viewer in self._viewers:
             self._viewers.remove(viewer)
 
-    def on_output(self, chunk: bytes) -> None:
-        self._buffer += chunk
-        overflow = len(self._buffer) - self._replay_limit
-        if overflow > 0:
-            del self._buffer[:overflow]
+    def _broadcast(self, frame: Frame) -> None:
         for viewer in self._viewers:
-            viewer.queue.put_nowait(chunk)
+            viewer.queue.put_nowait(frame)
+
+    def _set_state(self, state: str) -> None:
+        if state != self.state:
+            self.state = state
+            self._broadcast(self.status_frame())
+
+    def on_message(self, message: object) -> None:
+        """Record one SDK message: track the ids and state, keep it for replay, send it to the viewers."""
+        if isinstance(message, ConversationResetMessage):
+            self._turn_events = []  # the conversation is gone, so is its replay
+            self._awaiting_reset_id = True
+        self._emit_event(message)
+        if isinstance(message, SystemMessage) and message.subtype == INIT_SUBTYPE:
+            self._on_init(message.data)
+        self._observe_session_id(getattr(message, "session_id", None))
+        if isinstance(message, ResultMessage):
+            self._turn_events = []  # replay holds only the events since the last result
+            self._set_state(STATE_IDLE)
+
+    def _emit_event(self, message: object) -> None:
+        self._seq += 1
+        frame = {"type": "event", "seq": self._seq, "message": json_safe(message_to_dict(message))}
+        self._turn_events.append(frame)
+        self._broadcast(frame)
+
+    def apply_server_info(self, info: Optional[Mapping[str, Any]]) -> None:
+        """Fill the status from the CLI's initialize answer, which arrives before the first turn (the init
+        message only follows the first query). Without a mode in it the session is in the default mode."""
+        commands = info.get("commands") if info else None
+        names = []
+        for command in commands if isinstance(commands, list) else []:
+            name = command.get("name") if isinstance(command, Mapping) else command
+            if isinstance(name, str) and name:
+                names.append(name.removeprefix("/"))
+        self.slash_commands = names
+        mode = info.get("current_permission_mode") if info else None
+        self.permission_mode = mode if isinstance(mode, str) else DEFAULT_PERMISSION_MODE
+        self._broadcast(self.status_frame())
+
+    def _on_init(self, data: Mapping[str, Any]) -> None:
+        commands = data.get("slash_commands")
+        self.slash_commands = [c for c in commands if isinstance(c, str)] if isinstance(commands, list) else []
+        mode = data.get("permissionMode")
+        if isinstance(mode, str):
+            self.permission_mode = mode
+        self._observe_session_id(data.get("session_id"))
+        self._broadcast(self.status_frame())
+
+    def _observe_session_id(self, claude_session_id: object) -> None:
+        if not isinstance(claude_session_id, str) or not claude_session_id:
+            return
+        if claude_session_id == self.claude_session_id:
+            return
+        reset = self._awaiting_reset_id
+        self._awaiting_reset_id = False
+        self.claude_session_id = claude_session_id
+        if reset:
+            log.info("terminal op=cleared portal=%s claude=%s result=ok", self.id, claude_session_id)
+            self._broadcast({"type": "cleared", "claude_session_id": claude_session_id})
+        self._broadcast(self.status_frame())
 
     def mark_exited(self, code: Optional[int], now: datetime) -> bool:
         """Record the exit once; returns False when the session was already marked."""
         if self.status == STATUS_EXITED:
             return False
         self.status = STATUS_EXITED
+        self.state = STATE_EXITED
+        self.cancel_decisions()
         self.exit_code = code
         self.ended_at_time = now
         self.ended_at = now.isoformat()
         self.exited.set()
+        self._broadcast(self.status_frame())
         event = ExitEvent(code, self.ended_at)
         for viewer in self._viewers:
             viewer.queue.put_nowait(event)
         return True
 
-    def write(self, data: str) -> None:
+    def _require_running(self) -> None:
         if self.status != STATUS_RUNNING:
-            return
-        try:
-            self.handle.write(data)
-        except (EOFError, OSError):
-            log.info("terminal.write_failed session=%s", self.id)
+            raise SessionEndedError(self.id)
 
-    def resize(self, cols: int, rows: int, *, force: bool = False) -> None:
-        """Viewers resend their size whenever they are used, so an unchanged size is skipped unless
-        `force`: a viewer's first resize always goes through, because it makes Claude redraw after
-        the replay."""
-        if self.status != STATUS_RUNNING or (not force and (cols, rows) == self._size):
-            return
+    async def send(self, text: str) -> None:
+        self._require_running()
+        started = time.monotonic()
         try:
-            self.handle.resize(cols, rows)
-        except (EOFError, OSError):
-            log.info("terminal.resize_failed session=%s", self.id)
-            return
-        self._size = (cols, rows)
+            await self.client.query(text)
+        except (ClaudeSDKError, OSError) as err:
+            self._log_input("send", "failed", started)
+            raise InputFailedError(str(err)) from err
+        self._set_state(STATE_BUSY)
+        self._log_input("send", "ok", started)
+
+    async def interrupt(self) -> None:
+        self._require_running()
+        started = time.monotonic()
+        self.cancel_decisions()  # Stop withdraws a pending prompt from every surface
+        try:
+            await self.client.interrupt()
+        except (ClaudeSDKError, OSError) as err:
+            self._log_input("interrupt", "failed", started)
+            raise InputFailedError(str(err)) from err
+        self._log_input("interrupt", "ok", started)
+
+    async def set_mode(self, mode: PermissionMode) -> None:
+        self._require_running()
+        started = time.monotonic()
+        try:
+            await self.client.set_permission_mode(mode)
+        except (ClaudeSDKError, OSError) as err:
+            self._log_input("set_mode", "failed", started)
+            raise InputFailedError(str(err)) from err
+        self.permission_mode = mode
+        self._broadcast(self.status_frame())
+        self._log_input("set_mode", "ok", started)
+
+    def _log_input(self, op: str, result: str, started: float) -> None:
+        log.info(
+            "terminal op=%s portal=%s claude=%s result=%s ms=%d",
+            op, self.id, self.claude_session_id, result, _elapsed_ms(started),
+        )
 
 
 def _utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def _find_claude() -> Optional[str]:
-    return shutil.which("claude")
-
-
-def _session_env(environ: Mapping[str, str]) -> dict[str, str]:
-    """The environment for a portal session, without the markers a running Claude Code session sets.
+def scrub_parent_session_markers(environ: MutableMapping[str, str]) -> None:
+    """Drop the markers a running Claude Code session sets from `environ`.
 
     When the app was started from inside a Claude Code session, those markers make every portal
-    session a child of it, which turns transcript saving off and keeps it out of the Live list.
-    User settings such as `CLAUDE_CODE_SUBAGENT_MODEL` are kept.
+    session a child of it, which turns transcript saving off and keeps it out of the Live list. The
+    SDK inherits the host's environment, so the host scrubs its own once at startup. User settings such
+    as `CLAUDE_CODE_SUBAGENT_MODEL` are kept.
     """
-    return {name: value for name, value in environ.items() if name.upper() not in PARENT_SESSION_MARKERS}
+    for name in [n for n in environ if n.upper() in PARENT_SESSION_MARKERS]:
+        del environ[name]
 
 
 def _checked_mode(mode: str, resume_id: Optional[str]) -> Optional[str]:
-    """The resume id to use, after refusing what cannot be a start. The id reaches a command line (through
-    `cmd.exe` for a shim), so it must be a UUID and nothing else."""
+    """The resume id to use, after refusing what cannot be a start."""
     if mode not in START_MODES:
         raise BadStartError(f"unknown start mode {mode!r}")
-    if resume_id is None:
+    if mode == MODE_NEW:
+        if resume_id is not None:
+            raise BadStartError("a resume id only goes with the resume mode")
         return None
-    if mode != MODE_RESUME:
-        raise BadStartError("a resume id only goes with the resume mode")
     try:
-        return str(uuid.UUID(resume_id))
+        return str(uuid.UUID(resume_id))  # type: ignore[arg-type]
     except (ValueError, AttributeError, TypeError) as err:
-        raise BadStartError("the resume id must be a session UUID") from err
+        raise BadStartError("the resume mode needs a session UUID as its resume id") from err
 
 
-def _mode_args(mode: str, resume_id: Optional[str], session_id: str) -> list[str]:
-    """Claude's own flags for a start mode. Only a new session gets `--session-id`: Claude keeps the
-    original id on `--continue` and `--resume` and refuses `--session-id` beside them."""
-    if mode == MODE_CONTINUE:
-        return ["--continue"]
-    if mode == MODE_RESUME:
-        return ["--resume", resume_id] if resume_id else ["--resume"]
-    return ["--session-id", session_id]
+def _client_pid(client: SdkClient) -> Optional[int]:
+    """The Claude process id, read from the SDK's transport (the SDK has no public way to get it)."""
+    process = getattr(getattr(client, "_transport", None), "_process", None)
+    pid = getattr(process, "pid", None)
+    return pid if isinstance(pid, int) else None
 
 
 class SessionManager:
     def __init__(
         self,
-        backend: PtyBackend,
         killer: TreeKiller,
         ledger_dir: Path,
         *,
+        client_factory: ClientFactory = ClaudeSDKClient,
         clock: Callable[[], datetime] = _utc_now,
-        find_claude: Callable[[], Optional[str]] = _find_claude,
-        environ: Optional[Mapping[str, str]] = None,
         python: str = sys.executable,
         guard_script: Path = GUARD_SCRIPT,
         max_running: int = MAX_RUNNING_SESSIONS,
-        replay_limit: int = REPLAY_BUFFER_BYTES,
         retention: timedelta = timedelta(seconds=EXITED_RETENTION_SECONDS),
         idle_exit: timedelta = timedelta(seconds=IDLE_EXIT_SECONDS),
         exit_grace: float = EXIT_GRACE_SECONDS,
-        exit_key_pause: float = EXIT_KEY_PAUSE_SECONDS,
+        pid_of: Callable[[SdkClient], Optional[int]] = _client_pid,
+        can_use_tool_factory: Optional[Callable[[Session], CanUseTool]] = None,
+        registry_dir: Optional[Path] = None,
+        pid_alive: Callable[[int], bool] = pid_is_alive,
     ) -> None:
-        self._backend = backend
         self._killer = killer
         self._terminals_dir = ledger_dir / TERMINALS_DIR_NAME
+        self._client_factory = client_factory
         self._clock = clock
-        self._find_claude = find_claude
-        self._environ = environ
         self._python = python
         self._guard_script = guard_script
-        self._max_running = max_running
-        self._replay_limit = replay_limit
+        self._default_max_running = max_running
         self._retention = retention
         self._idle_exit = idle_exit
         self._exit_grace = exit_grace
-        self._exit_key_pause = exit_key_pause
+        self._pid_of = pid_of
+        self._can_use_tool_factory = can_use_tool_factory
+        # Claude Code's live-session registry (`<pid>.json` files). None leaves it alone, so only the host
+        # process, which passes the real folder, ever touches it.
+        self._registry_dir = registry_dir
+        self._pid_alive = pid_alive
         self._sessions: dict[str, Session] = {}
+        self._start_lock = asyncio.Lock()
         self._empty_since: Optional[datetime] = clock()
 
     def list_sessions(self) -> list[dict]:
@@ -309,72 +446,161 @@ class SessionManager:
     def has(self, session_id: str) -> bool:
         return session_id in self._sessions
 
-    def start(
+    async def start(
         self,
         target: SessionTarget,
         started_by: str,
-        cols: int = DEFAULT_COLS,
-        rows: int = DEFAULT_ROWS,
         mode: str = MODE_NEW,
         resume_id: Optional[str] = None,
+        max_running: Optional[int] = None,
     ) -> dict:
+        """Start a session: a new one, or `resume_id` resumed (same id, same transcript, no fork).
+
+        The limit check and the insert happen under one lock, so two starts cannot both pass the check.
+        """
+        began = time.monotonic()
         resume_id = _checked_mode(mode, resume_id)
-        self.purge_expired()
-        running = sum(1 for s in self._sessions.values() if s.status == STATUS_RUNNING)
-        if running >= self._max_running:
-            raise SessionLimitError(f"{self._max_running} portal sessions already run")
-        claude = self._find_claude()
-        if claude is None:
-            raise SpawnFailedError("`claude` was not found on PATH")
-
-        session_id = str(uuid.uuid4())
-        settings_file = self._write_settings(session_id)
-        argv = self._argv(claude, session_id, settings_file, mode, resume_id)
-        env = _session_env(os.environ if self._environ is None else self._environ)
-        env[GUARD_ROOT_ENV] = target.guard_root
-        try:
-            handle = self._backend.spawn(argv, target.path, env, cols, rows)
-        except Exception as err:  # the backend is a seam; any spawn failure is reported, not hidden
-            settings_file.unlink(missing_ok=True)
-            raise SpawnFailedError(f"could not start claude: {err}") from err
-
-        session = Session(
-            session_id,
-            target,
-            started_by,
-            self._clock().isoformat(),
-            handle,
-            settings_file,
-            self._replay_limit,
-            (cols, rows),
+        limit = self._default_max_running if max_running is None else max_running
+        async with self._start_lock:
+            self.purge_expired()
+            running = sum(1 for s in self._sessions.values() if s.status == STATUS_RUNNING)
+            if running >= limit:
+                log.info("terminal op=start result=limit running=%d limit=%d", running, limit)
+                raise SessionLimitError(f"{limit} portal sessions already run")
+            session = await self._launch(target, started_by, resume_id)
+            self._sessions[session.id] = session
+            self._empty_since = None
+        log.info(
+            "terminal op=start portal=%s claude=%s mode=%s result=ok ms=%d",
+            session.id, session.claude_session_id, mode, _elapsed_ms(began),
         )
-        self._sessions[session_id] = session
-        self._empty_since = None
-        self._start_reader(session)
         return session.record()
+
+    async def _launch(self, target: SessionTarget, started_by: str, resume_id: Optional[str]) -> Session:
+        portal_id = str(uuid.uuid4())
+        settings_file = self._write_settings(portal_id)
+        session = Session(portal_id, target, started_by, self._clock().isoformat(), settings_file, resume_id)
+        if self._can_use_tool_factory is not None:
+            session.can_use_tool = self._can_use_tool_factory(session)
+        options = ClaudeAgentOptions(
+            cwd=target.path,
+            setting_sources=list(SETTING_SOURCES),  # type: ignore[arg-type]
+            settings=str(settings_file),
+            resume=resume_id,
+            fork_session=False,
+            env={PORTAL_SESSION_ENV: "1", GUARD_ROOT_ENV: target.guard_root},
+            can_use_tool=session.can_use_tool,
+            extra_args={ALLOW_BYPASS_FLAG: None},
+        )
+        try:
+            client = self._client_factory(options)
+            await client.connect()
+        except (ClaudeSDKError, OSError) as err:  # CLI missing or refused to start
+            settings_file.unlink(missing_ok=True)
+            log.info("terminal op=start portal=%s result=spawn_failed", portal_id)
+            raise SpawnFailedError(f"could not start claude: {err}") from err
+        session.client = client
+        session.pid = self._pid_of(client)
+        await self._read_server_info(session)
+        session.reader = asyncio.create_task(self._read_messages(session), name=f"sdk-{portal_id[:8]}")
+        return session
+
+    async def _read_server_info(self, session: Session) -> None:
+        """Show the slash commands and mode before the first turn. A failure only leaves them empty."""
+        try:
+            info = await session.client.get_server_info()
+        except (ClaudeSDKError, OSError) as err:
+            log.info("terminal op=server_info portal=%s result=failed error=%s", session.id, err)
+            info = None
+        session.apply_server_info(info)
+
+    async def _read_messages(self, session: Session) -> None:
+        code: Optional[int] = 0
+        try:
+            async for message in session.client.receive_messages():
+                session.on_message(message)
+        except (ClaudeSDKError, OSError) as err:
+            code = getattr(err, "exit_code", None) or 1
+            log.info(
+                "terminal op=read portal=%s claude=%s result=process_error code=%s",
+                session.id, session.claude_session_id, code,
+            )
+        if session.ending:
+            code = 0
+        if session.mark_exited(code, self._clock()) and code:
+            self._remove_stale_registry_file(session)  # the process died without cleaning up after itself
 
     async def end(self, session_id: str) -> dict:
-        """Ask Claude to exit the way a user would, so it shuts down cleanly and its session is
-        closed like any other. Kill the process tree only if it still runs after the grace period."""
+        """Interrupt, then disconnect the client; stop its process tree if it still runs after the grace."""
         session = self.get(session_id)
-        if session.status == STATUS_RUNNING:
-            await self._ask_to_exit(session)
-        if session.status == STATUS_RUNNING:
-            log.info("terminal.exit_timeout session=%s action=kill_tree", session.id)
-            self._killer.kill(session.handle.pid)
-            session.mark_exited(session.handle.exitstatus, self._clock())
+        began = time.monotonic()
+        if session.status == STATUS_RUNNING and not session.ending:  # a second end only waits
+            session.ending = True
+            await self._shut_down(session)
+        elif session.status == STATUS_RUNNING:
+            await self._wait_exited(session)
+        log.info(
+            "terminal op=end portal=%s claude=%s result=%s ms=%d",
+            session.id, session.claude_session_id, session.status, _elapsed_ms(began),
+        )
         return session.record()
 
-    async def _ask_to_exit(self, session: Session) -> None:
-        if not session.ending:  # a second end while the first waits only waits too
-            session.ending = True
-            for keys in EXIT_KEYS:
-                session.write(keys)
-                await asyncio.sleep(self._exit_key_pause)
+    async def _shut_down(self, session: Session) -> None:
+        for step in (session.client.interrupt, session.client.disconnect):
+            try:
+                await asyncio.wait_for(step(), self._exit_grace)
+            except (asyncio.TimeoutError, ClaudeSDKError, OSError) as err:
+                log.info("terminal op=end_step portal=%s step=%s error=%s", session.id, step.__name__, type(err).__name__)
+        if not await self._wait_exited(session):
+            log.info("terminal op=end portal=%s action=kill_tree", session.id)
+            if session.pid is not None:
+                await self._kill_tree(session)
+            if session.reader is not None:
+                session.reader.cancel()
+            session.mark_exited(None, self._clock())
+            self._remove_stale_registry_file(session)
+
+    async def _kill_tree(self, session: Session) -> None:
+        """Stop the process and its children. A tree that will not stop is logged and does not block."""
+        try:
+            await asyncio.to_thread(self._killer.kill, session.pid)
+        except (OSError, subprocess.SubprocessError) as err:
+            log.info(
+                "terminal op=end portal=%s pid=%s result=kill_failed error=%s",
+                session.id, session.pid, type(err).__name__,
+            )
+
+    def _remove_stale_registry_file(self, session: Session) -> None:
+        """Delete `<pid>.json` of the dead process, only when its `pid` field is that pid and no such process runs."""
+        if self._registry_dir is None or session.pid is None:
+            return
+        path = self._registry_dir / f"{session.pid}.json"
+        try:
+            registered = json.loads(path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return
+        except (OSError, ValueError) as err:
+            log.info("terminal op=registry portal=%s result=unreadable error=%s", session.id, type(err).__name__)
+            return
+        if not isinstance(registered, dict) or registered.get("pid") != session.pid:
+            log.info("terminal op=registry portal=%s result=other_pid", session.id)
+            return
+        if self._pid_alive(session.pid):
+            log.info("terminal op=registry portal=%s result=pid_alive", session.id)
+            return
+        try:
+            path.unlink(missing_ok=True)
+        except OSError as err:
+            log.info("terminal op=registry portal=%s result=remove_failed error=%s", session.id, type(err).__name__)
+            return
+        log.info("terminal op=registry portal=%s result=removed", session.id)
+
+    async def _wait_exited(self, session: Session) -> bool:
         try:
             await asyncio.wait_for(session.exited.wait(), self._exit_grace)
         except asyncio.TimeoutError:
-            return
+            return False
+        return True
 
     def attach(self, session_id: str) -> Viewer:
         return self.get(session_id).attach()
@@ -403,15 +629,7 @@ class SessionManager:
         for session in self._sessions.values():
             session.settings_file.unlink(missing_ok=True)
 
-    def _argv(
-        self, claude: str, session_id: str, settings_file: Path, mode: str, resume_id: Optional[str]
-    ) -> list[str]:
-        argv = [claude, *_mode_args(mode, resume_id, session_id), "--settings", str(settings_file)]
-        if Path(claude).suffix.lower() in SHELL_SCRIPT_SUFFIXES:
-            return ["cmd.exe", "/c", *argv]
-        return argv
-
-    def _write_settings(self, session_id: str) -> Path:
+    def _write_settings(self, portal_id: str) -> Path:
         self._terminals_dir.mkdir(parents=True, exist_ok=True)
         command = f'"{self._python}" -I "{self._guard_script}"'
         settings = {
@@ -421,31 +639,6 @@ class SessionManager:
                 ]
             }
         }
-        path = self._terminals_dir / f"{session_id}.settings.json"
+        path = self._terminals_dir / f"{portal_id}.settings.json"
         path.write_text(json.dumps(settings, indent=2), encoding="utf-8")
         return path
-
-    def _start_reader(self, session: Session) -> None:
-        loop = asyncio.get_running_loop()
-
-        def read_loop() -> None:
-            while True:
-                try:
-                    data = session.handle.read()
-                except (EOFError, OSError):
-                    break
-                chunk = data.encode("utf-8") if isinstance(data, str) else data
-                try:
-                    if chunk:
-                        loop.call_soon_threadsafe(session.on_output, chunk)
-                except RuntimeError:  # the loop is closed: the host is shutting down
-                    return
-            try:
-                loop.call_soon_threadsafe(self._on_process_exit, session)
-            except RuntimeError:
-                return
-
-        threading.Thread(target=read_loop, name=f"pty-{session.id[:8]}", daemon=True).start()
-
-    def _on_process_exit(self, session: Session) -> None:
-        session.mark_exited(session.handle.exitstatus, self._clock())

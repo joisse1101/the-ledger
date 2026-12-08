@@ -20,11 +20,14 @@ export function apiOrigin(): string {
 
 export class ApiError extends Error {
   readonly status: number;
+  /** The JSON object the server answered with, when it was one (a 409 can carry `state` and `session_id`). */
+  readonly body: Record<string, unknown>;
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, body: Record<string, unknown> = {}) {
     super(message);
     this.name = "ApiError";
     this.status = status;
+    this.body = body;
   }
 }
 
@@ -44,17 +47,20 @@ export class NetworkError extends Error {
   }
 }
 
-async function errorMessage(response: Response): Promise<string> {
-  const fallback = `${response.status} ${response.statusText}`.trim();
+async function apiError(response: Response): Promise<ApiError> {
+  const fallback = `${response.status} ${response.statusText}`.trim() || "The server reported an error.";
   try {
     const body = await response.json();
+    const fields = body !== null && typeof body === "object" && !Array.isArray(body) ? body : {};
     // FastAPI puts its message in `detail`; a validation error makes it a list.
-    if (typeof body?.detail === "string") return body.detail;
-    if (Array.isArray(body?.detail) && typeof body.detail[0]?.msg === "string") return body.detail[0].msg;
+    if (typeof body?.detail === "string") return new ApiError(response.status, body.detail, fields);
+    if (Array.isArray(body?.detail) && typeof body.detail[0]?.msg === "string") {
+      return new ApiError(response.status, body.detail[0].msg, fields);
+    }
   } catch {
     // not JSON: fall through
   }
-  return fallback || "The server reported an error.";
+  return new ApiError(response.status, fallback);
 }
 
 export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -74,7 +80,7 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
   }
 
   if (response.status === 401) throw new UnauthorizedError();
-  if (!response.ok) throw new ApiError(response.status, await errorMessage(response));
+  if (!response.ok) throw await apiError(response);
   return (await response.json()) as T;
 }
 

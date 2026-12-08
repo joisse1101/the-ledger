@@ -11,6 +11,8 @@ from starlette.websockets import WebSocket, WebSocketDisconnect, WebSocketState
 from websockets.asyncio.client import ClientConnection
 from websockets.exceptions import ConnectionClosed
 
+from app.services import terminal_service
+
 log = logging.getLogger("ledger")
 
 NORMAL_CLOSE = 1000
@@ -19,9 +21,10 @@ NORMAL_CLOSE = 1000
 class Viewer:
     """One accepted browser connection and its host connection."""
 
-    def __init__(self, websocket: WebSocket, host: ClientConnection) -> None:
+    def __init__(self, websocket: WebSocket, host: ClientConnection, local: bool) -> None:
         self._websocket = websocket
         self._host = host
+        self._local = local
         self._tasks: list[asyncio.Task] = []
 
     async def run(self) -> None:
@@ -48,8 +51,14 @@ class Viewer:
                 if message["type"] == "websocket.disconnect":
                     return
                 frame = message.get("text") if message.get("text") is not None else message.get("bytes")
-                if frame is not None:
-                    await self._host.send(frame)
+                if frame is None:
+                    continue
+                refusal = terminal_service.refused_frame(frame, self._local)
+                if refusal is not None:
+                    log.info("terminal op=relay result=frame_refused")
+                    await self._send_text(json.dumps({"type": "error", "message": refusal}))
+                    continue
+                await self._host.send(frame)
         except ConnectionClosed:
             return
 

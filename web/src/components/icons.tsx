@@ -117,11 +117,34 @@ export function TerminalIcon() {
   );
 }
 
-export function KeyboardIcon() {
+export function ChevronDownIcon() {
   return (
-    <svg {...common}>
-      <rect x="2" y="6" width="20" height="12" rx="2" />
-      <path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10" />
+    <svg {...common} width={20} height={20}>
+      <path d="m6 9 6 6 6-6" />
+    </svg>
+  );
+}
+
+export function StopIcon() {
+  return (
+    <svg {...common} width={16} height={16} fill="currentColor" stroke="none">
+      <rect x="5" y="5" width="14" height="14" rx="2" />
+    </svg>
+  );
+}
+
+export function SendIcon() {
+  return (
+    <svg {...common} width={24} height={24}>
+      <path d="M12 19V5M5 12l7-7 7 7" />
+    </svg>
+  );
+}
+
+export function ShieldIcon() {
+  return (
+    <svg {...common} width={24} height={24}>
+      <path d="M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.5 7-10V6z" />
     </svg>
   );
 }

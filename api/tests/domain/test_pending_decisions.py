@@ -135,7 +135,9 @@ def test_get_returns_one_prompt_or_none():
         task = asyncio.create_task(store.request_decision("s1", "Bash", {"command": "ls"}))
         await asyncio.sleep(0)
         prompt_id = store.peek("s1")["id"]
-        assert store.get("s1", prompt_id) == {"id": prompt_id, "tool_name": "Bash", "tool_input": {"command": "ls"}}
+        assert store.get("s1", prompt_id) == {
+            "id": prompt_id, "tool_name": "Bash", "tool_input": {"command": "ls"}, "portal": False
+        }
         assert store.get("s1", "other") is None
         assert store.get("s2", prompt_id) is None
         store.answer("s1", prompt_id, {"decision": "allow"})
@@ -660,3 +662,65 @@ def test_a_toggle_racing_a_register_answers_the_prompt_once():
     # Both sides saw the flag and the prompt: the one that loses finds it gone.
     assert store.answer("s1", prompt_id, {"decision": "allow"}) is True
     assert store.approve_pending("s1") == 0
+
+
+# ---------------------------------------------------------------- portal prompts
+
+
+def test_a_portal_prompt_is_not_dropped_by_the_sweep_after_the_max_age():
+    store, clock = make_store(max_age=100)
+
+    async def run():
+        task = asyncio.create_task(store.request_decision("s1", "Bash", {}, portal=True))
+        await asyncio.sleep(0)
+        clock.now = 3600
+        cleared = store.sweep(lambda _sid: T0 + timedelta(days=1))  # newer transcript activity too
+        still_pending = store.peek("s1") is not None
+        store.answer("s1", store.peek("s1")["id"], {"decision": "allow"})
+        return cleared, still_pending, await task
+
+    cleared, still_pending, result = asyncio.run(run())
+
+    assert cleared == []
+    assert still_pending is True
+    assert result == {"decision": "allow"}
+
+
+def test_a_portal_wait_has_no_timeout():
+    store, _ = make_store(max_age=0.05)
+
+    async def run():
+        task = asyncio.create_task(store.request_decision("s1", "Bash", {}, portal=True))
+        await asyncio.sleep(0.3)  # six times the max age
+        pending = store.peek("s1") is not None
+        store.answer("s1", store.peek("s1")["id"], {"decision": "deny", "reason": "no"})
+        return pending, await task
+
+    pending, result = asyncio.run(run())
+
+    assert pending is True
+    assert result == {"decision": "deny", "reason": "no"}
+
+
+def test_a_cancelled_portal_wait_withdraws_its_prompt():
+    store, _ = make_store()
+
+    async def run():
+        task = asyncio.create_task(store.request_decision("s1", "Bash", {}, portal=True))
+        await asyncio.sleep(0)
+        assert store.peek("s1") is not None
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+
+    asyncio.run(run())
+
+    assert store.peek("s1") is None
+
+
+def test_a_portal_prompt_registering_marks_the_relay_hook_seen():
+    store, _ = make_store()
+    store.register("s1", "Bash", {}, portal=True)
+    assert store.relay_hook_seen() is True

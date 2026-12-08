@@ -1,85 +1,138 @@
-"""A fake pseudo-terminal and process killer for the terminal host tests. No real `claude` starts."""
+"""A fake Claude Agent SDK client and process killer for the terminal host tests. No real `claude` starts."""
 
 from __future__ import annotations
 
-import queue
+import asyncio
 from datetime import datetime, timedelta, timezone
-from typing import Mapping, Optional, Sequence
+from typing import Any, Optional
 
-_EOF = object()
+from claude_agent_sdk import (
+    AssistantMessage,
+    ConversationResetMessage,
+    ResultMessage,
+    SystemMessage,
+    TextBlock,
+)
+
+_END = object()
 
 
-class FakePty:
-    def __init__(self, pid: int, argv: Sequence[str], cwd: str, env: Mapping[str, str], cols: int, rows: int) -> None:
+class FakeSdkClient:
+    """Stands in for `ClaudeSDKClient`: tests push messages in with `feed`, and read what the host sent."""
+
+    def __init__(self, options: Any, pid: int) -> None:
+        self.options = options
         self.pid = pid
-        self.argv = list(argv)
-        self.cwd = cwd
-        self.env = dict(env)
-        self.size = (cols, rows)
-        self.exitstatus: Optional[int] = None
-        self.written: list[str] = []
-        self.obeys_exit = False  # True: quits with code 0 on `/exit` then Enter, as Claude does
-        self._output: queue.Queue = queue.Queue()
-        self._alive = True
+        self.connected = False
+        self.disconnected = False
+        self.queries: list[str] = []
+        self.interrupts = 0
+        self.modes: list[str] = []
+        self.refuse_input: Optional[Exception] = None
+        self.server_info: Optional[dict] = None  # what `get_server_info` answers; None as before the CLI replies
+        self.server_info_error: Optional[Exception] = None
+        self.stuck = False  # True: `disconnect` does not end the message stream, as a hung child would
+        self._messages: asyncio.Queue = asyncio.Queue()
 
-    def feed(self, text: str) -> None:
-        self._output.put(text)
+    async def connect(self) -> None:
+        self.connected = True
 
-    def finish(self, code: int = 0) -> None:
-        self._alive = False
-        self.exitstatus = code
-        self._output.put(_EOF)
+    async def get_server_info(self) -> Optional[dict]:
+        if self.server_info_error is not None:
+            raise self.server_info_error
+        return self.server_info
 
-    def read(self) -> str:
-        item = self._output.get(timeout=5)
-        if item is _EOF:
-            raise EOFError("closed")
-        return item
+    async def query(self, text: str) -> None:
+        self._check_input()
+        self.queries.append(text)
 
-    def write(self, data: str) -> None:
-        self.written.append(data)
-        if self.obeys_exit and self.written[-2:] == ["/exit", chr(13)]:
-            self.finish(0)
+    async def interrupt(self) -> None:
+        self._check_input()
+        self.interrupts += 1
 
-    def resize(self, cols: int, rows: int) -> None:
-        self.size = (cols, rows)
+    async def set_permission_mode(self, mode: str) -> None:
+        self._check_input()
+        self.modes.append(mode)
 
-    def isalive(self) -> bool:
-        return self._alive
+    async def disconnect(self) -> None:
+        self.disconnected = True
+        if not self.stuck:
+            self._messages.put_nowait(_END)
+
+    async def receive_messages(self):
+        while True:
+            item = await self._messages.get()
+            if item is _END:
+                return
+            if isinstance(item, Exception):
+                raise item
+            yield item
+
+    def feed(self, message: object) -> None:
+        self._messages.put_nowait(message)
+
+    def finish(self) -> None:
+        self._messages.put_nowait(_END)
+
+    def crash(self, error: Exception) -> None:
+        self._messages.put_nowait(error)
+
+    def _check_input(self) -> None:
+        if self.refuse_input is not None:
+            raise self.refuse_input
 
 
-class FakeBackend:
+class FakeSdkFactory:
+    """The `client_factory` of a `SessionManager`: builds fake clients and keeps them."""
+
     def __init__(self) -> None:
-        self.spawned: list[FakePty] = []
-        self.fail_with: Optional[Exception] = None
-        self.obeys_exit = False
+        self.clients: list[FakeSdkClient] = []
+        self.connect_error: Optional[Exception] = None
+        self.server_info: Optional[dict] = None  # handed to each client built next
+        self.server_info_error: Optional[Exception] = None
 
-    def spawn(self, argv, cwd, env, cols, rows) -> FakePty:
-        if self.fail_with is not None:
-            raise self.fail_with
-        pty = FakePty(1000 + len(self.spawned), argv, cwd, env, cols, rows)
-        pty.obeys_exit = self.obeys_exit
-        self.spawned.append(pty)
-        return pty
+    def __call__(self, options: Any) -> FakeSdkClient:
+        client = FakeSdkClient(options, 1000 + len(self.clients))
+        client.server_info = self.server_info
+        client.server_info_error = self.server_info_error
+        if self.connect_error is not None:
+            error = self.connect_error
+
+            async def failing_connect() -> None:
+                raise error
+
+            client.connect = failing_connect  # type: ignore[method-assign]
+        self.clients.append(client)
+        return client
 
     def finish_all(self) -> None:
-        for pty in self.spawned:
-            if pty.isalive():
-                pty.finish(-1)
+        for client in self.clients:
+            client.finish()
+
+
+def pid_of(client: FakeSdkClient) -> int:
+    return client.pid
 
 
 class FakeKiller:
-    """Ends the fake terminal with the given pid, as a tree kill would."""
+    """Records the pids a tree kill was asked for. `children` maps a pid to its child pids: a kill takes the
+    whole tree down. `error` makes every kill fail, as a child that refuses to stop does."""
 
-    def __init__(self, backend: FakeBackend) -> None:
-        self._backend = backend
+    def __init__(self, children: Optional[dict[int, list[int]]] = None) -> None:
         self.killed: list[int] = []
+        self.children = children or {}
+        self.dead: set[int] = set()
+        self.error: Optional[Exception] = None
 
     def kill(self, pid: int) -> None:
         self.killed.append(pid)
-        for pty in self._backend.spawned:
-            if pty.pid == pid:
-                pty.finish(1)
+        if self.error is not None:
+            raise self.error
+        pending = [pid]
+        while pending:
+            current = pending.pop()
+            self.dead.add(current)
+            pending.extend(self.children.get(current, []))
 
 
 class FakeClock:
@@ -91,3 +144,24 @@ class FakeClock:
 
     def advance(self, **kwargs: float) -> None:
         self.now += timedelta(**kwargs)
+
+
+def init_message(session_id: str, commands: tuple[str, ...] = ("compact", "clear"), mode: str = "default"):
+    return SystemMessage(
+        subtype="init",
+        data={"session_id": session_id, "slash_commands": list(commands), "permissionMode": mode},
+    )
+
+
+def text_message(text: str, session_id: str) -> AssistantMessage:
+    return AssistantMessage(content=[TextBlock(text=text)], model="m", session_id=session_id)
+
+
+def result_message(session_id: str) -> ResultMessage:
+    return ResultMessage(
+        subtype="success", duration_ms=1, duration_api_ms=1, is_error=False, num_turns=1, session_id=session_id
+    )
+
+
+def reset_message(old_session_id: str) -> ConversationResetMessage:
+    return ConversationResetMessage(new_conversation_id="conv-2", uuid="u-reset", session_id=old_session_id)

@@ -1,0 +1,384 @@
+# Spec Delta
+
+## ADDED Requirements
+
+### Requirement: A portal session is shown as a conversation
+The view of a portal session SHALL show its conversation, not a terminal screen: the user's messages, Claude's replies, Claude's reasoning text, and each tool call with its result. Each entry SHALL show who wrote it and when, with a date break between days. All text SHALL wrap to the screen width, and no part of the view SHALL scroll sideways.
+
+#### Scenario: Reply and tool call shown
+- **WHEN** the user sends "run the tests" and Claude runs a shell command and replies
+- **THEN** the view shows the user's message, a tool card naming the command, and Claude's reply, in that order
+
+#### Scenario: Long line wraps
+- **WHEN** a tool result holds a line longer than the screen is wide
+- **THEN** the line wraps and the view does not scroll sideways
+
+### Requirement: Tool cards expand to show their detail
+Each tool call SHALL be shown as a card that names the tool and its main argument, collapsed by default, and that expands to show the full input and result. A shell command that failed SHALL be shown expanded.
+
+#### Scenario: Expand a tool card
+- **WHEN** the user taps a collapsed tool card for a file edit
+- **THEN** the card shows the edit's full input and result
+
+#### Scenario: Failed command open by default
+- **WHEN** a shell command run by Claude exits with an error
+- **THEN** its card is shown expanded with the output
+
+### Requirement: Opening a session shows its newest history first
+Opening a portal session SHALL show its most recent 200 conversation entries, scrolled to the newest, and SHALL load earlier entries when the user scrolls to the top. A viewer that opens or reopens a running session SHALL see every entry written while it was away, taken from the session's saved conversation.
+
+#### Scenario: Long session opens fast
+- **WHEN** the user opens a session with 1,000 entries
+- **THEN** the newest 200 are shown and earlier ones load as the user scrolls up
+
+#### Scenario: Nothing missed while away
+- **WHEN** a phone loses its connection while Claude writes three replies, then reconnects
+- **THEN** the view shows all three replies
+
+### Requirement: The user sends messages from a message box
+The view SHALL have a multi-line message box with a Send button. Send SHALL deliver the text to the session as the user's next message. A message larger than 100 KB SHALL be refused with a message saying so, and SHALL NOT be sent. The message box SHALL be disabled while the session is not running.
+
+#### Scenario: Send a message
+- **WHEN** the user types "fix the failing test" and taps Send
+- **THEN** the session receives the message and it appears in the conversation
+
+#### Scenario: Message too large
+- **WHEN** the user pastes 200 KB of text and taps Send
+- **THEN** the message is refused with a size message and nothing is sent
+
+#### Scenario: Session ended
+- **WHEN** the session has exited
+- **THEN** the message box and Send are disabled
+
+### Requirement: Typing a slash lists the session's commands
+Typing `/` at the start of the message box SHALL list the slash commands the session itself reports it accepts, narrowed as the user types. Choosing one SHALL put it in the message box. On a narrow screen a "/ Commands" chip SHALL type the slash.
+
+#### Scenario: List narrows as you type
+- **WHEN** the user types `/co` in the message box
+- **THEN** the list shows only the session's commands that start with `co`, such as `/compact`
+
+#### Scenario: Command the session does not report
+- **WHEN** a command is not among the ones the session reports
+- **THEN** it is not offered in the list
+
+### Requirement: The user can stop the current turn
+While Claude is working on a turn, the view SHALL offer a Stop button. Stop SHALL interrupt the turn as Esc does in a terminal. The session SHALL keep running and accept the next message.
+
+#### Scenario: Stop a long turn
+- **WHEN** Claude is running a long command and the user taps Stop
+- **THEN** the turn ends, the session stays running, and the message box accepts a new message
+
+### Requirement: The user can change the permission mode
+The view SHALL show the session's permission mode and SHALL let the user change it from a mode picker. The change SHALL apply to the session's next tool call.
+
+#### Scenario: Switch to accept edits
+- **WHEN** the user picks "Accept edits" in the mode picker
+- **THEN** the view shows the new mode and the next file edit is not asked about
+
+### Requirement: Permission requests are answered with buttons
+When a portal session asks to use a tool, the view SHALL show a permission card with the tool's description above its command or input, and Deny, Allow and "Always allow" controls. The answer SHALL reach the session. "Always allow" SHALL add the rule the session suggests for that tool.
+
+#### Scenario: Allow a command
+- **WHEN** Claude asks to run `npm test` with the description "Run the unit tests" and the user taps Allow
+- **THEN** the card shows "Run the unit tests" above `npm test`, the command runs, and the card shows it was allowed
+
+#### Scenario: Deny a command
+- **WHEN** the user taps Deny on a permission card
+- **THEN** the command does not run and Claude is told it was denied
+
+### Requirement: Questions Claude asks are answered in the view
+When a portal session asks the user a multiple-choice question, the view SHALL show the question and its options, and the user's choice SHALL reach the session as the answer.
+
+#### Scenario: Answer a question
+- **WHEN** Claude asks "Red or blue?" with the options Red and Blue and the user picks Blue
+- **THEN** Claude receives Blue as the answer and continues
+
+### Requirement: Plan approval is answered in the view
+When a portal session in plan mode finishes a plan and asks to start, the view SHALL show the plan text with Approve and "Keep planning" controls. Approve SHALL let the session leave plan mode and continue. "Keep planning" SHALL take an optional note, which SHALL reach the session as the reason, and the session SHALL stay in plan mode.
+
+#### Scenario: Approve a plan
+- **WHEN** the session shows a plan and the user taps Approve
+- **THEN** the session leaves plan mode and starts on the plan
+
+#### Scenario: Keep planning with a note
+- **WHEN** the user taps "Keep planning" with the note "also add a test"
+- **THEN** the session stays in plan mode and revises the plan with that note
+
+### Requirement: Clearing the conversation starts a new session in the same view
+When the user sends `/clear` in a portal session, the view SHALL keep showing that portal session, SHALL mark where the conversation was cleared, and SHALL follow the new session id Claude Code gives it. The conversation before the clear SHALL stay saved under its old id and SHALL be resumable like any ended session.
+
+#### Scenario: Clear in a portal session
+- **WHEN** the user sends `/clear`
+- **THEN** the view shows a "Conversation cleared" marker, new messages belong to the new session id, and the Live list shows the new id for this portal session
+
+### Requirement: A session that dies mid-turn ends cleanly
+When a portal session's Claude process ends without being asked to, including in the middle of a turn, the session SHALL be listed as exited with an error, its saved conversation up to the last finished message SHALL stay intact, and Resume SHALL be offered for it.
+
+#### Scenario: Process killed mid-turn
+- **WHEN** the Claude process of a running portal session is killed while a command runs
+- **THEN** the session is listed as exited with an error, the view keeps the history so far, and Resume is offered
+
+#### Scenario: Not shown as live afterwards
+- **WHEN** the killed process left its live-session record behind
+- **THEN** the Live list does not show the session as running
+
+### Requirement: Only one process runs a session
+The app SHALL never start a portal session for a session id that a live process already runs, whether in the portal or elsewhere. A resume or continue SHALL keep the session's own id and SHALL add to the same saved conversation.
+
+#### Scenario: Resume keeps the id
+- **WHEN** an ended session is resumed in the portal
+- **THEN** the portal session has the same session id and its conversation continues the saved one
+
+#### Scenario: Second start refused
+- **WHEN** a resume request names a session that a live process already runs
+- **THEN** the request is refused and nothing starts
+
+### Requirement: Resume opens a session already running in the portal
+Resume on a session that a portal session already runs SHALL open that portal session instead of starting anything. Such a row SHALL show an open arrow in place of the Resume icon.
+
+#### Scenario: Already in Terminals
+- **WHEN** the user chooses Resume on a session already running in the portal
+- **THEN** its conversation view opens and no new process starts
+
+### Requirement: Resume guides the user to move a session out of their own terminal
+Resume on a session that runs in a process the portal did not start SHALL open a dialog that names the session and its folder, and guides the user to exit Claude Code there. Its Resume button SHALL stay disabled while the session runs, and the dialog SHALL notice within a few seconds when it has ended, then enable Resume. The app SHALL NOT stop that process itself.
+
+#### Scenario: User exits in their terminal
+- **WHEN** the dialog is open and the user types `/exit` in their terminal
+- **THEN** within a few seconds the dialog shows the session has ended and its Resume button is enabled
+
+#### Scenario: Resume after moving
+- **WHEN** the session has ended and the user chooses Resume in the dialog
+- **THEN** the session resumes in the portal with the same id and its conversation view opens
+
+#### Scenario: Cancel leaves it running
+- **WHEN** the user cancels the dialog
+- **THEN** the session keeps running in their terminal and nothing starts
+
+#### Scenario: Check again
+- **WHEN** the user chooses "Check again" in the dialog
+- **THEN** the dialog checks at once whether the session still runs
+
+### Requirement: Manage Sessions offers Resume
+On the PC and on wide screens, each row of the Manage Sessions page SHALL have an Actions column with a Resume icon. The icon SHALL be disabled with a reason when the session's folder no longer exists, and SHALL be an open arrow when the session already runs in the portal. On a narrow screen, Resume SHALL be offered only for the sessions in the Terminals list.
+
+#### Scenario: Resume from Manage Sessions
+- **WHEN** the user chooses Resume on an ended session's row
+- **THEN** the session resumes in the portal and its conversation view opens
+
+#### Scenario: Folder gone
+- **WHEN** a session's folder no longer exists
+- **THEN** its Resume icon is disabled and says the folder is gone
+
+### Requirement: The number of portal sessions running at once is a setting
+The app SHALL run at most the number of portal sessions set in Settings, 4 when never set. A start, continue or resume while that many run SHALL be refused with a message naming the limit and where to change it, and SHALL start nothing. Lowering the setting SHALL NOT end running sessions. Sessions outside the portal SHALL NOT count.
+
+#### Scenario: Limit reached
+- **WHEN** the limit is 4, four portal sessions run, and the user resumes another
+- **THEN** the request is refused with a message saying 4 of 4 are running and that the limit is set in Settings
+
+#### Scenario: Lowered below the running count
+- **WHEN** five portal sessions run and the user sets the limit to 3
+- **THEN** all five keep running and new starts are refused until fewer than 3 run
+
+#### Scenario: Own terminal not counted
+- **WHEN** three sessions run in the user's own terminal and none in the portal
+- **THEN** a portal session can start
+
+### Requirement: A session can start new or continue
+A start request SHALL carry one mode, new or continue. New SHALL start a fresh Claude Code session. Continue SHALL resume the chosen folder's most recent session by its id, under the same one-process rule and dialog as Resume. Both SHALL count toward the limit and SHALL carry the same guard as any portal session.
+
+#### Scenario: Continue the last session in a worktree
+- **WHEN** the user picks a worktree, chooses Continue and starts, and its most recent session is not running
+- **THEN** that session resumes in the portal with its own id
+
+#### Scenario: Continue a session still open in a terminal
+- **WHEN** the folder's most recent session still runs in the user's own terminal and the user chooses Continue
+- **THEN** the dialog that guides the user to exit it opens, as for Resume
+
+### Requirement: The phone hides the tab bar inside a session
+On a narrow screen, the conversation view SHALL hide the bottom tab bar and SHALL show a back arrow that returns to the Terminals list.
+
+#### Scenario: Back to the list
+- **WHEN** a phone shows a conversation and the user taps the back arrow
+- **THEN** the Terminals list is shown with the tab bar
+
+## MODIFIED Requirements
+
+### Requirement: Sessions start only in listed projects or their worktrees
+The app SHALL offer as start targets only the projects it lists and the worktrees inside those projects' folders. A start request SHALL name a target the server offered and a start mode, never a folder path. The server SHALL resolve the folder from its own current list. A request naming anything else SHALL be refused and start nothing.
+
+#### Scenario: Start in a listed project
+- **WHEN** the user picks a listed project and starts a session
+- **THEN** a Claude Code session starts with that project's folder as its working directory
+
+#### Scenario: Start in a worktree
+- **WHEN** a listed project has a worktree inside one of its recognized worktree folders and the user picks it
+- **THEN** the session starts with that worktree's folder as its working directory
+
+#### Scenario: Unknown target refused
+- **WHEN** a start request names a target that is not in the server's current list, or carries a folder path
+- **THEN** the request is refused and no session starts
+
+#### Scenario: Removed project no longer offered
+- **WHEN** a project is deleted from the projects list
+- **THEN** it is no longer offered as a start target and a request naming it is refused
+
+#### Scenario: Unknown mode refused
+- **WHEN** a start request names a start mode other than new or continue
+- **THEN** the request is refused and no session starts
+
+### Requirement: A portal session is plain interactive Claude Code
+A portal session SHALL run the same Claude Code the user runs in a terminal, with the user's own account, global settings, skills, agents, rules, plugins and memories. The browser SHALL show it as a conversation and SHALL send the user's messages, slash commands, interrupts, mode changes and answers to it.
+
+#### Scenario: Slash command menu works
+- **WHEN** the user types `/` in a portal session's message box and sends `/compact` from the list
+- **THEN** the session compacts its conversation, as it would in a terminal
+
+#### Scenario: User's global setup is loaded
+- **WHEN** a portal session starts
+- **THEN** it loads the same global skills, rules and memories a session started in the user's own terminal would
+
+#### Scenario: Terminal resizes with the window
+- **WHEN** the browser window showing a conversation is resized
+- **THEN** the conversation reflows to the new width with no sideways scrolling
+
+### Requirement: Portal sessions are listed and can be followed
+The app SHALL list the portal sessions it is running, each with its target, start time, the device that started it, how many viewers it has, and whether it is still running. Several viewers SHALL be able to open one session at once and all SHALL see the same conversation. A viewer that opens or reopens a session SHALL first see its history.
+
+#### Scenario: Second device follows along
+- **WHEN** a session is open on the PC and a paired phone opens the same session
+- **THEN** both show the same conversation, and new entries appear on both as they are produced
+
+#### Scenario: Reconnect redraws the screen
+- **WHEN** a viewer reloads the page while a session is running
+- **THEN** the view shows the session's history again and keeps updating
+
+#### Scenario: Any viewer can type
+- **WHEN** two viewers have a session open and either sends a message
+- **THEN** the message reaches the session and both viewers see it and the reply
+
+### Requirement: A viewer can end a portal session
+Any viewer allowed to open a session SHALL be able to end it, after confirming. Ending it SHALL stop Claude Code and every process it started. A session that has exited SHALL stay listed as exited, with when it ended, for at least ten minutes and SHALL no longer accept messages.
+
+#### Scenario: End a session
+- **WHEN** a viewer ends a session and confirms
+- **THEN** Claude Code and its child processes stop and the session is listed as exited
+
+#### Scenario: Claude exits on its own
+- **WHEN** a portal session's Claude Code process ends on its own
+- **THEN** the session is listed as exited and its message box is disabled
+
+### Requirement: Portal sessions are linked to their live session
+While a portal session runs, its Claude Code session SHALL appear in the Live sessions list like any other, and its control view SHALL offer to open its conversation. Its pending prompts, context and auto-approve SHALL work as for any live session. This SHALL also hold for a portal session started with continue or resume.
+
+#### Scenario: Open terminal from the Live list
+- **WHEN** the user opens the control view of a live session that a portal session runs
+- **THEN** it offers a button that opens that session's conversation
+
+#### Scenario: Resumed session is still linked
+- **WHEN** a portal session started with resume or continue is running
+- **THEN** the Live list shows that session with its open button, and the view shows its conversation
+
+#### Scenario: Terminal-started session has no terminal button
+- **WHEN** the user opens the control view of a live session started in their own terminal
+- **THEN** no open button is shown, and a resume button is offered instead
+
+### Requirement: Other devices reach portal sessions only while Remote mode is ready
+A device other than the machine running the app SHALL be able to list, start, open, send to, answer prompts in, or end a portal session only while Remote mode is ready and only as a paired device. When Remote mode turns off, every connection to a portal session from another device SHALL close at once, and the sessions SHALL keep running. The machine's own browser SHALL always have access.
+
+#### Scenario: Remote mode turns off
+- **WHEN** a paired phone has a conversation open and Remote mode turns off
+- **THEN** the phone's connection closes and the session keeps running on the PC
+
+#### Scenario: Unpaired device refused
+- **WHEN** a device with a valid access token but no pairing asks to start or open a session
+- **THEN** the request is refused and the device is offered pairing
+
+#### Scenario: PC's own browser
+- **WHEN** Remote mode is off and the PC's own browser opens a portal session
+- **THEN** the conversation opens
+
+### Requirement: A listed session can be resumed in the portal
+Each exited row, and each running row not run by a portal session, SHALL offer Resume. Resume SHALL resume the session by its id, in the folder the session started in, under the one-process rule. The client SHALL send only the session id. The server SHALL take the folder from the session's recorded history and SHALL refuse a folder that is not a listed project, one of its worktrees, or inside one of them.
+
+#### Scenario: Resume an ended session in its worktree
+- **WHEN** the user chooses Resume on an exited session that ran in a listed project's worktree
+- **THEN** the session resumes in the portal, with its own id, in that worktree's folder
+
+#### Scenario: Folder is gone
+- **WHEN** the session's folder no longer exists
+- **THEN** Resume is disabled and the row says the folder is gone
+
+#### Scenario: Folder outside the listed projects refused
+- **WHEN** the session's recorded folder is not a listed project, one of its worktrees, or inside one of them
+- **THEN** Resume is refused and nothing starts
+
+#### Scenario: Session started in a subfolder
+- **WHEN** the session ran in a subfolder of a listed project
+- **THEN** Resume starts in that same subfolder, because Claude Code finds a session by its folder
+
+#### Scenario: Limit applies
+- **WHEN** as many portal sessions run as the limit allows and the user chooses Resume
+- **THEN** the request is refused with the limit message
+
+### Requirement: The terminal view offers auto-approve for its session
+The conversation view SHALL offer the auto-approve switch for the Claude session it shows, on the machine running the app and on a paired device allowed to use portal sessions. The switch SHALL appear while that session is live and its session id is known. It SHALL show the current state, including the device that switched it on, and SHALL show the server's message when a switch is refused.
+
+#### Scenario: Paired phone switches auto-approve on
+- **WHEN** a paired phone has a live session's conversation open while Remote mode is ready and the user turns the switch on
+- **THEN** auto-approve is on for that session, and the Sessions page on the PC shows it as on, switched on by that phone
+
+#### Scenario: PC uses the switch in the terminal view
+- **WHEN** the PC's own browser has a live session's conversation open
+- **THEN** the view shows the same auto-approve switch, with the same state as the Sessions page
+
+#### Scenario: Session id not known yet
+- **WHEN** a portal session has just started and its Claude session id is not known yet
+- **THEN** the view shows no auto-approve switch until it is known
+
+#### Scenario: Session no longer live
+- **WHEN** the session shown in the view has exited
+- **THEN** no auto-approve switch is shown
+
+#### Scenario: No prompt relayed yet
+- **WHEN** no prompt has been relayed since the backend started and a portal session is live
+- **THEN** the view shows the auto-approve switch for that session
+
+#### Scenario: Switch refused
+- **WHEN** the server refuses a switch, for example because Remote mode turned off a moment earlier
+- **THEN** the switch keeps its previous state and the view shows the refusal message
+
+## REMOVED Requirements
+
+### Requirement: At most four portal sessions run at once
+**Reason**: The fixed limit becomes a setting.
+**Migration**: See "The number of portal sessions running at once is a setting"; the default stays 4.
+
+### Requirement: A session can start new, continue or resume
+**Reason**: The folder-level Resume mode showed Claude's own session picker, which needs a terminal. Resume is now per session, by id.
+**Migration**: Resume a session from its row in Terminals or Manage Sessions. See "A session can start new or continue".
+
+### Requirement: Resuming a still-running session needs confirmation
+**Reason**: Running one session in two processes made their updates collide.
+**Migration**: Resume now opens a dialog that guides the user to exit the other copy first. See "Resume guides the user to move a session out of their own terminal".
+
+### Requirement: A swipe scrolls a portal terminal on a touch screen
+**Reason**: The conversation view is a normal page that scrolls by itself.
+**Migration**: None needed.
+
+### Requirement: The phone's extra keys are Esc, Tab, Ctrl-C and a keyboard button
+**Reason**: There is no terminal to send keys to.
+**Migration**: Use the Stop button in place of Esc or Ctrl-C, and the mode picker in place of Shift-Tab.
+
+### Requirement: A phone can type into a portal terminal through a text dialog
+**Reason**: The message box takes the device's keyboard directly.
+**Migration**: Type into the message box.
+
+### Requirement: A session run by two processes stays linked to its portal terminal
+**Reason**: A session is never run by two processes any more.
+**Migration**: None needed. A portal session is linked by its session id.
+
+### Requirement: Continuing in a folder with a running session needs confirmation
+**Reason**: Continue now resumes by id under the one-process rule.
+**Migration**: See "A session can start new or continue".

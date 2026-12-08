@@ -88,6 +88,10 @@ The middleware still applies two rules. A local connection must name a loopback 
 - It redeems the ticket, which is single use, 30 seconds, and bound to the session id and to the device id or `local`. A reused, expired, missing or other-session ticket closes with 1008 before any output.
 - A ticket bound to `local` also needs the connection itself to be local, and a device ticket needs Remote mode ready.
 
+The socket carries JSON text frames, not terminal bytes. Out: `event`, `status`, `cleared`, `closed`, `error` and `exit`. In: `send` (the text is at most 100 KB), `interrupt` and `set_mode`, whose mode is limited to `default`, `acceptEdits`, `plan` and `bypassPermissions`. The session host checks every inbound frame against its schema and refuses the rest. The backend relay passes frames between the viewer and the host unchanged, with one check: `bypassPermissions` ("Ask nothing", which skips every question) is accepted only from a viewer on the PC. A paired device gets an `error` frame and the session keeps its mode. Sessions start with `--allow-dangerously-skip-permissions` so they can switch into it later. The PreToolUse guard still runs in that mode, so tool calls outside the project are still refused. The ticket, `Origin`, pairing and Remote gates above are unchanged.
+
+The host sends a permission prompt's tool input to the backend only when `backend_url` is an `http://` loopback URL with an explicit port, so the input never leaves the machine. Logs never hold message text, tool input or answers.
+
 `POST /api/terminals/{id}/ticket` issues the ticket through the normal HTTP checks: the token, the CSRF header and, for another device, a device credential. See [API routes](API-Routes.md).
 
 ### Closing connections

@@ -8,13 +8,13 @@ The Terminals entry is always there on the PC. On another device it appears only
 1. Open **Terminals** in the navigation.
 2. Choose the **Project**.
 3. Choose the **Worktree**. A worktree is a separate working copy of the project, so a task does not disturb your main copy. Pick **Project folder** to work in the project itself. Pick one of its worktrees to work there.
-4. Choose the **Mode**: **New** starts a fresh conversation, **Continue** carries on the most recent conversation in that folder, and **Resume** opens Claude's own list of past conversations so you pick one in the terminal. If a Claude is already running in that folder, Continue may open the same conversation a second time, so the page asks you to confirm with **Continue anyway** first: two Claudes on one conversation both write to it.
+4. Choose the **Mode**: **New** starts a fresh conversation, **Continue** carries on the most recent conversation in that folder, and Resume is done per session from the list (see below). If that conversation is still open in a Claude of your own, a window guides you to exit it first, then resumes it here.
 5. Click **Start**. The terminal opens.
-6. If four sessions already run, the page says the limit is reached. End one first.
+6. If as many sessions run as the limit allows, the page says so. The limit is set in Settings, under Terminals. End one first, or raise it.
 
 A session is plain `claude` in that folder, with your own settings, skills and memories. It refuses tool calls that name a path outside the project, its worktrees and subfolders. This is a guard against mistakes, not a security boundary.
 
-If Continue or Resume says the session host is out of date, restart the app (run Stop-Ledger, then Start-Ledger). Until then only New works.
+If Continue says the session host is out of date, restart the app (run Stop-Ledger, then Start-Ledger). Until then only New works.
 
 ## Start in a new worktree
 
@@ -38,13 +38,13 @@ You can open the same session on two devices. Both show the same screen and eith
 
 ## Open or resume a session from the Live list
 
-When a live session was started from the dashboard, its control panel under **Sessions** has an **Open terminal** button. A session started in your own terminal has a **Resume** button instead. Resume starts a second Claude in the dashboard on that same conversation. Because the original is still running, the page asks you to confirm first: two Claudes on one conversation both write to it.
+When a live session was started from the dashboard, its control panel under **Sessions** has an **Open terminal** button. A session started in your own terminal has a **Resume** button instead. Because that Claude is still running, Resume opens a window that guides you to exit it first (type `/exit`, or press `Ctrl+C` twice). Once it has ended, **Resume in Ledger** continues the same conversation in the dashboard.
 
 ## See, resume and end sessions
 
 1. Open **Terminals**. Besides the sessions started here, the list shows sessions running in your own terminal and sessions that ended in the last ten minutes. Each row shows its name, start time and whether it is running or exited.
 2. Click **Open** on a running dashboard session to follow it.
-3. Click **Resume** on an exited row, or on a row started in your own terminal, to continue that conversation in the dashboard. For a row that still runs, confirm with **Resume anyway**. The button is greyed out, with a reason on hover, when the session's folder no longer exists.
+3. Click **Resume** on an exited row, or on a row started in your own terminal, to continue that conversation in the dashboard. For a row that still runs in your own terminal, a window guides you to exit Claude there (type `/exit`, or press `Ctrl+C` twice); **Resume in Ledger** turns on once it has ended. The button is greyed out, with a reason on hover, when the session's folder no longer exists.
 4. Click **End** on a running dashboard row, then **End session** to confirm. Claude and everything it started stop. The row stays listed as exited for a while.
 
 Resume works only for sessions in your listed projects and their worktrees. The list of ended sessions is kept in memory for ten minutes and is cleared when the app restarts. Occasionally a continued or resumed session that ran very briefly shows twice for up to ten minutes. Both rows are harmless.

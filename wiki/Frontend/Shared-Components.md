@@ -53,6 +53,8 @@ Its props are:
 - `error`
 - `onConfirm`
 - `onCancel`
+- `confirmTone`, `confirmDisabled` and `cancelLabel`, optional
+- `actionsNote`, optional: a short reason shown beside the buttons, which also describes the action button (`aria-describedby`)
 
 While `pending`, both buttons are disabled and Esc and backdrop clicks are ignored. Otherwise all three call `onCancel`.
 

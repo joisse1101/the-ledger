@@ -9,8 +9,9 @@ from fastapi import APIRouter, Header, Query, Request, WebSocket
 
 from app.core.security import is_local
 from app.routers.terminal_relay import Viewer
-from app.schemas.terminals import ResumeBody, StartBody, target_json, ticket_json
-from app.services import terminal_service
+from app.schemas.common import SessionId
+from app.schemas.terminals import ResumeBody, StartBody, history_json, target_json, ticket_json
+from app.services import message_service, terminal_service
 from app.services.errors import NotFound, ServiceError
 
 router = APIRouter()
@@ -47,10 +48,29 @@ async def post_terminal(body: StartBody, request: Request, x_ledger_device: Devi
     )
 
 
+@router.get("/api/terminals/sessions/{session_id}/state")
+async def get_session_state(session_id: SessionId, request: Request, x_ledger_device: DeviceHeader = None) -> dict:
+    _caller(request, x_ledger_device)
+    return await terminal_service.session_state(session_id)
+
+
 @router.post("/api/terminals/resume")
 async def post_resume(body: ResumeBody, request: Request, x_ledger_device: DeviceHeader = None) -> dict:
     caller = _caller(request, x_ledger_device)
     return await terminal_service.resume_session(body.session_id, caller, body.cols, body.rows)
+
+
+@router.get("/api/terminals/{session_id}/history")
+async def get_history(
+    session_id: str,
+    request: Request,
+    before: Annotated[Optional[int], Query(ge=0)] = None,
+    limit: Annotated[int, Query(ge=1, le=message_service.HISTORY_LIMIT)] = message_service.HISTORY_LIMIT,
+    x_ledger_device: DeviceHeader = None,
+) -> dict:
+    _caller(request, x_ledger_device)
+    page = await terminal_service.history(session_id, before, limit)
+    return history_json(page.messages, page.next_before)
 
 
 @router.delete("/api/terminals/{session_id}")
@@ -89,7 +109,7 @@ async def terminal_socket(
         await websocket.close(INTERNAL_ERROR, reason=str(err)[:MAX_CLOSE_REASON])
         return
     await websocket.accept()
-    viewer = Viewer(websocket, host)
+    viewer = Viewer(websocket, host, is_local(websocket))
     loop = asyncio.get_running_loop()
 
     def close(reason: str) -> None:

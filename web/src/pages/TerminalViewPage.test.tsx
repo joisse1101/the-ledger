@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createQueryClient } from "../api/queryClient";
-import type { LiveSession } from "../api/types";
+import type { LiveSession, TerminalHistoryEntry } from "../api/types";
 import { TerminalViewPage } from "./TerminalViewPage";
 
 // jsdom has no IndexedDB: an in-memory stand-in for the device key store (nothing paired).
@@ -11,46 +11,12 @@ vi.mock("../api/deviceStorage", () => ({
   indexedDbDeviceStorage: { load: async () => null, save: async () => {}, clear: async () => {} },
 }));
 
-// jsdom draws no canvas, so xterm and its fit add-on are replaced by recorders.
-const terminals = vi.hoisted(() => {
-  class FakeTerminal {
-    static all: FakeTerminal[] = [];
-    cols = 100;
-    rows = 30;
-    write = vi.fn();
-    open = vi.fn();
-    focus = vi.fn();
-    dispose = vi.fn();
-    loadAddon = vi.fn();
-    typed: ((data: string) => void) | null = null;
-    constructor(readonly options: Record<string, unknown> = {}) {
-      FakeTerminal.all.push(this);
-    }
-    onData(callback: (data: string) => void) {
-      this.typed = callback;
-      return { dispose: vi.fn() };
-    }
-  }
-  class FakeFit {
-    static all: FakeFit[] = [];
-    fit = vi.fn();
-    constructor() {
-      FakeFit.all.push(this);
-    }
-  }
-  return { FakeTerminal, FakeFit };
-});
-vi.mock("@xterm/xterm", () => ({ Terminal: terminals.FakeTerminal }));
-vi.mock("@xterm/addon-fit", () => ({ FitAddon: terminals.FakeFit }));
-vi.mock("@xterm/xterm/css/xterm.css", () => ({}));
-
 class FakeSocket {
   static OPEN = 1;
   static all: FakeSocket[] = [];
   readyState = 0;
-  binaryType = "";
   onopen: (() => void) | null = null;
-  onmessage: ((event: { data: string | ArrayBuffer }) => void) | null = null;
+  onmessage: ((event: { data: string }) => void) | null = null;
   onclose: (() => void) | null = null;
   send = vi.fn();
   close = vi.fn();
@@ -61,18 +27,20 @@ class FakeSocket {
     this.readyState = FakeSocket.OPEN;
     this.onopen?.();
   }
-  receive(data: string | ArrayBuffer) {
-    this.onmessage?.({ data });
+  receive(frame: unknown) {
+    this.onmessage?.({ data: JSON.stringify(frame) });
   }
 }
 
 const REMOTE_OFF = { enabled: false, expires_at: null, state: "off", step: null, reason: null };
+const TODAY = new Date().toISOString();
 
 let ticketStatus = 200;
-let resize: (() => void) | null = null;
-// The Claude session the terminals row names (null until known) and the sessions /api/live lists.
 let claudeSessionId: string | null = null;
 let liveSessions: Partial<LiveSession>[] = [];
+// The history pages the server holds, newest page first, keyed by the `before` cursor it is asked for.
+let historyPages: Record<string, { entries: TerminalHistoryEntry[]; next_before: number | null }> = {};
+let historyRequests: string[] = [];
 
 const liveRow = (): Partial<LiveSession> => ({ session_id: "claude-1", auto_approve: false, auto_approve_by: null });
 
@@ -89,17 +57,6 @@ function stubEnvironment(narrow: boolean) {
     removeEventListener: () => {},
   }));
   vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      constructor(callback: () => void) {
-        resize = callback;
-      }
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    },
-  );
-  vi.stubGlobal(
     "fetch",
     vi.fn(async (input: string) => {
       if (input === "/api/meta") {
@@ -107,9 +64,15 @@ function stubEnvironment(narrow: boolean) {
       }
       if (input === "/api/terminals") return json({ sessions: [{ id: "s1", label: "ledger", session_id: claudeSessionId }] });
       if (input === "/api/live") return json({ sessions: liveSessions });
+      if (input.endsWith("/pending-decision")) return json({ pending_decision: null });
       if (input === "/api/sessions/claude-1/auto-approve") return json({ detail: "Remote mode is not ready" }, 403);
       if (input === "/api/terminals/s1/ticket") {
         return ticketStatus === 200 ? json({ ticket: "tick", expires_at: 1 }) : json({ detail: "no such terminal session" }, 404);
+      }
+      if (input.startsWith("/api/terminals/s1/history?")) {
+        const params = new URLSearchParams(input.split("?")[1]);
+        historyRequests.push(input);
+        return json(historyPages[params.get("before") ?? "newest"] ?? { entries: [], next_before: null });
       }
       return json({ detail: "unexpected" }, 500);
     }),
@@ -137,16 +100,27 @@ async function openSocket(): Promise<FakeSocket> {
   return socket;
 }
 
+const status = (state: "idle" | "busy" | "exited" = "idle", extra: object = {}) => ({
+  type: "status",
+  state,
+  claude_session_id: "claude-1",
+  permission_mode: "default",
+  slash_commands: ["compact", "cost"],
+  ...extra,
+});
+const event = (seq: number, message: object) => ({ type: "event", seq, message });
+const assistantText = (seq: number, text: string, uuid?: string) =>
+  event(seq, { kind: "AssistantMessage", content: [{ text }], uuid });
 const sentFrames = (socket: FakeSocket) => socket.send.mock.calls.map(([text]) => JSON.parse(text as string));
+const feed = () => screen.getByRole("log", { name: "Conversation with Claude" });
 
 beforeEach(() => {
   ticketStatus = 200;
   claudeSessionId = null;
   liveSessions = [];
-  resize = null;
+  historyPages = {};
+  historyRequests = [];
   FakeSocket.all = [];
-  terminals.FakeTerminal.all = [];
-  terminals.FakeFit.all = [];
 });
 
 afterEach(() => {
@@ -154,128 +128,60 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-describe("TerminalViewPage", () => {
-  it("opens the socket on the page's origin with a fresh ticket and sends the size once open", async () => {
+describe("TerminalViewPage connection", () => {
+  it("opens the socket on the page's origin with a fresh ticket", async () => {
     renderView();
 
     const socket = await openSocket();
 
     expect(socket.url).toBe(`ws://${window.location.host}/api/terminals/s1/ws?ticket=tick`);
-    expect(socket.binaryType).toBe("arraybuffer");
-    expect(sentFrames(socket)).toEqual([{ type: "resize", cols: 100, rows: 30 }]);
-    expect(await screen.findByRole("status")).toHaveTextContent("Connected");
+    expect(await screen.findByText(/Connected/)).toBeInTheDocument();
   });
 
-  it("writes binary output frames to the terminal as bytes", async () => {
+  it("uses no terminal screen", async () => {
+    renderView();
+    await openSocket();
+
+    expect(screen.queryByTestId("terminal-screen")).not.toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Extra keys" })).not.toBeInTheDocument();
+  });
+
+  it("shows the exit code, announces it, and disables the message box after an exit frame", async () => {
     renderView();
     const socket = await openSocket();
 
-    act(() => socket.receive(new Uint8Array([104, 105]).buffer));
-
-    const written = terminals.FakeTerminal.all[0].write.mock.calls[0][0] as Uint8Array;
-    expect(Array.from(written)).toEqual([104, 105]);
-  });
-
-  it("sends what the user types as an input frame", async () => {
-    renderView();
-    const socket = await openSocket();
-
-    act(() => terminals.FakeTerminal.all[0].typed?.("ls\r"));
-
-    expect(sentFrames(socket)).toContainEqual({ type: "input", data: "ls\r" });
-  });
-
-  it("sends its size before what the user types, so the device in use sets the size", async () => {
-    renderView();
-    const socket = await openSocket();
-
-    act(() => terminals.FakeTerminal.all[0].typed?.("x"));
-
-    expect(sentFrames(socket).slice(-2)).toEqual([
-      { type: "resize", cols: 100, rows: 30 },
-      { type: "input", data: "x" },
-    ]);
-  });
-
-  it("sends its size again when the terminal is focused", async () => {
-    renderView();
-    const socket = await openSocket();
-    const before = sentFrames(socket).length;
-
-    fireEvent.focusIn(screen.getByTestId("terminal-screen"));
-
-    expect(sentFrames(socket)).toHaveLength(before + 1);
-    expect(sentFrames(socket).at(-1)).toEqual({ type: "resize", cols: 100, rows: 30 });
-  });
-
-  it("fits the terminal and sends the new size when its container resizes", async () => {
-    renderView();
-    const socket = await openSocket();
-    const term = terminals.FakeTerminal.all[0];
-    term.cols = 60;
-    term.rows = 20;
-
-    act(() => resize?.());
-
-    expect(terminals.FakeFit.all[0].fit.mock.calls.length).toBeGreaterThanOrEqual(2);
-    expect(sentFrames(socket).at(-1)).toEqual({ type: "resize", cols: 60, rows: 20 });
-  });
-
-  it("shows the exit code and stops sending keystrokes after an exit frame", async () => {
-    renderView();
-    const socket = await openSocket();
-
-    act(() => socket.receive(JSON.stringify({ type: "exit", code: 3, ended_at: "2026-11-23T10:30:00" })));
-    act(() => terminals.FakeTerminal.all[0].typed?.("x"));
+    act(() => socket.receive({ type: "exit", code: 3, ended_at: "2026-11-23T10:30:00" }));
 
     expect(await screen.findByText(/The session ended \(exit code 3\)/)).toBeInTheDocument();
-    expect(sentFrames(socket).some((frame) => frame.type === "input")).toBe(false);
+    expect(screen.getByRole("textbox", { name: "Message Claude" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Send message" })).toBeDisabled();
   });
 
-  it("announces the exit notice as a status", async () => {
+  it("disables the message box when the status frame says the session exited", async () => {
     renderView();
     const socket = await openSocket();
 
-    act(() => socket.receive(JSON.stringify({ type: "exit", code: 0, ended_at: "2026-11-23T10:30:00" })));
+    act(() => socket.receive(status("exited")));
 
-    const notices = await screen.findAllByRole("status");
-    expect(notices.some((node) => node.textContent?.includes("The session ended"))).toBe(true);
+    expect(screen.getByRole("textbox", { name: "Message Claude" })).toBeDisabled();
   });
 
-  it("names the terminal container as a group that is not a tab stop", async () => {
-    renderView();
-    await openSocket();
-
-    const screenNode = screen.getByRole("group", { name: "Terminal output" });
-    expect(screenNode).toBe(screen.getByTestId("terminal-screen"));
-    expect(screenNode).not.toHaveAttribute("tabindex");
-    expect(screen.queryByRole("log")).toBeNull();
-  });
-
-  it("turns on xterm's screen reader mode", async () => {
-    renderView();
-    await openSocket();
-
-    expect(terminals.FakeTerminal.all[0].options.screenReaderMode).toBe(true);
-  });
-
-  it("shows the server's reason on a closed frame and reconnects with a new ticket", async () => {
+  it("shows the server's reason on a closed frame and reconnects with a new ticket and fresh history", async () => {
     renderView();
     const socket = await openSocket();
+    await waitFor(() => expect(historyRequests).toHaveLength(1));
 
-    act(() => socket.receive(JSON.stringify({ type: "closed", reason: "Remote mode turned off" })));
+    act(() => socket.receive({ type: "closed", reason: "Remote mode turned off" }));
     act(() => socket.onclose?.());
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Disconnected: Remote mode turned off");
-
-    expect(screen.getByRole("button", { name: "Reconnect" })).toHaveClass("button-primary");
     fireEvent.click(screen.getByRole("button", { name: "Reconnect" }));
 
     await waitFor(() => expect(FakeSocket.all).toHaveLength(2));
-    expect(terminals.FakeTerminal.all).toHaveLength(2);
+    await waitFor(() => expect(historyRequests).toHaveLength(2));
   });
 
-  it("says the connection was lost when the socket drops without a status frame", async () => {
+  it("says the connection was lost when the socket drops without a frame", async () => {
     renderView();
     const socket = await openSocket();
 
@@ -292,169 +198,272 @@ describe("TerminalViewPage", () => {
     expect(FakeSocket.all).toHaveLength(0);
   });
 
-  it("closes the socket and disposes the terminal on unmount", async () => {
+  it("closes the socket on unmount", async () => {
     const { unmount } = renderView();
     const socket = await openSocket();
 
     unmount();
 
     expect(socket.close).toHaveBeenCalled();
-    expect(terminals.FakeTerminal.all[0].dispose).toHaveBeenCalled();
   });
 
-  it("offers Esc, Tab, Ctrl-C and the keyboard button, in that order, on a phone", async () => {
+  it("shows the server's message when it refuses what was sent", async () => {
+    renderView();
+    const socket = await openSocket();
+
+    act(() => socket.receive({ type: "error", message: "the session has ended" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("the session has ended");
+  });
+});
+
+describe("TerminalViewPage conversation", () => {
+  it("shows the newest 200 history entries first, oldest to newest, with author and a date break", async () => {
+    historyPages.newest = {
+      entries: [
+        { role: "user", kind: "text", text: "run the tests", timestamp: TODAY, uuid: "u1" },
+        { role: "assistant", kind: "text", text: "All pass", timestamp: TODAY, uuid: "u2" },
+      ],
+      next_before: null,
+    };
+    renderView();
+
+    expect(await screen.findByText("run the tests")).toBeInTheDocument();
+    expect(historyRequests[0]).toBe("/api/terminals/s1/history?limit=200");
+    const text = feed().textContent ?? "";
+    expect(text.indexOf("run the tests")).toBeLessThan(text.indexOf("All pass"));
+    expect(within(feed()).getByText("You")).toBeInTheDocument();
+    expect(within(feed()).getByText("Claude")).toBeInTheDocument();
+    expect(within(feed()).getByText(/^Today, /)).toBeInTheDocument();
+  });
+
+  it("loads earlier entries in front of the newest ones with the before cursor", async () => {
+    historyPages.newest = { entries: [{ role: "user", kind: "text", text: "newer", timestamp: TODAY, uuid: "n" }], next_before: 40 };
+    historyPages["40"] = { entries: [{ role: "user", kind: "text", text: "older", timestamp: TODAY, uuid: "o" }], next_before: null };
+    renderView();
+    await screen.findByText("newer");
+
+    fireEvent.click(screen.getByRole("button", { name: "Load earlier messages" }));
+
+    await screen.findByText("older");
+    expect(historyRequests[1]).toBe("/api/terminals/s1/history?limit=200&before=40");
+    const text = feed().textContent ?? "";
+    expect(text.indexOf("older")).toBeLessThan(text.indexOf("newer"));
+    expect(screen.queryByRole("button", { name: "Load earlier messages" })).not.toBeInTheDocument();
+  });
+
+  it("loads earlier entries when the log is scrolled to the top", async () => {
+    historyPages.newest = { entries: [{ role: "user", kind: "text", text: "newer", timestamp: TODAY, uuid: "n" }], next_before: 7 };
+    renderView();
+    await screen.findByText("newer");
+
+    fireEvent.scroll(feed());
+
+    await waitFor(() => expect(historyRequests).toHaveLength(2));
+    expect(historyRequests[1]).toContain("before=7");
+  });
+
+  it("shows live replies after the history, in order", async () => {
+    historyPages.newest = { entries: [{ role: "user", kind: "text", text: "saved question", timestamp: TODAY, uuid: "u1" }], next_before: null };
+    renderView();
+    const socket = await openSocket();
+    await screen.findByText("saved question");
+
+    act(() => socket.receive(status()));
+    act(() => socket.receive(assistantText(1, "first live", "a1")));
+    act(() => socket.receive(assistantText(2, "second live", "a2")));
+
+    const text = feed().textContent ?? "";
+    expect(text.indexOf("saved question")).toBeLessThan(text.indexOf("first live"));
+    expect(text.indexOf("first live")).toBeLessThan(text.indexOf("second live"));
+  });
+
+  it("shows an entry once when it is in the history and arrives live with the same uuid", async () => {
+    historyPages.newest = { entries: [{ role: "assistant", kind: "text", text: "same reply", timestamp: TODAY, uuid: "a1" }], next_before: null };
+    renderView();
+    const socket = await openSocket();
+    await screen.findByText("same reply");
+
+    act(() => socket.receive(assistantText(1, "same reply", "a1")));
+
+    expect(screen.getAllByText("same reply")).toHaveLength(1);
+  });
+
+  it("shows an event once when the replay on reconnect repeats its sequence number", async () => {
+    renderView();
+    const socket = await openSocket();
+
+    act(() => socket.receive(assistantText(1, "replayed")));
+    act(() => socket.receive(assistantText(1, "replayed")));
+
+    expect(screen.getAllByText("replayed")).toHaveLength(1);
+  });
+
+  it("shows a tool call as a collapsed card that expands, and a failed command open", async () => {
+    renderView();
+    const socket = await openSocket();
+
+    act(() =>
+      socket.receive(event(1, { kind: "AssistantMessage", content: [{ id: "e", name: "Edit", input: { file_path: "a.ts" } }, { id: "b", name: "Bash", input: { command: "npm test" } }] })),
+    );
+    act(() => socket.receive(event(2, { kind: "UserMessage", content: [{ tool_use_id: "e", content: "edit done" }] })));
+    act(() => socket.receive(event(3, { kind: "UserMessage", content: [{ tool_use_id: "b", content: "1 failed", is_error: true }] })));
+
+    const edit = screen.getByRole("button", { name: /Edit/ });
+    expect(edit).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByRole("button", { name: /Bash/ })).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText("1 failed")).toBeInTheDocument();
+    fireEvent.click(edit);
+    expect(screen.getByText("edit done")).toBeInTheDocument();
+  });
+
+  it("shows a message of an unknown kind as an unsupported entry", async () => {
+    renderView();
+    const socket = await openSocket();
+
+    act(() => socket.receive(event(1, { kind: "FutureMessage" })));
+
+    expect(screen.getByText(/Unsupported entry \(FutureMessage\)/)).toBeInTheDocument();
+  });
+
+  it("shows the user's own message at once when sent, and sends it as a send frame", async () => {
+    renderView();
+    const socket = await openSocket();
+    act(() => socket.receive(status()));
+
+    fireEvent.change(screen.getByRole("textbox", { name: "Message Claude" }), { target: { value: "fix the test" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+
+    expect(sentFrames(socket)).toEqual([{ type: "send", text: "fix the test" }]);
+    expect(within(feed()).getByText("fix the test")).toBeInTheDocument();
+  });
+
+  it("sends nothing for a message over 100 KB", async () => {
+    renderView();
+    const socket = await openSocket();
+
+    fireEvent.change(screen.getByRole("textbox", { name: "Message Claude" }), { target: { value: "x".repeat(100 * 1024 + 1) } });
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+
+    expect(sentFrames(socket)).toEqual([]);
+    expect(screen.getByRole("alert")).toHaveTextContent("larger than 100 KB");
+  });
+
+  it("shows Stop while the session works and sends an interrupt frame", async () => {
+    renderView();
+    const socket = await openSocket();
+    act(() => socket.receive(status("busy")));
+
+    fireEvent.click(await screen.findByRole("button", { name: "Stop" }));
+
+    expect(sentFrames(socket)).toEqual([{ type: "interrupt" }]);
+  });
+
+  it("lists the commands from the status frame and shows the mode, and sends a set_mode frame", async () => {
+    renderView();
+    const socket = await openSocket();
+    act(() => socket.receive(status("idle", { permission_mode: "acceptEdits" })));
+
+    fireEvent.change(screen.getByRole("textbox", { name: "Message Claude" }), { target: { value: "/co" } });
+    expect(within(screen.getByRole("group", { name: "Commands" })).getAllByRole("button").map((b) => b.textContent)).toEqual(["/compact", "/cost"]);
+    expect(screen.getAllByRole("status").some((node) => node.textContent?.includes("Accept edits"))).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: /^Permissions:/ }));
+    fireEvent.click(screen.getByRole("radio", { name: /Plan/ }));
+
+    expect(sentFrames(socket)).toEqual([{ type: "set_mode", mode: "plan" }]);
+  });
+
+  it("has a / Commands chip on a phone", async () => {
     renderView(true);
     await openSocket();
 
-    const group = screen.getByRole("group", { name: "Extra keys" });
-    const names = within(group)
-      .getAllByRole("button")
-      .map((button) => button.getAttribute("aria-label") ?? button.textContent);
-
-    expect(names).toEqual(["Esc", "Tab", "Ctrl-C", "Type text to send"]);
+    expect(screen.getByRole("button", { name: "/ Commands" })).toBeInTheDocument();
   });
+});
 
-  it.each([
-    ["Esc", "\x1b"],
-    ["Tab", "\t"],
-    ["Ctrl-C", "\x03"],
-  ])("sends the bytes of %s as an input frame preceded by a resize frame", async (name, data) => {
+describe("TerminalViewPage on a phone and after /clear", () => {
+  it("shows a back arrow to the Terminals list on a narrow screen", async () => {
     renderView(true);
-    const socket = await openSocket();
+    await openSocket();
 
-    fireEvent.click(screen.getByRole("button", { name }));
-
-    expect(sentFrames(socket).slice(-2)).toEqual([
-      { type: "resize", cols: 100, rows: 30 },
-      { type: "input", data },
-    ]);
+    expect(screen.getByRole("link", { name: "Back to Terminals" })).toHaveAttribute("href", "/terminals");
   });
 
-  it.each(["Shift-Tab", "Left", "Down", "Up", "Right", "Page Up", "Page Down"])(
-    "has no %s key any more",
-    async (name) => {
-      renderView(true);
-      await openSocket();
-
-      expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
-    },
-  );
-
-  it("has no extra keys row on a wide screen", async () => {
+  it("shows the Terminals link with its name on a wide screen", async () => {
     renderView(false);
     await openSocket();
 
-    expect(screen.queryByRole("group", { name: "Extra keys" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "← Terminals" })).toHaveAttribute("href", "/terminals");
   });
 
-  describe("the keyboard button", () => {
-    const KEYBOARD = "Type text to send";
+  it("shows a Conversation cleared marker and follows the new session id", async () => {
+    claudeSessionId = "claude-1";
+    liveSessions = [liveRow(), { ...liveRow(), session_id: "claude-2" }];
+    renderView();
+    const socket = await openSocket();
+    act(() => socket.receive(status()));
+    act(() => socket.receive(assistantText(1, "before the clear", "a1")));
 
-    it("announces that it opens a dialog", async () => {
-      renderView(true);
-      await openSocket();
+    act(() => socket.receive({ type: "cleared", claude_session_id: "claude-2" }));
+    act(() => socket.receive(assistantText(2, "after the clear", "a2")));
 
-      expect(screen.getByRole("button", { name: KEYBOARD })).toHaveAttribute("aria-haspopup", "dialog");
-    });
+    const text = feed().textContent ?? "";
+    expect(text.indexOf("before the clear")).toBeLessThan(text.indexOf("Conversation cleared"));
+    expect(text.indexOf("Conversation cleared")).toBeLessThan(text.indexOf("after the clear"));
+    await waitFor(() =>
+      expect(fetch).toHaveBeenCalledWith("/api/sessions/claude-2/pending-decision", expect.anything()),
+    );
+  });
+});
 
-    it("opens the text dialog", async () => {
-      renderView(true);
-      await openSocket();
+describe("the auto-approve switch", () => {
+  it("shows in the header for a session that is live", async () => {
+    claudeSessionId = "claude-1";
+    liveSessions = [liveRow()];
+    renderView();
 
-      fireEvent.click(screen.getByRole("button", { name: KEYBOARD }));
-
-      expect(screen.getByRole("dialog", { name: "Send text to the terminal" })).toBeInTheDocument();
-    });
-
-    it("is disabled until the connection is open", async () => {
-      renderView(true);
-      await waitFor(() => expect(FakeSocket.all).toHaveLength(1));
-
-      expect(screen.getByRole("button", { name: KEYBOARD })).toBeDisabled();
-
-      act(() => FakeSocket.all[0].open());
-
-      expect(screen.getByRole("button", { name: KEYBOARD })).toBeEnabled();
-    });
-
-    it("is disabled after the session exits", async () => {
-      renderView(true);
-      const socket = await openSocket();
-
-      act(() => socket.receive(JSON.stringify({ type: "exit", code: 0, ended_at: "2026-11-23T10:30:00" })));
-
-      await waitFor(() => expect(screen.getByRole("button", { name: KEYBOARD })).toBeDisabled());
-    });
-
-    it("is disabled after a disconnect", async () => {
-      renderView(true);
-      const socket = await openSocket();
-
-      act(() => socket.onclose?.());
-
-      await waitFor(() => expect(screen.getByRole("button", { name: KEYBOARD })).toBeDisabled());
-    });
-
-    it("sends the dialog's text and then Enter as separate input frames", async () => {
-      renderView(true);
-      const socket = await openSocket();
-
-      fireEvent.click(screen.getByRole("button", { name: KEYBOARD }));
-      fireEvent.change(screen.getByLabelText("Type or paste as much as you need."), { target: { value: "ls" } });
-      fireEvent.click(screen.getByRole("button", { name: "Send" }));
-
-      const inputs = sentFrames(socket).filter((frame) => frame.type === "input");
-      expect(inputs).toEqual([
-        { type: "input", data: "ls" },
-        { type: "input", data: "\r" },
-      ]);
-    });
-
-    it("has no dialog on a wide screen", async () => {
-      renderView(false);
-      await openSocket();
-
-      expect(document.querySelector("dialog")).toBeNull();
-    });
+    expect(await screen.findByRole("switch", { name: /Auto-approve/ })).toBeInTheDocument();
   });
 
-  describe("the auto-approve switch", () => {
-    it("shows in the header for a session that is live", async () => {
-      claudeSessionId = "claude-1";
-      liveSessions = [liveRow()];
-      renderView();
+  it("follows the session id the socket reports after /clear", async () => {
+    claudeSessionId = "claude-1";
+    liveSessions = [{ ...liveRow(), session_id: "claude-2" }];
+    renderView();
+    const socket = await openSocket();
 
-      expect(await screen.findByRole("switch", { name: /Auto-approve/ })).toBeInTheDocument();
-    });
+    act(() => socket.receive({ type: "cleared", claude_session_id: "claude-2" }));
 
-    it("is absent when the terminals row has no session id yet", async () => {
-      claudeSessionId = null;
-      liveSessions = [liveRow()];
-      renderView();
-      await openSocket();
+    expect(await screen.findByRole("switch", { name: /Auto-approve/ })).toBeInTheDocument();
+  });
 
-      await waitFor(() => expect(fetch).toHaveBeenCalledWith("/api/live", expect.anything()));
-      expect(screen.queryByRole("switch")).not.toBeInTheDocument();
-    });
+  it("is absent when the terminals row has no session id yet", async () => {
+    claudeSessionId = null;
+    liveSessions = [liveRow()];
+    renderView();
+    await openSocket();
 
-    it("is absent for a session that is not in the live list (it has exited)", async () => {
-      claudeSessionId = "claude-1";
-      liveSessions = [];
-      renderView();
-      await openSocket();
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith("/api/live", expect.anything()));
+    expect(screen.queryByRole("switch")).not.toBeInTheDocument();
+  });
 
-      await waitFor(() => expect(fetch).toHaveBeenCalledWith("/api/live", expect.anything()));
-      expect(screen.queryByRole("switch")).not.toBeInTheDocument();
-    });
+  it("is absent for a session that is not in the live list (it has exited)", async () => {
+    claudeSessionId = "claude-1";
+    liveSessions = [];
+    renderView();
+    await openSocket();
 
-    it("shows the server's message when the switch is refused", async () => {
-      claudeSessionId = "claude-1";
-      liveSessions = [liveRow()];
-      renderView();
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith("/api/live", expect.anything()));
+    expect(screen.queryByRole("switch")).not.toBeInTheDocument();
+  });
 
-      fireEvent.click(await screen.findByRole("switch", { name: /Auto-approve/ }));
+  it("shows the server's message when the switch is refused", async () => {
+    claudeSessionId = "claude-1";
+    liveSessions = [liveRow()];
+    renderView();
 
-      expect(await screen.findByText("Remote mode is not ready")).toBeInTheDocument();
-    });
+    fireEvent.click(await screen.findByRole("switch", { name: /Auto-approve/ }));
+
+    expect(await screen.findByText("Remote mode is not ready")).toBeInTheDocument();
   });
 });

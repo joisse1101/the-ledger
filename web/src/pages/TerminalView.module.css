@@ -1,4 +1,4 @@
-/* Fills the window under the top bar: the terminal takes whatever the header and notes leave.
+/* Fills the window under the top bar: the conversation takes whatever the header and notes leave.
    --keyboard-inset (set by the page) keeps the bottom rows above a phone keyboard that covers the page. */
 .view {
   display: flex;
@@ -11,7 +11,7 @@
 @media (--narrow) {
   .view {
     height: calc(
-      100dvh - var(--header-h) - var(--tabbar-h) - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 2 *
+      100dvh - var(--header-h) - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 2 *
         var(--gutter) - var(--keyboard-inset, 0px)
     );
   }
@@ -36,38 +36,12 @@
   font-size: 0.9rem;
 }
 
-.screen {
-  flex: 1 1 auto;
-  min-height: 0;
-  min-width: 0;
-  padding: 0.25rem;
-  overflow: hidden;
-  /* Without this the browser claims a swipe as a page scroll and sends no touchmove to the page. */
-  touch-action: none;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius);
-  background: var(--bg-surface);
-}
-
 .notice {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem 1rem;
   margin: 0;
-}
-
-.keys {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 0.5rem;
-}
-
-.key {
-  min-width: 0;
-  min-height: var(--tap);
-  padding: 0 0.25rem;
-  white-space: nowrap;
 }
 
 .back {

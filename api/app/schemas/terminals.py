@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+from dataclasses import asdict
 from typing import Optional
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from app.core.terminal_host import DEFAULT_COLS, DEFAULT_ROWS, MODE_NEW, START_MODES
+from app.core.terminal_host import DEFAULT_COLS, DEFAULT_ROWS
 from app.domain.new_worktree import NewWorktree
-from app.domain.start_targets import StartTarget
+from app.domain.transcript_messages import Message
+from app.domain.start_targets import MODE_NEW, REQUEST_MODES, StartTarget
 
 MAX_DIMENSION = 1000
 
@@ -41,8 +43,8 @@ class StartBody(BaseModel):
     @field_validator("mode")
     @classmethod
     def _known_mode(cls, mode: str) -> str:
-        if mode not in START_MODES:
-            raise ValueError(f"mode must be one of {', '.join(START_MODES)}")
+        if mode not in REQUEST_MODES:
+            raise ValueError(f"mode must be one of {', '.join(REQUEST_MODES)}")
         return mode
 
 
@@ -72,3 +74,9 @@ def target_json(target: StartTarget, has_live_session: bool) -> dict:
 
 def ticket_json(ticket: str, expires_at: float) -> dict:
     return {"ticket": ticket, "expires_at": expires_at}
+
+
+def history_json(messages: list[Message], next_before: Optional[int]) -> dict:
+    """A page of the saved conversation, oldest first; `next_before` is the cursor of the next older page."""
+    return {"entries": [{key: value for key, value in asdict(m).items() if value is not None} for m in messages],
+            "next_before": next_before}

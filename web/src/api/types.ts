@@ -101,6 +101,10 @@ export interface Settings {
     /** Hours Remote mode stays on after it becomes ready: a whole number from 1 to 24, 8 until set. */
     duration_hours: number;
   };
+  terminals: {
+    /** How many portal sessions may run at once: a whole number from 1 to 10, 4 until set. */
+    max_sessions: number;
+  };
 }
 
 export interface LiveContext {
@@ -129,7 +133,7 @@ export const QUESTION_TOOL = "AskUserQuestion";
 /** What the dashboard sends back: approve/deny a permission prompt, or answer a question by its
  *  text -> a label or free text (an array only for a multi-select question). */
 export type DecisionAnswer =
-  | { decision: "allow" }
+  | { decision: "allow"; always?: true }
   | { decision: "deny"; reason?: string }
   | { decision: "answer"; answers: Record<string, string | string[]> };
 
@@ -553,7 +557,21 @@ export interface TerminalsResponse {
   sessions: TerminalRow[];
 }
 
-export type StartMode = "new" | "continue" | "resume";
+/** What the browser may ask for: a fresh session, or the folder's latest one (resumed by its id). */
+export type StartMode = "new" | "continue";
+
+/** Where a Claude session runs: in a portal session, in a process the portal did not start, or nowhere. */
+export interface SessionRunState {
+  state: "in_portal" | "running_elsewhere" | "ended";
+  /** The portal session's id, when `state` is `in_portal`. */
+  portal_id?: string;
+  /** The session's recorded folder path, or null when the server does not know it. */
+  folder: string | null;
+  folder_exists: boolean;
+  /** Portal sessions running now, and how many may run at once. */
+  running: number;
+  max_running: number;
+}
 
 /** A worktree to create before the session starts: a name and a type, never a path. */
 export interface NewWorktree {
@@ -574,10 +592,59 @@ export interface TerminalTicket {
   expires_at: number;
 }
 
-/** What the server sends over a terminal WebSocket as text frames (output is binary frames). */
+export type SessionState = "idle" | "busy" | "exited";
+
+/** The permission modes the view offers. `bypassPermissions` ("Ask nothing") is offered on the PC only. */
+export type PermissionMode = "default" | "acceptEdits" | "plan" | "bypassPermissions";
+
+/** An Agent SDK message as the session host sends it: the message's fields as a plain object, plus
+ *  `kind`, the name of its class (`AssistantMessage`, `UserMessage`, `SystemMessage`, ...). */
+export interface SdkMessage {
+  kind: string;
+  [field: string]: unknown;
+}
+
+/** What the session host sends over a terminal WebSocket, every frame as JSON text. */
 export type TerminalFrame =
+  | { type: "event"; seq: number; message: SdkMessage }
+  | {
+      type: "status";
+      state: SessionState;
+      claude_session_id: string | null;
+      permission_mode: string | null;
+      slash_commands: string[];
+    }
+  | { type: "cleared"; claude_session_id: string | null }
+  | { type: "error"; message: string }
   | { type: "exit"; code: number | null; ended_at: string }
   | { type: "closed"; reason: string };
+
+/** What a viewer sends to the session host. */
+export type TerminalClientFrame =
+  | { type: "send"; text: string }
+  | { type: "interrupt" }
+  | { type: "set_mode"; mode: PermissionMode };
+
+/** One entry of a session's saved conversation (`GET /api/terminals/{id}/history`). Absent fields
+ *  are left out of the JSON. A tool result carries `is_error` when the saved file says it failed. */
+export interface TerminalHistoryEntry {
+  role: "user" | "assistant";
+  kind: "text" | "tool_use" | "tool_result";
+  timestamp?: string;
+  text?: string;
+  name?: string;
+  /** The tool input as JSON text. */
+  input?: string;
+  truncated?: boolean;
+  is_error?: boolean;
+  uuid?: string;
+}
+
+/** A page of history, oldest first. `next_before` is the cursor of the next older page, or null. */
+export interface TerminalHistoryPage {
+  entries: TerminalHistoryEntry[];
+  next_before: number | null;
+}
 
 export type PairStatus = "pending" | "approved" | "rejected";
 

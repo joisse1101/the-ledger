@@ -26,8 +26,10 @@ import type {
   RemoteMode,
   RemoteQr,
   SessionResponse,
+  SessionRunState,
   Settings,
   StartTerminalRequest,
+  TerminalHistoryPage,
   TerminalSession,
   TerminalTargetsResponse,
   TerminalTicket,
@@ -45,6 +47,7 @@ const REMOTE_STARTING_POLL_MS = 1000; // Remote mode takes a while to start; wat
 export const PROJECT_REPOS_STALE_MS = 300_000;
 export const PAGE_SIZE = 50;
 const TERMINALS_POLL_MS = 3000;
+export const SESSION_STATE_POLL_MS = 2000; // the transfer dialog watching for a terminal session to end
 const DEVICES_POLL_MS = 5000;
 // Matches the server's own default (overview_stats.BUCKET_MINUTES), so an unscoped cache key
 // collides with one that named it explicitly.
@@ -66,6 +69,7 @@ export const keys = {
   mcpKeys: ["mcp-keys"] as const,
   terminals: ["terminals"] as const,
   terminalTargets: ["terminal-targets"] as const,
+  sessionState: (id: string) => ["terminal-session-state", id] as const,
   devices: ["devices"] as const,
   deviceId: ["device-id"] as const,
 };
@@ -485,6 +489,22 @@ export function useSaveRemoteDuration() {
   });
 }
 
+/** Saves how many portal sessions may run at once. It applies to the next start or resume and ends nothing,
+ *  so nothing is reloaded. Rejects with an ApiError carrying the server's reason (422 for a value outside
+ *  1 to 10 or not a whole number). */
+export function useSaveTerminalMaxSessions() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (maxSessions: number) =>
+      apiFetch<Settings>("/api/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ terminals: { max_sessions: maxSessions } }),
+      }),
+    onSuccess: (settings) => client.setQueryData(keys.settings, settings),
+  });
+}
+
 /** This copy's MCP keys: name, created and last used, never the value. Local requests only, so pass
  *  `enabled` false for any other device. */
 export function useMcpKeys(enabled: boolean) {
@@ -593,6 +613,23 @@ export function useResumeTerminal() {
   });
 }
 
+/** Where a Claude session runs now, polled every two seconds while `sessionId` is set (the transfer
+ *  dialog is open) and not at all otherwise. Nothing is cached once the dialog closes. */
+export function useSessionRunState(sessionId: string | null) {
+  return useQuery({
+    queryKey: keys.sessionState(sessionId ?? ""),
+    queryFn: () =>
+      deviceAuth.terminalFetch<SessionRunState>(
+        `/api/terminals/sessions/${encodeURIComponent(sessionId ?? "")}/state`,
+      ),
+    enabled: sessionId !== null,
+    retry: false,
+    gcTime: 0,
+    refetchInterval: SESSION_STATE_POLL_MS,
+    refetchIntervalInBackground: false,
+  });
+}
+
 /** Ends a session and every process it started. */
 export function useEndTerminal() {
   const client = useQueryClient();
@@ -611,6 +648,14 @@ export function fetchTerminalTicket(id: string): Promise<TerminalTicket> {
   return deviceAuth.terminalFetch<TerminalTicket>(`/api/terminals/${encodeURIComponent(id)}/ticket`, {
     method: "POST",
   });
+}
+
+/** One page of a session's saved conversation: the newest `limit` entries, or the ones just before
+ *  the cursor `before` (a page's `next_before`). */
+export function fetchTerminalHistory(id: string, before: number | null, limit: number): Promise<TerminalHistoryPage> {
+  const params = new URLSearchParams({ limit: String(limit) });
+  if (before !== null) params.set("before", String(before));
+  return deviceAuth.terminalFetch<TerminalHistoryPage>(`/api/terminals/${encodeURIComponent(id)}/history?${params}`);
 }
 
 /** Whether this browser holds a paired device identity (the PC's browser never does). */

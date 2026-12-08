@@ -319,6 +319,11 @@ textarea {
   padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + var(--gutter));
 }
 
+/* Inside a conversation the tab bar is hidden, so its room is given back. */
+.app[data-viewport="narrow"][data-in-session] .content {
+  padding-bottom: calc(env(safe-area-inset-bottom) + var(--gutter));
+}
+
 /* On a narrow screen the caption drops its label to leave room for the two buttons. */
 .app[data-viewport="narrow"] .refresh-label {
   display: none;

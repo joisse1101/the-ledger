@@ -7,6 +7,10 @@ terminal answer is never heard directly, so sweep() notices it from the session'
 written after the prompt was registered) and releases the hook with no answer. A maximum age is the
 backstop for anything else. Remote mode is only state here - the routes apply it as an access gate.
 
+A portal prompt (from a session the Ledger's own session host runs) has no terminal dialog, so it
+is exempt from both the sweep and the maximum age: it waits until answered, or until its wait is
+cancelled (the host's request ended), which removes it.
+
 Auto-approve is per-session state kept beside the prompts: while it is on, a prompt that
 auto_approve_policy allows is answered `allow` the moment it registers (and, when it is switched on,
 the ones already waiting). Like Remote mode it is memory only and expires on its own.
@@ -46,6 +50,7 @@ class _Prompt:
     loop: Optional[asyncio.AbstractEventLoop]
     event: asyncio.Event = field(default_factory=asyncio.Event)
     answer: Optional[dict[str, Any]] = None
+    portal: bool = False  # no terminal dialog: never swept, never aged out
 
 
 class PendingDecisions:
@@ -201,7 +206,7 @@ class PendingDecisions:
 
     # ------------------------------------------------------------ prompts
 
-    def register(self, session_id: str, tool_name: str, tool_input: dict) -> str:
+    def register(self, session_id: str, tool_name: str, tool_input: dict, portal: bool = False) -> str:
         """Store a new pending prompt for the session and return its API-generated id.
 
         Call from the event loop that will wait on it (request_decision does), so a release from
@@ -219,6 +224,7 @@ class PendingDecisions:
             created_at=self._clock(),
             created_wall=self._wall_clock(),
             loop=loop,
+            portal=portal,
         )
         with self._lock:
             self._prompts.setdefault(session_id, []).append(prompt)
@@ -270,7 +276,8 @@ class PendingDecisions:
             prompt = self._find(session_id, prompt_id)
             if prompt is None:
                 return None
-            return {"id": prompt.id, "tool_name": prompt.tool_name, "tool_input": prompt.tool_input}
+            return {"id": prompt.id, "tool_name": prompt.tool_name, "tool_input": prompt.tool_input,
+                    "portal": prompt.portal}
 
     def answer(self, session_id: str, prompt_id: str, answer: dict[str, Any]) -> bool:
         """Resolve the prompt with `answer`. False means it is gone (answered, cleared or expired) -
@@ -303,7 +310,7 @@ class PendingDecisions:
         """
         now = self._clock()
         with self._lock:
-            candidates = [p for prompts in self._prompts.values() for p in prompts]
+            candidates = [p for prompts in self._prompts.values() for p in prompts if not p.portal]
 
         cleared: list[_Prompt] = []
         for prompt in candidates:
@@ -327,14 +334,19 @@ class PendingDecisions:
             released.append(prompt.id)
         return released
 
-    async def request_decision(self, session_id: str, tool_name: str, tool_input: dict) -> dict[str, Any]:
+    async def request_decision(
+        self, session_id: str, tool_name: str, tool_input: dict, portal: bool = False
+    ) -> dict[str, Any]:
         """Called by the relay hook's request: register the prompt and wait for its answer.
 
         Returns the answer (`{decision: "allow"}`, `{decision: "deny", reason}` or `{decision:
         "answer", answers}`), or `{decision: None}` when it was cleared, timed out or the hook's
         connection dropped - the hook then prints nothing and the terminal dialog stays the only way.
+
+        A portal prompt has no timeout: it waits until answered or cleared, and a cancelled wait
+        removes it (the `finally` below), so no surface keeps showing a prompt nobody awaits.
         """
-        prompt_id = self.register(session_id, tool_name, tool_input)
+        prompt_id = self.register(session_id, tool_name, tool_input, portal)
         with self._lock:
             prompt = self._find(session_id, prompt_id)
         assert prompt is not None
@@ -345,7 +357,7 @@ class PendingDecisions:
             self.approve_pending(session_id)
 
         try:
-            await asyncio.wait_for(prompt.event.wait(), timeout=self._max_age)
+            await asyncio.wait_for(prompt.event.wait(), timeout=None if portal else self._max_age)
         except asyncio.TimeoutError:
             pass
         finally:

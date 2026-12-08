@@ -60,6 +60,14 @@ A terminal answer is never heard directly. So `sweep()` clears the prompt when t
 
 `sweep()` then releases the hook with "no answer", so it exits. A 30-minute maximum age is the backstop.
 
+### Portal prompts
+
+A portal session is one the Ledger's own session host runs through the Claude Agent SDK. It has no terminal dialog, so the host registers each permission request itself by posting to the same `POST /api/sessions/{id}/decisions` route with `portal: true`. The prompt carries a `portal` flag in `PendingDecisions`.
+
+A portal prompt skips both the transcript sweep and the 30-minute maximum age, because nothing else could have answered it and a timeout would silently decide for the person. It waits until a person or auto-approve answers it. If the held request is cancelled, the prompt is withdrawn so no surface shows it. A relayed prompt keeps the behaviour above unchanged.
+
+The route watches the host's connection (`request.is_disconnected()`, polled every half second) and cancels the wait when it drops, which happens on Stop, end or process death. The session host sets `LEDGER_PORTAL_SESSION=1` on its Claude processes, and the relay hook exits silently when it is set (see [Hooks](../Services/Hooks.md)), so a prompt is never registered twice. Auto-approve and the Remote mode gate apply to portal prompts exactly as to relayed ones.
+
 ### When `sweep()` runs
 
 `sweep()` is not on a timer. `/api/live`, the pending-decision route and the answer route each run it first (`prompt_service.sweep`). So an already-answered prompt gives a 409 rather than "succeeding".
@@ -102,7 +110,7 @@ That list is a best-effort regex guard, **not a security boundary**. Obfuscation
 
 ### Logging and the UI wait
 
-Each approval logs the session id and tool name, never `tool_input`. `relay_hook_seen` is set by the first `register()` since the backend started. It is reported in `/api/meta`. It is what the UIs wait for before offering the switch.
+Each approval logs the session id and tool name, never `tool_input`. `relay_hook_seen` is set by the first `register()` since the backend started, relayed or portal. `/api/meta` reports it as true also while the session host lists a running session (`prompt_service.auto_approve_available`), so a portal session offers the switch before its first prompt. It is what the UIs wait for before offering the switch.
 
 ## `RemoteGateway`
 
@@ -153,7 +161,15 @@ Each target carries a guard root: the project folder, or for a worktree, the pro
 
 ### Linking a terminal to its Live entry
 
-The Live list adds `terminal_id` to an item a portal terminal runs. `terminal_service.link_terminals` decides this once for both the Live router and the terminals list, using `api/app/domain/terminal_link.py`. A new portal session passes `--session-id`, so its terminal id is its Claude session id and the two match directly. Continue and resume keep the id of the session they open, which the portal cannot know in advance, so they are matched by process: each running portal session reports the pid of its child process, and a Live item belongs to that terminal when any pid in its `pids` (or its `pid`, for an item without `pids`) has that pid among its ancestors. An exact session-id match still wins. `api/app/infra/process_tree.py` reads the process parents, and only when some Live item is not matched by id.
+The Live list adds `terminal_id` (the portal session's id) to an item a portal terminal runs. `terminal_service.link_terminals` decides this once for both the Live router and the terminals list, by id equality: a Live item belongs to a running portal session whose `claude_session_id` equals the item's `session_id`. A new, resumed or continued session is linked the same way, because the host knows the Claude session id. There is no process matching.
+
+### The session host's protocol and cleanup
+
+The host publishes `protocol` (now 2, `HOST_PROTOCOL` in `api/app/core/terminal_host.py`) in its info file. A host with a lower number or none is from before the Agent SDK. An older host with no running session is stopped and replaced when the backend next needs it. A start beside an older host that still runs sessions is refused with a message to end those sessions, or to run `Stop-Ledger.ps1` and then `Start-Ledger.ps1`.
+
+Every control request the backend sends carries `backend_url`, the loopback address the host posts permission prompts back to (`terminal_host_client.default_backend_url`). The host accepts only an `http://` loopback URL with an explicit port.
+
+When a portal session dies, the host also removes the stale `~/.claude/sessions/<pid>.json` registry file its process left behind, so the session does not stay in the Live list.
 
 ### The guard hook
 

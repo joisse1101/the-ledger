@@ -1,41 +1,17 @@
-import "@xterm/xterm/css/xterm.css";
-import { FitAddon } from "@xterm/addon-fit";
-import { Terminal } from "@xterm/xterm";
-import { type CSSProperties, useCallback, useEffect, useRef, useState } from "react";
+import { type CSSProperties, useEffect, useMemo, useState } from "react";
 import { Link, Navigate, useParams } from "react-router-dom";
-import { fetchTerminalTicket, useLive, useTerminals } from "../api/queries";
-import { KeyboardIcon } from "../components/icons";
-import { TerminalTextDialog } from "../components/terminals/TerminalTextDialog";
-import { parseTerminalFrame, terminalSocketUrl } from "../api/terminalSocket";
+import { useLive, useMeta, useTerminals } from "../api/queries";
 import { AutoApproveControl } from "../components/sessions/AutoApproveControl";
+import { ConversationView } from "../components/terminals/ConversationView";
+import { modeLabel } from "../components/terminals/ModePicker";
+import { PromptDock } from "../components/terminals/PromptDock";
+import { SessionDock } from "../components/terminals/SessionDock";
+import { type Connection, useTerminalSession } from "../hooks/useTerminalSession";
+import { useSessionHistory } from "../hooks/useSessionHistory";
 import { useTerminalAccess } from "../hooks/useTerminalAccess";
-import { useTouchScroll } from "../hooks/useTouchScroll";
 import { useViewportClass } from "../hooks/useViewportClass";
+import { buildTimeline, mergeEntries } from "../lib/conversation";
 import styles from "./TerminalView.module.css";
-
-type Connection =
-  | { kind: "connecting" }
-  | { kind: "open" }
-  | { kind: "exited"; code: number | null }
-  | { kind: "closed"; reason: string };
-
-/** Keys a phone's keyboard lacks, sent as the bytes a terminal would send for them. */
-const EXTRA_KEYS: { label: string; data: string }[] = [
-  { label: "Esc", data: "\x1b" },
-  { label: "Tab", data: "\t" },
-  { label: "Ctrl-C", data: "\x03" },
-];
-const FONT_SIZE = 14;
-const LOST_MESSAGE = "The connection was lost.";
-
-/** The terminal's colours come from the page's tokens, so it follows the theme. */
-function themeFromTokens() {
-  const styles = getComputedStyle(document.documentElement);
-  const background = styles.getPropertyValue("--bg-surface").trim();
-  const foreground = styles.getPropertyValue("--text-main").trim();
-  const cursor = styles.getPropertyValue("--brand-accent").trim();
-  return { background: background || undefined, foreground: foreground || undefined, cursor: cursor || undefined };
-}
 
 function connectionText(connection: Connection): string {
   switch (connection.kind) {
@@ -70,134 +46,34 @@ function useKeyboardInset(): number {
   return inset;
 }
 
-/** One portal session as a terminal. Fetches a single-use ticket, opens the WebSocket with it, writes
- *  the binary output frames to xterm.js and sends keystrokes and the size back as JSON frames. A
- *  viewer that reconnects first receives the session's recent output, so the screen comes back. */
+/** One portal session as a conversation: its saved history (newest first, earlier on scroll) and
+ *  its live events in one log, with a message box, Stop and a permission-mode picker below. */
 export function TerminalViewPage() {
   const { id = "" } = useParams();
   const access = useTerminalAccess();
   const ready = access === "ready";
   const narrow = useViewportClass() === "narrow";
+  // "Ask nothing" is offered only on the PC running the Ledger; the relay refuses it from elsewhere too.
+  const onPc = useMeta().data?.is_local === true;
   const sessions = useTerminals(ready);
   const row = sessions.data?.sessions.find((session) => session.id === id);
   const label = row?.label ?? id;
   const live = useLive({ auto: true, enabled: ready });
-  // The row names its Claude session once known; the control shows only for a session that is live.
-  const claudeSessionId = row?.session_id ?? null;
+  const [attempt, setAttempt] = useState(0);
+  const keyboardInset = useKeyboardInset();
+  const terminal = useTerminalSession(id, ready, attempt);
+  const history = useSessionHistory(id, ready, attempt);
+  const { connection, session } = terminal;
+  const usable = connection.kind === "open" && session.state !== "exited";
+  // The socket names the Claude session (and its new id after /clear); the row does once known.
+  // The control and prompts show only for a session that is live.
+  const claudeSessionId = session.claudeSessionId ?? row?.session_id ?? null;
   const liveSession =
     claudeSessionId === null ? null : (live.data?.sessions.find((s) => s.session_id === claudeSessionId) ?? null);
 
-  const containerRef = useRef<HTMLDivElement>(null);
-  const termRef = useRef<Terminal | null>(null);
-  const sendInput = useRef<(data: string) => void>(() => {});
-  const [connection, setConnection] = useState<Connection>({ kind: "connecting" });
-  const [attempt, setAttempt] = useState(0);
-  const [textDialogOpen, setTextDialogOpen] = useState(false);
-  const keyboardInset = useKeyboardInset();
-
-  useEffect(() => {
-    const container = containerRef.current;
-    if (!ready || !container) return;
-    let disposed = false;
-    let socket: WebSocket | null = null;
-    // False once the session exited or the server closed this viewer: nothing more is sent.
-    let live = true;
-    setConnection({ kind: "connecting" });
-
-    // screenReaderMode gives xterm its own accessibility tree, so screen readers read new output
-    // without announcing every redraw.
-    const term = new Terminal({
-      fontSize: FONT_SIZE,
-      cursorBlink: true,
-      screenReaderMode: true,
-      theme: themeFromTokens(),
-    });
-    const fit = new FitAddon();
-    term.loadAddon(fit);
-    term.open(container);
-    fit.fit();
-    termRef.current = term;
-
-    const send = (message: object) => {
-      if (live && socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
-    };
-    const sendResize = () => send({ type: "resize", cols: term.cols, rows: term.rows });
-    // One session has one size, so the device in use sets it: this viewer sends its size again when
-    // it is focused or typed into (the host skips an unchanged size). Typed keys and the extra keys
-    // share this one path.
-    sendInput.current = (data) => {
-      sendResize();
-      send({ type: "input", data });
-    };
-
-    const typing = term.onData((data) => sendInput.current(data));
-    container.addEventListener("focusin", sendResize);
-    const observer = new ResizeObserver(() => {
-      fit.fit();
-      sendResize();
-    });
-    observer.observe(container);
-
-    function handleText(text: string) {
-      const frame = parseTerminalFrame(text);
-      if (frame?.type === "exit") {
-        live = false;
-        setConnection({ kind: "exited", code: frame.code });
-      } else if (frame?.type === "closed") {
-        live = false;
-        setConnection({ kind: "closed", reason: frame.reason || LOST_MESSAGE });
-      }
-    }
-
-    fetchTerminalTicket(id)
-      .then(({ ticket }) => {
-        if (disposed) return;
-        const opened = new WebSocket(terminalSocketUrl(id, ticket));
-        opened.binaryType = "arraybuffer";
-        opened.onopen = () => {
-          setConnection({ kind: "open" });
-          sendResize(); // the server then makes Claude redraw at this size
-        };
-        opened.onmessage = (event: MessageEvent<string | ArrayBuffer>) => {
-          if (typeof event.data === "string") handleText(event.data);
-          else term.write(new Uint8Array(event.data));
-        };
-        opened.onclose = () => {
-          // A status frame already said why; only a bare drop gets the generic message.
-          setConnection((current) =>
-            current.kind === "open" || current.kind === "connecting" ? { kind: "closed", reason: LOST_MESSAGE } : current,
-          );
-        };
-        socket = opened;
-      })
-      .catch((error: unknown) => {
-        if (disposed) return;
-        const reason = error instanceof Error ? error.message : LOST_MESSAGE;
-        setConnection({ kind: "closed", reason });
-      });
-
-    return () => {
-      disposed = true;
-      observer.disconnect();
-      container.removeEventListener("focusin", sendResize);
-      typing.dispose();
-      socket?.close();
-      term.dispose();
-      termRef.current = null;
-      sendInput.current = () => {};
-    };
-  }, [id, ready, attempt]);
-
-  useTouchScroll(containerRef, termRef, ready);
-
-  const sendToSession = useCallback((data: string) => sendInput.current(data), []);
-
-  const pressKey = useCallback(
-    (data: string) => {
-      sendToSession(data);
-      termRef.current?.focus();
-    },
-    [sendToSession],
+  const timeline = useMemo(
+    () => buildTimeline(mergeEntries(history.entries, terminal.live)),
+    [history.entries, terminal.live],
   );
 
   if (access === "unavailable") return <Navigate to="/" replace />;
@@ -217,12 +93,13 @@ export function TerminalViewPage() {
       style={{ "--keyboard-inset": `${keyboardInset}px` } as CSSProperties}
     >
       <header className={styles.header}>
-        <Link to="/terminals" className={styles.back}>
-          ← Terminals
+        <Link to="/terminals" className={styles.back} aria-label={narrow ? "Back to Terminals" : undefined}>
+          {narrow ? "←" : "← Terminals"}
         </Link>
         <h1 className={styles.title}>{label}</h1>
         <span className={styles.state} role="status">
           {connectionText(connection)}
+          {session.permissionMode === null ? "" : ` · ${modeLabel(session.permissionMode)}`}
         </span>
         <AutoApproveControl session={liveSession} />
       </header>
@@ -230,7 +107,7 @@ export function TerminalViewPage() {
       {connection.kind === "exited" && (
         <p className={styles.notice} role="status">
           The session ended{connection.code === null ? "" : ` (exit code ${connection.code})`}. It no longer accepts
-          keystrokes.
+          messages.
         </p>
       )}
       {connection.kind === "closed" && (
@@ -241,45 +118,37 @@ export function TerminalViewPage() {
           </button>
         </p>
       )}
+      {terminal.error !== null && (
+        <p className={styles.notice} role="alert">
+          {terminal.error}
+        </p>
+      )}
+      {history.error !== null && (
+        <p className={styles.notice} role="alert">
+          {history.error}
+        </p>
+      )}
 
-      <div
-        ref={containerRef}
-        className={styles.screen}
-        data-testid="terminal-screen"
-        role="group"
-        aria-label="Terminal output"
+      <ConversationView
+        items={timeline}
+        hasEarlier={history.hasEarlier}
+        loadingEarlier={history.loading}
+        onLoadEarlier={history.loadEarlier}
       />
 
-      {narrow && (
-        <div className={styles.keys} role="group" aria-label="Extra keys">
-          {EXTRA_KEYS.map(({ label: keyLabel, data }) => (
-            <button
-              key={keyLabel}
-              type="button"
-              className={`button ${styles.key}`}
-              // Keeps the terminal focused, so the phone's keyboard stays up while a key is tapped.
-              onPointerDown={(event) => event.preventDefault()}
-              onClick={() => pressKey(data)}
-            >
-              {keyLabel}
-            </button>
-          ))}
-          <button
-            type="button"
-            className={`button ${styles.key}`}
-            aria-label="Type text to send"
-            aria-haspopup="dialog"
-            disabled={connection.kind !== "open"}
-            onClick={() => setTextDialogOpen(true)}
-          >
-            <KeyboardIcon />
-          </button>
-        </div>
-      )}
+      {usable && <PromptDock sessionId={claudeSessionId} />}
 
-      {narrow && (
-        <TerminalTextDialog open={textDialogOpen} onSend={sendToSession} onClose={() => setTextDialogOpen(false)} />
-      )}
+      <SessionDock
+        state={session.state}
+        permissionMode={session.permissionMode}
+        slashCommands={session.slashCommands}
+        usable={usable}
+        narrow={narrow}
+        onSend={terminal.send}
+        onInterrupt={terminal.interrupt}
+        onSetMode={terminal.setMode}
+        onPc={onPc}
+      />
     </section>
   );
 }

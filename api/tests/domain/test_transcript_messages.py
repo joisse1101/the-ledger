@@ -54,6 +54,14 @@ def test_tool_result_with_text_blocks_is_joined():
     assert [m.text for m in parse_messages([line], True)] == ["x\n\ny"]
 
 
+def test_tool_result_carries_is_error_only_when_the_tool_failed():
+    failed = _line("user", [{"type": "tool_result", "content": "boom", "is_error": True}])
+    fine = _line("user", [{"type": "tool_result", "content": "ok", "is_error": False}])
+    bare = _line("user", [{"type": "tool_result", "content": "ok"}])
+
+    assert [m.is_error for m in parse_messages([failed, fine, bare], True)] == [True, None, None]
+
+
 def test_user_text_blocks_are_kept_as_typed_text():
     line = _line("user", [{"type": "text", "text": "look at this"}, {"type": "image", "source": {}}])
 

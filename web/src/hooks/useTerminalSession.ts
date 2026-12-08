@@ -1,0 +1,156 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { fetchTerminalTicket } from "../api/queries";
+import { parseTerminalFrame, terminalSocketUrl } from "../api/terminalSocket";
+import type { PermissionMode, SessionState, TerminalClientFrame, TerminalFrame } from "../api/types";
+import { entriesFromEvent, type RawEntry } from "../lib/conversation";
+
+export type Connection =
+  | { kind: "connecting" }
+  | { kind: "open" }
+  | { kind: "exited"; code: number | null }
+  | { kind: "closed"; reason: string };
+
+/** What the session reports about itself in its status frames. */
+export interface SessionInfo {
+  state: SessionState | null;
+  /** Usually one of `PermissionMode`; a session may report another, which is shown as it is. */
+  permissionMode: string | null;
+  /** Command names as the session reports them, with or without the leading slash. */
+  slashCommands: string[];
+  claudeSessionId: string | null;
+}
+
+export interface TerminalSession {
+  connection: Connection;
+  session: SessionInfo;
+  /** The entries live events (and the user's own sent messages) added since this connection opened. */
+  live: RawEntry[];
+  /** The last `error` frame's message: the session host refused something the viewer sent. */
+  error: string | null;
+  /** False when nothing was sent because the connection is not open. */
+  send: (text: string) => boolean;
+  interrupt: () => boolean;
+  setMode: (mode: PermissionMode) => boolean;
+}
+
+const LOST_MESSAGE = "The connection was lost.";
+const NO_SESSION: SessionInfo = { state: null, permissionMode: null, slashCommands: [], claudeSessionId: null };
+
+/** One portal session's WebSocket. Fetches a single-use ticket, opens the socket, and turns its
+ *  frames into connection state, session status and live conversation entries. A viewer that
+ *  connects first receives the status and the current turn's events again, so the screen comes back.
+ *  Raise `attempt` to reconnect. */
+export function useTerminalSession(id: string, ready: boolean, attempt: number): TerminalSession {
+  const [connection, setConnection] = useState<Connection>({ kind: "connecting" });
+  const [session, setSession] = useState<SessionInfo>(NO_SESSION);
+  const [live, setLive] = useState<RawEntry[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const socketRef = useRef<WebSocket | null>(null);
+  const sentCount = useRef(0);
+  const clearedCount = useRef(0);
+
+  useEffect(() => {
+    if (!ready) return;
+    let disposed = false;
+    setConnection({ kind: "connecting" });
+    setSession(NO_SESSION);
+    setLive([]);
+    setError(null);
+
+    function handle(frame: TerminalFrame) {
+      switch (frame.type) {
+        case "event": {
+          const added = entriesFromEvent(frame.seq, frame.message, new Date().toISOString());
+          // The replay on connect repeats events already held, so an entry is added once.
+          setLive((current) => [...current, ...added.filter((a) => !current.some((c) => c.key === a.key))]);
+          return;
+        }
+        case "status":
+          setSession({
+            state: frame.state,
+            permissionMode: frame.permission_mode,
+            slashCommands: frame.slash_commands,
+            claudeSessionId: frame.claude_session_id,
+          });
+          return;
+        case "error":
+          setError(frame.message);
+          return;
+        case "exit":
+          setSession((current) => ({ ...current, state: "exited" }));
+          setConnection({ kind: "exited", code: frame.code });
+          return;
+        case "closed":
+          setConnection({ kind: "closed", reason: frame.reason || LOST_MESSAGE });
+          return;
+        case "cleared": {
+          // `/clear` starts a new Claude session in the same view: later messages, prompts and the
+          // auto-approve switch belong to its id.
+          const marker: RawEntry = {
+            key: `cleared:${++clearedCount.current}`, uuid: null, role: "assistant", kind: "cleared",
+            timestamp: new Date().toISOString(), text: "", name: "", input: "", toolId: null, isError: false, truncated: false,
+          };
+          setLive((current) => [...current, marker]);
+          setSession((current) => ({ ...current, claudeSessionId: frame.claude_session_id ?? current.claudeSessionId }));
+          return;
+        }
+      }
+    }
+
+    fetchTerminalTicket(id)
+      .then(({ ticket }) => {
+        if (disposed) return;
+        const opened = new WebSocket(terminalSocketUrl(id, ticket));
+        opened.onopen = () => setConnection({ kind: "open" });
+        opened.onmessage = (event: MessageEvent<unknown>) => {
+          const frame = typeof event.data === "string" ? parseTerminalFrame(event.data) : null;
+          if (frame !== null) handle(frame);
+        };
+        opened.onclose = () => {
+          // A frame already said why; only a bare drop gets the generic message.
+          setConnection((current) =>
+            current.kind === "open" || current.kind === "connecting" ? { kind: "closed", reason: LOST_MESSAGE } : current,
+          );
+        };
+        socketRef.current = opened;
+      })
+      .catch((failure: unknown) => {
+        if (disposed) return;
+        setConnection({ kind: "closed", reason: failure instanceof Error ? failure.message : LOST_MESSAGE });
+      });
+
+    return () => {
+      disposed = true;
+      socketRef.current?.close();
+      socketRef.current = null;
+    };
+  }, [id, ready, attempt]);
+
+  const sendFrame = useCallback((frame: TerminalClientFrame): boolean => {
+    const socket = socketRef.current;
+    if (socket === null || socket.readyState !== WebSocket.OPEN) return false;
+    socket.send(JSON.stringify(frame));
+    return true;
+  }, []);
+
+  const send = useCallback(
+    (text: string): boolean => {
+      if (!sendFrame({ type: "send", text })) return false;
+      setError(null);
+      // The host does not echo the user's message, so it is added here; saved history shows it later.
+      sentCount.current += 1;
+      const entry: RawEntry = {
+        key: `local:${sentCount.current}`, uuid: null, role: "user", kind: "text", timestamp: new Date().toISOString(),
+        text, name: "", input: "", toolId: null, isError: false, truncated: false,
+      };
+      setLive((current) => [...current, entry]);
+      return true;
+    },
+    [sendFrame],
+  );
+
+  const interrupt = useCallback(() => sendFrame({ type: "interrupt" }), [sendFrame]);
+  const setMode = useCallback((mode: PermissionMode) => sendFrame({ type: "set_mode", mode }), [sendFrame]);
+
+  return { connection, session, live, error, send, interrupt, setMode };
+}

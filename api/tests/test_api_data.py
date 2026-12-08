@@ -264,6 +264,138 @@ def test_decisions_are_only_registered_by_a_local_request(isolated_db, monkeypat
     assert store.for_session("live-1") == []
 
 
+def _start_portal_hook(store, session_id="live-1", tool_name="Bash"):
+    """Like _start_hook, but the prompt is a portal prompt (`portal: true`)."""
+    result = {}
+
+    def run():
+        result["response"] = _client().post(
+            f"/api/sessions/{session_id}/decisions",
+            json={"tool_name": tool_name, "tool_input": {"command": "ls"}, "portal": True},
+        )
+
+    thread = threading.Thread(target=run)
+    thread.start()
+    deadline = time.monotonic() + 5
+    while not store.for_session(session_id):
+        assert time.monotonic() < deadline, "the portal request never registered a prompt"
+        time.sleep(0.01)
+    return thread, result, store.for_session(session_id)[0]
+
+
+def test_a_portal_prompt_waits_past_the_max_age_and_can_still_be_answered(isolated_db, monkeypatch):
+    store = PendingDecisions(max_age=0.2)
+    monkeypatch.setattr(deps, "decisions", store)
+    _use_live(monkeypatch, [_live_session("live-1")])
+    thread, result, prompt = _start_portal_hook(store)
+
+    time.sleep(0.6)  # three times the max age: a relayed prompt would be gone by now
+
+    assert [p["id"] for p in store.for_session("live-1")] == [prompt["id"]]
+    assert _answer("live-1", prompt["id"], {"decision": "allow"}).status_code == 200
+    thread.join(5)
+    assert result["response"].json() == {"decision": "allow"}
+
+
+def test_a_relayed_prompt_still_expires_after_the_max_age(isolated_db, monkeypatch):
+    store = PendingDecisions(max_age=0.2)
+    monkeypatch.setattr(deps, "decisions", store)
+
+    response = _client().post(
+        "/api/sessions/live-1/decisions",
+        json={"tool_name": "Bash", "tool_input": {"command": "ls"}, "portal": False},
+    )
+
+    assert response.json() == {"decision": None}
+    assert store.for_session("live-1") == []
+
+
+def test_a_portal_prompt_is_auto_approved_when_the_session_has_it_on(isolated_db, monkeypatch):
+    store = PendingDecisions()
+    monkeypatch.setattr(deps, "decisions", store)
+    store.set_auto_approve("live-1", True)
+
+    response = _client().post(
+        "/api/sessions/live-1/decisions",
+        json={"tool_name": "Read", "tool_input": {"file_path": "a.txt"}, "portal": True},
+    )
+
+    assert response.json() == {"decision": "allow"}
+    assert store.for_session("live-1") == []
+
+
+def test_a_phone_cannot_answer_a_portal_prompt_while_remote_mode_is_off(isolated_db, monkeypatch):
+    store = PendingDecisions()
+    monkeypatch.setattr(deps, "decisions", store)
+    monkeypatch.setattr(deps, "access_token", TOKEN)
+    _use_live(monkeypatch, [_live_session("live-1")])
+    thread, result, prompt = _start_portal_hook(store)
+
+    refused = _answer("live-1", prompt["id"], {"decision": "allow"}, client=_remote_client())
+
+    assert refused.status_code == 403
+    assert [p["id"] for p in store.for_session("live-1")] == [prompt["id"]]
+    store.clear("live-1", prompt["id"])
+    thread.join(5)
+
+
+def test_a_portal_prompt_is_withdrawn_when_the_hosts_request_disconnects(isolated_db, monkeypatch):
+    import asyncio
+
+    from app.routers import decisions as decisions_router
+    from app.schemas.decisions import DecisionRequest
+
+    store = PendingDecisions()
+    monkeypatch.setattr(deps, "decisions", store)
+    monkeypatch.setattr(decisions_router, "DISCONNECT_POLL_SECONDS", 0.01)
+
+    class _Request:
+        client = type("Client", (), {"host": "127.0.0.1"})()
+        headers: dict = {}
+        disconnected = False
+
+        async def is_disconnected(self):
+            return self.disconnected
+
+    request = _Request()
+    body = DecisionRequest(tool_name="Bash", tool_input={"command": "ls"}, portal=True)
+
+    async def run():
+        task = asyncio.create_task(decisions_router.post_decision("live-1", body, request))
+        await asyncio.sleep(0.05)
+        assert store.peek("live-1") is not None  # held while the host is connected
+        request.disconnected = True  # Stop / end / process death
+        return await asyncio.wait_for(task, 2)
+
+    assert asyncio.run(run()) == {"decision": None}
+    assert store.peek("live-1") is None
+
+
+def test_meta_offers_auto_approve_while_the_session_host_runs_a_session(isolated_db, monkeypatch):
+    monkeypatch.setattr(deps, "decisions", PendingDecisions())
+    monkeypatch.setattr(deps, "access_token", TOKEN)
+    deps.terminal_host.add_session("t-1", status="running")
+
+    assert _client().get("/api/meta").json()["relay_hook_seen"] is True
+
+
+def test_meta_does_not_count_an_exited_host_session(isolated_db, monkeypatch):
+    monkeypatch.setattr(deps, "decisions", PendingDecisions())
+    monkeypatch.setattr(deps, "access_token", TOKEN)
+    deps.terminal_host.add_session("t-1", status="exited")
+
+    assert _client().get("/api/meta").json()["relay_hook_seen"] is False
+
+
+def test_meta_offers_auto_approve_after_a_portal_prompt_registered(isolated_db, monkeypatch):
+    store = PendingDecisions()
+    monkeypatch.setattr(deps, "decisions", store)
+    monkeypatch.setattr(deps, "access_token", TOKEN)
+    store.register("live-1", "Bash", {}, portal=True)
+
+    assert _client().get("/api/meta").json()["relay_hook_seen"] is True
+
+
 # ---------------------------------------------------------------- auto-approve: POST /api/sessions/{id}/auto-approve
 
 
@@ -1468,3 +1600,54 @@ def test_transcripts_worktree_filter_sort_and_options(
         rows = client.get("/api/transcripts", params={"sort": "worktree", "dir": direction}).json()["items"]
         assert [i["session_id"] for i in rows] == expected
         assert rows[-1]["worktree"] == ""
+
+
+def test_always_allow_on_a_portal_prompt_reaches_the_held_request(isolated_db, monkeypatch):
+    store = PendingDecisions()
+    monkeypatch.setattr(deps, "decisions", store)
+    _use_live(monkeypatch, [_live_session("live-1")])
+    thread, result, prompt = _start_portal_hook(store)
+
+    assert _answer("live-1", prompt["id"], {"decision": "allow", "always": True}).status_code == 200
+    thread.join(5)
+
+    assert result["response"].json() == {"decision": "allow", "always": True}
+
+
+def test_always_is_ignored_on_a_relayed_prompt(isolated_db, monkeypatch):
+    store = PendingDecisions()
+    monkeypatch.setattr(deps, "decisions", store)
+    _use_live(monkeypatch, [_live_session("live-1")])
+    thread, result, prompt = _start_hook(store)
+
+    assert _answer("live-1", prompt["id"], {"decision": "allow", "always": True}).status_code == 200
+    thread.join(5)
+
+    assert result["response"].json() == {"decision": "allow"}
+
+
+@pytest.mark.parametrize("decision", ["deny", "answer"])
+def test_always_only_goes_with_allow(isolated_db, monkeypatch, decision):
+    store = PendingDecisions()
+    monkeypatch.setattr(deps, "decisions", store)
+    _use_live(monkeypatch, [_live_session("live-1")])
+    thread, result, prompt = _start_portal_hook(store)
+
+    refused = _answer("live-1", prompt["id"], {"decision": decision, "always": True})
+
+    assert refused.status_code == 422
+    assert [p["id"] for p in store.for_session("live-1")] == [prompt["id"]]
+    store.clear("live-1", prompt["id"])
+    thread.join(5)
+
+
+def test_a_plain_allow_on_a_portal_prompt_carries_no_always(isolated_db, monkeypatch):
+    store = PendingDecisions()
+    monkeypatch.setattr(deps, "decisions", store)
+    _use_live(monkeypatch, [_live_session("live-1")])
+    thread, result, prompt = _start_portal_hook(store)
+
+    assert _answer("live-1", prompt["id"], {"decision": "allow"}).status_code == 200
+    thread.join(5)
+
+    assert result["response"].json() == {"decision": "allow"}

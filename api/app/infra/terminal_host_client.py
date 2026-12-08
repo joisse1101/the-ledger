@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -29,9 +30,9 @@ from app.core.terminal_host import (
     ERROR_NOT_FOUND,
     ERROR_SPAWN_FAILED,
     HOST_FILE_NAME,
+    HOST_PROTOCOL,
     LOOPBACK,
     MODE_NEW,
-    MODE_PROTOCOL,
     SECRET_HEADER,
 )
 from app.infra.no_window import NO_WINDOW
@@ -39,6 +40,8 @@ from app.infra.no_window import NO_WINDOW
 API_DIR = Path(__file__).resolve().parents[2]
 HOST_START_TIMEOUT_SECONDS = 15.0
 HOST_POLL_SECONDS = 0.1
+HOST_STOP_TIMEOUT_SECONDS = 20.0
+DEFAULT_BACKEND_PORT = 8501
 DETACHED_PROCESS = 0x00000008
 CREATE_NEW_PROCESS_GROUP = 0x00000200
 _STILL_ACTIVE = 259
@@ -54,7 +57,7 @@ class TerminalHostUnavailableError(TerminalHostError):
 
 
 class TerminalHostOutdatedError(TerminalHostError):
-    """The running host is older than the start mode asked for."""
+    """The running host is older than this backend and still has running sessions, so it cannot be replaced."""
 
 
 class TerminalSessionLimitError(TerminalHostError):
@@ -110,6 +113,12 @@ def pid_is_alive(pid: int) -> bool:
 Connector = Callable[..., Awaitable[ClientConnection]]
 
 
+def default_backend_url() -> str:
+    """This backend's loopback base URL, from the port `python -m app` saved in `LEDGER_PORT`."""
+    port = os.environ.get("LEDGER_PORT", "")
+    return f"http://{LOOPBACK}:{port if port.isdigit() and int(port) > 0 else DEFAULT_BACKEND_PORT}"
+
+
 class TerminalHostClient:
     def __init__(
         self,
@@ -119,6 +128,8 @@ class TerminalHostClient:
         connector: Connector = connect,
         start_timeout: float = HOST_START_TIMEOUT_SECONDS,
         poll_seconds: float = HOST_POLL_SECONDS,
+        backend_url: Callable[[], str] = default_backend_url,
+        stop_timeout: float = HOST_STOP_TIMEOUT_SECONDS,
     ) -> None:
         self._host_file = (ledger_dir or default_ledger_dir()) / HOST_FILE_NAME
         self._spawn = spawn
@@ -126,14 +137,21 @@ class TerminalHostClient:
         self._connector = connector
         self._start_timeout = start_timeout
         self._poll_seconds = poll_seconds
+        self._backend_url = backend_url
+        self._stop_timeout = stop_timeout
         self._lock = asyncio.Lock()
 
     async def ensure_host(self) -> HostInfo:
-        """The running host from its file, or a freshly started one when the file is missing or stale."""
+        """The running host from its file, or a freshly started one when the file is missing or stale.
+
+        A host older than this backend (no `protocol`, or below `HOST_PROTOCOL`) is stopped and replaced
+        when it runs no session. One that still runs sessions is returned as it is, so listing and
+        attaching keep working, and `start` refuses to start beside it."""
         async with self._lock:
             info = self._read_info()
             if info is not None and await self._is_reachable(info):
-                return info
+                if info.protocol >= HOST_PROTOCOL or not await self._replace_if_idle(info):
+                    return info
             self._host_file.unlink(missing_ok=True)
             self._start_host()
             return await self._wait_for_host()
@@ -156,14 +174,16 @@ class TerminalHostClient:
         rows: int = DEFAULT_ROWS,
         mode: str = MODE_NEW,
         resume_id: Optional[str] = None,
+        max_running: Optional[int] = None,
     ) -> dict[str, Any]:
-        """Start a session. `target` holds `target_id`, `path`, `guard_root` and `label`. A mode other
-        than `new` is refused against a host too old to know it, so it never starts a plain new session."""
+        """Start a session. `target` holds `target_id`, `path`, `guard_root` and `label`. `max_running`
+        is the user's session limit; the host falls back to its default when it is not given. Against an
+        older host that still runs sessions the start is refused: that host speaks another protocol."""
         info = await self.ensure_host()
-        if mode != MODE_NEW and info.protocol < MODE_PROTOCOL:
+        if info.protocol < HOST_PROTOCOL:
             raise TerminalHostOutdatedError(
-                "the terminal session host is out of date: restart it (Stop-Ledger, then Start-Ledger) "
-                f"to use the {mode} mode"
+                "the terminal session host was started by an older version and still runs sessions: end "
+                "them, or run Stop-Ledger.ps1 and then Start-Ledger.ps1, and try again"
             )
         request: dict[str, Any] = {
             "op": "start", "target": dict(target), "started_by": started_by, "cols": cols, "rows": rows,
@@ -171,13 +191,15 @@ class TerminalHostClient:
         }
         if resume_id is not None:
             request["resume_id"] = resume_id
+        if max_running is not None:
+            request["max_running"] = max_running
         return (await self._control(request, info))["session"]
 
     async def end(self, session_id: str) -> dict[str, Any]:
         return (await self._control({"op": "end", "id": session_id}))["session"]
 
     async def attach(self, session_id: str) -> ClientConnection:
-        """An open attach connection: binary output frames, JSON status frames, JSON control frames out."""
+        """An open attach connection: JSON event frames from the host, JSON input frames to it."""
         info = await self.ensure_host()
         url = info.url(f"{ATTACH_PATH_PREFIX}{session_id}{ATTACH_PATH_SUFFIX}")
         try:
@@ -191,6 +213,7 @@ class TerminalHostClient:
 
     async def _control(self, request: dict[str, Any], info: Optional[HostInfo] = None) -> dict[str, Any]:
         info = info or await self.ensure_host()
+        request = {**request, "backend_url": self._backend_url()}  # the host posts permission requests there
         try:
             async with await self._connector(info.url(CONTROL_PATH), additional_headers=info.headers()) as ws:
                 await ws.send(json.dumps(request))
@@ -201,6 +224,27 @@ class TerminalHostClient:
             return reply
         error = _ERRORS.get(reply.get("error"), TerminalHostError)
         raise error(reply.get("message", "the terminal host refused the request"))
+
+    async def _replace_if_idle(self, info: HostInfo) -> bool:
+        """Stop an older host that runs no session. False when it runs one, and is left alone."""
+        listed = (await self._control({"op": "list"}, info))["sessions"]
+        if any(session.get("status") == "running" for session in listed):
+            return False
+        await self._stop_host(info)
+        return True
+
+    async def _stop_host(self, info: HostInfo) -> None:
+        """Ask the host to shut down (the same `shutdown` request Stop-Ledger.ps1 sends) and wait for its process to go."""
+        try:
+            await self._control({"op": "shutdown"}, info)
+        except TerminalHostUnavailableError:
+            pass  # gone already, or unreachable: the liveness wait below decides
+        waited = 0.0
+        while self._pid_alive(info.pid):
+            if waited >= self._stop_timeout:
+                raise TerminalHostError("the older terminal host did not stop: run Stop-Ledger.ps1, then Start-Ledger.ps1")
+            await asyncio.sleep(self._poll_seconds)
+            waited += self._poll_seconds
 
     def _read_info(self) -> Optional[HostInfo]:
         try:

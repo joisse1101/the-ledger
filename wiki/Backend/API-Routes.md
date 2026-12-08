@@ -54,7 +54,7 @@ There is no `CORSMiddleware` at all. The frontend only ever calls relative `/api
 
 Returns `{refreshed_at, is_local, remote_mode: {enabled, expires_at, state, step, reason}, relay_hook_seen}`. `state` is `off`, `starting`, `ready` or `failed`.
 
-`relay_hook_seen` is true once any prompt has been relayed since the backend started. Auto-approve controls wait for `relay_hook_seen`.
+`relay_hook_seen` is true once any prompt has been registered (relayed or portal) since the backend started, or while the session host lists a running session. Auto-approve controls wait for `relay_hook_seen`.
 
 `is_local` is `security.is_local(request)` for this request. So the frontend can hide controls a remote device cannot use.
 
@@ -91,7 +91,7 @@ Returns `{sessions: [...]}` from the shared `LiveSnapshot` (see `live_snapshot.p
 - `auto_approve: bool`.
 - `auto_approve_by: string | null`, the name of the paired device that switched it on, or `null` for the PC, for off, or for a device no longer paired.
 - `last_auto_approved: {tool_name, at} | null`.
-- `terminal_id`, only on a session a portal terminal runs. It equals `session_id`. The route asks the session host only when `api/.ledger/terminal-host.json` exists, so it never starts the host, and any host error just leaves the field out.
+- `terminal_id`, only on a session a portal terminal runs. It is the portal session's id, which is not the Claude session id (a resume keeps the original one), so a Live item is linked by comparing `session_id` with each running portal session's `claude_session_id`. The route asks the session host only when `api/.ledger/terminal-host.json` exists, so it never starts the host, and any host error just leaves the field out.
 
 The `auto_approve`, `auto_approve_by` and `last_auto_approved` fields are visible to every client.
 
@@ -107,7 +107,7 @@ Returns `{pending_decision}`. It follows the same visibility rule as `/api/live`
 
 #### `POST /api/sessions/{id}/decisions`
 
-Relay hook only: local requests only, 403 otherwise. Body is `{tool_name, tool_input}`. It registers the prompt and holds the request open until the prompt is answered, cleared or times out.
+Relay hook only: local requests only, 403 otherwise. Body is `{tool_name, tool_input, portal?}`. It registers the prompt and holds the request open until the prompt is answered, cleared or times out. With `portal: true` (a portal session's prompt) there is no timeout, and the prompt is withdrawn when the caller disconnects.
 
 It then returns `{decision: "allow" | "deny" | "answer" | null, ...}`. `null` means "no answer", and the hook then prints nothing.
 
@@ -115,9 +115,11 @@ It then returns `{decision: "allow" | "deny" | "answer" | null, ...}`. `null` me
 
 It is the dashboard's answer. The body is one of:
 
-- `{decision: "allow"}`
+- `{decision: "allow", always?: bool}`
 - `{decision: "deny", reason?}`
 - `{decision: "answer", answers: {"<question>": string | string[]}}`
+
+`always: true` only goes with `allow` (else 422). For a portal prompt it adds `always: true` to the decision the held request returns, which the session host turns into "allow and add the rule the session suggests". A relayed (non-portal) prompt ignores it.
 
 It fails in three ways:
 
@@ -233,11 +235,7 @@ Body `{device_id, nonce, signature}`. Returns `{credential, expires_at}` (one ho
 
 ### Terminals (portal sessions)
 
-<<<<<<< Updated upstream
-How a portal session works is in [Live sessions and prompts](Live-Sessions-And-Prompts.md). The code is `api/app/routers/terminals.py`, `api/app/routers/terminal_relay.py` and `api/app/services/terminal_service.py`. Every route takes a local request as it is, even with Remote mode off. Another device must also send a valid `x-ledger-device` credential and Remote mode must be ready, else 403. `started_by` is `local` or the device id.
-=======
 How a portal session works is in [Live sessions and prompts](Live-Sessions-And-Prompts.md). The code is `api/app/routers/terminals.py`, `api/app/routers/terminal_relay.py`, `api/app/services/terminal_service.py` and `api/app/services/terminal_target_service.py`. Every route takes a local request as it is, even with Remote mode off. Another device must also send a valid `x-ledger-device` credential and Remote mode must be ready, else 403. `started_by` is `local` or the device id.
->>>>>>> Stashed changes
 
 #### `GET /api/terminals/targets`
 
@@ -247,27 +245,27 @@ Returns `{targets: [{id, label, kind, path, project_path, has_live_session}]}`: 
 
 Returns `{sessions: [...]}`, one list for every Claude Code session worth showing. This starts the session host if it is not running. Each row has an `origin`:
 
-- `portal`: a session the host runs. It keeps its host fields (`id`, `target_id`, `label`, `cwd`, `started_at`, `started_by`, `viewers`, `status`, `exit_code`, `ended_at`) and gains `session_id` (the Live session it runs, or `null`) and `folder_exists`.
+- `portal`: a session the host runs. It keeps its host fields (`id`, `target_id`, `label`, `cwd`, `started_at`, `started_by`, `viewers`, `status`, `exit_code`, `ended_at`) and gains `session_id` (the Claude session it runs, its `claude_session_id`, or `null` while that is not known yet) and `folder_exists`.
 - `terminal`: a session that runs, or ran, in the user's own console. It has `id` (equal to `session_id`), `session_id`, `label`, `status`, `started_at`, `ended_at` and `folder_exists`, and no `exit_code`, because nothing watches that process.
 
 A session a portal terminal runs is listed once, as its portal row. Ended terminal sessions come from a ten-minute in-memory memory (`api/app/domain/session_memory.py`) fed by every refresh of the live snapshot. A backend restart forgets it, so the ended rows disappear then; their transcripts remain.
 
-Known gap: a continued or resumed session is linked to its portal terminal only when a list or Live request sees both. If it starts and ends between two polls, the memory may list it as an ended terminal row beside its exited portal row for up to ten minutes.
+A Live item is linked to its portal terminal by Claude session id alone (`terminal_service.link_terminals`), so a resumed or continued session is linked like a new one. A portal row also hides the remembered ended session it ran, by that id.
 
 #### `POST /api/terminals`
 
 Body `{target_id, mode?, new_worktree?, cols?, rows?}` and nothing else: a `path` or `cwd` field is 422. Returns the new session.
 
-`mode` is `new` (the default), `continue` or `resume`. The host builds Claude's arguments from it: `new` passes `--session-id <uuid>`, `continue` passes `--continue` and `resume` passes `--resume` (Claude's own picker). The last two pass no `--session-id`, because Claude refuses it beside them and keeps the original session id. All three keep the guard settings. An unknown mode is 422.
+`mode` is `new` (the default) or `continue`; `resume` is not a start mode (use `POST /api/terminals/resume`), so it is 422. `new` starts a fresh session. `continue` finds the folder's most recent session id (its newest transcript, else a live session in that folder) and then takes exactly the path of a resume by id, described below. A folder with no previous session is 404 ("no previous session"). The host only ever receives `new` or `resume`.
 
-The session host publishes a protocol number in its info file. A host without one is older than the modes and would ignore `mode`, so a `continue` or `resume` start against it fails with a message to restart the session host (Stop-Ledger, then Start-Ledger) instead of starting a plain new session. That refusal is a 500.
+The session host publishes a protocol number in its info file. A host older than the Agent SDK host that still runs sessions cannot be replaced, so a start against it is refused with 409 and a message to end its sessions or restart the host (Stop-Ledger, then Start-Ledger).
 
 `new_worktree` is `{name, type}`; the server then creates `.trees/<name>` on a new branch `<type>/<name>` in the project's repository and starts the session in it. `target_id` is the project. A project that is itself a worktree creates under its parent repository. `name` is 1 to 60 letters, digits, `-` or `_`; `type` is 1 to 20 of the same and must not start with `-`. The server builds the path and branch and runs `git worktree add` as an argument list with a timeout.
 
 Statuses for a start:
 
 - 404: unknown target id.
-- 409: four sessions already run, the worktree folder already exists, or the branch already exists.
+- 409: the limit is reached (`"<n> of <limit> portal sessions are running. The limit is set in Settings, under Terminals."`), the host is older and busy, the worktree folder or branch already exists, or the session runs outside the portal (see Resume).
 - 422: a bad name, type or mode, or `.trees` is not a recognized worktree folder.
 - 500: git failed (its message is returned) or `claude` failed to start.
 - 503: the host cannot be reached.
@@ -276,14 +274,24 @@ If the start fails after the worktree was created (for example at the limit), th
 
 #### `POST /api/terminals/resume`
 
-Body `{session_id, cols?, rows?}` and nothing else. Starts `claude --resume <session_id>` in the folder the session ran in. The server finds the folder itself, from the live registry, the ended-session memory or the transcript, and the client never sends a path. The folder must equal or sit inside a current start target; the guard root is that target's project. Claude finds sessions by folder, so the session starts in the exact original folder.
+Body `{session_id, cols?, rows?}` and nothing else. Opens the session in the portal. If a running portal session already runs that Claude session, its record is returned and nothing starts (no limit check, no folder check). Otherwise the server finds the folder itself, from the live registry, the ended-session memory or the transcript, and the client never sends a path. The folder must equal or sit inside a current start target; the guard root is that target's project. Claude finds sessions by folder, so the session resumes in the exact original folder, with the same session id. The start carries the `terminal_max_sessions` setting as its limit.
 
 - 404: the server does not know the session.
 - 403: its folder is not inside any listed project or worktree.
 - 422: the id is not a UUID, or the folder no longer exists.
-- 409: four sessions already run.
+- 409 `{detail, state: "running_elsewhere", session_id}`: a live process the portal did not start runs the session. Nothing starts and the portal never stops that process.
+- 409 `{detail}`: the limit message above, or the old busy host.
 
-The route does not stop a resume of a session that still runs. The client asks first. Claude keeps the original id, so the new session appears under that id in the Live list.
+`POST /api/terminals` with `mode: "continue"` ends in the same path and the same statuses, so its 409 `running_elsewhere` body carries the `session_id` the client should guide the user about.
+
+#### `GET /api/terminals/sessions/{id}/state`
+
+Where a Claude session runs, for the dialog that guides a resume. Same access rules as every terminal route. Returns `{state, portal_id?, folder, folder_exists, running, max_running}`:
+
+- `state` is `in_portal` (a running portal session runs it; `portal_id` is that session's id), `running_elsewhere` (a live registry entry with a living process that the portal did not start) or `ended`. A registry file whose process is dead counts as `ended`.
+- `folder` is the session's recorded folder: from the live registry, else the remembered ended sessions, else its transcript. It is `null` when none of them knows it.
+- `folder_exists` is whether that folder is still on disk.
+- `running` is the portal sessions running now and `max_running` is the setting.
 
 #### `DELETE /api/terminals/{id}`
 
@@ -293,9 +301,13 @@ Ends the session and every process it started. The host first asks Claude to qui
 
 Returns `{ticket, expires_at}` (POSIX seconds): single use, 30 seconds, bound to the session and the caller. 404 for an unknown session.
 
+#### `GET /api/terminals/{id}/history`
+
+The saved conversation of a portal session, read from its transcript through `message_service` (the reader the MCP tools use). `{id}` is the portal id; the route resolves it to the session's current Claude session id. Query: `before` (a position, 0 or more; leave it out for the newest page) and `limit` (1 to 200, default 200; more is 422). Returns `{entries, next_before}`: `entries` are oldest to newest within the page, each a message (`role`, `kind` of `text`, `tool_use` or `tool_result`, `timestamp`, `text`, `name`, `input`, `truncated`) with the `uuid` of its transcript entry, which the page uses to merge history with live events. `next_before` is the `before` value that fetches the next older page, or `null` when the page reaches the start. A position counts messages from the start of the transcript, so it stays valid while the conversation grows. The file is streamed and only the page is kept in memory. Same access rules as every terminal route. 404 for an unknown id or a session with no Claude session id yet; a transcript not written yet gives an empty page.
+
 #### `WS /api/terminals/{id}/ws?ticket=`
 
-Redeems the ticket, checks `Origin` against `Host`, then relays frames to the session host unchanged: binary output frames, and JSON text frames `{type: "input", data}` and `{type: "resize", cols, rows}` in, `{type: "exit", ...}` out. The route sends `{type: "closed", reason}` before closing a viewer on revoke or when Remote mode turns off. How access is decided is in [Security](Security.md#the-terminal-websocket).
+Redeems the ticket, checks `Origin` against `Host`, then relays text frames to the session host unchanged, except one: a `set_mode` to `bypassPermissions` from a viewer that is not on the PC gets `{type: "error", message}` and never reaches the host. The frames are JSON. Out: `{type: "event" | "status" | "cleared" | "closed" | "error" | "exit", ...}`. In: `{type: "send", text}` (at most 100 KB), `{type: "interrupt"}` and `{type: "set_mode", mode}` (`default`, `acceptEdits`, `plan`, or `bypassPermissions` from the PC only). The host checks every inbound frame against its schema. The route sends `{type: "closed", reason}` before closing a viewer on revoke or when Remote mode turns off. How access is decided is in [Security](Security.md#the-terminal-websocket).
 
 ### Settings
 
@@ -303,7 +315,7 @@ Every settings route is local requests only: 403 otherwise, token or not. The de
 
 #### `GET /api/settings`
 
-Returns `{worktree_folders: [{path, built_in}], scratch_folders: [{path, built_in}], widget: {max_projects, afk_minutes, break_minutes}, remote: {duration_hours}}`.
+Returns `{worktree_folders: [{path, built_in}], scratch_folders: [{path, built_in}], widget: {max_projects, afk_minutes, break_minutes}, remote: {duration_hours}, terminals: {max_sessions}}`.
 
 - `worktree_folders` lists `.claude/worktrees` first (`built_in: true`), then the user's folders. <!-- docs-check: ignore -->
 - `scratch_folders` lists the user's scratch folders, each with `built_in: false` so it can be removed. It holds `.scratch` until the list is first saved, and an empty saved list stays empty.
@@ -311,10 +323,11 @@ Returns `{worktree_folders: [{path, built_in}], scratch_folders: [{path, built_i
 - `afk_minutes` is how many minutes the widget's AFK switch stays on. It is 30 until set.
 - `break_minutes` is how many minutes of work pass before the widget's break window opens. It is 60 until set.
 - `duration_hours` is how many hours Remote mode stays on once it is ready. It is 8 until set. A new number applies the next time Remote mode is turned on, never to a session already running.
+- `max_sessions` is how many portal sessions may run at once. It is 4 until set. A new number applies to the next start or resume and ends nothing already running.
 
 #### `PUT /api/settings`
 
-Body is `{worktree_folders?: [...], scratch_folders?: [...], widget?: {max_projects?: n, afk_minutes?: n, break_minutes?: n}, remote?: {duration_hours?: n}}`. A part left out stays as it was. Local requests only.
+Body is `{worktree_folders?: [...], scratch_folders?: [...], widget?: {max_projects?: n, afk_minutes?: n, break_minutes?: n}, remote?: {duration_hours?: n}, terminals?: {max_sessions?: n}}`. A part left out stays as it was. Local requests only.
 
 Everything is validated before anything is saved, so one bad value saves nothing. Each folder is normalised (`normalize_folder` in `api/app/core/worktrees.py`). These are a 422 whose `detail` says why:
 
@@ -330,6 +343,7 @@ Each number has its own range check:
 - `afk_minutes` must be a whole number from 1 to 240 (`validate_afk_minutes`), else a 422.
 - `break_minutes` must be a whole number from 1 to 240 (`validate_break_minutes`), else a 422.
 - `duration_hours` must be a whole number from 1 to 24 (`validate_remote_hours` in `api/app/core/remote_settings.py`), else a 422.
+- `max_sessions` must be a whole number from 1 to 10 (`validate_terminal_max_sessions` in `api/app/core/terminal_settings.py`), else a 422.
 
 When the settings file exists but cannot be read, nothing is saved and the route returns a 500 whose `detail` names the file, so the user can fix or delete it. Saving either folder list runs `history.correct_placement_rows()` and then `refresh()` once, under the refresh lock, even when both lists are sent. Saving any of the numbers does neither. It returns the same shape as `GET`, so the next read already reflects it.
 

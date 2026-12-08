@@ -22,6 +22,11 @@ class RemoteSettingsRequest(BaseModel):
     duration_hours: Optional[object] = None
 
 
+class TerminalSettingsRequest(BaseModel):
+    # Unchecked here for the same reason as the widget numbers.
+    max_sessions: Optional[object] = None
+
+
 class SettingsRequest(BaseModel):
     # Each part is optional, and a part that is left out stays as it was.
     # The user's folders only; the built-in one is always included and never sent.
@@ -30,6 +35,7 @@ class SettingsRequest(BaseModel):
     scratch_folders: Optional[list[str]] = Field(default=None, max_length=100)
     widget: Optional[WidgetSettingsRequest] = None
     remote: Optional[RemoteSettingsRequest] = None
+    terminals: Optional[TerminalSettingsRequest] = None
 
 
 def settings_body(
@@ -39,10 +45,12 @@ def settings_body(
     afk_minutes: int,
     break_minutes: int,
     remote_hours: int,
+    terminal_max_sessions: int,
 ) -> dict:
     return {
         "worktree_folders": [{"path": f.path, "built_in": f.built_in} for f in folders],
         "scratch_folders": [{"path": f.path, "built_in": f.built_in} for f in scratch_folders],
         "widget": {"max_projects": max_projects, "afk_minutes": afk_minutes, "break_minutes": break_minutes},
         "remote": {"duration_hours": remote_hours},
+        "terminals": {"max_sessions": terminal_max_sessions},
     }

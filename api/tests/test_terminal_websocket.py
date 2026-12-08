@@ -140,6 +140,36 @@ def test_a_paired_device_connects_while_remote_mode_is_ready(host, remote_ready,
         assert socket.receive_bytes() == b"screen"
 
 
+def test_a_paired_device_cannot_switch_a_session_to_ask_nothing(host, remote_ready, clock):
+    host.frames = [b"screen"]
+    url = f"/api/terminals/s1/ws?ticket={phone_ticket(pair('dev-1', clock))}"
+    bypass = json.dumps({"type": "set_mode", "mode": "bypassPermissions"})
+    plan = json.dumps({"type": "set_mode", "mode": "plan"})
+
+    with phone().websocket_connect(url, headers=PHONE_HEADERS) as socket:
+        assert socket.receive_bytes() == b"screen"
+        socket.send_text(bypass)
+        assert json.loads(socket.receive_text()) == {
+            "type": "error",
+            "message": terminal_service.PC_ONLY_MODE_MESSAGE,
+        }
+        socket.send_text(plan)
+
+    assert host.connections[0].sent == [plan]
+
+
+def test_a_local_viewer_can_switch_a_session_to_ask_nothing(host):
+    host.frames = [b"screen"]
+    url = f"/api/terminals/s1/ws?ticket={local_ticket()}"
+    bypass = json.dumps({"type": "set_mode", "mode": "bypassPermissions"})
+
+    with local().websocket_connect(url, headers=LOCAL_HEADERS) as socket:
+        assert socket.receive_bytes() == b"screen"
+        socket.send_text(bypass)
+
+    assert host.connections[0].sent == [bypass]
+
+
 def test_a_ticket_works_only_once(host):
     url = f"/api/terminals/s1/ws?ticket={local_ticket()}"
     with local().websocket_connect(url, headers=LOCAL_HEADERS):

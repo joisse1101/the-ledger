@@ -10,6 +10,11 @@ def default_ledger_dir() -> Path:
     return data_dir.ledger_dir()
 
 
+def default_registry_dir() -> Path:
+    """Claude Code's folder of live-session files (`<pid>.json`), which the host tidies after a death."""
+    return Path.home() / ".claude" / "sessions"
+
+
 HOST_FILE_NAME = "terminal-host.json"
 TERMINALS_DIR_NAME = "terminals"
 SECRET_HEADER = "x-ledger-host-secret"
@@ -19,24 +24,35 @@ CONTROL_PATH = "/control"
 ATTACH_PATH_PREFIX = "/sessions/"
 ATTACH_PATH_SUFFIX = "/attach"
 
-# Bumped when the host learns a new control message field. Start modes other than `new` need 2: an older
-# host ignores `mode` and would silently start a plain new session.
+# Bumped when the host learns a new control message field. 2 is the Agent SDK host: an older host runs
+# its sessions in a pseudo-terminal, so the backend replaces it when idle and refuses to start beside it
+# when busy.
 HOST_PROTOCOL = 2
-MODE_PROTOCOL = 2
 
+# What the backend sends the host. The browser's "continue" is resolved to a session id first
+# (see `domain.start_targets.MODE_CONTINUE`).
 MODE_NEW = "new"
-MODE_CONTINUE = "continue"
 MODE_RESUME = "resume"
-START_MODES = (MODE_NEW, MODE_CONTINUE, MODE_RESUME)
+START_MODES = (MODE_NEW, MODE_RESUME)
 
+# The default only: the backend sends the user's `max_running` setting in every start request.
 MAX_RUNNING_SESSIONS = 4
-REPLAY_BUFFER_BYTES = 256 * 1024
+MIN_MAX_RUNNING = 1
+MAX_MAX_RUNNING = 10
 EXITED_RETENTION_SECONDS = 600.0
 IDLE_EXIT_SECONDS = 600.0
-# Ending a session asks Claude to exit, then waits this long before killing its process tree.
-EXIT_GRACE_SECONDS = 10.0
-# Between the keys that ask Claude to exit, so it handles each before the next arrives.
-EXIT_KEY_PAUSE_SECONDS = 0.3
+# Ending a session interrupts and disconnects its client, then waits this long per step before
+# stopping the process tree.
+EXIT_GRACE_SECONDS = 5.0
+# A `send` message is refused above this many UTF-8 bytes.
+MAX_MESSAGE_BYTES = 100 * 1024
+# Permission modes a viewer may pick. Bypass skips every question, so only a viewer on this PC may
+# switch to it; a paired device gets the other three.
+PERMISSION_MODES = ("default", "acceptEdits", "plan", "bypassPermissions")
+PC_ONLY_PERMISSION_MODES = frozenset({"bypassPermissions"})
+# Lets a session switch into bypass later without starting in it.
+ALLOW_BYPASS_FLAG = "allow-dangerously-skip-permissions"
+# The terminal size no longer matters (the view is not a terminal); the start request still carries it.
 DEFAULT_COLS = 80
 DEFAULT_ROWS = 24
 

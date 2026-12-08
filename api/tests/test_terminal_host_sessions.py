@@ -1,46 +1,64 @@
-"""The session manager on a fake pseudo-terminal: start, replay, fan-out, limits, end, purge."""
+"""The session manager on a fake SDK client: start, resume, limit, ids, `/clear`, replay, end, purge."""
 
 from __future__ import annotations
 
 import asyncio
 import json
+import logging
+import time
 from datetime import timedelta
 
 import pytest
+from claude_agent_sdk import CLIConnectionError, ProcessError
 
 from app.terminal_host.sessions import (
-    EXIT_KEYS,
     GUARD_ROOT_ENV,
+    PORTAL_SESSION_ENV,
     BadStartError,
     ExitEvent,
+    SessionEndedError,
     SessionLimitError,
     SessionManager,
     SessionNotFoundError,
     SessionTarget,
     SpawnFailedError,
+    scrub_parent_session_markers,
 )
-from terminal_host_fakes import FakeBackend, FakeClock, FakeKiller
+from terminal_host_fakes import (
+    FakeClock,
+    FakeKiller,
+    FakeSdkFactory,
+    init_message,
+    pid_of,
+    reset_message,
+    result_message,
+    text_message,
+)
+
+from claude_agent_sdk import ClaudeSDKError  # noqa: E402
 
 TARGET = SessionTarget(target_id="t1", path="C:\\repo\\wt", guard_root="C:\\repo", label="repo wt")
+RESUME_ID = "0f6c1c2e-1d3b-4a8e-9c55-2b7f4e5a9d10"
+CLAUDE_ID = "6a5d1f0e-3c2b-4b7a-8d19-0e4f5a6b7c8d"
+NEW_CLAUDE_ID = "b2c3d4e5-f6a7-4b8c-9d0e-1f2a3b4c5d6e"
 
 
 @pytest.fixture
-def backend():
-    fake = FakeBackend()
+def factory():
+    fake = FakeSdkFactory()
     yield fake
     fake.finish_all()
 
 
-def make_manager(backend, tmp_path, clock=None, environ=None, **kwargs):
+def make_manager(factory, tmp_path, clock=None, killer=None, **kwargs):
     return SessionManager(
-        backend,
-        FakeKiller(backend),
+        killer or FakeKiller(),
         tmp_path,
+        client_factory=factory,
         clock=clock or FakeClock(),
-        find_claude=lambda: "C:\\bin\\claude.exe",
-        environ=environ or {"PATH": "x"},
         python="C:\\venv\\python.exe",
-        **{"exit_grace": 0.05, "exit_key_pause": 0, **kwargs},
+        pid_of=pid_of,
+        **{"exit_grace": 0.05, **kwargs},
     )
 
 
@@ -49,20 +67,40 @@ async def settle():
         await asyncio.sleep(0.02)
 
 
-def test_start_runs_claude_with_session_id_settings_and_guard_root(backend, tmp_path):
-    async def scenario():
-        manager = make_manager(backend, tmp_path)
-        record = manager.start(TARGET, "local", 100, 30)
+def drain(viewer) -> list:
+    items = []
+    while not viewer.queue.empty():
+        items.append(viewer.queue.get_nowait())
+    return items
 
-        pty = backend.spawned[0]
+
+def frame_types(frames) -> list[str]:
+    return [f["type"] if isinstance(f, dict) else "exit" for f in frames]
+
+
+# ------------------------------------------------------------------ start and resume
+
+
+def test_start_new_builds_the_sdk_options_from_the_design(factory, tmp_path):
+    async def scenario():
+        manager = make_manager(factory, tmp_path)
+        record = await manager.start(TARGET, "local")
+
+        client = factory.clients[0]
+        options = client.options
         settings = tmp_path / "terminals" / f"{record['id']}.settings.json"
-        assert pty.argv == ["C:\\bin\\claude.exe", "--session-id", record["id"], "--settings", str(settings)]
-        assert pty.cwd == TARGET.path
-        assert pty.env["LEDGER_TERMINAL_ROOT"] == TARGET.guard_root
-        assert pty.env["PATH"] == "x"
-        assert pty.size == (100, 30)
+        assert client.connected
+        assert options.cwd == TARGET.path
+        assert options.setting_sources == ["user", "project", "local"]
+        assert options.settings == str(settings)
+        assert options.resume is None and options.fork_session is False
+        assert options.env[PORTAL_SESSION_ENV] == "1"
+        assert options.env[GUARD_ROOT_ENV] == TARGET.guard_root
+        assert options.can_use_tool is None  # wired by task 4.4
+        assert options.extra_args == {"allow-dangerously-skip-permissions": None}
         assert record["status"] == "running" and record["started_by"] == "local"
         assert record["cwd"] == TARGET.path and record["guard_root"] == TARGET.guard_root
+        assert record["claude_session_id"] is None  # known once the init message arrives
 
         hook = json.loads(settings.read_text(encoding="utf-8"))["hooks"]["PreToolUse"][0]
         assert hook["matcher"] == "Read|Edit|Write|MultiEdit|NotebookEdit|Glob|Grep|Bash|PowerShell"
@@ -72,300 +110,593 @@ def test_start_runs_claude_with_session_id_settings_and_guard_root(backend, tmp_
     asyncio.run(scenario())
 
 
-def settings_path(tmp_path, record):
-    return str(tmp_path / "terminals" / f"{record['id']}.settings.json")
-
-
-CLAUDE = "C:\\bin\\claude.exe"  # what make_manager's find_claude returns
-RESUME_ID = "0f6c1c2e-1d3b-4a8e-9c55-2b7f4e5a9d10"
-
-
-def test_continue_mode_runs_claude_continue_with_the_guard_and_no_session_id(backend, tmp_path):
+def test_resume_by_id_passes_resume_without_forking_and_knows_the_id_at_once(factory, tmp_path):
     async def scenario():
-        manager = make_manager(backend, tmp_path)
-        record = manager.start(TARGET, "local", mode="continue")
+        manager = make_manager(factory, tmp_path)
+        record = await manager.start(TARGET, "local", mode="resume", resume_id=RESUME_ID)
 
-        assert backend.spawned[0].argv == [
-            CLAUDE, "--continue","--settings", settings_path(tmp_path, record)
-        ]
-        assert backend.spawned[0].env["LEDGER_TERMINAL_ROOT"] == TARGET.guard_root
+        options = factory.clients[0].options
+        assert options.resume == RESUME_ID and options.fork_session is False
+        assert options.env[GUARD_ROOT_ENV] == TARGET.guard_root
+        assert record["claude_session_id"] == RESUME_ID
+        assert record["id"] != RESUME_ID  # the portal id is separate from Claude's
 
     asyncio.run(scenario())
 
 
-def test_resume_mode_without_an_id_opens_claudes_picker(backend, tmp_path):
+def test_a_bad_mode_or_resume_id_starts_nothing(factory, tmp_path):
     async def scenario():
-        manager = make_manager(backend, tmp_path)
-        record = manager.start(TARGET, "local", mode="resume")
-
-        assert backend.spawned[0].argv == [
-            CLAUDE, "--resume", "--settings", settings_path(tmp_path, record)
-        ]
-
-    asyncio.run(scenario())
-
-
-def test_resume_mode_with_an_id_resumes_that_session(backend, tmp_path):
-    async def scenario():
-        manager = make_manager(backend, tmp_path)
-        record = manager.start(TARGET, "local", mode="resume", resume_id=RESUME_ID)
-
-        assert backend.spawned[0].argv == [
-            CLAUDE, "--resume", RESUME_ID, "--settings", settings_path(tmp_path, record)
-        ]
-
-    asyncio.run(scenario())
-
-
-def test_continue_and_resume_starts_carry_the_guard_settings_and_root(backend, tmp_path):
-    async def scenario():
-        manager = make_manager(backend, tmp_path)
-        for kwargs in ({"mode": "continue"}, {"mode": "resume", "resume_id": RESUME_ID}):
-            record = manager.start(TARGET, "local", **kwargs)
-            pty = backend.spawned[-1]
-            settings = tmp_path / "terminals" / f"{record['id']}.settings.json"
-
-            assert pty.argv[pty.argv.index("--settings") + 1] == str(settings)
-            assert pty.env[GUARD_ROOT_ENV] == TARGET.guard_root
-            hook = json.loads(settings.read_text(encoding="utf-8"))["hooks"]["PreToolUse"][0]
-            assert hook["hooks"][0]["command"].endswith('terminal_guard.py"')
-
-    asyncio.run(scenario())
-
-
-def test_an_unknown_mode_or_a_bad_resume_id_starts_nothing(backend, tmp_path):
-    async def scenario():
-        manager = make_manager(backend, tmp_path)
-        for kwargs in (
+        manager = make_manager(factory, tmp_path)
+        bad_starts = (
             {"mode": "fork"},
-            {"mode": "resume", "resume_id": "x & calc"},
-            {"mode": "continue", "resume_id": RESUME_ID},
+            {"mode": "continue"},
+            {"mode": "resume"},
+            {"mode": "resume", "resume_id": "not-a-uuid"},
+            {"mode": "resume", "resume_id": "--dangerously-skip-permissions"},
             {"mode": "new", "resume_id": RESUME_ID},
-        ):
-            with pytest.raises(BadStartError):
-                manager.start(TARGET, "local", **kwargs)
-        assert backend.spawned == []
-
-    asyncio.run(scenario())
-
-
-def test_the_limit_counts_continue_and_resume_starts(backend, tmp_path):
-    async def scenario():
-        manager = make_manager(backend, tmp_path)
-        for mode in ("new", "continue", "resume", "new"):
-            manager.start(TARGET, "local", mode=mode)
-        with pytest.raises(SessionLimitError):
-            manager.start(TARGET, "local", mode="resume")
-
-    asyncio.run(scenario())
-
-
-def test_a_session_record_names_the_child_pid(backend, tmp_path):
-    async def scenario():
-        manager = make_manager(backend, tmp_path)
-        assert manager.start(TARGET, "local", mode="continue")["pid"] == backend.spawned[0].pid
-
-    asyncio.run(scenario())
-
-
-def test_start_drops_the_markers_of_a_parent_claude_session_but_keeps_user_settings(backend, tmp_path):
-    async def scenario():
-        environ = {
-            "PATH": "x",
-            "CLAUDECODE": "1",
-            "CLAUDE_CODE_CHILD_SESSION": "1",
-            "CLAUDE_CODE_SESSION_ID": "parent",
-            "CLAUDE_CODE_SUBAGENT_MODEL": "sonnet",
-        }
-        manager = make_manager(backend, tmp_path, environ=environ)
-        manager.start(TARGET, "local")
-
-        env = backend.spawned[0].env
-        assert "CLAUDECODE" not in env
-        assert "CLAUDE_CODE_CHILD_SESSION" not in env
-        assert "CLAUDE_CODE_SESSION_ID" not in env
-        assert env["CLAUDE_CODE_SUBAGENT_MODEL"] == "sonnet"
-        assert env["PATH"] == "x"
-
-    asyncio.run(scenario())
-
-
-def test_start_runs_a_cmd_shim_through_cmd_exe(backend, tmp_path):
-    async def scenario():
-        manager = SessionManager(
-            backend, FakeKiller(backend), tmp_path, find_claude=lambda: "C:\\npm\\claude.cmd", environ={}
         )
-        manager.start(TARGET, "local")
-        assert backend.spawned[0].argv[:3] == ["cmd.exe", "/c", "C:\\npm\\claude.cmd"]
+        for kwargs in bad_starts:
+            with pytest.raises(BadStartError):
+                await manager.start(TARGET, "local", **kwargs)
+        assert factory.clients == []
+        assert not (tmp_path / "terminals").exists() or list((tmp_path / "terminals").iterdir()) == []
 
     asyncio.run(scenario())
 
 
-def test_start_fails_clearly_when_claude_is_missing(backend, tmp_path):
+def test_the_start_is_refused_when_the_running_count_reaches_max_running(factory, tmp_path):
     async def scenario():
-        manager = SessionManager(backend, FakeKiller(backend), tmp_path, find_claude=lambda: None, environ={})
-        with pytest.raises(SpawnFailedError, match="not found"):
-            manager.start(TARGET, "local")
-        assert backend.spawned == []
+        manager = make_manager(factory, tmp_path)
+        ids = [(await manager.start(TARGET, "local", max_running=2))["id"] for _ in range(2)]
+        with pytest.raises(SessionLimitError):
+            await manager.start(TARGET, "local", max_running=2)
+        assert len(factory.clients) == 2
+
+        await manager.end(ids[0])  # an ended session frees a slot
+        await manager.start(TARGET, "local", max_running=2)
+        assert len(factory.clients) == 3
 
     asyncio.run(scenario())
 
 
-def test_failed_spawn_leaves_no_settings_file(backend, tmp_path):
+def test_the_limit_in_the_request_wins_over_the_default(factory, tmp_path):
     async def scenario():
-        backend.fail_with = OSError("no conpty")
-        manager = make_manager(backend, tmp_path)
-        with pytest.raises(SpawnFailedError):
-            manager.start(TARGET, "local")
-        assert list((tmp_path / "terminals").glob("*.json")) == []
+        manager = make_manager(factory, tmp_path, max_running=1)
+        await manager.start(TARGET, "local", max_running=3)
+        await manager.start(TARGET, "local", max_running=3)
+        with pytest.raises(SessionLimitError):
+            await manager.start(TARGET, "local")  # no limit given: the default of 1 applies
 
     asyncio.run(scenario())
 
 
-def test_new_viewer_gets_replay_then_live_output_in_order(backend, tmp_path):
+def test_concurrent_starts_cannot_both_pass_the_limit_check(factory, tmp_path):
     async def scenario():
-        manager = make_manager(backend, tmp_path)
-        session_id = manager.start(TARGET, "local")["id"]
-        pty = backend.spawned[0]
-        pty.feed("one ")
-        pty.feed("two ")
+        manager = make_manager(factory, tmp_path)
+        results = await asyncio.gather(
+            manager.start(TARGET, "local", max_running=1),
+            manager.start(TARGET, "local", max_running=1),
+            return_exceptions=True,
+        )
+        assert sum(isinstance(r, SessionLimitError) for r in results) == 1
+        assert len(factory.clients) == 1
+
+    asyncio.run(scenario())
+
+
+def test_failed_connect_is_a_spawn_failure_and_leaves_no_settings_file(factory, tmp_path):
+    async def scenario():
+        factory.connect_error = CLIConnectionError("claude not found")
+        manager = make_manager(factory, tmp_path)
+        with pytest.raises(SpawnFailedError, match="claude not found"):
+            await manager.start(TARGET, "local")
+        assert list((tmp_path / "terminals").iterdir()) == []
+        assert manager.list_sessions() == []
+
+    asyncio.run(scenario())
+
+
+def test_session_ids_are_fresh_uuids(factory, tmp_path):
+    async def scenario():
+        manager = make_manager(factory, tmp_path)
+        first = (await manager.start(TARGET, "local"))["id"]
+        second = (await manager.start(TARGET, "dev-1"))["id"]
+        assert first != second and len(first) == 36
+        assert manager.list_sessions()[1]["started_by"] == "dev-1"
+
+    asyncio.run(scenario())
+
+
+def test_the_can_use_tool_factory_is_the_hook_for_the_permission_callback(factory, tmp_path):
+    async def scenario():
+        async def decide(name, tool_input, context):
+            raise AssertionError("not called in this test")
+
+        seen = []
+        manager = make_manager(factory, tmp_path, can_use_tool_factory=lambda session: seen.append(session) or decide)
+        await manager.start(TARGET, "local")
+
+        assert factory.clients[0].options.can_use_tool is decide
+        assert seen[0].can_use_tool is decide
+
+    asyncio.run(scenario())
+
+
+def test_scrub_drops_the_markers_of_a_parent_claude_session_but_keeps_user_settings():
+    environ = {
+        "PATH": "x",
+        "CLAUDECODE": "1",
+        "claude_code_session_id": "abc",
+        "CLAUDE_CODE_SUBAGENT_MODEL": "haiku",
+    }
+    scrub_parent_session_markers(environ)
+    assert environ == {"PATH": "x", "CLAUDE_CODE_SUBAGENT_MODEL": "haiku"}
+
+
+# ------------------------------------------------------------------ the Claude session id and /clear
+
+
+def test_the_claude_session_id_comes_from_the_init_message(factory, tmp_path):
+    async def scenario():
+        manager = make_manager(factory, tmp_path)
+        record = await manager.start(TARGET, "local")
+        viewer = manager.attach(record["id"])
+
+        factory.clients[0].feed(init_message(CLAUDE_ID, commands=("compact", "review"), mode="plan"))
         await settle()
 
-        viewer = manager.attach(session_id)
-        pty.feed("three")
-        chunk = await asyncio.wait_for(viewer.queue.get(), 2)
-
-        assert viewer.replay == b"one two "
-        assert chunk == b"three"
+        session = manager.get(record["id"])
+        assert session.claude_session_id == CLAUDE_ID
+        assert session.slash_commands == ["compact", "review"] and session.permission_mode == "plan"
+        status = [f for f in drain(viewer) if f["type"] == "status"][-1]
+        assert status == {
+            "type": "status", "state": "idle", "claude_session_id": CLAUDE_ID,
+            "permission_mode": "plan", "slash_commands": ["compact", "review"],
+        }
 
     asyncio.run(scenario())
 
 
-def test_two_viewers_both_see_output_and_are_counted(backend, tmp_path):
+def test_status_has_the_slash_commands_and_default_mode_before_the_first_turn(factory, tmp_path):
     async def scenario():
-        manager = make_manager(backend, tmp_path)
-        session_id = manager.start(TARGET, "local")["id"]
-        first, second = manager.attach(session_id), manager.attach(session_id)
-        backend.spawned[0].feed("hello")
+        factory.server_info = {"commands": [{"name": "compact", "description": "x"}, {"name": "/review"}]}
+        manager = make_manager(factory, tmp_path)
+        record = await manager.start(TARGET, "local")
 
-        assert await asyncio.wait_for(first.queue.get(), 2) == b"hello"
-        assert await asyncio.wait_for(second.queue.get(), 2) == b"hello"
+        status = manager.attach(record["id"]).initial[0]
+        assert status["slash_commands"] == ["compact", "review"]
+        assert status["permission_mode"] == "default"
+
+        factory.clients[0].feed(init_message(CLAUDE_ID, commands=("compact", "init"), mode="plan"))
+        await settle()
+        session = manager.get(record["id"])
+        assert session.slash_commands == ["compact", "init"] and session.permission_mode == "plan"
+
+    asyncio.run(scenario())
+
+
+def test_status_takes_the_mode_the_server_info_reports(factory, tmp_path):
+    async def scenario():
+        # The CLI's initialize answer names the mode `current_permission_mode` (seen in a real run).
+        factory.server_info = {"commands": [], "current_permission_mode": "acceptEdits"}
+        manager = make_manager(factory, tmp_path)
+        record = await manager.start(TARGET, "local")
+
+        assert manager.get(record["id"]).permission_mode == "acceptEdits"
+
+    asyncio.run(scenario())
+
+
+def test_a_start_still_works_when_the_server_info_is_missing_or_fails(factory, tmp_path):
+    async def scenario():
+        manager = make_manager(factory, tmp_path)
+        record = await manager.start(TARGET, "local")  # the fake answers None
+        assert manager.get(record["id"]).slash_commands == []
+
+        factory.server_info_error = ClaudeSDKError("not ready")
+        failing = await manager.start(TARGET, "local")
+        session = manager.get(failing["id"])
+        assert session.slash_commands == [] and session.permission_mode == "default"
+
+    asyncio.run(scenario())
+
+
+def test_clear_follows_the_reset_to_the_new_id_and_sends_cleared_in_the_same_session(factory, tmp_path):
+    async def scenario():
+        manager = make_manager(factory, tmp_path)
+        record = await manager.start(TARGET, "local")
+        client = factory.clients[0]
+        client.feed(init_message(CLAUDE_ID))
+        client.feed(text_message("old turn", CLAUDE_ID))
+        await settle()
+        viewer = manager.attach(record["id"])
+        drain(viewer)
+
+        client.feed(reset_message(CLAUDE_ID))
+        await settle()
+        assert manager.get(record["id"]).claude_session_id == CLAUDE_ID  # the new id is not known yet
+        assert "cleared" not in frame_types(drain(viewer))
+
+        client.feed(init_message(NEW_CLAUDE_ID))
+        await settle()
+
+        frames = drain(viewer)
+        assert {"type": "cleared", "claude_session_id": NEW_CLAUDE_ID} in frames
+        session = manager.get(record["id"])
+        assert session.id == record["id"] and session.claude_session_id == NEW_CLAUDE_ID
+        assert manager.list_sessions()[0]["claude_session_id"] == NEW_CLAUDE_ID
+        # the old conversation's events are gone from the replay of a later viewer
+        later = manager.attach(record["id"])
+        kinds = [f["message"]["kind"] for f in later.initial if f["type"] == "event"]
+        assert "AssistantMessage" not in kinds
+
+    asyncio.run(scenario())
+
+
+def test_compact_keeps_the_id_and_sends_no_cleared(factory, tmp_path):
+    async def scenario():
+        manager = make_manager(factory, tmp_path)
+        record = await manager.start(TARGET, "local")
+        viewer = manager.attach(record["id"])
+        client = factory.clients[0]
+        client.feed(init_message(CLAUDE_ID))
+        client.feed(init_message(CLAUDE_ID))
+        await settle()
+
+        assert "cleared" not in frame_types(drain(viewer))
+        assert manager.get(record["id"]).claude_session_id == CLAUDE_ID
+
+    asyncio.run(scenario())
+
+
+# ------------------------------------------------------------------ events, replay, state
+
+
+def test_events_carry_a_growing_seq_the_message_as_a_dict_and_its_kind(factory, tmp_path):
+    async def scenario():
+        manager = make_manager(factory, tmp_path)
+        record = await manager.start(TARGET, "local")
+        viewer = manager.attach(record["id"])
+        factory.clients[0].feed(text_message("hello", CLAUDE_ID))
+        factory.clients[0].feed(result_message(CLAUDE_ID))
+        await settle()
+
+        events = [f for f in drain(viewer) if f["type"] == "event"]
+        assert [e["seq"] for e in events] == [1, 2]
+        assert events[0]["message"]["kind"] == "AssistantMessage"
+        assert events[0]["message"]["content"][0]["text"] == "hello"
+        assert events[1]["message"]["kind"] == "ResultMessage"
+        json.dumps(events)  # every frame is plain JSON
+
+    asyncio.run(scenario())
+
+
+def test_a_new_viewer_gets_the_status_then_only_the_events_since_the_last_result(factory, tmp_path):
+    async def scenario():
+        manager = make_manager(factory, tmp_path)
+        record = await manager.start(TARGET, "local")
+        client = factory.clients[0]
+        client.feed(text_message("turn one", CLAUDE_ID))
+        client.feed(result_message(CLAUDE_ID))
+        client.feed(text_message("turn two a", CLAUDE_ID))
+        client.feed(text_message("turn two b", CLAUDE_ID))
+        await settle()
+
+        viewer = manager.attach(record["id"])
+
+        assert frame_types(viewer.initial) == ["status", "event", "event"]
+        texts = [f["message"]["content"][0]["text"] for f in viewer.initial[1:]]
+        assert texts == ["turn two a", "turn two b"]
+        assert [f["seq"] for f in viewer.initial[1:]] == [3, 4]
+
+    asyncio.run(scenario())
+
+
+def test_state_is_busy_after_a_send_and_idle_after_the_result(factory, tmp_path):
+    async def scenario():
+        manager = make_manager(factory, tmp_path)
+        record = await manager.start(TARGET, "local")
+        session = manager.get(record["id"])
+        viewer = manager.attach(record["id"])
+
+        await session.send("do it")
+        assert factory.clients[0].queries == ["do it"]
+        assert session.state == "busy"
+        factory.clients[0].feed(result_message(CLAUDE_ID))
+        await settle()
+
+        assert session.state == "idle"
+        states = [f["state"] for f in drain(viewer) if f["type"] == "status"]
+        assert states[0] == "busy" and states[-1] == "idle"
+
+    asyncio.run(scenario())
+
+
+def test_two_viewers_both_see_live_events_and_are_counted(factory, tmp_path):
+    async def scenario():
+        manager = make_manager(factory, tmp_path)
+        record = await manager.start(TARGET, "local")
+        first, second = manager.attach(record["id"]), manager.attach(record["id"])
+        factory.clients[0].feed(text_message("live", CLAUDE_ID))
+        await settle()
+
         assert manager.list_sessions()[0]["viewers"] == 2
+        for viewer in (first, second):
+            assert "event" in frame_types(drain(viewer))
         first.close()
         assert manager.list_sessions()[0]["viewers"] == 1
 
     asyncio.run(scenario())
 
 
-def test_resize_to_the_current_size_does_not_touch_the_pty(backend, tmp_path):
+def test_interrupt_and_set_mode_reach_the_client_and_the_mode_is_broadcast(factory, tmp_path):
     async def scenario():
-        manager = make_manager(backend, tmp_path)
-        session = manager.get(manager.start(TARGET, "local", 100, 30)["id"])
-        pty = backend.spawned[0]
-        resized = []
-        pty.resize = lambda cols, rows: resized.append((cols, rows))
+        manager = make_manager(factory, tmp_path)
+        record = await manager.start(TARGET, "local")
+        session = manager.get(record["id"])
+        viewer = manager.attach(record["id"])
 
-        session.resize(100, 30)
-        session.resize(60, 20)
-        session.resize(60, 20)
-        session.resize(100, 30)
+        await session.interrupt()
+        await session.set_mode("acceptEdits")
 
-        assert resized == [(60, 20), (100, 30)]
+        client = factory.clients[0]
+        assert client.interrupts == 1 and client.modes == ["acceptEdits"]
+        assert drain(viewer)[-1]["permission_mode"] == "acceptEdits"
 
     asyncio.run(scenario())
 
 
-def test_replay_buffer_keeps_only_the_last_bytes(backend, tmp_path):
+def test_input_after_the_session_ended_is_refused(factory, tmp_path):
     async def scenario():
-        manager = make_manager(backend, tmp_path, replay_limit=8)
-        session_id = manager.start(TARGET, "local")["id"]
-        backend.spawned[0].feed("0123456789ABCDEF")
+        manager = make_manager(factory, tmp_path)
+        record = await manager.start(TARGET, "local")
+        await manager.end(record["id"])
+        with pytest.raises(SessionEndedError):
+            await manager.get(record["id"]).send("late")
+
+    asyncio.run(scenario())
+
+
+# ------------------------------------------------------------------ end, exit, purge
+
+
+def test_end_interrupts_then_disconnects_and_does_not_kill_when_it_stops(factory, tmp_path):
+    async def scenario():
+        killer = FakeKiller()
+        manager = make_manager(factory, tmp_path, killer=killer)
+        record = await manager.start(TARGET, "local")
+
+        ended = await manager.end(record["id"])
+
+        client = factory.clients[0]
+        assert client.interrupts == 1 and client.disconnected
+        assert ended["status"] == "exited" and ended["exit_code"] == 0
+        assert killer.killed == []
+
+    asyncio.run(scenario())
+
+
+def test_end_stops_the_process_tree_when_the_client_does_not_let_go(factory, tmp_path):
+    async def scenario():
+        killer = FakeKiller()
+        manager = make_manager(factory, tmp_path, killer=killer)
+        record = await manager.start(TARGET, "local")
+        factory.clients[0].stuck = True
+
+        ended = await manager.end(record["id"])
+
+        assert killer.killed == [factory.clients[0].pid]
+        assert ended["status"] == "exited"
+
+    asyncio.run(scenario())
+
+
+def test_end_stops_the_whole_process_tree_after_the_grace_time(factory, tmp_path):
+    async def scenario():
+        killer = FakeKiller({1000: [2000, 2001], 2000: [3000]})  # claude, two children, a grandchild
+        manager = make_manager(factory, tmp_path, killer=killer, exit_grace=0.1)
+        record = await manager.start(TARGET, "local")
+        factory.clients[0].stuck = True
+        began = time.monotonic()
+
+        ended = await manager.end(record["id"])
+
+        assert time.monotonic() - began >= 0.1  # it waited the grace time before it killed
+        assert killer.dead == {1000, 2000, 2001, 3000}
+        assert ended["status"] == "exited"
+
+    asyncio.run(scenario())
+
+
+def test_a_tree_that_refuses_to_stop_is_logged_and_does_not_block_the_end(factory, tmp_path, caplog):
+    async def scenario():
+        killer = FakeKiller()
+        killer.error = OSError("access denied")
+        manager = make_manager(factory, tmp_path, killer=killer)
+        record = await manager.start(TARGET, "local")
+        factory.clients[0].stuck = True
+
+        with caplog.at_level(logging.INFO):
+            ended = await asyncio.wait_for(manager.end(record["id"]), 2)
+
+        assert ended["status"] == "exited" and killer.killed == [1000]
+        assert "result=kill_failed" in caplog.text
+
+    asyncio.run(scenario())
+
+
+def write_registry_file(folder, pid: int, recorded_pid: int):
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{pid}.json"
+    path.write_text(json.dumps({"pid": recorded_pid, "sessionId": CLAUDE_ID}), encoding="utf-8")
+    return path
+
+
+def test_death_mid_turn_exits_with_an_error_and_removes_the_matching_registry_file(factory, tmp_path):
+    async def scenario():
+        registry = tmp_path / "registry"
+        manager = make_manager(factory, tmp_path, registry_dir=registry, pid_alive=lambda pid: False)
+        record = await manager.start(TARGET, "local")
+        session = manager.get(record["id"])
+        viewer = manager.attach(record["id"])
+        await session.send("work")
+        stale = write_registry_file(registry, 1000, 1000)
+        other = write_registry_file(registry, 1234, 1234)  # another session's file stays
+
+        factory.clients[0].crash(ProcessError("killed", exit_code=137))
         await settle()
-        assert manager.attach(session_id).replay == b"89ABCDEF"
 
-    asyncio.run(scenario())
-
-
-def test_fifth_start_is_refused_but_an_exited_session_frees_a_slot(backend, tmp_path):
-    async def scenario():
-        manager = make_manager(backend, tmp_path)
-        ids = [manager.start(TARGET, "local")["id"] for _ in range(4)]
-        with pytest.raises(SessionLimitError):
-            manager.start(TARGET, "local")
-
-        await manager.end(ids[0])
-        manager.start(TARGET, "local")
-        assert len(backend.spawned) == 5
-
-    asyncio.run(scenario())
-
-
-def test_end_asks_claude_to_exit_and_does_not_kill_when_it_does(backend, tmp_path):
-    async def scenario():
-        backend.obeys_exit = True
-        manager = make_manager(backend, tmp_path, exit_grace=2)
-        session_id = manager.start(TARGET, "local")["id"]
-
-        record = await manager.end(session_id)
-
-        assert backend.spawned[0].written == list(EXIT_KEYS)
-        assert (record["status"], record["exit_code"]) == ("exited", 0)
-        assert manager._killer.killed == []
-
-    asyncio.run(scenario())
-
-
-def test_end_kills_the_process_tree_when_claude_does_not_exit_in_time(backend, tmp_path):
-    async def scenario():
-        manager = make_manager(backend, tmp_path)
-        session_id = manager.start(TARGET, "local")["id"]
-        viewer = manager.attach(session_id)
-
-        record = await manager.end(session_id)
-
-        assert backend.spawned[0].written == list(EXIT_KEYS)
-        assert record["status"] == "exited" and record["ended_at"] is not None
-        assert manager._killer.killed == [backend.spawned[0].pid]
-        assert await asyncio.wait_for(viewer.queue.get(), 2) == ExitEvent(1, record["ended_at"])
-        assert manager.list_sessions()[0]["status"] == "exited"
-
-    asyncio.run(scenario())
-
-
-def test_a_process_that_exits_on_its_own_is_marked_exited_with_its_code(backend, tmp_path):
-    async def scenario():
-        manager = make_manager(backend, tmp_path)
-        manager.start(TARGET, "local")
-        backend.spawned[0].finish(3)
-        await settle()
         listed = manager.list_sessions()[0]
-        assert (listed["status"], listed["exit_code"]) == ("exited", 3)
+        assert listed["status"] == "exited" and listed["exit_code"] == 137
+        assert isinstance(drain(viewer)[-1], ExitEvent)
+        assert not stale.exists() and other.exists()
 
     asyncio.run(scenario())
 
 
-def test_attaching_to_an_exited_session_gives_the_replay_and_the_exit(backend, tmp_path):
+def test_death_without_an_exit_code_still_counts_as_an_error(factory, tmp_path):
     async def scenario():
-        manager = make_manager(backend, tmp_path)
-        session_id = manager.start(TARGET, "local")["id"]
-        backend.spawned[0].feed("bye")
+        manager = make_manager(factory, tmp_path)
+        record = await manager.start(TARGET, "local")
+        factory.clients[0].crash(CLIConnectionError("pipe closed"))
         await settle()
-        await manager.end(session_id)
-
-        viewer = manager.attach(session_id)
-        assert viewer.replay == b"bye"
-        assert isinstance(await asyncio.wait_for(viewer.queue.get(), 2), ExitEvent)
-        manager.get(session_id).write("ignored")
-        assert backend.spawned[0].written == list(EXIT_KEYS)  # only the ask to exit, not "ignored"
+        assert manager.list_sessions()[0]["exit_code"] == 1
 
     asyncio.run(scenario())
 
 
-def test_exited_sessions_and_their_settings_are_purged_after_ten_minutes(backend, tmp_path):
+def test_a_registry_file_with_another_pid_inside_is_left_alone(factory, tmp_path):
+    async def scenario():
+        registry = tmp_path / "registry"
+        manager = make_manager(factory, tmp_path, registry_dir=registry, pid_alive=lambda pid: False)
+        await manager.start(TARGET, "local")
+        reused = write_registry_file(registry, 1000, 4242)  # the file name matches, its `pid` does not
+
+        factory.clients[0].crash(ProcessError("died", exit_code=1))
+        await settle()
+
+        assert reused.exists()
+
+    asyncio.run(scenario())
+
+
+def test_a_registry_file_of_a_pid_that_is_still_alive_is_left_alone(factory, tmp_path):
+    async def scenario():
+        registry = tmp_path / "registry"
+        manager = make_manager(factory, tmp_path, registry_dir=registry, pid_alive=lambda pid: True)
+        await manager.start(TARGET, "local")
+        live = write_registry_file(registry, 1000, 1000)
+
+        factory.clients[0].crash(ProcessError("died", exit_code=1))
+        await settle()
+
+        assert live.exists()
+
+    asyncio.run(scenario())
+
+
+def test_a_missing_or_unreadable_registry_file_is_not_an_error(factory, tmp_path):
+    async def scenario():
+        registry = tmp_path / "registry"
+        registry.mkdir()
+        (registry / "1001.json").write_text("not json", encoding="utf-8")
+        manager = make_manager(factory, tmp_path, registry_dir=registry, pid_alive=lambda pid: False)
+        await manager.start(TARGET, "local")  # pid 1000: no file
+        await manager.start(TARGET, "local")  # pid 1001: a broken file
+
+        factory.clients[0].crash(ProcessError("died", exit_code=1))
+        factory.clients[1].crash(ProcessError("died", exit_code=1))
+        await settle()
+
+        assert [s["status"] for s in manager.list_sessions()] == ["exited", "exited"]
+        assert (registry / "1001.json").exists()
+
+    asyncio.run(scenario())
+
+
+def test_a_killed_process_tree_also_loses_its_stale_registry_file(factory, tmp_path):
+    async def scenario():
+        registry = tmp_path / "registry"
+        manager = make_manager(factory, tmp_path, registry_dir=registry, pid_alive=lambda pid: False)
+        record = await manager.start(TARGET, "local")
+        factory.clients[0].stuck = True
+        stale = write_registry_file(registry, 1000, 1000)
+
+        await manager.end(record["id"])
+
+        assert not stale.exists()
+
+    asyncio.run(scenario())
+
+
+def test_death_cancels_the_held_permission_requests(factory, tmp_path):
+    async def scenario():
+        manager = make_manager(factory, tmp_path)
+        record = await manager.start(TARGET, "local")
+        session = manager.get(record["id"])
+        cancelled = []
+        session.cancel_decisions = lambda: cancelled.append(session.id)
+
+        factory.clients[0].crash(ProcessError("died", exit_code=1))
+        await settle()
+
+        assert cancelled == [session.id]
+
+    asyncio.run(scenario())
+
+
+def test_interrupt_cancels_the_held_permission_requests(factory, tmp_path):
+    async def scenario():
+        manager = make_manager(factory, tmp_path)
+        record = await manager.start(TARGET, "local")
+        session = manager.get(record["id"])
+        cancelled = []
+        session.cancel_decisions = lambda: cancelled.append(session.id)
+
+        await session.interrupt()
+
+        assert cancelled == [session.id]
+
+    asyncio.run(scenario())
+
+
+def test_a_process_that_dies_on_its_own_is_marked_exited_with_its_exit_code(factory, tmp_path):
+    async def scenario():
+        manager = make_manager(factory, tmp_path)
+        record = await manager.start(TARGET, "local")
+        viewer = manager.attach(record["id"])
+
+        factory.clients[0].crash(ProcessError("died", exit_code=3))
+        await settle()
+
+        listed = manager.list_sessions()[0]
+        assert listed["status"] == "exited" and listed["exit_code"] == 3 and listed["ended_at"]
+        assert isinstance(drain(viewer)[-1], ExitEvent)
+
+    asyncio.run(scenario())
+
+
+def test_attaching_to_an_exited_session_gives_the_status_then_the_exit(factory, tmp_path):
+    async def scenario():
+        manager = make_manager(factory, tmp_path)
+        record = await manager.start(TARGET, "local")
+        factory.clients[0].finish()
+        await settle()
+
+        viewer = manager.attach(record["id"])
+
+        assert viewer.initial[0]["state"] == "exited"
+        exit_event = viewer.queue.get_nowait()
+        assert isinstance(exit_event, ExitEvent) and exit_event.ended_at
+
+    asyncio.run(scenario())
+
+
+def test_exited_sessions_and_their_settings_are_purged_after_ten_minutes(factory, tmp_path):
     async def scenario():
         clock = FakeClock()
-        manager = make_manager(backend, tmp_path, clock=clock)
-        session_id = manager.start(TARGET, "local")["id"]
+        manager = make_manager(factory, tmp_path, clock=clock)
+        session_id = (await manager.start(TARGET, "local"))["id"]
         await manager.end(session_id)
         settings = tmp_path / "terminals" / f"{session_id}.settings.json"
 
@@ -379,11 +710,11 @@ def test_exited_sessions_and_their_settings_are_purged_after_ten_minutes(backend
     asyncio.run(scenario())
 
 
-def test_host_is_idle_ten_minutes_after_its_last_session_is_gone(backend, tmp_path):
+def test_host_is_idle_ten_minutes_after_its_last_session_is_gone(factory, tmp_path):
     async def scenario():
         clock = FakeClock()
-        manager = make_manager(backend, tmp_path, clock=clock)
-        session_id = manager.start(TARGET, "local")["id"]
+        manager = make_manager(factory, tmp_path, clock=clock)
+        session_id = (await manager.start(TARGET, "local"))["id"]
         clock.advance(minutes=30)
         assert not manager.idle_expired()  # a running session keeps the host alive
 
@@ -396,24 +727,14 @@ def test_host_is_idle_ten_minutes_after_its_last_session_is_gone(backend, tmp_pa
     asyncio.run(scenario())
 
 
-def test_a_host_that_never_had_a_session_goes_idle_too(backend, tmp_path):
+def test_a_host_that_never_had_a_session_goes_idle_too(factory, tmp_path):
     async def scenario():
         clock = FakeClock()
-        manager = make_manager(backend, tmp_path, clock=clock)
+        manager = make_manager(factory, tmp_path, clock=clock)
         clock.advance(minutes=9)
         assert not manager.idle_expired()
         clock.advance(minutes=2)
         assert manager.idle_expired()
-
-    asyncio.run(scenario())
-
-
-def test_session_ids_are_fresh_uuids(backend, tmp_path):
-    async def scenario():
-        manager = make_manager(backend, tmp_path)
-        first, second = manager.start(TARGET, "local")["id"], manager.start(TARGET, "dev-1")["id"]
-        assert first != second and len(first) == 36
-        assert manager.list_sessions()[1]["started_by"] == "dev-1"
 
     asyncio.run(scenario())
 
@@ -424,4 +745,25 @@ def test_default_timings_are_ten_minutes_and_four_sessions():
     assert consts.MAX_RUNNING_SESSIONS == 4
     assert timedelta(seconds=consts.EXITED_RETENTION_SECONDS) == timedelta(minutes=10)
     assert timedelta(seconds=consts.IDLE_EXIT_SECONDS) == timedelta(minutes=10)
-    assert consts.REPLAY_BUFFER_BYTES == 256 * 1024
+    assert consts.MAX_MESSAGE_BYTES == 100 * 1024
+
+
+# ------------------------------------------------------------------ logging
+
+
+def test_logs_name_the_ids_but_never_message_text(factory, tmp_path, caplog):
+    async def scenario():
+        manager = make_manager(factory, tmp_path)
+        record = await manager.start(TARGET, "local", mode="resume", resume_id=RESUME_ID)
+        await manager.get(record["id"]).send("the secret prompt")
+        factory.clients[0].feed(text_message("the secret answer", RESUME_ID))
+        await settle()
+        await manager.end(record["id"])
+        return record["id"]
+
+    with caplog.at_level(logging.INFO, logger="app.terminal_host.sessions"):
+        portal_id = asyncio.run(scenario())
+
+    text = caplog.text
+    assert portal_id in text and RESUME_ID in text and "op=start" in text and "op=send" in text
+    assert "secret" not in text
