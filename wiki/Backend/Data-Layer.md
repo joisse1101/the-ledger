@@ -35,6 +35,8 @@ This is the only place disk gets rescanned. It runs in three ways:
 - once automatically, via `startup()` on process start
 - on a periodic 10-minute `asyncio` loop task (see `api/app/refresh.py`)
 
+`api/app/refresh.py` logs each completed rescan as the event `snapshot.rescan`, with a `trigger` of `startup`, `timer` or `manual` and its `duration_ms`. A timed rescan that raises is logged as ERROR `snapshot.refresh_failed` with its traceback, and the loop carries on with the next tick. The events are listed in the [logging catalog](Logging.md#sessions-projects-and-snapshot).
+
 ### Startup and the database file
 
 `startup()` treats the database as a pure derived cache. It deletes any leftover db file from a previous run. It calls `refresh()` to rebuild it from disk. It registers an `atexit` handler to delete it again on exit, best-effort. `startup()` and its `atexit` hook also clean up the `-wal` and `-shm` files.

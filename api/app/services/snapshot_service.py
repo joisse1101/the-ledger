@@ -14,4 +14,4 @@ def refreshed_at() -> Optional[datetime]:
 
 
 def rescan() -> datetime:
-    return refresh.locked_refresh()
+    return refresh.locked_refresh(refresh.MANUAL)

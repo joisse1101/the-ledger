@@ -5,6 +5,7 @@ import os
 import pytest
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.testclient import TestClient
+from log_events import events, named
 
 from app.core import instance, log_setup
 from app.repositories.db import snapshot
@@ -100,7 +101,7 @@ def test_refresh_loop_calls_refresh_again_after_each_interval(monkeypatch):
     import asyncio
 
     calls = []
-    monkeypatch.setattr(refresh, "locked_refresh", lambda: calls.append(1))
+    monkeypatch.setattr(refresh, "locked_refresh", lambda trigger: calls.append(trigger))
 
     async def run():
         task = asyncio.create_task(refresh.refresh_loop(0.01))
@@ -109,6 +110,7 @@ def test_refresh_loop_calls_refresh_again_after_each_interval(monkeypatch):
 
     asyncio.run(run())
     assert len(calls) >= 2
+    assert set(calls) == {refresh.TIMER}
 
 
 def test_refresh_loop_survives_a_failed_scan(monkeypatch):
@@ -116,7 +118,7 @@ def test_refresh_loop_survives_a_failed_scan(monkeypatch):
 
     calls = []
 
-    def flaky():
+    def flaky(trigger):
         calls.append(1)
         if len(calls) == 1:
             raise RuntimeError("disk hiccup")
@@ -130,6 +132,86 @@ def test_refresh_loop_survives_a_failed_scan(monkeypatch):
 
     asyncio.run(run())
     assert len(calls) >= 2
+
+
+# ------------------------------------------------ rescan events
+
+
+def _rescans(logged):
+    return [item for item in events(logged) if item[0] == "snapshot.rescan"]
+
+
+def _run_loop_for(seconds, interval=0.01):
+    import asyncio
+
+    async def run():
+        task = asyncio.create_task(refresh.refresh_loop(interval))
+        await asyncio.sleep(seconds)
+        task.cancel()
+        await asyncio.sleep(0.05)  # a scan already running in its worker thread finishes and logs
+
+    asyncio.run(run())
+
+
+def test_a_manual_rescan_logs_one_event_with_its_trigger_and_duration(client, logged):
+    client.post("/api/refresh")
+
+    [(event, severity, attributes)] = _rescans(logged)
+    assert (event, severity) == ("snapshot.rescan", "INFO")
+    assert attributes["trigger"] == "manual"
+    assert isinstance(attributes["duration_ms"], int) and attributes["duration_ms"] >= 0
+
+
+def test_the_startup_rescan_logs_one_event_with_the_startup_trigger(isolated_db, monkeypatch, logged):
+    monkeypatch.setattr(snapshot, "_started", False)
+    monkeypatch.setattr(snapshot.atexit, "register", lambda *a: None)
+
+    with _client():
+        pass
+
+    [(_, severity, attributes)] = _rescans(logged)
+    assert severity == "INFO"
+    assert attributes["trigger"] == "startup"
+    assert isinstance(attributes["duration_ms"], int)
+
+
+def test_each_timed_rescan_logs_one_event_with_the_timer_trigger(isolated_db, monkeypatch, logged):
+    from datetime import datetime
+
+    scans = []
+    monkeypatch.setattr(snapshot, "refresh", lambda: scans.append(1) or datetime.now())
+
+    _run_loop_for(0.15)
+
+    rescans = _rescans(logged)
+    assert len(scans) >= 2
+    assert len(rescans) == len(scans)
+    assert {attributes["trigger"] for _, _, attributes in rescans} == {"timer"}
+
+
+def test_a_failing_timed_rescan_logs_an_error_with_its_traceback_and_the_timer_keeps_running(
+    isolated_db, monkeypatch, logged
+):
+    from datetime import datetime
+
+    scans = []
+
+    def flaky():
+        scans.append(1)
+        if len(scans) == 1:
+            raise RuntimeError("mock disk hiccup")
+        return datetime.now()
+
+    monkeypatch.setattr(snapshot, "refresh", flaky)
+
+    _run_loop_for(0.15)
+
+    [failure] = named(logged, "snapshot.refresh_failed")
+    assert failure["severity_text"] == "ERROR"
+    assert failure["attributes"]["error_type"] == "RuntimeError"
+    assert "exception.stacktrace" in failure["attributes"]
+    assert len(scans) >= 2
+    assert len(_rescans(logged)) == len(scans) - 1  # the failed scan logs no rescan, every later one does
 
 
 def test_lifespan_seeds_the_snapshot(isolated_db, monkeypatch):
