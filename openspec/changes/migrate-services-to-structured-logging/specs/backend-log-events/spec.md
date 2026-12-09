@@ -14,7 +14,7 @@ Each log line that records an operation SHALL carry an event name of the form `<
 - **THEN** the log line has event `file_drop.upload`, attributes for the file name and size, and `result` `ok`, and no free-text `key=value` message
 
 #### Scenario: Logger names the module
-- **WHEN** any module of the backend logs
+- **WHEN** any module of the backend logs, including the access line, the startup line and the service-error line of `backend-logging`
 - **THEN** the line's logger name is that module's own dotted name
 
 ### Requirement: A change of state is logged once, after it succeeds
@@ -58,11 +58,18 @@ Device pairing SHALL log `device_pairing.request`, `.approve`, `.reject`, `.revo
 - **THEN** `device_pairing.request` is logged with the request ID and no pairing code
 
 ### Requirement: Terminal events name the session, target and caller
-Terminal activity SHALL log `terminal.start` (session, target, mode, caller), `terminal.end`, `terminal.create_worktree`, `terminal.live_lookup_failed`, `terminal.relay_closed`, and, from the session host, `terminal_host.idle_exit`, `terminal_host.shutdown_requested`, `terminal.write_failed`, `terminal.resize_failed` and `terminal.exit_timeout`. A failed worktree add SHALL log `git_worktree.add_failed` with the exit code. No event SHALL contain terminal output or typed input.
+Terminal activity SHALL log `terminal.start` (session, target, mode, caller), `terminal.end`, `terminal.create_worktree`, `terminal.live_lookup_failed` and `terminal.relay_closed`. A failed worktree add SHALL log `git_worktree.add_failed` with the exit code. No event SHALL contain terminal output or typed input.
 
 #### Scenario: Session started
 - **WHEN** a paired phone starts a terminal session
-- **THEN** `terminal.start` carries the session ID, target ID, mode and who started it, and the host's own lines for that call carry the same `trace_id`
+- **THEN** `terminal.start` carries the session ID, target ID, mode and who started it
+
+### Requirement: The terminal host logs its lifecycle as events
+The session host SHALL log `terminal_host.idle_exit`, `terminal_host.shutdown_requested`, `terminal.write_failed`, `terminal.resize_failed` and `terminal.exit_timeout` as named events with the session ID where there is one. The host's `terminal_host.control` line and its `trace_id` are required by `backend-logging` and are not changed here.
+
+#### Scenario: Host exits when idle
+- **WHEN** the host has had no sessions for its idle time and stops
+- **THEN** `terminal_host.idle_exit` is logged in `terminal-host.jsonl`
 
 ### Requirement: MCP keys and tool calls are logged without secrets or data
 The MCP server SHALL log `mcp_key.create` and `mcp_key.revoke` with the key ID, `mcp_key.unreadable` and `mcp_key.entry_skipped` for the key store, and one `mcp.tool_call` per tool call with the tool name, the key ID (or `local`), the duration and `result`. No event SHALL contain a key value, a tool argument value or a tool result.
@@ -120,3 +127,10 @@ No log event SHALL contain a transcript's text, a file's contents, a tool's inpu
 #### Scenario: Normal event
 - **WHEN** any success event names a project folder
 - **THEN** it carries the folder's last name segment only
+
+### Requirement: An exception's message is not an attribute
+An event added by this change SHALL NOT carry an exception's message text as an attribute, because it can hold a user's path. It carries `error_type` instead. Two events of `backend-logging` are the documented exceptions: `request.service_error` carries `error_message`, the text the client already receives, and `log.file_unavailable` carries the log folder's path and the error text, because the problem cannot be diagnosed without them.
+
+#### Scenario: Unreadable state file
+- **WHEN** a state file cannot be read because of an `OSError`
+- **THEN** the WARNING event carries `error_type` and the file's last name segment, and not the error's message
