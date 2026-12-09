@@ -1,10 +1,12 @@
 """GitWorktrees against a throwaway repo built under pytest's base temp, plus a fake `run` for the odd failures."""
 
+import json
 import subprocess
 
 import pytest
 
 from app.infra.git_worktree import GIT_TIMEOUT_SECONDS, GitWorktreeError, GitWorktrees
+from log_events import events
 
 
 def _git(repo, *args):
@@ -43,6 +45,27 @@ def test_a_failing_add_raises_with_gits_message(repo):
 
     assert "fix/one" in str(err.value)
     assert not (repo / ".trees" / "two").exists()
+
+
+def test_a_failed_add_logs_the_exit_code_and_the_full_path_and_not_gits_text(logged):
+    stderr = "fatal: a distinctive git complaint about C:\\somewhere\\private"
+    run = FakeRun(subprocess.CompletedProcess([], 128, stdout="", stderr=stderr))
+
+    with pytest.raises(GitWorktreeError):
+        GitWorktrees(run=run).add("C:\\repos\\app", "C:\\repos\\app\\.trees\\x", "fix/x")
+
+    assert events(logged) == [
+        ("git_worktree.add_failed", "WARNING", {"code": 128, "path": "C:\\repos\\app\\.trees\\x"})
+    ]
+    assert "distinctive git complaint" not in json.dumps(logged)
+
+
+def test_a_successful_add_logs_nothing(logged):
+    run = FakeRun(subprocess.CompletedProcess([], 0, stdout="", stderr=""))
+
+    GitWorktrees(run=run).add("C:\\repos\\app", "C:\\repos\\app\\.trees\\x", "fix/x")
+
+    assert logged == []
 
 
 def test_add_in_a_missing_folder_raises(tmp_path):

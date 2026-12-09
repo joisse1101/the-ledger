@@ -28,6 +28,7 @@ from app.repositories import claude_sessions
 from app.repositories.claude_sessions import ClaudeSession
 from app.repositories.device_store import Device
 from app.services import device_service, session_service, settings_service, terminal_target_service
+from log_events import events, named
 from tests.test_device_pairing import Clock
 
 TOKEN = "s3cret-token-value_0123456789"
@@ -131,6 +132,51 @@ def test_a_paired_device_starts_a_session_and_is_recorded_as_its_starter(remote_
     assert host.started[0]["started_by"] == "dev-1"
     assert host.started[0]["target"]["path"] == TARGET.path
     assert (host.started[0]["cols"], host.started[0]["rows"]) == (100, 30)
+
+
+def test_a_start_logs_the_session_target_mode_and_caller_once_after_it_succeeded(host, logged):
+    response = local().post("/api/terminals", json={"target_id": TARGET.id})
+
+    assert response.status_code == 200
+    assert [e for e in events(logged) if e[0] == "terminal.start"] == [
+        ("terminal.start", "INFO", {"session": "session-1", "target": TARGET.id, "mode": "new", "caller": "local"})
+    ]
+    assert "C:\\\\repos" not in json.dumps(logged)
+
+
+def test_a_paired_devices_start_names_the_device_as_the_caller(remote_ready, paired_credential, host, logged):
+    phone(paired_credential[1]).post("/api/terminals", json={"target_id": TARGET.id})
+
+    assert named(logged, "terminal.start")[0]["attributes"]["caller"] == "dev-1"
+
+
+def test_a_refused_start_logs_no_terminal_start(remote_ready, host, logged):
+    host.fail_with = TerminalHostUnavailableError("no host")
+    phone().post("/api/terminals", json={"target_id": TARGET.id})
+    local().post("/api/terminals", json={"target_id": "ffffffffffffffff"})
+    local().post("/api/terminals", json={"target_id": TARGET.id})
+
+    assert named(logged, "terminal.start") == []
+
+
+def test_a_start_over_the_limit_logs_no_terminal_start(host, logged):
+    for number in range(4):
+        host.add_session(f"busy-{number}")
+
+    assert local().post("/api/terminals", json={"target_id": TARGET.id}).status_code == 409
+
+    assert named(logged, "terminal.start") == []
+
+
+def test_ending_a_session_logs_the_session_and_caller_and_an_unknown_one_logs_nothing(host, logged):
+    host.add_session("s1")
+
+    local().delete("/api/terminals/nope")
+    local().delete("/api/terminals/s1")
+
+    assert [e for e in events(logged) if e[0] == "terminal.end"] == [
+        ("terminal.end", "INFO", {"session": "s1", "caller": "local"})
+    ]
 
 
 def test_a_raw_path_in_the_start_body_is_refused(host):
@@ -325,6 +371,17 @@ def test_the_live_list_never_starts_the_host_and_survives_a_host_error(live, hos
     assert response.status_code == 200
     assert all("terminal_id" not in i for i in response.json()["sessions"])
     assert host.ensure_host_calls == 0
+
+
+def test_an_unreachable_host_during_the_live_list_logs_a_warning_with_the_error_type_only(live, host, logged):
+    host.if_running_fails = True
+
+    local().get("/api/live")
+
+    assert [e for e in events(logged) if e[0] == "terminal.live_lookup_failed"] == [
+        ("terminal.live_lookup_failed", "WARNING", {"result": "host_unreachable", "error_type": "TerminalHostError"})
+    ]
+    assert "host is gone" not in json.dumps(logged)
 
 
 def test_the_start_mode_defaults_to_new_and_new_is_what_the_host_gets(host):
@@ -728,6 +785,29 @@ def test_a_new_worktree_is_created_then_the_session_starts_in_it(host, repo_targ
     assert host.started[0]["target"]["path"] == worktree
     assert host.started[0]["target"]["guard_root"] == project.path
     assert host.started[0]["mode"] == "new"
+
+
+def test_a_new_worktree_logs_its_creation_before_the_start_and_no_full_path(host, repo_target, logged):
+    project, git = repo_target
+
+    local().post("/api/terminals", json=_new_worktree_body(project))
+
+    terminal_events = [e for e in events(logged) if e[0] and e[0].startswith("terminal.")]
+    assert [(name, level) for name, level, _ in terminal_events] == [
+        ("terminal.create_worktree", "INFO"), ("terminal.start", "INFO"),
+    ]
+    assert terminal_events[0][2] == {"name": "app", "branch": "fix/stop-print"}
+    assert terminal_events[1][2]["session"] == "session-1" and terminal_events[1][2]["mode"] == "new"
+    assert str(Path(project.path).parent) not in json.dumps(logged)
+
+
+def test_a_worktree_that_git_refused_logs_no_terminal_event(host, repo_target, logged):
+    project, git = repo_target
+    git.add_error = "fatal: refused"
+
+    local().post("/api/terminals", json=_new_worktree_body(project))
+
+    assert [e for e in events(logged) if e[0] and e[0].startswith("terminal.")] == []
 
 
 @pytest.mark.parametrize("name", ["", "a b", "a/b", "a.b", "..\\x"])

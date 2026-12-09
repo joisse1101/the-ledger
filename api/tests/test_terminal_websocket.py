@@ -1,10 +1,11 @@
 """The terminal WebSocket: tickets, origin check, the relay, and closing connections on Remote off or revoke."""
 
+import asyncio
 import json
 
 import pytest
 from fastapi.testclient import TestClient
-from starlette.websockets import WebSocketDisconnect
+from starlette.websockets import WebSocketDisconnect, WebSocketState
 
 from app import deps
 from app import main as app_main
@@ -13,7 +14,10 @@ from app.domain.pending_decisions import PendingDecisions
 from app.domain.terminal_connections import ConnectionRegistry
 from app.domain.terminal_tickets import TerminalTickets
 from app.repositories.device_store import Device
+from app.routers.terminal_relay import Viewer
 from app.services import device_service, terminal_service
+from log_events import events
+from tests.fake_terminal_host_client import FakeConnection
 from tests.test_device_pairing import Clock
 
 TOKEN = "s3cret-token-value_0123456789"
@@ -132,12 +136,66 @@ def test_a_local_viewer_gets_the_output_and_its_keystrokes_reach_the_session(hos
     assert host.connections[0].closed
 
 
+def test_no_log_record_holds_terminal_output_or_typed_input(host, logged):
+    output = b"distinctive-screen-text"
+    host.frames = [output, json.dumps({"type": "exit", "code": 0, "ended_at": "t"})]
+    url = f"/api/terminals/s1/ws?ticket={local_ticket()}"
+
+    with local().websocket_connect(url, headers=LOCAL_HEADERS) as socket:
+        socket.receive_bytes()
+        socket.receive_text()
+        socket.send_text(json.dumps({"type": "input", "data": "distinctive-typed-secret"}))
+
+    assert logged != []
+    assert "distinctive-screen-text" not in json.dumps(logged)
+    assert "distinctive-typed-secret" not in json.dumps(logged)
+
+
+class _ClosedBrowser:
+    """A browser connection that has already gone: every send and close raises, as Starlette does."""
+
+    application_state = WebSocketState.CONNECTED
+
+    async def send_text(self, text):
+        raise RuntimeError("Cannot call send once a close message has been sent. C:\\Users\\mock\\secret")
+
+    async def close(self, code):
+        raise WebSocketDisconnect(code)
+
+
+def test_a_browser_that_closed_first_logs_relay_closed_at_info_with_the_error_type_only(logged):
+    viewer = Viewer(_ClosedBrowser(), FakeConnection([]), True)
+
+    asyncio.run(viewer.close_with_reason("Remote mode turned off"))
+
+    assert [e for e in events(logged) if e[0] == "terminal.relay_closed"] == [
+        ("terminal.relay_closed", "INFO", {"result": "already_closed", "error_type": "RuntimeError"}),
+        ("terminal.relay_closed", "INFO", {"result": "already_closed", "error_type": "WebSocketDisconnect"}),
+        ("terminal.relay_closed", "INFO", {"result": "already_closed", "error_type": "WebSocketDisconnect"}),
+    ]
+    assert "secret" not in json.dumps(logged)
+
+
 def test_a_paired_device_connects_while_remote_mode_is_ready(host, remote_ready, clock):
     host.frames = [b"screen"]
     url = f"/api/terminals/s1/ws?ticket={phone_ticket(pair('dev-1', clock))}"
 
     with phone().websocket_connect(url, headers=PHONE_HEADERS) as socket:
         assert socket.receive_bytes() == b"screen"
+
+
+def test_a_refused_frame_logs_one_event_and_not_the_frame(host, remote_ready, clock, logged):
+    host.frames = [b"screen"]
+    url = f"/api/terminals/s1/ws?ticket={phone_ticket(pair('dev-1', clock))}"
+    bypass = json.dumps({"type": "set_mode", "mode": "bypassPermissions"})
+
+    with phone().websocket_connect(url, headers=PHONE_HEADERS) as socket:
+        assert socket.receive_bytes() == b"screen"
+        socket.send_text(bypass)
+        socket.receive_text()
+
+    assert [e for e in events(logged) if e[0] == "terminal.frame_refused"] == [("terminal.frame_refused", "INFO", {})]
+    assert "bypassPermissions" not in json.dumps(logged)
 
 
 def test_a_paired_device_cannot_switch_a_session_to_ask_nothing(host, remote_ready, clock):
