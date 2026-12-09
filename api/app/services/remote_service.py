@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
+import logging
+
 from app import deps
+from app.core.log_context import log_event
 from app.infra import banner, gateway_signin
 from app.services.errors import Conflict, Unavailable
+
+logger = logging.getLogger(__name__)
 
 
 def remote_mode_status() -> dict:
@@ -18,8 +23,10 @@ def set_enabled(enabled: bool) -> dict:
         raise Unavailable("Remote mode is not available yet")
     if enabled:
         deps.remote.start()  # returns at once; clients watch the state in /api/meta
+        log_event(logger, logging.INFO, "remote.enable", "Remote mode was switched on")
     else:
         deps.remote.stop()
+        log_event(logger, logging.INFO, "remote.disable", "Remote mode was switched off")
     return remote_mode_status()
 
 
@@ -45,6 +52,7 @@ def sign_in_code() -> dict:
             }
         )
     default = addresses[0]
+    log_event(logger, logging.INFO, "remote.sign_in_code_issued", "A sign-in code was shown", addresses=len(addresses))
     return {
         "svg": default["svg"],
         "display_url": default["display_url"],

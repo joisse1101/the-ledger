@@ -18,10 +18,11 @@ from pathlib import Path
 from typing import Any, Callable, Mapping, Optional
 
 from app.core import instance
+from app.core.log_context import log_event
 from app.infra.no_window import NO_WINDOW
 from app.infra.remote_gateway import RemoteStartError
 
-log = logging.getLogger("ledger.remote")
+log = logging.getLogger(__name__)
 
 DEFAULT_GATEWAY_PORT = 8503  # matches gateway/docker-compose.yml and .env.example
 DOCKER_INFO_TIMEOUT_SECONDS = 15
@@ -236,7 +237,10 @@ class RealSystem:
             marker.parent.mkdir(parents=True, exist_ok=True)
             marker.write_text("", encoding="utf-8")
         except OSError:
-            log.warning("could not record the legacy gateway cleanup", extra={"marker": str(marker)}, exc_info=True)
+            log_event(
+                log, logging.WARNING, "remote.legacy_cleanup_unrecorded", "could not record the legacy gateway cleanup",
+                exc_info=True, name=marker.name,
+            )
 
     def gateway_up(self) -> bool:
         return self._probe_gateway()

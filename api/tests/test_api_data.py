@@ -913,6 +913,42 @@ def test_a_remote_request_with_a_valid_token_cannot_switch_remote_mode(isolated_
     assert store.remote_mode()["enabled"] is True
 
 
+def _remote_events(logged):
+    return [item for item in events(logged) if item[0] and item[0].startswith("remote.")]
+
+
+def test_switching_remote_mode_logs_one_event_each_way_with_the_request_id(isolated_db, monkeypatch, logged):
+    _use_remote(monkeypatch, PendingDecisions())
+    client = _client()
+
+    client.post("/api/remote-mode", json={"enabled": True})
+    client.post("/api/remote-mode", json={"enabled": False})
+
+    assert _remote_events(logged) == [("remote.enable", "INFO", {}), ("remote.disable", "INFO", {})]
+    for line in named(logged, "remote.enable") + named(logged, "remote.disable"):
+        assert len(line["trace_id"]) == 32
+
+
+def test_switching_remote_mode_on_never_logs_the_access_token(isolated_db, monkeypatch, logged):
+    _use_remote(monkeypatch, PendingDecisions())
+
+    _client().post("/api/remote-mode", json={"enabled": True})
+
+    assert deps.access_token
+    assert deps.access_token not in json.dumps(logged)
+
+
+def test_an_unavailable_or_refused_switch_logs_no_remote_event(isolated_db, monkeypatch, logged):
+    monkeypatch.setattr(deps, "decisions", PendingDecisions())
+    monkeypatch.setattr(deps, "remote", None)
+    assert _client().post("/api/remote-mode", json={"enabled": True}).status_code == 503
+
+    monkeypatch.setattr(deps, "access_token", TOKEN)
+    assert _remote_client().post("/api/remote-mode", json={"enabled": True}).status_code == 403
+
+    assert _remote_events(logged) == []
+
+
 def test_a_remote_request_without_the_token_cannot_switch_remote_mode(isolated_db, monkeypatch):
     store = PendingDecisions()
     monkeypatch.setattr(deps, "decisions", store)
@@ -1652,6 +1688,33 @@ def test_each_remote_session_has_its_own_token_and_the_old_one_stops_working(iso
 
 def test_switching_remote_mode_on_twice_keeps_the_same_token(isolated_db, monkeypatch):
     _use_remote(monkeypatch, PendingDecisions())
+def test_issuing_the_qr_logs_the_address_count_and_no_token_link_or_image(isolated_db, monkeypatch, logged):
+    gateway = _ready_remote(monkeypatch)
+    qr_image = "<svg>distinctive-qr-image-data</svg>"
+    monkeypatch.setattr(banner, "render_qr_svg", lambda text: qr_image)
+    gateway.start()
+
+    _client().get("/api/remote-mode/qr")
+
+    assert _remote_events(logged) == [("remote.sign_in_code_issued", "INFO", {"addresses": 2})]
+    everything = json.dumps(logged)
+    assert TOKEN not in everything
+    assert "?token=" not in everything
+    assert "distinctive-qr-image-data" not in everything
+    assert "192.168.1.20:8080/?" not in everything  # the sign-in link
+
+
+def test_a_refused_qr_logs_no_sign_in_event(isolated_db, monkeypatch, logged):
+    gateway = _ready_remote(monkeypatch)
+    assert _client().get("/api/remote-mode/qr").status_code == 409  # not ready yet
+
+    gateway.start()
+    monkeypatch.setattr(banner, "discover_ipv4", lambda: [])
+    assert _client().get("/api/remote-mode/qr").status_code == 409  # ready, but no address
+
+    assert _remote_events(logged) == []
+
+
     client = _client()
     client.post("/api/remote-mode", json={"enabled": True})
     token = deps.access_token

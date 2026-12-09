@@ -7,6 +7,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from log_events import events
 
 from app.infra.remote_gateway import RemoteGateway, RemoteStartError
 from app.infra.remote_system import RealSystem, config_root, gateway_port, project_name
@@ -219,6 +220,19 @@ def test_the_legacy_cleanup_is_not_marked_when_down_fails(tmp_path):
     )
     system.stop_legacy_gateway()
     assert not (tmp_path / "home" / ".legacy-gateway-down").exists()
+
+
+def test_an_unwritable_marker_logs_a_warning_event_with_the_marker_name_only(tmp_path, logged):
+    system, _ = _stable_system(tmp_path, Recorder(stdout=""))
+    (tmp_path / "home").write_text("", encoding="utf-8")  # a file where the marker's folder should be
+
+    system.stop_legacy_gateway()
+
+    [(event, severity, attributes)] = events(logged)
+    assert (event, severity) == ("remote.legacy_cleanup_unrecorded", "WARNING")
+    assert attributes["name"] == ".legacy-gateway-down"  # the marker's name, not its path
+    assert attributes["exception.type"] == "FileExistsError"
+    assert "marker" not in attributes
 
 
 def test_a_dev_copy_never_touches_the_legacy_project(tmp_path):

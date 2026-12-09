@@ -1,8 +1,10 @@
 """Remote mode's lifecycle with a fake System: ordering, skipping, failures, cancellation, teardown."""
 
+import json
 import threading
 
 import pytest
+from log_events import events, named
 
 from app.infra.remote_gateway import RemoteGateway
 
@@ -291,7 +293,7 @@ def test_a_cancel_during_the_last_step_does_not_become_ready():
     assert system.calls[-1] == "compose_down"
 
 
-def test_unexpected_errors_become_a_failed_state(caplog):
+def test_unexpected_errors_become_a_failed_state_and_an_error_event(logged):
     class Boom(FakeSystem):
         def compose_up(self):
             raise OSError("pipe closed")
@@ -301,7 +303,44 @@ def test_unexpected_errors_become_a_failed_state(caplog):
     status = gateway.status()
     assert status["state"] == "failed"
     assert "backend log" in status["reason"]
-    assert "pipe closed" in caplog.text
+
+    [failed] = named(logged, "remote.failed")
+    assert failed["severity_text"] == "ERROR"
+    attributes = failed["attributes"]
+    assert attributes["step"] == "gateway"
+    assert attributes["error_type"] == "OSError"
+    # the traceback is attached, and the exception's text is only in the exception fields
+    event_fields = {key: value for key, value in attributes.items() if not key.startswith("exception.")}
+    assert "pipe closed" not in json.dumps(event_fields)
+    assert attributes["exception.type"] == "OSError"
+    assert "Traceback" in attributes["exception.stacktrace"]
+
+
+def test_an_expected_start_failure_logs_no_remote_failed_event(logged):
+    gateway, _ = _gateway(FakeSystem(compose_up_ok=False))
+    gateway.start()
+
+    assert gateway.status()["state"] == "failed"
+    assert named(logged, "remote.failed") == []
+
+
+def test_a_gateway_that_does_not_close_logs_a_warning_event(logged):
+    class Stuck(FakeSystem):
+        def compose_down(self):
+            self.calls.append("compose_down")
+            return False
+
+    gateway, _ = _gateway(Stuck())
+    gateway.stop()
+
+    assert events(logged) == [("remote.compose_down_failed", "WARNING", {})]
+
+
+def test_a_gateway_that_closes_cleanly_logs_nothing(logged):
+    gateway, _ = _gateway(FakeSystem())
+    gateway.stop()
+
+    assert logged == []
 
 
 def test_leftover_gateway_is_stopped_at_startup():

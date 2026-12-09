@@ -135,6 +135,10 @@ These close the gate and run `docker compose down`:
 
 It stops the frontend only if it started it.
 
+### Logging
+
+Switching Remote mode on or off logs `remote.enable` or `remote.disable` from `remote_service.set_enabled`, and showing the sign-in QR logs `remote.sign_in_code_issued` with the number of addresses. `RemoteGateway` logs `remote.failed` (with the step and the traceback) for an unexpected exception and `remote.compose_down_failed` when `docker compose down` does not succeed. No event carries the access token, the sign-in link or a QR image; see the [Logging catalog](Logging.md#remote-mode).
+
 ### Testing seam
 
 It knows nothing about HTTP. Everything touching the machine goes through a `System` object. That is `api/app/infra/remote_system.py`'s `RealSystem`: Docker Desktop, `docker compose`, the frontend process and port probes. Tests replace it with a fake and never run it for real.
