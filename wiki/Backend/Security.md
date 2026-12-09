@@ -136,7 +136,7 @@ The short code is the first 6 characters of the unpadded, uppercase base32 (RFC 
 
 A device posts its name and public key to `POST /api/devices/pair-requests`. That needs the token like any non-local request. The request lives in memory for ten minutes and the device polls it until it is `approved` (it then gets its `device_id`) or `rejected`.
 
-Only a local request can approve or reject. A valid token or device credential does not change that: the route answers 403. An approval stores `{id, name, public_key_jwk, paired_at, last_seen}` in `api/.ledger/devices.json` (or `LEDGER_DEVICES_PATH`), written with `write_json_atomic`. Only public keys are stored, so pairings survive a restart and Remote mode turning off and on.
+Only a local request can approve or reject. A valid token or device credential does not change that: the route answers 403. An approval stores `{id, name, public_key_jwk, paired_at, last_seen}` in `api/.ledger/devices.json` (or `LEDGER_DEVICES_PATH`), written with `write_json_atomic`. Only public keys are stored, so pairings survive a restart and Remote mode turning off and on. Each pairing step is logged by request or device ID, and the short code is never logged (see the [Devices events](Logging.md#devices)).
 
 ### Proving a device
 
