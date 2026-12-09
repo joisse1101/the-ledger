@@ -47,6 +47,7 @@ Docs conventions are in [Coding standards](Contributing/Coding-Standards.md).
 - [Live sessions and prompts](Backend/Live-Sessions-And-Prompts.md): live snapshot, pending decisions, Remote mode
 - [Stats and queries](Backend/Stats-And-Queries.md): aggregation and filter/sort modules
 - [MCP server](Backend/MCP-Server.md): the `/api/mcp` endpoint, its tools, the message reader, MCP keys
+- [Logging](Backend/Logging.md): the log record, the request ID, `log_event`, redaction
 
 ### Frontend
 

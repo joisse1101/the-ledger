@@ -30,6 +30,17 @@ The tests are one file per module under test. They are grouped below by area.
 
 An autouse fixture in `conftest.py` points `LEDGER_SETTINGS_PATH` at a `tmp_path`, so no test reads or writes the real `api/.ledger/settings.json`.
 
+### Logging
+
+The tests for the log record, setup and request middleware are `api/tests/core/test_log_context.py`, `test_log_format.py`, `test_log_setup.py` and `test_request_log.py`. `api/tests/test_main.py` starts the real app's lifespan and checks the `app.start` line and the 500 response of a route that raises.
+
+Two autouse fixtures in `conftest.py` keep logging away from the real folder:
+
+- `LEDGER_LOG_DIR` is pointed at a folder under `tmp_path`, so no test creates, reads or rotates a file in the real `api/.ledger/logs`.
+- After each test `log_setup.reset()` removes the handlers `configure` added and closes their files, because Windows cannot delete an open file.
+
+A test that wants to read what was logged starts `log_setup.configure("backend")` itself and reads `backend.jsonl` under that folder. See [Backend: logging](../Backend/Logging.md).
+
 ### Data layer
 
 The files are `test_claude_db.py`, `test_claude_projects.py`, `test_claude_transcripts.py`, `test_claude_sessions.py` and `test_context.py`.
@@ -54,7 +65,7 @@ Test files, `node_modules`, `.venv` and `dist` are skipped. The `ALLOWED` list h
 
 ### API and backend
 
-- `test_main.py`: the FastAPI app's lifespan and refresh wiring; asserts no `CORSMiddleware` is registered.
+- `test_main.py`: the FastAPI app's lifespan and refresh wiring, the `app.start` line, and the 500 for an unhandled exception; asserts no `CORSMiddleware` is registered.
 - `test_security.py`: the auth middleware, covering local vs. remote, bearer-token matching, the CSRF header and the Host rebinding-guard.
 - `test_banner.py`: address discovery, QR rendering, and the backend's now-simpler local-only startup banner.
 - `test_cli.py`: `parse_settings` and `main`, covering host, port and frontend-port precedence, no token at launch, and `--lan` rejected with a message pointing at the gateway.

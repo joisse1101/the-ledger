@@ -8,6 +8,7 @@ Run everything from this folder (`pyproject.toml` is here). Use `.venv\Scripts\p
 | `history.db`, `backup_history.py` | [Backend: history store](../wiki/Backend/History-Store.md) |
 | Routes in `api/app/routers/` | [Backend: API routes](../wiki/Backend/API-Routes.md) |
 | `api/app/core/security.py`, locality, token | [Backend: security](../wiki/Backend/Security.md) |
+| `api/app/core/log_*.py`, request ID, log records | [Backend: logging](../wiki/Backend/Logging.md) |
 | Pending prompts, Remote mode | [Backend: live sessions and prompts](../wiki/Backend/Live-Sessions-And-Prompts.md) |
 | `api/app/domain/overview_stats.py`, `api/app/domain/transcript_query.py` | [Backend: stats and queries](../wiki/Backend/Stats-And-Queries.md) |
 | Test layout | [Testing](../wiki/Contributing/Testing.md) |

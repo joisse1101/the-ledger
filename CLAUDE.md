@@ -71,6 +71,7 @@ python scripts/check_docs.py    # docs check, from the repo root: links, code pa
 | `history.db`, `backup_history.py` | [Backend: history store](wiki/Backend/History-Store.md) |
 | `/api/*` routes | [Backend: API routes](wiki/Backend/API-Routes.md) |
 | Auth, locality, CSRF (`security.py`) | [Backend: security](wiki/Backend/Security.md) |
+| `api/app/core/log_*.py`, request ID, log records | [Backend: logging](wiki/Backend/Logging.md) |
 | Live prompts, Remote mode, open-repo | [Backend: live sessions and prompts](wiki/Backend/Live-Sessions-And-Prompts.md) |
 | `api/app/mcp/`, MCP tools and keys | [Backend: MCP server](wiki/Backend/MCP-Server.md) |
 | Overview stats, transcript queries | [Backend: stats and queries](wiki/Backend/Stats-And-Queries.md) |

@@ -32,6 +32,7 @@
   - [Live sessions and prompts](Backend/Live-Sessions-And-Prompts.md)
   - [Stats and queries](Backend/Stats-And-Queries.md)
   - [MCP server](Backend/MCP-Server.md)
+  - [Logging](Backend/Logging.md)
 - Frontend
   - [API layer](Frontend/Api-Layer.md)
   - [Shell and theme](Frontend/Shell-And-Theme.md)

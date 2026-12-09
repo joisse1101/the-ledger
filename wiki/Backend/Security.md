@@ -8,6 +8,8 @@ This page explains how the backend decides who may call it: what counts as a loc
 
 `api/app/core/security.py` is one ASGI middleware that gates every request. Its requirements are the `network-access` spec.
 
+Every refusal also leaves a short reason code (such as `no_token` or `bad_host`) in the request scope, which the access line logs without the credential that was presented. See [Backend: logging](Logging.md#refusal-reasons).
+
 ## What counts as local
 
 ### The test
