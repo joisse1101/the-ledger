@@ -32,14 +32,25 @@ An autouse fixture in `conftest.py` points `LEDGER_SETTINGS_PATH` at a `tmp_path
 
 ### Logging
 
-The tests for the log record, setup and request middleware are `api/tests/core/test_log_context.py`, `test_log_format.py`, `test_log_setup.py` and `test_request_log.py`. `api/tests/test_main.py` starts the real app's lifespan and checks the `app.start` line and the 500 response of a route that raises.
+The tests for the log record, setup and request middleware are `api/tests/core/test_log_context.py`, `test_log_format.py`, `test_log_setup.py` and `test_request_log.py`. `api/tests/test_main.py` starts the real app's lifespan and checks the `app.start` line and the 500 response of a route that raises. `api/tests/test_logging_conventions.py` is the guard that fails when a module under `api/app/` names its logger with a string literal or logs without the event helper.
 
 Two autouse fixtures in `conftest.py` keep logging away from the real folder:
 
 - `LEDGER_LOG_DIR` is pointed at a folder under `tmp_path`, so no test creates, reads or rotates a file in the real `api/.ledger/logs`.
 - After each test `log_setup.reset()` removes the handlers `configure` added and closes their files, because Windows cannot delete an open file.
 
-A test that wants to read what was logged starts `log_setup.configure("backend")` itself and reads `backend.jsonl` under that folder. See [Backend: logging](../Backend/Logging.md).
+#### Reading what a test logged
+
+Most tests that check a log line ask for the `logged` fixture, which `conftest.py` makes available to every test (it is defined in `api/tests/log_events.py`). It keeps every line the app logged during the test as the parsed JSON the log file would hold, so a test sees the same fields as a person reading `backend.jsonl`: `body`, `attributes` and `trace_id`. It cannot use pytest's `caplog`, because the request ID is read from a context variable when a line is formatted and the log record does not store it. The fixture therefore formats each record at the moment it is logged, while the request is still running. It keeps only the app's own loggers (their names start with `app.`), because the test client's library logs a line per request too.
+
+Two helpers in the same module turn those lines into something a test can assert on:
+
+- `events(logged)` returns one `(event, severity, attributes)` tuple per line, with the `event` key left out of the attributes, so a test asserts `("file_drop.upload", "INFO", {"name": "a.txt", "size": 19, "result": "ok"})` and does not depend on wording. A line logged without an event name has `None` as its event.
+- `named(logged, "file_drop.upload")` returns the whole parsed lines for one event, for a test that needs the body, the `trace_id` or the exception fields.
+
+A test that checks a secret never reached the log searches the whole parsed line, for example `json.dumps(logged)`, and not only the event's attributes, so the body and the traceback are covered too. `api/tests/test_log_events_helper.py` tests the fixture itself.
+
+A test that needs the real handlers, such as one about the file's rotation or its location, starts `log_setup.configure("backend")` itself and reads `backend.jsonl` under the temporary folder instead. See [Backend: logging](../Backend/Logging.md#events) for the event names and the rules for adding one.
 
 ### Data layer
 
