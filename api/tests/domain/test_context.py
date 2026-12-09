@@ -2,6 +2,7 @@ import json
 from datetime import datetime, timezone
 
 import pytest
+from log_events import named
 
 from app.repositories.db import paths
 from app.domain.context import breakdown as breakdown_module, detail as detail_module, models, parsing, tail
@@ -776,14 +777,17 @@ def test_a_shrinking_context_without_compaction_still_sums():
     assert detail.breakdown.turns[1].growth == [models.GrowthRow("Read", -500)]
 
 
-def test_a_failing_breakdown_is_dropped_and_logged_with_the_session_id(monkeypatch, caplog):
+def test_a_failing_breakdown_is_dropped_and_logged_with_the_session_id(monkeypatch, logged):
     monkeypatch.setattr(breakdown_module, "build_breakdown", lambda *_a: (_ for _ in ()).throw(KeyError("odd")))
 
-    with caplog.at_level("WARNING", logger="ledger"):
-        detail = parse_detail(_lines(_assistant("m1", read=10)), "sess-42")
+    detail = parse_detail(_lines(_assistant("m1", read=10)), "sess-42")
 
     assert detail.breakdown is None and len(detail.turns) == 1
-    assert "sess-42" in caplog.text
+    [line] = named(logged, "context.breakdown_failed")
+    assert line["severity_text"] == "WARNING"
+    assert line["attributes"]["session"] == "sess-42"
+    assert line["attributes"]["error_type"] == "KeyError"
+    assert "exception.stacktrace" in line["attributes"]  # the traceback travels with the event
 
 
 def test_an_empty_transcript_has_an_empty_breakdown():

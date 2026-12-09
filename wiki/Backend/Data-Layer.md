@@ -212,4 +212,4 @@ The same scan also collects the startup-content `attachment` entries. They are `
 
 So every response's rows sum to its exact context. Initial listings replace a category; later ones add. No removal has ever been seen in a real transcript.
 
-A bad attachment drops the breakdown, as `None`, logged with the session id. It never drops the detail.
+A bad attachment drops the breakdown, as `None`, logged as the WARNING event `context.breakdown_failed` with the session ID in `session`. It never drops the detail.

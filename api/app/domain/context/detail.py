@@ -6,12 +6,13 @@ import logging
 from pathlib import Path
 from typing import Iterable, Optional
 
+from app.core.log_context import log_event
 from app.domain.context import breakdown, tail
 from app.domain.context.attribution import attribute_growth, is_cache_miss
 from app.domain.context.models import Breakdown, Compaction, SessionDetail, StartupEvent, Turn
 from app.domain.context.parsing import scan
 
-log = logging.getLogger("ledger")
+logger = logging.getLogger(__name__)
 
 
 def _safe_breakdown(
@@ -20,8 +21,11 @@ def _safe_breakdown(
     """The breakdown, or None (logged) if it cannot be built, so a bad attachment never costs the detail view."""
     try:
         return breakdown.build_breakdown(turns, compactions, events)
-    except (ValueError, TypeError, KeyError, IndexError, AttributeError):
-        log.warning("context breakdown failed session_id=%s", session_id, exc_info=True)
+    except (ValueError, TypeError, KeyError, IndexError, AttributeError) as err:
+        log_event(
+            logger, logging.WARNING, "context.breakdown_failed", "A session's context breakdown could not be built",
+            session=session_id, error_type=type(err).__name__, exc_info=True,
+        )
         return None
 
 
