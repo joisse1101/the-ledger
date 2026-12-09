@@ -1,7 +1,12 @@
+import json
+import logging
+import os
+
 import pytest
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.testclient import TestClient
 
+from app.core import instance, log_setup
 from app.repositories.db import snapshot
 from app import main as app_main
 from app import deps, refresh
@@ -132,6 +137,103 @@ def test_lifespan_seeds_the_snapshot(isolated_db, monkeypatch):
     monkeypatch.setattr(snapshot.atexit, "register", lambda *a: None)
     with _client() as started:
         assert started.get("/api/meta").json()["refreshed_at"] is not None
+
+
+# ------------------------------------------------ logging
+
+
+def _log_lines(path):
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+
+
+@pytest.fixture
+def backend_log(tmp_path, monkeypatch):
+    """The path `backend.jsonl` gets in the test's log folder (the autouse fixture sets LEDGER_LOG_DIR)."""
+    monkeypatch.delenv("LEDGER_LOG_LEVEL", raising=False)
+    return tmp_path / "logs" / "backend.jsonl"
+
+
+def test_lifespan_logs_one_app_start_line_in_the_test_log_folder(isolated_db, backend_log, monkeypatch):
+    monkeypatch.setattr(snapshot, "_started", False)
+    monkeypatch.setattr(snapshot.atexit, "register", lambda *a: None)
+
+    with _client():
+        pass
+
+    started = [line for line in _log_lines(backend_log) if line["attributes"].get("event") == "app.start"]
+    assert len(started) == 1
+    line = started[0]
+    assert line["severity_text"] == "INFO"
+    attributes = line["attributes"]
+    assert attributes["pid"] == os.getpid()
+    assert attributes["role"] == instance.current().role
+    assert attributes["level"] == "INFO"
+    assert attributes["log_file"] == str(backend_log)
+    assert ("version" in attributes) == (instance.current().version is not None)
+
+
+def test_lifespan_leaves_one_pair_of_handlers_so_no_line_is_written_twice(isolated_db, backend_log, monkeypatch):
+    monkeypatch.setattr(snapshot, "_started", False)
+    monkeypatch.setattr(snapshot.atexit, "register", lambda *a: None)
+
+    with _client():
+        pass
+    with _client():  # a second start in the same process replaces the handlers, it does not add to them
+        pass
+
+    ours = [h for h in logging.getLogger().handlers if getattr(h, log_setup._TAG, False)]
+    assert len(ours) == 2
+    started = [line for line in _log_lines(backend_log) if line["attributes"].get("event") == "app.start"]
+    assert len(started) == 2  # one per start, never two for the same start
+
+
+def _failing_client(*, raise_server_exceptions=False):
+    """The real app plus a throwaway route that raises; the product gets no such route."""
+    app = app_main.create_app(stable=False)
+
+    @app.get("/api/test-only-boom")
+    def boom() -> None:
+        raise RuntimeError("mock failure")
+
+    return TestClient(
+        app,
+        base_url="http://localhost",
+        client=("127.0.0.1", 50000),
+        raise_server_exceptions=raise_server_exceptions,
+        headers={"X-Requested-With": "ledger"},
+    )
+
+
+def test_an_unhandled_exception_returns_a_plain_500_with_the_id_of_its_error_line(isolated_db, backend_log):
+    log_setup.configure("backend")
+
+    response = _failing_client().get("/api/test-only-boom")
+
+    assert response.status_code == 500
+    assert response.text == "Internal Server Error"
+    assert response.headers["content-type"].startswith("text/plain")
+    request_id = response.headers["x-request-id"]
+    lines = _log_lines(backend_log)
+    failures = [line for line in lines if line["attributes"].get("event") == "request.exception"]
+    assert len(failures) == 1
+    assert failures[0]["severity_text"] == "ERROR"
+    assert failures[0]["trace_id"] == request_id
+    assert [line["trace_id"] for line in lines if line["attributes"].get("event") == "http.request"] == [request_id]
+
+
+def test_an_unhandled_exception_writes_its_traceback_once(isolated_db, backend_log):
+    log_setup.configure("backend")
+
+    _failing_client().get("/api/test-only-boom")
+
+    with_traceback = [line for line in _log_lines(backend_log) if "exception.stacktrace" in line["attributes"]]
+    assert len(with_traceback) == 1
+
+
+def test_an_unhandled_exception_still_reaches_the_server(isolated_db):
+    # Starlette re-raises after the handler answers; the server (uvicorn) relies on it to close the connection.
+    with pytest.raises(RuntimeError, match="mock failure"):
+        _failing_client(raise_server_exceptions=True).get("/api/test-only-boom")
 
 
 # ------------------------------------------------ the built page in a stable copy

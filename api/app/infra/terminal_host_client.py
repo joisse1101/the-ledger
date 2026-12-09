@@ -21,6 +21,7 @@ from typing import Any, Awaitable, Callable, Mapping, Optional
 from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import InvalidStatus, WebSocketException
 
+from app.core.log_context import get_request_id
 from app.core.terminal_host import (
     ATTACH_PATH_PREFIX,
     ATTACH_PATH_SUFFIX,
@@ -40,6 +41,7 @@ from app.core.terminal_host import (
     LOOPBACK,
     MODE_NEW,
     SECRET_HEADER,
+    TRACE_ID_FIELD,
 )
 from app.infra.no_window import NO_WINDOW
 
@@ -224,6 +226,9 @@ class TerminalHostClient:
     async def _control(self, request: dict[str, Any], info: Optional[HostInfo] = None) -> dict[str, Any]:
         info = info or await self.ensure_host()
         request = {**request, "backend_url": self._backend_url()}  # the host posts permission requests there
+        request_id = get_request_id()
+        if request_id:
+            request = {**request, TRACE_ID_FIELD: request_id}
         try:
             async with await self._connector(info.url(CONTROL_PATH), additional_headers=info.headers()) as ws:
                 await ws.send(json.dumps(request))

@@ -177,7 +177,13 @@ def test_the_tool_list_is_exactly_the_expected_read_only_tools(client):
 
 
 def _stored_state(root):
-    return {str(path.relative_to(root)): path.read_bytes() for path in sorted(root.rglob("*")) if path.is_file()}
+    # The log folder is left out: the app logs each request, and a log line is not stored state.
+    logs = root / "logs"
+    return {
+        str(path.relative_to(root)): path.read_bytes()
+        for path in sorted(root.rglob("*"))
+        if path.is_file() and logs not in path.parents
+    }
 
 
 def test_calling_every_tool_changes_no_state(client, seeded):

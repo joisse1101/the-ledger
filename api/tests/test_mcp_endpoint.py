@@ -1,9 +1,11 @@
 import json
+import logging
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app import deps, main as app_main
+from app.mcp import server as mcp_server
 from app.services import mcp_key_service
 
 HEADERS = {
@@ -194,3 +196,19 @@ def test_a_valid_key_opens_nothing_outside_the_mcp_path(remote_app, keys, monkey
         "/api/terminals/abc/ticket", headers={**_bearer(value), "X-Requested-With": "ledger"}
     )
     assert ticket.status_code == 401
+
+
+def test_building_the_server_leaves_the_root_logger_alone():
+    # The SDK's constructor calls logging.basicConfig, which only acts when the root logger has no handler,
+    # so this test empties the root first. A handler left behind would print every log line twice.
+    root = logging.getLogger()
+    saved_handlers, saved_level = root.handlers[:], root.level
+    root.handlers = []
+    root.setLevel(logging.WARNING)
+    try:
+        mcp_server.build_server()
+        assert root.handlers == []
+        assert root.level == logging.WARNING
+    finally:
+        root.handlers = saved_handlers
+        root.setLevel(saved_level)

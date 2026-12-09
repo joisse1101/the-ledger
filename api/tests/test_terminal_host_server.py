@@ -17,6 +17,7 @@ from claude_agent_sdk import CLIConnectionError
 from websockets.asyncio.client import connect
 from websockets.exceptions import InvalidStatus
 
+from app.core import log_context, log_setup
 from app.core.terminal_host import HOST_FILE_NAME, HOST_PROTOCOL, SECRET_HEADER
 from app.infra.terminal_host_client import (
     TerminalHostClient,
@@ -619,3 +620,103 @@ def test_the_default_backend_url_follows_the_port_the_server_runs_on(monkeypatch
     assert default_backend_url() == "http://127.0.0.1:8501"
     monkeypatch.delenv("LEDGER_PORT")
     assert default_backend_url() == "http://127.0.0.1:8501"
+
+
+# ------------------------------------------------------------------ the request ID in the control message
+
+
+REQUEST_ID = "0123456789abcdef0123456789abcdef"
+
+
+def host_control_lines() -> list[dict]:
+    """The `terminal_host.control` records written to terminal-host.jsonl so far (the log folder is a temp one)."""
+    path = Path(os.environ["LEDGER_LOG_DIR"]) / "terminal-host.jsonl"
+    if not path.exists():
+        return []
+    records = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+    return [r for r in records if r["attributes"].get("event") == "terminal_host.control"]
+
+
+def test_a_start_sent_inside_a_request_id_gives_a_host_line_with_that_trace_id(tmp_path):
+    log_setup.configure("terminal-host")
+
+    async def body(host):
+        client = client_for(host.ledger, spawn=spawner_copying(host, host.ledger, []))
+        token = log_context.set_request_id(REQUEST_ID)
+        try:
+            session = await client.start(TARGET, "local")
+        finally:
+            log_context.reset_request_id(token)
+        await client.end(session["id"])  # no request ID now
+
+    asyncio.run(with_host(tmp_path, body))
+
+    start_line, end_line = host_control_lines()
+    assert start_line["attributes"] == {"event": "terminal_host.control", "op": "start"}
+    assert start_line["trace_id"] == REQUEST_ID
+    assert "trace_id" not in end_line
+
+
+def test_a_request_sent_with_no_request_id_gives_host_lines_without_one(tmp_path):
+    log_setup.configure("terminal-host")
+
+    async def body(host):
+        client = client_for(host.ledger, spawn=spawner_copying(host, host.ledger, []))
+        await client.start(TARGET, "local")
+
+    asyncio.run(with_host(tmp_path, body))
+
+    lines = host_control_lines()
+    assert [line["attributes"]["op"] for line in lines] == ["start"]
+    assert "trace_id" not in lines[0]
+
+
+def test_an_old_style_request_without_a_trace_id_key_still_works(tmp_path):
+    log_setup.configure("terminal-host")
+
+    async def body(host):
+        started = await control(host, start_request())
+        assert started["ok"] and started["session"]["status"] == "running"
+        assert (await control(host, {"op": "list"}))["ok"]
+        assert (await control(host, {"op": "end", "id": started["session"]["id"]}))["ok"]
+
+    asyncio.run(with_host(tmp_path, body))
+
+    lines = host_control_lines()
+    assert [line["attributes"]["op"] for line in lines] == ["start", "end"]
+    assert all("trace_id" not in line for line in lines)
+
+
+def test_a_malformed_trace_id_is_ignored_and_the_request_still_works(tmp_path):
+    log_setup.configure("terminal-host")
+
+    async def body(host):
+        for bad in ("not-a-trace-id", REQUEST_ID.upper(), REQUEST_ID + "0", 12345, None):
+            assert (await control(host, {"op": "list", "trace_id": bad}))["ok"]
+            started = await control(host, {**start_request(), "trace_id": bad})
+            assert started["ok"]
+            # Ending each session keeps the run under the four-session limit.
+            assert (await control(host, {"op": "end", "id": started["session"]["id"], "trace_id": bad}))["ok"]
+
+    asyncio.run(with_host(tmp_path, body))
+
+    lines = host_control_lines()
+    assert len(lines) == 10
+    assert all("trace_id" not in line for line in lines)
+
+
+def test_a_trace_id_does_not_stay_bound_after_its_operation(tmp_path):
+    log_setup.configure("terminal-host")
+
+    async def body(host):
+        async with connect(host.url("/control"), additional_headers=host.headers()) as ws:
+            await ws.send(json.dumps({**start_request(), "trace_id": REQUEST_ID}))
+            await ws.recv()
+            await ws.send(json.dumps(start_request()))  # same connection, no trace_id
+            await ws.recv()
+
+    asyncio.run(with_host(tmp_path, body))
+
+    with_id, without_id = host_control_lines()
+    assert with_id["trace_id"] == REQUEST_ID
+    assert "trace_id" not in without_id

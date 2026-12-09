@@ -5,6 +5,7 @@ All use of the `mcp` SDK stays in this package, so an SDK upgrade touches only i
 
 from __future__ import annotations
 
+import logging
 from contextlib import asynccontextmanager
 from typing import AsyncIterator, Optional
 
@@ -29,7 +30,15 @@ _NOT_RUNNING = PlainTextResponse("The MCP server is not running.\n", status_code
 
 def build_server() -> MCPServer:
     """A new server. The read-only tools are registered on it."""
+    root = logging.getLogger()
+    handlers_before, level_before = list(root.handlers), root.level
     server = MCPServer(name=SERVER_NAME)
+    # The SDK's constructor calls `logging.basicConfig`, which would put a second console handler on the root
+    # logger (so every line is printed twice beside the one `configure` adds) and set its level. Undo both.
+    for handler in list(root.handlers):
+        if handler not in handlers_before:
+            root.removeHandler(handler)
+    root.setLevel(level_before)
     tools.register(server)
     return server
 

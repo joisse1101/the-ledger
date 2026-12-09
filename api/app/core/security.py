@@ -22,6 +22,9 @@ request then follows the loopback-host rule with no key. A non-local one is serv
 mode is on and the bearer value is an MCP key; the access token is not accepted there, and an MCP
 key is accepted nowhere else. The `X-Requested-With` check is skipped on this path only, because the
 JSON-only rule does its job.
+
+Whenever it refuses a request or a WebSocket it also leaves a `Refusal` code in the ASGI scope (key
+`log_context.REFUSAL_SCOPE_KEY`) for the access line. The code names the check, never the credential.
 """
 
 from __future__ import annotations
@@ -29,11 +32,14 @@ from __future__ import annotations
 import hmac
 import re
 import secrets
+from enum import Enum
 from typing import Callable, Optional
 
 from starlette.requests import HTTPConnection, Request
 from starlette.responses import PlainTextResponse, Response
 from starlette.types import ASGIApp, Receive, Scope, Send
+
+from app.core.log_context import REFUSAL_SCOPE_KEY
 
 CSRF_HEADER = "x-requested-with"
 CSRF_VALUE = "ledger"
@@ -60,6 +66,23 @@ UNAUTHORIZED_MESSAGE = (
     "on this device to sign in.\n"
 )
 MCP_UNAUTHORIZED_MESSAGE = "Unauthorized.\nAn MCP key is needed here, and Remote mode must be on.\n"
+
+
+class Refusal(str, Enum):
+    """Why a request or WebSocket was refused. Left in the scope for the access line; never changes the answer."""
+
+    NO_TOKEN = "no_token"  # a non-local request with no valid access token (missing or wrong)
+    BAD_HOST = "bad_host"  # a local request that does not name a loopback host
+    MISSING_CSRF_HEADER = "missing_csrf_header"
+    MCP_ORIGIN = "mcp_origin"  # a browser calling the MCP address
+    MCP_NOT_JSON = "mcp_not_json"
+    MCP_KEY_INVALID = "mcp_key_invalid"  # no valid MCP key, or Remote mode is off
+    WEBSOCKET_REFUSED = "websocket_refused"  # any WebSocket the gate closes with 1008
+
+
+def _refuse(scope: Scope, reason: Refusal, response: Response) -> Response:
+    scope[REFUSAL_SCOPE_KEY] = reason.value
+    return response
 
 
 def new_token() -> str:
@@ -126,6 +149,7 @@ class SecurityMiddleware:
         if scope["type"] == "websocket":
             if not self._allows_websocket(scope):
                 # Any other WebSocket is refused rather than left unguarded.
+                scope[REFUSAL_SCOPE_KEY] = Refusal.WEBSOCKET_REFUSED.value
                 await send({"type": "websocket.close", "code": 1008})
                 return
             await self.app(scope, receive, send)
@@ -150,36 +174,47 @@ class SecurityMiddleware:
         return self._token() is not None
 
     def _check_mcp(self, request: Request) -> Optional[Response]:
+        scope = request.scope
         if "origin" in request.headers:
-            return PlainTextResponse("Forbidden: browsers may not call this address.\n", status_code=403)
+            return _refuse(
+                scope, Refusal.MCP_ORIGIN,
+                PlainTextResponse("Forbidden: browsers may not call this address.\n", status_code=403),
+            )
         if request.method == "POST" and not _is_json_content(request):
-            return PlainTextResponse("Forbidden: send the body as application/json.\n", status_code=403)
+            return _refuse(
+                scope, Refusal.MCP_NOT_JSON,
+                PlainTextResponse("Forbidden: send the body as application/json.\n", status_code=403),
+            )
         if is_local(request):
             if not _LOOPBACK_HOST.match(request.headers.get("host", "")):
-                return PlainTextResponse(
-                    "Forbidden: this address must be opened as localhost.\n", status_code=403
+                return _refuse(
+                    scope, Refusal.BAD_HOST,
+                    PlainTextResponse("Forbidden: this address must be opened as localhost.\n", status_code=403),
                 )
             return None
         remote_mode_on = self._token() is not None
         key_id = self._resolve_key(_bearer(request) or "") if remote_mode_on else None
         if key_id is None:
-            return PlainTextResponse(MCP_UNAUTHORIZED_MESSAGE, status_code=401)
+            return _refuse(scope, Refusal.MCP_KEY_INVALID, PlainTextResponse(MCP_UNAUTHORIZED_MESSAGE, status_code=401))
         return None
 
     def _check(self, request: Request) -> Optional[Response]:
         if _is_mcp_path(request.url.path):
             return self._check_mcp(request)
+        scope = request.scope
         token = self._token()
         if is_local(request):
             if not _LOOPBACK_HOST.match(request.headers.get("host", "")):
-                return PlainTextResponse(
-                    "Forbidden: this address must be opened as localhost.\n", status_code=403
+                return _refuse(
+                    scope, Refusal.BAD_HOST,
+                    PlainTextResponse("Forbidden: this address must be opened as localhost.\n", status_code=403),
                 )
         elif not (_matches(token, _bearer(request)) or _is_download_link(request) or _is_page_read(request)):
-            return PlainTextResponse(UNAUTHORIZED_MESSAGE, status_code=401)
+            return _refuse(scope, Refusal.NO_TOKEN, PlainTextResponse(UNAUTHORIZED_MESSAGE, status_code=401))
 
         if request.method not in _SAFE_METHODS and request.headers.get(CSRF_HEADER) != CSRF_VALUE:
-            return PlainTextResponse(
-                f"Forbidden: send the header {CSRF_HEADER}: {CSRF_VALUE}.\n", status_code=403
+            return _refuse(
+                scope, Refusal.MISSING_CSRF_HEADER,
+                PlainTextResponse(f"Forbidden: send the header {CSRF_HEADER}: {CSRF_VALUE}.\n", status_code=403),
             )
         return None
