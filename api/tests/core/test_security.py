@@ -2,7 +2,6 @@
 
 import asyncio
 import json
-import logging
 from datetime import datetime
 
 import pytest
@@ -17,7 +16,6 @@ from app import main as app_main
 from app import deps
 from app.domain.live_snapshot import LiveSnapshot
 from app.domain.pending_decisions import PendingDecisions
-from app.core.log_format import JsonFormatter
 from app.core.request_log import RequestLogMiddleware
 from app.core.security import Refusal, SecurityMiddleware, new_token
 
@@ -405,27 +403,6 @@ def _logged_app(token="mock-other-token"):
     app.add_middleware(SecurityMiddleware, token=lambda: token, resolve_key=lambda presented: None)
     app.add_middleware(RequestLogMiddleware)
     return app
-
-
-@pytest.fixture
-def logged():
-    """Every app log line written during a test, as the parsed JSON the log file would hold."""
-    written = []
-
-    class _Collect(logging.Handler):
-        def emit(self, record):
-            if record.name.startswith("ledger"):
-                written.append(json.loads(self.format(record)))
-
-    handler = _Collect()
-    handler.setFormatter(JsonFormatter("backend"))
-    root = logging.getLogger()
-    previous_level = root.level
-    root.addHandler(handler)
-    root.setLevel(logging.DEBUG)
-    yield written
-    root.removeHandler(handler)
-    root.setLevel(previous_level)
 
 
 def _remote_client(app, **kwargs):

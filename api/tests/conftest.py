@@ -6,6 +6,7 @@ import pytest
 from app import deps
 from app.core import log_setup
 from app.repositories.db import paths
+from log_events import logged  # noqa: F401  (fixture)
 
 
 @pytest.fixture

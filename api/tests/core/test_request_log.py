@@ -26,7 +26,6 @@ from starlette.websockets import WebSocketDisconnect
 from uvicorn.protocols.http import h11_impl
 
 from app.core import log_context
-from app.core.log_format import JsonFormatter
 from app.core.request_log import RequestLogMiddleware, access_level, route_label
 from app.core.security import SecurityMiddleware
 from app.main import create_app
@@ -155,7 +154,7 @@ def test_spike_uvicorn_logs_unhandled_exceptions_on_uvicorn_error():
 HEX32 = re.compile(r"[0-9a-f]{32}")
 CALLER_ID = "0123456789abcdef" * 2
 MOCK_SECRET = "mock-ticket-value"
-route_log = logging.getLogger("ledger.test_request_log")
+route_log = logging.getLogger("app.test_request_log")
 
 
 class _McpStandIn:
@@ -252,38 +251,16 @@ def local_client(app: ASGIApp, **options: Any) -> TestClient:
     )
 
 
-@pytest.fixture
-def lines():
-    """Every log line written during a test, as the parsed JSON the file would hold (so `trace_id` is visible)."""
-    written: list[dict] = []
-
-    class _Collect(logging.Handler):
-        def emit(self, record: logging.LogRecord) -> None:
-            # Only the app's own lines: the test client's library logs a line per request too.
-            if record.name.startswith("ledger"):
-                written.append(json.loads(self.format(record)))
-
-    handler = _Collect()
-    handler.setFormatter(JsonFormatter("backend"))
-    root = logging.getLogger()
-    previous_level = root.level
-    root.addHandler(handler)
-    root.setLevel(logging.DEBUG)
-    yield written
-    root.removeHandler(handler)
-    root.setLevel(previous_level)
+def events(logged: list[dict], event: str) -> list[dict]:
+    return [line for line in logged if line["attributes"].get("event") == event]
 
 
-def events(lines: list[dict], event: str) -> list[dict]:
-    return [line for line in lines if line["attributes"].get("event") == event]
+def access_lines(logged: list[dict]) -> list[dict]:
+    return events(logged, "http.request")
 
 
-def access_lines(lines: list[dict]) -> list[dict]:
-    return events(lines, "http.request")
-
-
-def one_access_line(lines: list[dict]) -> dict:
-    found = access_lines(lines)
+def one_access_line(logged: list[dict]) -> dict:
+    found = access_lines(logged)
     assert len(found) == 1
     return found[0]
 
@@ -318,13 +295,13 @@ def header_of(message: Message, name: bytes) -> list[bytes]:
 # --- request ID -----------------------------------------------------------------------------------------
 
 
-def test_a_request_without_an_id_gets_a_new_32_hex_id_that_is_on_its_lines_and_its_response(lines):
+def test_a_request_without_an_id_gets_a_new_32_hex_id_that_is_on_its_lines_and_its_response(logged):
     response = local_client(build_app()).get("/api/seen-id")
 
     request_id = response.headers["x-request-id"]
     assert HEX32.fullmatch(request_id)
     assert response.json() == {"request_id": request_id}
-    assert [line["trace_id"] for line in lines] == [request_id, request_id]  # the route's line, then the access line
+    assert [line["trace_id"] for line in logged] == [request_id, request_id]  # the route's line, then the access line
 
 
 def test_each_request_gets_its_own_id():
@@ -336,34 +313,34 @@ def test_each_request_gets_its_own_id():
     assert first != second
 
 
-def test_a_caller_id_of_32_lowercase_hex_is_kept_and_returned(lines):
+def test_a_caller_id_of_32_lowercase_hex_is_kept_and_returned(logged):
     response = local_client(build_app()).get("/api/seen-id", headers={"X-Request-ID": CALLER_ID})
 
     assert response.headers["x-request-id"] == CALLER_ID
-    assert {line["trace_id"] for line in lines} == {CALLER_ID}
+    assert {line["trace_id"] for line in logged} == {CALLER_ID}
 
 
 @pytest.mark.parametrize(
     "supplied",
     ["short", "A" * 32, "0123456789abcdef" * 2 + "0", "g" * 32, "0123456789abcdef0123456789abcde ", "<script>" + "a" * 24],
 )
-def test_an_unusable_caller_id_is_replaced_and_never_logged(supplied, lines):
+def test_an_unusable_caller_id_is_replaced_and_never_logged(supplied, logged):
     response = local_client(build_app()).get("/api/seen-id", headers={"X-Request-ID": supplied})
 
     request_id = response.headers["x-request-id"]
     assert request_id != supplied
     assert HEX32.fullmatch(request_id)
-    assert supplied not in json.dumps(lines)
-    assert {line["trace_id"] for line in lines} == {request_id}
+    assert supplied not in json.dumps(logged)
+    assert {line["trace_id"] for line in logged} == {request_id}
 
 
-def test_a_request_the_security_checks_refuse_still_gets_an_id_and_is_logged_under_it(lines):
+def test_a_request_the_security_checks_refuse_still_gets_an_id_and_is_logged_under_it(logged):
     response = TestClient(build_app(secured=True)).get("/api/ping")  # the default test client is not local
 
     assert response.status_code == 401
     request_id = response.headers["x-request-id"]
     assert HEX32.fullmatch(request_id)
-    line = one_access_line(lines)
+    line = one_access_line(logged)
     assert line["trace_id"] == request_id
     assert (line["severity_text"], line["attributes"]["status"], line["attributes"]["local"]) == ("WARNING", 401, False)
 
@@ -473,10 +450,10 @@ def test_request_chunks_reach_the_app_in_order_and_unbuffered():
         ("GET", "/api/broken", 500, "ERROR"),
     ],
 )
-def test_the_access_line_level_follows_the_outcome(method, path, status, severity, lines):
+def test_the_access_line_level_follows_the_outcome(method, path, status, severity, logged):
     response = local_client(build_app()).request(method, path)
 
-    line = one_access_line(lines)
+    line = one_access_line(logged)
     assert response.status_code == status
     assert line["attributes"]["status"] == status
     assert line["severity_text"] == severity
@@ -500,18 +477,18 @@ def test_access_level_rules(method, status, level):
     assert access_level(method, status) == level
 
 
-def test_a_successful_poll_is_hidden_at_the_default_level(lines):
+def test_a_successful_poll_is_hidden_at_the_default_level(logged):
     logging.getLogger().setLevel(logging.INFO)
 
     local_client(build_app()).get("/api/ping")
 
-    assert access_lines(lines) == []
+    assert access_lines(logged) == []
 
 
-def test_a_successful_change_logs_the_route_template_status_and_duration(lines):
+def test_a_successful_change_logs_the_route_template_status_and_duration(logged):
     local_client(build_app()).put("/api/files", content=b"mock body")
 
-    attributes = one_access_line(lines)["attributes"]
+    attributes = one_access_line(logged)["attributes"]
     assert attributes["method"] == "PUT"
     assert attributes["route"] == "/api/files"
     assert attributes["status"] == 200
@@ -519,55 +496,55 @@ def test_a_successful_change_logs_the_route_template_status_and_duration(lines):
     assert isinstance(attributes["duration_ms"], float) and attributes["duration_ms"] >= 0
 
 
-def test_the_access_line_says_whether_the_caller_was_local(lines):
+def test_the_access_line_says_whether_the_caller_was_local(logged):
     TestClient(build_app()).get("/api/ping")  # the default test client is not local
 
-    assert one_access_line(lines)["attributes"]["local"] is False
+    assert one_access_line(logged)["attributes"]["local"] is False
 
 
-def test_a_download_ticket_in_the_path_is_logged_as_the_template_only(lines):
+def test_a_download_ticket_in_the_path_is_logged_as_the_template_only(logged):
     local_client(build_app()).get(f"/api/files/download/{MOCK_SECRET}")
 
-    assert one_access_line(lines)["attributes"]["route"] == "/api/files/download/{ticket}"
-    assert MOCK_SECRET not in json.dumps(lines)
+    assert one_access_line(logged)["attributes"]["route"] == "/api/files/download/{ticket}"
+    assert MOCK_SECRET not in json.dumps(logged)
 
 
-def test_query_strings_and_credential_headers_are_never_logged(lines):
+def test_query_strings_and_credential_headers_are_never_logged(logged):
     local_client(build_app()).get(
         f"/api/ping?token={MOCK_SECRET}&ticket={MOCK_SECRET}",
         headers={"Authorization": f"Bearer {MOCK_SECRET}", "Cookie": f"session={MOCK_SECRET}"},
     )
 
-    dumped = json.dumps(lines)
+    dumped = json.dumps(logged)
     assert MOCK_SECRET not in dumped
     assert "token=" not in dumped
 
 
-def test_an_unknown_path_is_logged_as_unmatched_and_not_by_its_path(lines):
+def test_an_unknown_path_is_logged_as_unmatched_and_not_by_its_path(logged):
     response = local_client(build_app(page=False)).get(f"/api/{MOCK_SECRET}/nope")
 
     assert response.status_code == 404
-    attributes = one_access_line(lines)["attributes"]
+    attributes = one_access_line(logged)["attributes"]
     assert attributes["route"] == "unmatched"
-    assert MOCK_SECRET not in json.dumps(lines)
+    assert MOCK_SECRET not in json.dumps(logged)
 
 
-def test_an_unknown_api_path_that_reaches_the_page_mount_is_still_unmatched(lines):
+def test_an_unknown_api_path_that_reaches_the_page_mount_is_still_unmatched(logged):
     local_client(build_app(page=True)).get("/api/nope")
 
-    assert one_access_line(lines)["attributes"]["route"] == "unmatched"
+    assert one_access_line(logged)["attributes"]["route"] == "unmatched"
 
 
-def test_the_mcp_endpoint_is_labelled_by_its_address(lines):
+def test_the_mcp_endpoint_is_labelled_by_its_address(logged):
     local_client(build_app()).get("/api/mcp")
 
-    assert one_access_line(lines)["attributes"]["route"] == "/api/mcp"
+    assert one_access_line(logged)["attributes"]["route"] == "/api/mcp"
 
 
-def test_a_path_served_by_the_page_is_labelled_page(lines):
+def test_a_path_served_by_the_page_is_labelled_page(logged):
     local_client(build_app()).get("/deep/link")
 
-    assert one_access_line(lines)["attributes"]["route"] == "<page>"
+    assert one_access_line(logged)["attributes"]["route"] == "<page>"
 
 
 def test_route_label_prefers_the_matched_template():
@@ -602,16 +579,16 @@ def test_a_route_with_an_empty_path_falls_back_to_the_endpoint_labels():
     assert route_label({"route": _MountAtRoot(), "path": "/deep/link", "endpoint": object()}) == "<page>"
 
 
-def test_exactly_one_access_line_is_written_per_request(lines):
+def test_exactly_one_access_line_is_written_per_request(logged):
     local_client(build_app()).put("/api/files")
 
-    assert len(access_lines(lines)) == 1
+    assert len(access_lines(logged)) == 1
 
 
 # --- WebSocket ------------------------------------------------------------------------------------------
 
 
-def test_a_websocket_that_the_server_closes_logs_one_line_with_route_close_code_and_duration(lines):
+def test_a_websocket_that_the_server_closes_logs_one_line_with_route_close_code_and_duration(logged):
     client = local_client(build_app())
 
     with client.websocket_connect(f"/api/terminals/abc/ws?ticket={MOCK_SECRET}") as socket:
@@ -619,9 +596,9 @@ def test_a_websocket_that_the_server_closes_logs_one_line_with_route_close_code_
         with pytest.raises(WebSocketDisconnect):
             socket.receive_text()
 
-    ended = events(lines, "websocket.end")
+    ended = events(logged, "websocket.end")
     assert len(ended) == 1
-    assert access_lines(lines) == []
+    assert access_lines(logged) == []
     attributes = ended[0]["attributes"]
     assert attributes["route"] == "/api/terminals/{name}/ws"
     assert attributes["close_code"] == 4000
@@ -630,68 +607,68 @@ def test_a_websocket_that_the_server_closes_logs_one_line_with_route_close_code_
     assert HEX32.fullmatch(ended[0]["trace_id"])
 
 
-def test_a_websocket_query_string_never_appears_in_any_line(lines):
+def test_a_websocket_query_string_never_appears_in_any_line(logged):
     client = local_client(build_app())
 
     with client.websocket_connect(f"/api/terminals/abc/ws?ticket={MOCK_SECRET}&token={MOCK_SECRET}") as socket:
         socket.receive_text()
 
-    dumped = json.dumps(lines)
+    dumped = json.dumps(logged)
     assert MOCK_SECRET not in dumped
     assert "ticket=" not in dumped
     assert "/api/terminals/abc/ws" not in dumped
 
 
-def test_a_websocket_the_client_closes_logs_the_clients_close_code(lines):
+def test_a_websocket_the_client_closes_logs_the_clients_close_code(logged):
     client = local_client(build_app())
 
     with client.websocket_connect("/api/terminals/abc/echo") as socket:
         socket.send_text("bye")
 
-    assert events(lines, "websocket.end")[0]["attributes"]["close_code"] == 1000
+    assert events(logged, "websocket.end")[0]["attributes"]["close_code"] == 1000
 
 
-def test_a_websocket_the_security_checks_refuse_logs_the_refusal_code(lines):
+def test_a_websocket_the_security_checks_refuse_logs_the_refusal_code(logged):
     client = TestClient(build_app(secured=True))
 
     with pytest.raises(WebSocketDisconnect):
         with client.websocket_connect("/somewhere/else"):
             pass
 
-    attributes = events(lines, "websocket.end")[0]["attributes"]
+    attributes = events(logged, "websocket.end")[0]["attributes"]
     assert attributes["close_code"] == 1008
     assert attributes["route"] == "unmatched"
     assert attributes["local"] is False
 
 
-def test_a_client_hanging_up_inside_the_route_is_not_logged_as_a_failure(lines):
+def test_a_client_hanging_up_inside_the_route_is_not_logged_as_a_failure(logged):
     async def inner(scope: Scope, receive: Receive, send: Send) -> None:
         raise WebSocketDisconnect(1001)
 
     with pytest.raises(WebSocketDisconnect):
         asyncio.run(drive(RequestLogMiddleware(inner), asgi_scope("websocket"), [{"type": "websocket.connect"}]))
 
-    ended = events(lines, "websocket.end")[0]
+    ended = events(logged, "websocket.end")[0]
     assert (ended["severity_text"], ended["attributes"]["close_code"]) == ("INFO", 1001)
-    assert events(lines, "request.exception") == []
+    assert events(logged, "request.exception") == []
 
 
-def test_a_websocket_that_raises_is_logged_as_an_internal_error_and_re_raised(lines):
+def test_a_websocket_that_raises_is_logged_as_an_internal_error_and_re_raised(logged):
     async def inner(scope: Scope, receive: Receive, send: Send) -> None:
         raise RuntimeError("mock failure")
 
     with pytest.raises(RuntimeError):
         asyncio.run(drive(RequestLogMiddleware(inner), asgi_scope("websocket"), [{"type": "websocket.connect"}]))
 
-    ended = events(lines, "websocket.end")[0]
+    ended = events(logged, "websocket.end")[0]
     assert (ended["severity_text"], ended["attributes"]["close_code"]) == ("ERROR", 1011)
-    assert len([line for line in lines if "exception.stacktrace" in line["attributes"]]) == 1
+    assert len([line for line in logged if "exception.stacktrace" in line["attributes"]]) == 1
 
 
 # --- unhandled exceptions -------------------------------------------------------------------------------
 
 
-def test_an_unhandled_exception_still_gives_the_caller_a_500(lines):
+def test_an_unhandled_exception_still_gives_the_caller_a_500(logged):
     response = local_client(build_app()).get("/api/raise")
 
     assert response.status_code == 500
@@ -706,10 +683,10 @@ def test_an_unhandled_exception_is_re_raised_to_the_server():
         client.get("/api/raise")
 
 
-def test_an_unhandled_exception_is_logged_once_with_its_traceback_and_the_request_id(lines):
+def test_an_unhandled_exception_is_logged_once_with_its_traceback_and_the_request_id(logged):
     local_client(build_app()).get("/api/raise")
 
-    with_traceback = [line for line in lines if "exception.stacktrace" in line["attributes"]]
+    with_traceback = [line for line in logged if "exception.stacktrace" in line["attributes"]]
     assert len(with_traceback) == 1
     failure = with_traceback[0]
     assert failure["severity_text"] == "ERROR"
@@ -721,12 +698,12 @@ def test_an_unhandled_exception_is_logged_once_with_its_traceback_and_the_reques
     assert HEX32.fullmatch(failure["trace_id"])
 
 
-def test_the_access_line_of_a_failed_request_records_500_at_error_without_a_traceback(lines):
+def test_the_access_line_of_a_failed_request_records_500_at_error_without_a_traceback(logged):
     local_client(build_app()).get("/api/raise")
 
-    access = one_access_line(lines)
+    access = one_access_line(logged)
     assert access["attributes"]["status"] == 500
     assert access["severity_text"] == "ERROR"
     assert "exception.stacktrace" not in access["attributes"]
-    exception_line = events(lines, "request.exception")[0]
+    exception_line = events(logged, "request.exception")[0]
     assert access["trace_id"] == exception_line["trace_id"]

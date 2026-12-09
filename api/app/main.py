@@ -25,7 +25,7 @@ from app.routers.errors import register_error_handlers
 from app.services import mcp_key_service, settings_service, terminal_service
 from app.routers import auto_approve, decisions, devices, files, live, mcp_keys, meta, overview, projects, remote_mode, sessions, settings, terminals, transcripts, widget
 
-log = logging.getLogger("ledger")
+log = logging.getLogger(__name__)
 
 APP_START_EVENT = "app.start"
 

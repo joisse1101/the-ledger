@@ -10,7 +10,7 @@ from fastapi.responses import JSONResponse
 from app.core.log_context import log_event
 from app.services.errors import Conflict, Forbidden, InvalidInput, NotFound, OperationFailed, ServiceError, StorageFull, Unavailable
 
-log = logging.getLogger("ledger.errors")
+log = logging.getLogger(__name__)
 
 SERVICE_ERROR_EVENT = "request.service_error"
 _SERVER_ERROR = 500

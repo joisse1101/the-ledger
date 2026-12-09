@@ -32,7 +32,7 @@ from app.core import log_context
 from app.core.log_context import log_event
 from app.core.security import is_local
 
-log = logging.getLogger("ledger.request")
+log = logging.getLogger(__name__)
 
 REQUEST_ID_HEADER = "x-request-id"
 # Where the middleware leaves the request's ID in the ASGI scope. Starlette's outer error layer answers an
