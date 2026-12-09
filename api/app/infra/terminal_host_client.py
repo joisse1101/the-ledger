@@ -9,10 +9,12 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import subprocess
 import sys
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Mapping, Optional
 
@@ -30,12 +32,18 @@ from app.core.terminal_host import (
     ERROR_NOT_FOUND,
     ERROR_SPAWN_FAILED,
     HOST_FILE_NAME,
+    HOST_LOG_MAX_BYTES,
+    HOST_LOG_NAME,
+    HOST_LOG_ROTATED_NAME,
+    HOST_LOG_TAIL_BYTES,
     HOST_PROTOCOL,
     LOOPBACK,
     MODE_NEW,
     SECRET_HEADER,
 )
 from app.infra.no_window import NO_WINDOW
+
+log = logging.getLogger("ledger")
 
 API_DIR = Path(__file__).resolve().parents[2]
 HOST_START_TIMEOUT_SECONDS = 15.0
@@ -131,7 +139,9 @@ class TerminalHostClient:
         backend_url: Callable[[], str] = default_backend_url,
         stop_timeout: float = HOST_STOP_TIMEOUT_SECONDS,
     ) -> None:
-        self._host_file = (ledger_dir or default_ledger_dir()) / HOST_FILE_NAME
+        ledger_dir = ledger_dir or default_ledger_dir()
+        self._host_file = ledger_dir / HOST_FILE_NAME
+        self._log_file = ledger_dir / HOST_LOG_NAME
         self._spawn = spawn
         self._pid_alive = pid_alive
         self._connector = connector
@@ -267,17 +277,46 @@ class TerminalHostClient:
         except (OSError, WebSocketException):
             return False
 
+    def _rotate_log(self) -> None:
+        """Move a log over the size limit to the `.1` file, replacing an older one. Skipped when the file
+        is locked (a host that is still running holds it open on Windows): a start must not fail for it."""
+        try:
+            if self._log_file.stat().st_size <= HOST_LOG_MAX_BYTES:
+                return
+            os.replace(self._log_file, self._log_file.with_name(HOST_LOG_ROTATED_NAME))
+        except FileNotFoundError:
+            return
+        except OSError as err:
+            log.warning("terminal host log not rotated", extra={"log_file": HOST_LOG_NAME, "error": str(err)})
+
     def _start_host(self) -> None:
-        # Detached, so the host outlives this backend and its console; NO_WINDOW keeps it invisible.
-        self._spawn(
-            [sys.executable, "-m", "app.terminal_host"],
-            cwd=str(API_DIR),
-            creationflags=DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | NO_WINDOW,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            close_fds=True,
-        )
+        # The host's output goes to a log file, because a crash while importing happens before the host sets
+        # up any logging of its own. Detached, so the host outlives this backend and its console; NO_WINDOW
+        # keeps it invisible.
+        self._log_file.parent.mkdir(parents=True, exist_ok=True)
+        self._rotate_log()
+        with self._log_file.open("ab") as host_log:
+            started = datetime.now().astimezone().isoformat(timespec="seconds")
+            host_log.write(f"--- terminal host start {started} ---\n".encode("utf-8"))
+            host_log.flush()
+            self._spawn(
+                [sys.executable, "-m", "app.terminal_host"],
+                cwd=str(API_DIR),
+                creationflags=DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | NO_WINDOW,
+                stdin=subprocess.DEVNULL,
+                stdout=host_log,
+                stderr=subprocess.STDOUT,
+                close_fds=True,
+            )
+
+    def _log_tail(self) -> str:
+        try:
+            with self._log_file.open("rb") as host_log:
+                host_log.seek(0, os.SEEK_END)
+                host_log.seek(max(0, host_log.tell() - HOST_LOG_TAIL_BYTES))
+                return host_log.read().decode("utf-8", errors="replace")
+        except OSError:
+            return ""
 
     async def _wait_for_host(self) -> HostInfo:
         waited = 0.0
@@ -287,4 +326,7 @@ class TerminalHostClient:
                 return info
             await asyncio.sleep(self._poll_seconds)
             waited += self._poll_seconds
-        raise TerminalHostUnavailableError("the terminal host did not start in time")
+        log.error("terminal host did not start in time", extra={"log_file": HOST_LOG_NAME, "log_tail": self._log_tail()})
+        raise TerminalHostUnavailableError(
+            f"the terminal host did not start in time: see {HOST_LOG_NAME} in the .ledger folder"
+        )

@@ -274,7 +274,7 @@ Statuses for a start:
 - 409: the limit is reached (`"<n> of <limit> portal sessions are running. The limit is set in Settings, under Terminals."`), the host is older and busy, the worktree folder or branch already exists, or the session runs outside the portal (see Resume).
 - 422: a bad name, type or mode, or `.trees` is not a recognized worktree folder.
 - 500: git failed (its message is returned) or `claude` failed to start.
-- 503: the host cannot be reached.
+- 503: the host cannot be reached. When it did not start in time, the message points to `terminal-host.log` in the `.ledger` folder (no absolute path), which holds the host's output (see [Setup and run](../Contributing/Setup-And-Run.md)).
 
 If the start fails after the worktree was created (for example at the limit), the worktree is kept and the message names its path.
 

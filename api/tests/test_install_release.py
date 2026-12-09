@@ -192,6 +192,8 @@ def make_checkout(base: Path, marker: str = "one") -> Path:
     (checkout / "api" / ".ledger" / "settings.json").write_text(f'{{"marker": "{marker}"}}', encoding="utf-8")
     (checkout / "api" / ".ledger" / "terminals" / "a.settings.json").write_text("{}", encoding="utf-8")
     (checkout / "api" / ".ledger" / "terminal-host.json").write_text('{"pid": 1}', encoding="utf-8")
+    (checkout / "api" / ".ledger" / "terminal-host.log").write_text("host output", encoding="utf-8")
+    (checkout / "api" / ".ledger" / "terminal-host.log.1").write_text("older host output", encoding="utf-8")
     (checkout / "api" / ".history" / "history.db").write_text(f"history {marker}", encoding="utf-8")
     return checkout
 
@@ -398,6 +400,8 @@ def test_the_first_install_copies_the_checkouts_data_and_leaves_the_checkout_unc
     assert (data / ".ledger" / "terminals" / "a.settings.json").is_file()
     assert (data / ".history" / "history.db").read_text(encoding="utf-8") == "history one"
     assert not (data / ".ledger" / "terminal-host.json").exists()
+    assert not (data / ".ledger" / "terminal-host.log").exists()
+    assert not (data / ".ledger" / "terminal-host.log.1").exists()
     assert snapshot(checkout) == before
     assert "the originals are unchanged" in output
 

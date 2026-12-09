@@ -160,9 +160,9 @@ $script:StableStartTimeout = 180
 # A version names a folder, so it follows the release build's rule (scripts\build_release.py) and
 # may not end in a dot (Windows drops it).
 $script:VersionPattern = '^[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9_-])?$'
-# What the data import copies, and what it leaves behind (a live host's pid and secret are not data).
+# What the data import copies, and what it leaves behind (a live host's pid and secret, and its log, are not data).
 $script:ImportFolders = @('.ledger', '.history')
-$script:ImportSkip = @('terminal-host.json')
+$script:ImportSkip = @('terminal-host.json', 'terminal-host.log', 'terminal-host.log.1')
 
 function Stop-Install {
     # Says what failed and ends the run with a failure code.
