@@ -21,7 +21,7 @@ from typing import Any, Awaitable, Callable, Mapping, Optional
 from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import InvalidStatus, WebSocketException
 
-from app.core.log_context import get_request_id
+from app.core.log_context import get_request_id, log_event
 from app.core.terminal_host import (
     ATTACH_PATH_PREFIX,
     ATTACH_PATH_SUFFIX,
@@ -45,7 +45,7 @@ from app.core.terminal_host import (
 )
 from app.infra.no_window import NO_WINDOW
 
-log = logging.getLogger("ledger")
+log = logging.getLogger(__name__)
 
 API_DIR = Path(__file__).resolve().parents[2]
 HOST_START_TIMEOUT_SECONDS = 15.0
@@ -292,7 +292,10 @@ class TerminalHostClient:
         except FileNotFoundError:
             return
         except OSError as err:
-            log.warning("terminal host log not rotated", extra={"log_file": HOST_LOG_NAME, "error": str(err)})
+            log_event(
+                log, logging.WARNING, "terminal_host.log_not_rotated", "The terminal host's output log was not rotated",
+                log_file=HOST_LOG_NAME, error_type=type(err).__name__,
+            )
 
     def _start_host(self) -> None:
         # The host's output goes to a log file, because a crash while importing happens before the host sets
@@ -331,7 +334,12 @@ class TerminalHostClient:
                 return info
             await asyncio.sleep(self._poll_seconds)
             waited += self._poll_seconds
-        log.error("terminal host did not start in time", extra={"log_file": HOST_LOG_NAME, "log_tail": self._log_tail()})
+        # The tail is the host's own output (a crash while importing writes its traceback there), kept so the
+        # cause of a failed start is in the backend log. It is the one place host output is logged.
+        log_event(
+            log, logging.ERROR, "terminal_host.start_timeout", "The terminal host did not start in time",
+            log_file=HOST_LOG_NAME, log_tail=self._log_tail(),
+        )
         raise TerminalHostUnavailableError(
             f"the terminal host did not start in time: see {HOST_LOG_NAME} in the .ledger folder"
         )

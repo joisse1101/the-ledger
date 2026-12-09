@@ -145,7 +145,7 @@ The host's output goes to `api/.ledger/terminal-host.log` (in the data folder's 
 
 The host keeps up to four running sessions and exits ten minutes after its last session is gone (an ended session is kept ten minutes first, so its output can still be read). Each session's hook settings live in `api/.ledger/terminals/<id>.settings.json` and are deleted with the session. `Stop-Ledger.ps1` asks the host to shut down over its control connection, so each browser-started `claude` session exits with its own `/exit` and closes like any other session. A host that can't be reached, or still runs after 20 seconds, is killed from the pid in `terminal-host.json` with every `claude` process under it. To stop only the host by hand, end its process tree (`taskkill /T /F /PID <pid>`) and delete the file.
 
-The host runs detached with no console, so its log lines go to `terminal-host.jsonl` in the same `logs` folder as the backend's `backend.jsonl`, never into the backend's file. A start or end request from the backend carries the request ID, so the host's line for it has the same `trace_id`. See [Backend: logging](../Backend/Logging.md#terminal-host).
+The host runs detached with no console, so its log lines go to `terminal-host.jsonl` in the same `logs` folder as the backend's `backend.jsonl`, never into the backend's file. A start or end request from the backend carries the request ID, so the host's line for it has the same `trace_id`. The host also logs its idle exit, its shutdown request, a failed write or resize and a session that had to be killed as named events there, listed in the [Terminals catalog](../Backend/Logging.md#terminals). See [Backend: logging](../Backend/Logging.md#terminal-host).
 
 ## Ports
 

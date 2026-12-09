@@ -207,7 +207,9 @@ class HostServer:
         while True:
             await asyncio.sleep(self._tick_seconds)
             if self._manager.idle_expired():
-                log.info("terminal_host.idle_exit")
+                log_context.log_event(
+                    log, logging.INFO, "terminal_host.idle_exit", "The host had no sessions for its idle time and is stopping"
+                )
                 self._stopped.set()
                 return
 
@@ -289,7 +291,9 @@ class HostServer:
         if op == "shutdown":
             # Stop-Ledger asks for this. The host's main loop then ends every session the clean way
             # (see `python -m app.terminal_host`) and exits; the reply goes out first.
-            log.info("terminal_host.shutdown_requested")
+            log_context.log_event(
+                log, logging.INFO, "terminal_host.shutdown_requested", "The host was asked to shut down"
+            )
             self._stopped.set()
             return {}
         raise BadRequestError(f"unknown op {op!r}")

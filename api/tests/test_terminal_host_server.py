@@ -41,6 +41,7 @@ from terminal_host_fakes import (
     result_message,
     text_message,
 )
+from log_events import events
 
 TARGET = {"target_id": "t1", "path": "C:\\repo", "guard_root": "C:\\repo", "label": "repo"}
 RESUME_ID = "0f6c1c2e-1d3b-4a8e-9c55-2b7f4e5a9d10"
@@ -635,6 +636,61 @@ def host_control_lines() -> list[dict]:
         return []
     records = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
     return [r for r in records if r["attributes"].get("event") == "terminal_host.control"]
+
+
+def host_log_lines(event: str) -> list[dict]:
+    """The records of `event` in terminal-host.jsonl so far."""
+    path = Path(os.environ["LEDGER_LOG_DIR"]) / "terminal-host.jsonl"
+    if not path.exists():
+        return []
+    records = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+    return [r for r in records if r["attributes"].get("event") == event]
+
+
+def test_an_idle_host_logs_idle_exit_in_its_own_log_file(tmp_path, logged):
+    log_setup.configure("terminal-host")
+
+    async def body(host):
+        host.clock.advance(minutes=11)
+        await asyncio.wait_for(host.server.wait_stopped(), 2)
+
+    asyncio.run(with_host(tmp_path, body))
+
+    assert [e for e in events(logged) if e[0] == "terminal_host.idle_exit"] == [("terminal_host.idle_exit", "INFO", {})]
+    lines = host_log_lines("terminal_host.idle_exit")
+    assert len(lines) == 1 and lines[0]["severity_text"] == "INFO"
+
+
+def test_a_shutdown_request_logs_shutdown_requested_in_the_host_log_file(tmp_path, logged):
+    log_setup.configure("terminal-host")
+
+    async def body(host):
+        assert (await control(host, {"op": "shutdown"}))["ok"] is True
+        await asyncio.wait_for(host.server.wait_stopped(), 2)
+
+    asyncio.run(with_host(tmp_path, body))
+
+    assert [e for e in events(logged) if e[0] == "terminal_host.shutdown_requested"] == [
+        ("terminal_host.shutdown_requested", "INFO", {})
+    ]
+    assert len(host_log_lines("terminal_host.shutdown_requested")) == 1
+
+
+def test_a_session_that_ignores_the_exit_request_logs_exit_timeout_with_its_id_in_the_host_log_file(tmp_path):
+    log_setup.configure("terminal-host")
+    ended = []
+
+    async def body(host):
+        session_id = (await control(host, start_request()))["session"]["id"]
+        ended.append(session_id)
+        host.factory.clients[0].stuck = True  # it does not let go, so the host stops its process tree
+        await control(host, {"op": "end", "id": session_id})
+
+    asyncio.run(with_host(tmp_path, body))
+
+    (line,) = host_log_lines("terminal.exit_timeout")
+    assert line["severity_text"] == "WARNING"
+    assert line["attributes"] == {"event": "terminal.exit_timeout", "session": ended[0], "action": "kill_tree"}
 
 
 def test_a_start_sent_inside_a_request_id_gives_a_host_line_with_that_trace_id(tmp_path):

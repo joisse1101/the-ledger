@@ -17,10 +17,15 @@ from urllib.parse import quote, urlsplit
 import httpx
 from claude_agent_sdk import CanUseTool, PermissionResult, PermissionResultAllow, PermissionResultDeny, ToolPermissionContext
 
+from app.core.log_context import log_event
+
 if TYPE_CHECKING:
     from app.terminal_host.sessions import Session
 
 log = logging.getLogger(__name__)
+
+# `result` values of terminal.decision that mean the question never reached the user: logged as warnings.
+UNANSWERED = frozenset({"no_backend", "backend_error"})
 
 QUESTION_TOOL = "AskUserQuestion"
 PLAN_TOOL = "ExitPlanMode"
@@ -90,9 +95,12 @@ class DecisionBroker:
     ) -> PermissionResult:
         started = time.monotonic()
         result, outcome = await self._ask(session, tool_name, tool_input, context)
-        log.info(
-            "terminal op=decision portal=%s claude=%s tool=%s result=%s ms=%d",
-            session.id, session.claude_session_id, tool_name, outcome, int((time.monotonic() - started) * 1000),
+        # The tool's name only: its input can hold a command, a path or a secret.
+        log_event(
+            log, logging.WARNING if outcome in UNANSWERED else logging.INFO, "terminal.decision",
+            "A permission question was decided",
+            session=session.id, claude_session=session.claude_session_id, tool=tool_name, result=outcome,
+            duration_ms=int((time.monotonic() - started) * 1000),
         )
         return result
 
@@ -115,7 +123,10 @@ class DecisionBroker:
                 raise
             return PermissionResultDeny(message=DENY_NO_ANSWER), "withdrawn"  # cancelled by the session
         except (httpx.HTTPError, ValueError) as err:
-            log.info("terminal op=decision_post portal=%s error=%s", session.id, type(err).__name__)
+            log_event(
+                log, logging.WARNING, "terminal.decision_post_failed", "The backend could not be asked a permission question",
+                session=session.id, error_type=type(err).__name__,
+            )
             return PermissionResultDeny(message=DENY_UNAVAILABLE), "backend_error"
         finally:
             held.discard(post)
