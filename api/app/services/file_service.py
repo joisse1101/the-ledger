@@ -9,10 +9,11 @@ import pathlib
 from typing import AsyncIterable
 
 from app import deps
+from app.core.log_context import log_event
 from app.infra import file_drop
 from app.services.errors import Forbidden, NotFound, StorageFull
 
-log = logging.getLogger("ledger")
+log = logging.getLogger(__name__)
 
 
 def require_enabled() -> None:
@@ -38,31 +39,38 @@ async def save_file(name: str, chunks: AsyncIterable[bytes]) -> file_drop.FileEn
     except OSError as err:
         if err.errno != errno.ENOSPC:
             raise
-        log.warning("file_drop op=upload name=%s result=disk_full", name)
+        log_event(
+            log, logging.WARNING, "file_drop.upload", "File upload failed: the disk is full",
+            name=name, result="disk_full", error_type=type(err).__name__,
+        )
         raise StorageFull("not enough disk space for this file") from err
-    log.info("file_drop op=upload name=%s size=%d", entry.name, entry.size)
+    log_event(log, logging.INFO, "file_drop.upload", "File stored", name=entry.name, size=entry.size, result="ok")
     return entry
 
 
 def download_path(name: str) -> pathlib.Path:
     path = _drop_file(name)
-    log.info("file_drop op=download name=%s", name)
+    log_event(log, logging.INFO, "file_drop.download", "File downloaded", name=name, result="ok")
     return path
 
 
 def issue_download_link(name: str) -> str:
     _drop_file(name)  # 404 for a file that isn't there, before a ticket is spent on it
-    return f"/api/files/download/{deps.download_tickets.issue(name)}"
+    url = f"/api/files/download/{deps.download_tickets.issue(name)}"
+    log_event(log, logging.INFO, "file_drop.link_issued", "Download link issued", name=name)
+    return url
 
 
 def redeem_download(ticket: str) -> tuple[str, pathlib.Path]:
     """The file name and path a single-use ticket stands for."""
     name = deps.download_tickets.redeem(ticket)
     if name is None:
+        # The ticket store does not say whether it was expired, used or never issued, and the value is never logged.
+        log_event(log, logging.WARNING, "file_drop.ticket_refused", "Download link refused", result="refused")
         raise Forbidden("this download link is invalid or has expired")
     return name, download_path(name)
 
 
 def delete_file(name: str) -> None:
     _drop_file(name).unlink()
-    log.info("file_drop op=delete name=%s", name)
+    log_event(log, logging.INFO, "file_drop.delete", "File deleted", name=name, result="ok")
