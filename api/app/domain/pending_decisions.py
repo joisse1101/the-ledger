@@ -27,9 +27,10 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Iterable, Optional
 
+from app.core.log_context import log_event
 from app.domain.auto_approve_policy import is_auto_approvable
 
-log = logging.getLogger("ledger")
+logger = logging.getLogger(__name__)
 
 PROMPT_MAX_AGE_SECONDS = 30 * 60.0
 AUTO_APPROVE_TTL_SECONDS = 8 * 60 * 60.0
@@ -200,7 +201,10 @@ class PendingDecisions:
                     "at": self._wall_clock().isoformat(),
                 }
             # The prompt's tool_input can hold secrets, so only the tool name is logged.
-            log.info("auto_approved session_id=%s tool_name=%s", session_id, prompt["tool_name"])
+            log_event(
+                logger, logging.INFO, "prompt.auto_approved", "A prompt was approved automatically",
+                session=session_id, tool=prompt["tool_name"],
+            )
             approved += 1
         return approved
 

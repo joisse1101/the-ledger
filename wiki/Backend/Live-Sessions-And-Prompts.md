@@ -110,7 +110,7 @@ That list is a best-effort regex guard, **not a security boundary**. Obfuscation
 
 ### Logging and the UI wait
 
-Each approval logs the session id and tool name, never `tool_input`. `relay_hook_seen` is set by the first `register()` since the backend started, relayed or portal. `/api/meta` reports it as true also while the session host lists a running session (`prompt_service.auto_approve_available`), so a portal session offers the switch before its first prompt. It is what the UIs wait for before offering the switch.
+An automatic approval logs `prompt.auto_approved` with the session id and the tool name, an answer logs `prompt.answer` with the session id, the prompt id and the decision kind (`allow`, `deny` or `answer`), and switching auto-approve logs `auto_approve.set` with the session id and the new state. No event carries `tool_input`, a typed deny reason or the answers to a question; see the [Logging catalog](Logging.md#live-prompts-and-auto-approve). `relay_hook_seen` is set by the first `register()` since the backend started, relayed or portal. `/api/meta` reports it as true also while the session host lists a running session (`prompt_service.auto_approve_available`), so a portal session offers the switch before its first prompt. It is what the UIs wait for before offering the switch.
 
 ## `RemoteGateway`
 

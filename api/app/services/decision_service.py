@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any, Literal, Optional, Union
 
 from app import deps
+from app.core.log_context import log_event
 from app.domain.auto_approve_policy import QUESTION_TOOL
 from app.services import prompt_service
 from app.services.errors import Conflict, InvalidInput
+
+logger = logging.getLogger(__name__)
 
 Answers = dict[str, Union[str, list[str]]]
 
@@ -79,3 +83,8 @@ def answer_prompt(
     # on that request's own event loop, so calling it from here is safe.
     if not deps.decisions.answer(session_id, prompt_id, answer):
         raise Conflict("this session already moved on")
+    # The kind only: the typed reason, the answers and the prompt's tool_input can hold anything the user wrote.
+    log_event(
+        logger, logging.INFO, "prompt.answer", "A prompt was answered",
+        session=session_id, prompt=prompt_id, decision=answer["decision"],
+    )

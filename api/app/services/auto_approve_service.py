@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
+import logging
+
 from app import deps
+from app.core.log_context import log_event
 from app.domain.terminal_tickets import LOCAL_BOUND
 from app.services.errors import NotFound
+
+logger = logging.getLogger(__name__)
 
 
 def set_enabled(session_id: str, enabled: bool, caller: str = LOCAL_BOUND) -> dict:
@@ -20,6 +25,7 @@ def set_enabled(session_id: str, enabled: bool, caller: str = LOCAL_BOUND) -> di
         raise NotFound("this session is not live")
     owner = None if caller == LOCAL_BOUND else caller
     deps.decisions.set_auto_approve(session_id, enabled, owner)
+    log_event(logger, logging.INFO, "auto_approve.set", "Auto-approve was switched", session=session_id, enabled=enabled)
     if enabled:
         deps.decisions.approve_pending(session_id)
     return {"auto_approve": deps.decisions.auto_approve_enabled(session_id)}

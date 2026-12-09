@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from log_events import events, named
 
 from app.infra import banner
 from app.infra.no_window import NO_WINDOW
@@ -496,6 +497,54 @@ def test_auto_approve_for_an_unknown_session_is_404(isolated_db, monkeypatch):
     assert response.status_code == 404
 
 
+def _prompt_events(logged):
+    return [
+        item for item in events(logged)
+        if item[0] and item[0].startswith(("prompt.", "auto_approve."))
+    ]
+
+
+def test_auto_approve_route_logs_each_switch_once_with_the_session_and_the_new_state(isolated_db, monkeypatch, logged):
+    monkeypatch.setattr(deps, "decisions", PendingDecisions())
+    _use_live(monkeypatch, [_live_session("live-1")])
+
+    _client().post("/api/sessions/live-1/auto-approve", json={"enabled": True})
+    _client().post("/api/sessions/live-1/auto-approve", json={"enabled": False})
+
+    assert _prompt_events(logged) == [
+        ("auto_approve.set", "INFO", {"session": "live-1", "enabled": True}),
+        ("auto_approve.set", "INFO", {"session": "live-1", "enabled": False}),
+    ]
+
+
+def test_switching_auto_approve_on_logs_each_approved_prompt_with_its_tool_and_never_its_input(
+    isolated_db, monkeypatch, logged
+):
+    store = PendingDecisions()
+    monkeypatch.setattr(deps, "decisions", store)
+    _use_live(monkeypatch, [_live_session("live-1")])
+    store.register("live-1", "Edit", {"file_path": "mock-distinctive-path.txt", "new_string": "mock-distinctive-body"})
+
+    _client().post("/api/sessions/live-1/auto-approve", json={"enabled": True})
+
+    assert _prompt_events(logged) == [
+        ("auto_approve.set", "INFO", {"session": "live-1", "enabled": True}),
+        ("prompt.auto_approved", "INFO", {"session": "live-1", "tool": "Edit"}),
+    ]
+    assert "mock-distinctive" not in json.dumps(logged)
+
+
+def test_a_refused_auto_approve_switch_logs_no_event(isolated_db, monkeypatch, logged):
+    monkeypatch.setattr(deps, "decisions", PendingDecisions())
+    monkeypatch.setattr(deps, "access_token", TOKEN)
+    _use_live(monkeypatch, [_live_session("live-1")])
+
+    _remote_client().post("/api/sessions/live-1/auto-approve", json={"enabled": True})  # 403: Remote mode is off
+    _client().post("/api/sessions/nope/auto-approve", json={"enabled": True})  # 404: not live
+
+    assert _prompt_events(logged) == []
+
+
 def test_meta_reports_when_the_relay_hook_has_been_seen(isolated_db, monkeypatch):
     store = PendingDecisions()
     monkeypatch.setattr(deps, "decisions", store)
@@ -573,6 +622,59 @@ def test_answer_resolves_the_hook_with_each_shape(isolated_db, monkeypatch, tool
     assert response.status_code == 200
     assert response.json() == {"answered": prompt["id"]}
     assert result["response"].json() == expected
+
+
+@pytest.mark.parametrize(
+    "tool_name, tool_input, body, kind",
+    [
+        ("Bash", {"command": "ls"}, {"decision": "allow"}, "allow"),
+        ("Bash", {"command": "rm"}, {"decision": "deny", "reason": "not now"}, "deny"),
+        ("AskUserQuestion", QUESTION_INPUT, {"decision": "answer", "answers": {"Which db?": "sqlite", "Which extras?": "auth"}}, "answer"),
+    ],
+    ids=["allow", "deny", "answer"],
+)
+def test_answer_logs_one_event_with_the_session_the_prompt_and_the_decision_kind(
+    isolated_db, monkeypatch, logged, tool_name, tool_input, body, kind
+):
+    store = PendingDecisions()
+    monkeypatch.setattr(deps, "decisions", store)
+    prompt_id = store.register("live-1", tool_name, tool_input)
+
+    assert _answer("live-1", prompt_id, body).status_code == 200
+
+    assert _prompt_events(logged) == [
+        ("prompt.answer", "INFO", {"session": "live-1", "prompt": prompt_id, "decision": kind})
+    ]
+
+
+def test_answer_logs_neither_the_typed_reason_nor_the_answers_nor_the_tool_input(isolated_db, monkeypatch, logged):
+    store = PendingDecisions()
+    monkeypatch.setattr(deps, "decisions", store)
+    denied = store.register("live-1", "Bash", {"command": "mock-distinctive-command"})
+    asked = store.register(
+        "live-1", "AskUserQuestion",
+        {"questions": [{"question": "mock-distinctive-question?", "options": [{"label": "a"}], "multiSelect": False}]},
+    )
+
+    _answer("live-1", denied, {"decision": "deny", "reason": "mock-distinctive-reason"})
+    _answer("live-1", asked, {"decision": "answer", "answers": {"mock-distinctive-question?": "mock-distinctive-answer"}})
+
+    assert [item[0] for item in _prompt_events(logged)] == ["prompt.answer", "prompt.answer"]
+    assert "mock-distinctive" not in json.dumps(logged)
+
+
+def test_a_refused_answer_logs_no_prompt_answer_event(isolated_db, monkeypatch, logged):
+    store = PendingDecisions()
+    monkeypatch.setattr(deps, "decisions", store)
+    monkeypatch.setattr(deps, "access_token", TOKEN)
+    ask_prompt = store.register("live-1", "AskUserQuestion", QUESTION_INPUT)
+    bash_prompt = store.register("live-1", "Bash", {"command": "ls"})
+
+    assert _answer("live-1", "deadbeef", {"decision": "allow"}).status_code == 409  # unknown prompt
+    assert _answer("live-1", ask_prompt, {"decision": "allow"}).status_code == 422  # wrong shape
+    assert _answer("live-1", bash_prompt, {"decision": "allow"}, client=_remote_client()).status_code == 403  # Remote mode off
+
+    assert _prompt_events(logged) == []
 
 
 @pytest.mark.parametrize(

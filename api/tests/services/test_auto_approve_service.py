@@ -1,6 +1,7 @@
 """Switching auto-approve for a live session, without HTTP."""
 
 import pytest
+from log_events import events
 
 from app import deps
 from app.domain.live_snapshot import LiveSnapshot
@@ -61,3 +62,22 @@ def test_a_session_that_is_not_live_is_refused(store):
     with pytest.raises(NotFound):
         auto_approve_service.set_enabled("gone", True)
     assert store.auto_approve_enabled("gone") is False
+
+
+def test_each_switch_logs_the_session_and_the_new_state_whoever_made_it(store, logged):
+    store.set_remote_mode(True, 3600)
+
+    auto_approve_service.set_enabled("s1", True, "dev-1")
+    auto_approve_service.set_enabled("s1", False)
+
+    assert events(logged) == [
+        ("auto_approve.set", "INFO", {"session": "s1", "enabled": True}),
+        ("auto_approve.set", "INFO", {"session": "s1", "enabled": False}),
+    ]
+
+
+def test_a_refused_switch_logs_nothing(store, logged):
+    with pytest.raises(NotFound):
+        auto_approve_service.set_enabled("gone", True)
+
+    assert events(logged) == []
