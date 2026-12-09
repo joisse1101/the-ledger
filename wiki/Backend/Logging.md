@@ -2,7 +2,7 @@
 
 This page explains how the backend writes its log lines: the shape of one record, how a caller logs an event with key/value pairs, and which values are masked before anything is written. Terms such as "request ID" are explained where they first appear.
 
-> Requirements live in `openspec/specs/backend-logging/spec.md`. This page describes how the code meets them, not what it must do. The change that adds logging builds this page up section by section; the parts below cover the record, its redaction, the files, level and rotation, the request ID and access lines, what is always logged, startup and reload mode, and the terminal host.
+> Requirements live in `openspec/specs/backend-logging/spec.md`. This page describes how the code meets them, not what it must do. It covers the record, its redaction, the files, level and rotation, the request ID and access lines, what is always logged, the convention for naming and writing events, startup and reload mode, and the terminal host. The catalog of events per area is filled in as each area of the backend moves to events (see [Catalog](#catalog)).
 
 ## Where the code lives
 
@@ -158,6 +158,176 @@ Whatever the level, these never reach a log line:
 
 The two layers that enforce this are the middleware, which never reads these values, and the formatters, which mask a secret by attribute name and by the `Bearer` and `token=` shapes (see [Redaction](#redaction)).
 
+## Events
+
+An event is one log line that records one operation, such as a file being stored. It has a name and its details as key/value attributes, so a search of `backend.jsonl` for the name finds every occurrence, and no one has to match free-form text. The requirements are in the `backend-log-events` capability under `openspec/`. This section is the convention that code follows.
+
+### Naming
+
+An event name is `<area>.<action>`, for example `file_drop.upload` or `device_pairing.approve`. Where the outcome can vary, the event carries a `result` attribute, for example `ok` or `disk_full`. An old message such as `file_drop op=upload name=a.txt` therefore becomes the event `file_drop.upload` with the attributes `name` and `result`.
+
+Every module logs on `logging.getLogger(__name__)`, so the logger name is the module's own dotted name, such as `app.services.file_service`. There is no `ledger` prefix: the handlers sit on the root logger, so a prefix decides nothing, and the module name already says where a line came from.
+
+A change of state is logged once, at INFO, after it has succeeded, so a refused or failed attempt never leaves a success line. It is logged in the service (or in the repository or infra module that owns the failure), because routers stay HTTP-only. An expected refusal or skipped data is a WARNING with `result` naming the reason. An unexpected failure is an ERROR with `exc_info=True`, so the traceback is attached. A route or service that only reads logs no event; the access line is its record.
+
+### Attributes
+
+An attribute holds an identifier, a count, a size, a duration, the name of a changed setting or an error type. For a failure the event carries `error_type` and, for an `OSError`, `errno`. Three rules apply to attribute names, all from the formatter:
+
+- A name containing `token`, `secret`, `key`, `ticket`, `authorization`, `cookie` or `password` is masked as `***` (see [Redaction](#redaction)), so an attribute called `key_id` would be hidden. Use `id`, or `client` for the caller.
+- `event` and `exc_info` are reserved. `log_event` takes `exc_info` as the traceback and the formatter writes `event` itself, so no attribute may use either name.
+- A duration is `duration_ms`, as on the access line, and the outcome of an operation is `result`. `reason` stays what the access line uses for a refused request.
+
+### What no event may contain
+
+No event contains a transcript's text, a file's contents, a tool's input, an access token, an MCP key value, a download or terminal ticket, the device pairing code or a sign-in code. A path under a user's folders is reduced to its last name segment with `Path(p).name`. The one exception is a failure that cannot be diagnosed without the full path, such as a failed worktree add.
+
+The message text of an exception is not an attribute either, because it can carry a user's path. The event carries `error_type` instead. Two events built by the logging change are the documented exceptions and stay as they are:
+
+- `request.service_error` carries `error_message`, which is the text the client already receives in the response.
+- `log.file_unavailable` carries the log folder's path and the error text, because a log folder that cannot be created cannot be diagnosed without them.
+
+### How to add an event
+
+1. In the module, name the logger with `log = logging.getLogger(__name__)` and import `log_event` from `app.core.log_context`. Every layer may import `app.core`, except that `routers` do not log beyond `errors.py`.
+2. Call `log_event(log, logging.INFO, "area.action", "A short message", name=..., result="ok")` after the change succeeded. Do not call `log.info` and its siblings directly.
+3. Test it with the `logged` fixture and the `events` function in `api/tests/log_events.py`. `logged` is a handler on the root logger that formats each record with `JsonFormatter` while it is emitted and keeps the parsed line, for loggers named `app.*` only. It cannot be `caplog`, because `trace_id` is read from a context variable at format time and the record does not store it. `events(logged)` returns `(event, severity, attributes)` tuples, so a test asserts `("file_drop.upload", "INFO", {"name": "a.txt", "size": 19, "result": "ok"})` without depending on wording. `named(logged, event)` returns the whole parsed lines, for a test that needs the body, the `trace_id` or the exception. A test that a secret never appears searches `json.dumps(logged)`, which covers the body, the attributes and the exception.
+4. Add the event to the [Catalog](#catalog).
+
+### The convention test
+
+`api/tests/test_logging_conventions.py` parses every module under `api/app/` and fails when `logging.getLogger` is given a string literal, or when `.debug`, `.info`, `.warning`, `.error`, `.exception`, `.critical` or `.log` is called on `logging` or on a name bound from `getLogger(...)`. A `getLogger()` with no argument is the root logger and is allowed.
+
+The guard has no pending list and no per-module skip, so every module under `api/app/` follows the convention, including one added later. The single exemption is `core/log_context.py`, which defines `log_event` and calls `logger.log`. A new module that names its logger with a string or calls `log.info` directly fails the test until it uses `logging.getLogger(__name__)` and `log_event`.
+
+### Catalog
+
+The events of each area, with the old message each one replaces, are listed here by area, and the areas cover every backend module that logs. The events of the logging core (`app.start`, `http.request`, `websocket.end`, `request.exception`, `request.service_error`, `terminal_host.control`, `log.file_unavailable` and `log.level_invalid`) are described where this page covers them. A new event is added to the area it belongs to, as [How to add an event](#how-to-add-an-event) says.
+
+#### Files
+
+The drop folder logs from `api/app/services/file_service.py`. No event carries file contents, the download ticket or the link; the file name is the only identifier. Listing files logs nothing of its own. The upload, download and delete events replace the old `file_drop op=...` messages; `file_drop.link_issued` and `file_drop.ticket_refused` are new.
+
+| Event | Level | Attributes | When |
+|---|---|---|---|
+| `file_drop.upload` | INFO | `name`, `size`, `result` `ok` | Once, after the file is stored. `name` is the name it was stored under. |
+| `file_drop.upload` | WARNING | `name`, `result` `disk_full`, `error_type` | The disk is full. The caller still gets 507. |
+| `file_drop.download` | INFO | `name`, `result` `ok` | The file was found and is being served, by name or by a ticket. |
+| `file_drop.delete` | INFO | `name`, `result` `ok` | After the file is removed. |
+| `file_drop.link_issued` | INFO | `name` | After a single-use link is issued. The link and ticket are not logged. |
+| `file_drop.ticket_refused` | WARNING | `result` `refused` | A link's ticket was expired, already used or never issued. The ticket store does not tell these apart, so there is one `result`. The caller still gets 403. |
+
+#### Devices
+
+Device pairing logs from `api/app/services/device_service.py`, and the paired-device file logs from `api/app/repositories/device_store.py`. The short pairing code is never logged. It is the code a person compares across the phone and the PC to confirm the right device is being paired, so a line that held it would let anyone with the log read that check. A pairing request is named by its own ID, `pairing_id`, and a paired device by `device_id`; neither is the HTTP request's `trace_id`. The proof events carry no device ID or nonce, because every proof failure reads the same to the caller. The events replace the old `device_pairing op=...`, `devices_unreadable` and `devices_entry_skipped` messages.
+
+| Event | Level | Attributes | When |
+|---|---|---|---|
+| `device_pairing.request` | INFO | `pairing_id` | After a device's pairing request is created. |
+| `device_pairing.approve` | INFO | `pairing_id`, `device_id` | After the PC approves and the device is stored. |
+| `device_pairing.reject` | INFO | `pairing_id` | After the PC rejects a request. |
+| `device_pairing.revoke` | INFO | `device_id` | After a device is removed and its credentials dropped. |
+| `device_pairing.proof_refused` | WARNING | `result` `refused` | A device's proof failed: unknown device, expired or reused nonce, or a bad signature. The caller still gets 403. |
+| `device_store.unreadable` | WARNING | `name`, `error_type` | The device file exists but cannot be read or parsed, so no devices are loaded. `name` is the file's last name segment. |
+| `device_store.entry_skipped` | WARNING | `name` | One stored entry has the wrong shape and is left out. |
+
+A decision on an unknown, expired or already decided request, and a revoke of an unknown device, log no success event. A valid proof logs nothing of its own.
+
+#### MCP
+
+MCP keys log from `api/app/services/mcp_key_service.py` and the key file from `api/app/repositories/mcp_key_store.py`. Tool calls log from `api/app/mcp/tools.py`, where one wrapper covers every tool (see [MCP server: logging](MCP-Server.md#logging)). A key is named by its ID in the attribute `id`, never `key_id`, because the formatter masks any attribute whose name contains `key`. The key value shown once at creation and its stored hash are never logged. In `mcp.tool_call` the attribute `client` is the key's ID, or `local` for a caller on this machine, and the line carries no argument, no result and no error message. It does carry the request's `trace_id`, which equals the `X-Request-ID` the caller received. The events replace the old `mcp_key op=...`, `mcp_keys_unreadable` and `mcp_keys_entry_skipped` messages; `mcp.tool_call` is new.
+
+| Event | Level | Attributes | When |
+|---|---|---|---|
+| `mcp_key.create` | INFO | `id` | After a key is created and stored. |
+| `mcp_key.revoke` | INFO | `id` | After a key is removed. |
+| `mcp_key.unreadable` | WARNING | `name`, `error_type` | The key file exists but cannot be read or parsed, so no keys are loaded. `name` is the file's last name segment. |
+| `mcp_key.entry_skipped` | WARNING | `name` | One stored entry has the wrong shape and is left out. |
+| `mcp.tool_call` | INFO | `tool`, `client`, `duration_ms`, `result` `ok` | Once after a tool returns. `tool` is the tool's name. |
+| `mcp.tool_call` | WARNING | `tool`, `client`, `duration_ms`, `result` `error`, `error_type` | A tool raised, either deliberately (`ToolError`, such as a bad `limit` or an unknown session) or by crashing. The client still gets its error. |
+
+A create refused for its name, a revoke of an unknown ID and the `resolve` that checks a presented key on each request log no key event. A call refused before it reaches a tool has no `mcp.tool_call` line; its access line carries the refusal `reason`.
+
+#### Settings and widget
+
+Saving settings logs from `api/app/services/settings_service.py`, reading the settings file logs from `api/app/repositories/settings_store.py`, and opening the widget's workouts folder logs from `api/app/services/widget_service.py`. A setting is named by the name it is stored under in `settings.json` (`worktree_folders`, `widget_max_projects`, `widget_afk_minutes`, `widget_break_minutes` or `remote_mode_hours`). No event carries a setting's value, because a worktree folder can be a path in the user's own folders. A skipped stored value is reported by setting and reason only, so neither the bad value nor the folder entry reaches the log. The events replace the old `settings_unreadable`, `settings_save_refused`, `workouts_open_failed` and five separate `settings_*_skipped` messages (one for the folder list and one for each number); `settings.save` is new.
+
+| Event | Level | Attributes | When |
+|---|---|---|---|
+| `settings.save` | INFO | `changed` (a list of setting names) | Once, after every setting sent in the request was saved. `changed` holds the names of the settings in that request, and an empty folder list counts as sent. A refused or invalid save logs none. |
+| `settings.save_refused` | WARNING | `error_type` | The settings file exists but cannot be read, so nothing was saved. The caller still gets 500 and its message, which names the file. |
+| `settings.unreadable` | WARNING | `name`, `error_type` | The settings file exists but cannot be read or is not a JSON object, so every setting reads as its default. `name` is the file's last name segment. |
+| `settings.value_skipped` | WARNING | `setting`, `result` `invalid` | A stored number fails its check, so the setting reads as its default. |
+| `settings.value_skipped` | WARNING | `setting` `worktree_folders`, `result` `invalid_folder` | A stored folder entry is not a usable folder and is left out. One line per skipped entry. |
+| `widget.workouts_open_failed` | WARNING | `name`, `error_type` | The workouts folder could not be created or opened. `name` is the folder's last name segment. The caller still gets 500 and a message with the full path to open by hand. |
+
+A load of settings is cached until the file changes, so a skipped value or an unreadable file is logged when the file is next read and not on every request. Reading settings logs nothing else.
+
+#### Live prompts and auto-approve
+
+An answer logs from `api/app/services/decision_service.py`, an automatic approval from `api/app/domain/pending_decisions.py`, and an auto-approve switch from `api/app/services/auto_approve_service.py`. A session is named by its ID in the attribute `session`, a prompt by its own ID in `prompt` and a tool by its name in `tool`. The decision kind is the only part of an answer that is logged: the typed deny reason, the answers to a question and the prompt's `tool_input` can hold anything the user or the tool wrote, so no event carries them. The `prompt.auto_approved` event replaces the old `auto_approved session_id=... tool_name=...` message; `prompt.answer` and `auto_approve.set` are new.
+
+| Event | Level | Attributes | When |
+|---|---|---|---|
+| `prompt.answer` | INFO | `session`, `prompt`, `decision` (`allow`, `deny` or `answer`) | Once, after the answer was accepted and handed to the waiting hook. |
+| `prompt.auto_approved` | INFO | `session`, `tool` | Once per prompt that auto-approve answered `allow`, whether it was waiting when the switch went on or registered while it was on. |
+| `auto_approve.set` | INFO | `session`, `enabled` | After the switch for a live session was made, by the PC or a paired device. It is logged before the prompts already waiting are approved, so their `prompt.auto_approved` lines follow it. |
+
+An answer for a prompt that is gone or does not fit the prompt, an answer from another device while Remote mode is off, and a switch for a session that is not live or from a device that is refused log no event of their own; the refusal is the response's status and the access line.
+
+#### Remote mode
+
+Switching Remote mode and issuing its sign-in code log from `api/app/services/remote_service.py`, so those lines carry the request's `trace_id`. The gateway's lifecycle logs from `api/app/infra/remote_gateway.py` and the Docker calls from `api/app/infra/remote_system.py`; both run on a background thread, so their lines have no `trace_id`. No event carries the [access token](../Glossary.md#access-token), the sign-in link, a QR image or an address: the sign-in event holds only a count. A failure names the step the lifecycle was in (`docker`, `frontend` or `gateway`) and the exception's type, and its traceback is attached, but the exception's message is not an attribute. The events replace the old `remote mode failed unexpectedly`, `docker compose down for the gateway did not succeed` and `could not record the legacy gateway cleanup` messages; the last one no longer carries the marker's full path in `extra`. `remote.enable`, `remote.disable` and `remote.sign_in_code_issued` are new.
+
+| Event | Level | Attributes | When |
+|---|---|---|---|
+| `remote.enable` | INFO | none | After a request to switch Remote mode on was handled. The gateway starts in the background and a start that is already under way is a no-op, so this records the request and not that the gateway is ready. |
+| `remote.disable` | INFO | none | After a request to switch Remote mode off was handled. The expiry timer and a failed start also close the gateway but are not requests, so they log no `remote.disable`. |
+| `remote.sign_in_code_issued` | INFO | `addresses` (a count) | After the sign-in QR codes were built, one per address offered. |
+| `remote.failed` | ERROR | `step`, `error_type`, plus the exception | A step of the start raised an exception nobody planned for. The state becomes `failed`. An expected failure (Docker not installed, a step that timed out, a gateway that did not start) logs no event of its own: its reason is the `failed` state's `reason`. |
+| `remote.compose_down_failed` | WARNING | none | `docker compose down` for the gateway did not succeed when the gateway was closed. The gateway only learns that it failed, not the exit code or Docker's output, so neither is logged. |
+| `remote.legacy_cleanup_unrecorded` | WARNING | `name`, plus the exception | The marker file that records the one-time clean-up of the old `gateway` compose project could not be written, so the clean-up is tried again next time. `name` is the marker's file name. |
+
+A switch while Remote mode is unavailable (503), from another device (403), or a sign-in code that is refused (409, or the QR package missing) logs no Remote mode event of its own.
+
+#### Sessions, projects and snapshot
+
+Deleting a session and opening its repo window log from `api/app/services/session_service.py`, deleting a project from `api/app/services/project_service.py`, and the snapshot rescan from `api/app/refresh.py` (the manual route reaches it through `api/app/services/snapshot_service.py`). A session is named by its ID in `session`. A project is named only by the last segment of its folder, in `name`, because the full path holds the user's own folders. The background rescan runs on a worker thread, so its lines have no `trace_id`. The events replace the old `background refresh failed`, `context breakdown failed session_id=...` and `repo_cli ...` messages; the other events are new.
+
+| Event | Level | Attributes | When |
+|---|---|---|---|
+| `session.delete` | INFO | `session`, `result` `ok` | Once, after the session's transcript was deleted. |
+| `session.open_repo` | INFO | `session`, `result` `ok` | After the script that opens the repo window was run for a live session. The folder is not logged. |
+| `project.delete` | INFO | `folders` (a count), `name`, `result` `ok` | Once, after the project's entry and its transcript folders were removed. `folders` is how many transcript folders went. |
+| `snapshot.rescan` | INFO | `trigger` (`startup`, `timer` or `manual`), `duration_ms` | Once per completed rescan. `startup` is the scan when the backend starts, `timer` the one every ten minutes, `manual` the one from `POST /api/refresh`. The duration leaves out the wait for the rescan lock. |
+| `snapshot.refresh_failed` | ERROR | `error_type`, plus the exception | A timed rescan raised. The traceback is attached and the timer carries on with the next tick. A failed manual rescan is a 5xx and is recorded by the generic `request.service_error` or `request.exception` line. |
+| `context.breakdown_failed` | WARNING | `session`, `error_type`, plus the exception | A session's context breakdown could not be built from its transcript, so the session detail is shown without it. The text of the transcript is not logged. |
+| `repo_cli.unreadable_output` | WARNING | `command`, `name` | `gh` printed something that is not a list of issues or pull requests, so the counts show `--`. |
+| `repo_cli.failed` | WARNING | `command`, `name`, `error_type` | `git` or `gh` could not be run (not installed) or timed out. |
+| `repo_cli.nonzero_exit` | WARNING | `command`, `name`, `code` | `git` or `gh` exited with an error, for example `gh` signed out. The command's own error text is not logged. |
+
+In the `repo_cli` events `command` is the command's first three words, such as `gh issue list`, and `name` is the project folder's last name segment. `git -C <folder>` carries the folder in its second word, so that word is cut to its last name segment too: the command reads `git -C app` and never holds the full path. Deleting an unknown or live session or an unknown project, and a failed transcript delete, log no event of their own; the refusal is the response's status and the access line.
+
+#### Terminals
+
+Starting and ending a session log from `api/app/services/terminal_service.py`, creating a worktree from `api/app/services/terminal_target_service.py`, a failed `git worktree add` from `api/app/infra/git_worktree.py`, and a browser that closed before the relay did from `api/app/routers/terminal_relay.py`. These go to `backend.jsonl`. The host is a separate process, so its events go to `terminal-host.jsonl` (see [Terminal host](#terminal-host)). A session is named by its ID in `session`, a target by its ID in `target`, and `caller` is `local` or the paired device's ID. No event carries terminal output or typed input, a ticket, or the text of an exception. The events replace the old `terminal op=...` and `git_worktree add failed` messages. The host's five events keep the names their old messages had.
+
+| Event | Level | Attributes | When |
+|---|---|---|---|
+| `terminal.start` | INFO | `session`, `target`, `mode` (`new`, `continue` or `resume`), `caller` | Once, after the host started the session. A refused start (unknown target, session limit, host unreachable) logs none. |
+| `terminal.end` | INFO | `session`, `caller` | Once, after the host ended the session. |
+| `terminal.create_worktree` | INFO | `name`, `branch` | After the worktree was added. `name` is the repository folder's last name segment, not its path. A refused or failed add logs none. |
+| `terminal.live_lookup_failed` | WARNING | `result` `host_unreachable`, `error_type` | The live list asked the host for its sessions and could not reach it, so the list shows no terminal buttons. The caller still gets the list. |
+| `terminal.relay_closed` | INFO | `result` `already_closed`, `error_type` | A send or close on the browser's WebSocket failed because the browser had already gone. It is expected, so it is not a warning, and one relay can log it up to three times. |
+| `git_worktree.add_failed` | WARNING | `code` (git's exit code), `path` | `git worktree add` exited with an error. `path` is the full path of the worktree, the one place an event holds a full path, because the failure cannot be diagnosed without it. Git's own error text is not logged; the caller gets it in the response. |
+| `terminal_host.idle_exit` | INFO | none | In `terminal-host.jsonl`. The host had no sessions for its idle time and stops. |
+| `terminal_host.shutdown_requested` | INFO | none | In `terminal-host.jsonl`. The host received the `shutdown` control message, which `Stop-Ledger.ps1` sends. |
+| `terminal.write_failed` | WARNING | `session`, `error_type` | In `terminal-host.jsonl`. Input could not be written to a session's terminal because it had closed. What was typed is not logged. |
+| `terminal.resize_failed` | WARNING | `session`, `error_type` | In `terminal-host.jsonl`. A resize failed for the same reason; the session keeps its old size. |
+| `terminal.exit_timeout` | WARNING | `session`, `action` `kill_tree` | In `terminal-host.jsonl`. Claude was asked to exit and still ran after the grace period, so its process tree was killed. |
+
+The old host messages for `write_failed`, `resize_failed` and `exit_timeout` were INFO. They are WARNING now because each one records something that went wrong, and `terminal.relay_closed` stays INFO because the browser leaving first is normal. The host's `terminal_host.control` line is described under [Terminal host](#terminal-host) and is unchanged.
+
 ## Startup and reload mode
 
 Logging is set up in the app's startup hook, `lifespan` in `api/app/main.py`, whose first statement is `configure("backend")`. It is not set up at import time, and not in `cli.main`. This matters because of reload mode: with `python -m app --reload`, uvicorn runs a supervisor process that watches the files, and the server itself runs in a child process that imports `app.main:app` and never executes `cli.main`. The startup hook is the one place that runs in whichever process serves requests, so each server process installs one pair of handlers and the supervisor installs none. A restart after a code change is a new child, which installs its own pair and writes its own lines. No line is written twice.
@@ -202,7 +372,7 @@ The host trusts the value only in the shape the request middleware accepts: exac
 
 ### The control line
 
-For a `start` or `end` operation the host logs one INFO line with event `terminal_host.control` and the single attribute `op` (`start` or `end`). It never logs the command, the folder, the environment or a ticket. `list` is polled and `shutdown` already has its own line, so neither adds one.
+For a `start` or `end` operation the host logs one INFO line with event `terminal_host.control` and the single attribute `op` (`start` or `end`). It never logs the command, the folder, the environment or a ticket. `list` is polled and `shutdown` already has its own line, so neither adds one. The host's other events (`terminal_host.idle_exit`, `terminal_host.shutdown_requested`, `terminal.write_failed`, `terminal.resize_failed` and `terminal.exit_timeout`) are listed in the [Terminals catalog](#terminals); each carries the session ID where there is one and no terminal output or input.
 
 ### Checked
 
