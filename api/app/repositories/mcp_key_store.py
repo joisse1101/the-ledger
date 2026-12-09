@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Optional
 
 from app.core import data_dir
+from app.core.log_context import log_event
 from app.repositories.json_file import write_json_atomic
 
 logger = logging.getLogger(__name__)
@@ -70,7 +71,10 @@ class McpKeyStore:
         except FileNotFoundError:
             return []
         except (OSError, ValueError) as err:
-            logger.warning("mcp_keys_unreadable path=%s error=%s", self._path, err)
+            log_event(
+                logger, logging.WARNING, "mcp_key.unreadable", "The MCP key file could not be read",
+                name=self._path.name, error_type=type(err).__name__,
+            )
             return []
         entries = raw.get("keys") if isinstance(raw, dict) else None
         keys: list[McpKey] = []
@@ -78,7 +82,10 @@ class McpKeyStore:
             try:
                 keys.append(McpKey(**entry))
             except TypeError:
-                logger.warning("mcp_keys_entry_skipped path=%s", self._path)
+                log_event(
+                    logger, logging.WARNING, "mcp_key.entry_skipped", "An MCP key entry was skipped",
+                    name=self._path.name,
+                )
         return keys
 
     def _write(self, keys: list[McpKey]) -> None:
