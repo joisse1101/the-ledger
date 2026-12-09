@@ -1,14 +1,19 @@
 """The MCP tools over throwaway ~/.claude fixtures, called through `POST /api/mcp`."""
 
+import inspect
 import json
 
 import pytest
 from fastapi.testclient import TestClient
+from mcp.server.mcpserver import Context
+from mcp.server.mcpserver.tools.base import Tool
 
 from app import deps, main as app_main
+from app.mcp import tools
 from app.repositories.db import connection, paths, snapshot
-from app.services import message_service, session_service
+from app.services import mcp_key_service, message_service, overview_service, session_service
 from app.services.session_service import detail as session_detail
+from log_events import named
 from test_api_data import _add_session, _live_session, _use_live
 from test_mcp_endpoint import HEADERS
 
@@ -372,3 +377,137 @@ def test_get_session_returns_parent_subagents_and_children(linked):
     assert [c["session_id"] for c in parent["children"]] == ["bbb-2"]
     child, _ = call(linked, "get_session", session_id="bbb-2")
     assert child["parent"]["session_id"] == "aaa-1"
+
+
+# --- the log: one `mcp.tool_call` per call, no arguments, no results -------------------------------------
+
+EVERY_TOOL_CALL = [
+    ("list_projects", {}),
+    ("list_sessions", {"project": "alpha"}),
+    ("get_session", {"session_id": "aaa-1"}),
+    ("get_overview", {}),
+    ("list_live_sessions", {}),
+    ("read_messages", {"session_id": "aaa-1"}),
+]
+MOCK_KEY_ACCESS_TOKEN = "mock-access-token"
+
+
+def _tool_calls(logged):
+    return named(logged, "mcp.tool_call")
+
+
+@pytest.fixture
+def keyed_client(seeded, monkeypatch):
+    """A client on the LAN with a fresh MCP key, with Remote mode on: `(client, key id, key value)`."""
+    monkeypatch.setattr(mcp_key_service, "_stores", {})
+    monkeypatch.setattr(mcp_key_service, "_cache", None)
+    monkeypatch.setattr(mcp_key_service, "_last_persisted", {})
+    monkeypatch.setattr(deps, "access_token", MOCK_KEY_ACCESS_TOKEN)
+    info, value = mcp_key_service.create("laptop")
+    with TestClient(
+        app_main.create_app(),
+        base_url="http://192.168.1.20:8501",
+        client=("192.168.1.50", 5000),
+        headers={"Authorization": f"Bearer {value}"},
+    ) as running:
+        yield running, info.id, value
+
+
+def test_the_wrapper_leaves_every_tools_schemas_as_the_sdk_derives_them_from_the_function(client):
+    listed = {tool["name"]: tool for tool in _rpc(client, "tools/list")["tools"]}
+
+    for name in EXPECTED_TOOLS:
+        derived = Tool.from_function(getattr(tools, name))
+        assert listed[name]["inputSchema"] == derived.parameters, name
+        assert listed[name].get("outputSchema") == derived.output_schema, name
+        assert "ctx" not in json.dumps(listed[name]["inputSchema"]), name
+
+
+@pytest.mark.parametrize(("name", "arguments"), EVERY_TOOL_CALL)
+def test_each_tool_call_logs_one_event_for_a_local_caller(client, logged, name, arguments):
+    _, error = call(client, name, **arguments)
+
+    assert error is None
+    (line,) = _tool_calls(logged)
+    attributes = line["attributes"]
+    assert (line["severity_text"], attributes["tool"], attributes["client"], attributes["result"]) == (
+        "INFO", name, "local", "ok",
+    )
+    assert isinstance(attributes["duration_ms"], float) and attributes["duration_ms"] >= 0
+    assert set(attributes) == {"event", "tool", "client", "duration_ms", "result"}
+
+
+def test_a_call_with_a_key_logs_the_key_id_unmasked(keyed_client, logged):
+    running, key_id, value = keyed_client
+
+    _, error = call(running, "list_live_sessions")
+    _, other_error = call(running, "get_overview")
+
+    assert (error, other_error) == (None, None)
+    assert [(line["attributes"]["tool"], line["attributes"]["client"]) for line in _tool_calls(logged)] == [
+        ("list_live_sessions", key_id), ("get_overview", key_id),
+    ]
+    assert key_id != "***" and value not in json.dumps(logged)
+
+
+def test_a_tool_that_raises_logs_a_warning_with_the_error_type_and_no_message(client, logged):
+    body, error = call(client, "get_session", session_id="no-such-session")
+
+    assert body is None and "unknown session" in error
+    (line,) = _tool_calls(logged)
+    assert (line["severity_text"], line["attributes"]["result"], line["attributes"]["error_type"]) == (
+        "WARNING", "error", "ToolError",
+    )
+    assert "unknown session" not in json.dumps(logged) and "no-such-session" not in json.dumps(logged)
+
+
+def test_a_tool_that_crashes_logs_a_warning_and_the_client_still_gets_an_error(client, logged, monkeypatch):
+    def crash(*args, **kwargs):
+        raise RuntimeError("mock-private-detail")
+
+    monkeypatch.setattr(overview_service, "get_overview", crash)
+
+    body, error = call(client, "get_overview")
+
+    assert body is None and error
+    (line,) = _tool_calls(logged)
+    assert (line["severity_text"], line["attributes"]["error_type"]) == ("WARNING", "RuntimeError")
+    assert "mock-private-detail" not in json.dumps(logged)
+
+
+def test_no_argument_or_result_data_reaches_any_record(client, logged, seeded, write_transcript):
+    _write_conversation(seeded, write_transcript)
+
+    call(client, "list_sessions", q="mock-search-text", project="alpha", branch="main")
+    call(client, "read_messages", session_id="aaa-1", include_tool_results=True)
+    call(client, "list_projects")
+
+    dumped = json.dumps(logged)
+    for private in ("mock-search-text", "alpha", "aaa-1", "question", "answer", "a.txt", "/h/beta"):
+        assert private not in dumped, private
+    assert len(_tool_calls(logged)) == 3
+
+
+def test_the_line_carries_the_trace_id_of_the_request(client, logged):
+    body = {"jsonrpc": "2.0", "id": next(_ids), "method": "tools/call", "params": {"name": "list_projects", "arguments": {}}}
+
+    response = client.post("/api/mcp", json=body, headers=HEADERS)
+
+    (line,) = _tool_calls(logged)
+    assert response.status_code == 200
+    assert line["trace_id"] == response.headers["x-request-id"]
+
+
+def test_a_sync_tool_stays_sync_an_async_one_stays_async_and_each_gains_one_context_parameter():
+    def plain(value: int = 1) -> int:
+        return value
+
+    async def waiting(ctx: Context, value: int = 1) -> int:
+        return value
+
+    wrapped_plain, wrapped_waiting = tools._with_logging(plain), tools._with_logging(waiting)
+
+    assert (inspect.iscoroutinefunction(wrapped_plain), inspect.iscoroutinefunction(wrapped_waiting)) == (False, True)
+    assert list(inspect.signature(wrapped_plain).parameters) == ["value", "ctx"]
+    assert list(inspect.signature(wrapped_waiting).parameters) == ["ctx", "value"]
+    assert (wrapped_plain.__name__, wrapped_waiting.__name__) == ("plain", "waiting")

@@ -17,7 +17,7 @@ from app import deps
 from app.domain.live_snapshot import LiveSnapshot
 from app.domain.pending_decisions import PendingDecisions
 from app.core.request_log import RequestLogMiddleware
-from app.core.security import Refusal, SecurityMiddleware, new_token
+from app.core.security import MCP_KEY_SCOPE_KEY, Refusal, SecurityMiddleware, new_token
 
 TOKEN = "s3cret-token-value_0123456789"
 HEADER = {"X-Requested-With": "ledger"}
@@ -494,3 +494,66 @@ def test_a_request_that_is_served_carries_no_reason(logged):
 
     line = _the_line(logged)
     assert (line["attributes"]["status"], "reason" in line["attributes"]) == (200, False)
+
+
+# ------------------------------------------------ an accepted MCP key leaves its id in the scope
+
+MOCK_KEY_VALUE = "mock-valid-key-value"
+MOCK_KEY_ID = "mockkeyid0001"
+
+
+class _ScopeRecorder:
+    """A stand-in for the MCP endpoint that keeps the scope key it was reached with."""
+
+    def __init__(self):
+        self.seen = []
+
+    async def __call__(self, scope, receive, send):
+        self.seen.append(scope.get(MCP_KEY_SCOPE_KEY))
+        await PlainTextResponse("mcp")(scope, receive, send)
+
+
+def _key_app(recorder, remote_mode_on=True):
+    app = FastAPI()
+    app.router.routes.append(Route("/api/mcp", endpoint=recorder))
+    resolve = lambda presented: MOCK_KEY_ID if presented == MOCK_KEY_VALUE else None  # noqa: E731
+    app.add_middleware(
+        SecurityMiddleware, token=lambda: "mock-other-token" if remote_mode_on else None, resolve_key=resolve
+    )
+    return app
+
+
+def _post_mcp(client, key_value):
+    return client.post("/api/mcp", json={}, headers={"Authorization": f"Bearer {key_value}"})
+
+
+def test_an_accepted_mcp_key_leaves_its_id_in_the_scope():
+    recorder = _ScopeRecorder()
+
+    response = _post_mcp(_remote_client(_key_app(recorder)), MOCK_KEY_VALUE)
+
+    assert (response.status_code, recorder.seen) == (200, [MOCK_KEY_ID])
+
+
+def test_a_refused_mcp_key_leaves_no_id_in_the_scope():
+    recorder = _ScopeRecorder()
+
+    response = _post_mcp(_remote_client(_key_app(recorder)), "mock-wrong-key-value")
+
+    assert (response.status_code, recorder.seen) == (401, [])
+
+
+def test_a_valid_key_while_remote_mode_is_off_leaves_no_id_in_the_scope():
+    recorder = _ScopeRecorder()
+
+    response = _post_mcp(_remote_client(_key_app(recorder, remote_mode_on=False)), MOCK_KEY_VALUE)
+
+    assert (response.status_code, recorder.seen) == (401, [])
+
+
+def test_a_local_caller_leaves_no_id_in_the_scope_even_when_it_sends_a_valid_key():
+    recorder = _ScopeRecorder()
+
+    response = _post_mcp(_local_client(_key_app(recorder)), MOCK_KEY_VALUE)
+
+    assert (response.status_code, recorder.seen) == (200, [None])

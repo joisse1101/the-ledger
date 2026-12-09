@@ -25,6 +25,9 @@ JSON-only rule does its job.
 
 Whenever it refuses a request or a WebSocket it also leaves a `Refusal` code in the ASGI scope (key
 `log_context.REFUSAL_SCOPE_KEY`) for the access line. The code names the check, never the credential.
+
+When it accepts a non-local caller's MCP key it leaves the key's ID in the scope (key `MCP_KEY_SCOPE_KEY`), so
+the MCP tool-call log line can name the client. A local caller has no key and leaves nothing.
 """
 
 from __future__ import annotations
@@ -56,6 +59,8 @@ _TERMINAL_SOCKET = re.compile(r"^/api/terminals/[A-Za-z0-9_-]{1,64}/ws$")
 _API_PREFIX = "/api"
 # `/api/mcp-keys` is not under it: that is an ordinary local-only route.
 _MCP_PATH = "/api/mcp"
+# The ASGI scope key under which `_check_mcp` leaves the ID of the MCP key it accepted (never the key value).
+MCP_KEY_SCOPE_KEY = "ledger.mcp_key_id"
 _JSON_TYPE = "application/json"
 _SAFE_METHODS = frozenset({"GET", "HEAD"})
 _LOOPBACK_HOST = re.compile(r"^(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?$", re.IGNORECASE)
@@ -196,6 +201,7 @@ class SecurityMiddleware:
         key_id = self._resolve_key(_bearer(request) or "") if remote_mode_on else None
         if key_id is None:
             return _refuse(scope, Refusal.MCP_KEY_INVALID, PlainTextResponse(MCP_UNAUTHORIZED_MESSAGE, status_code=401))
+        scope[MCP_KEY_SCOPE_KEY] = key_id
         return None
 
     def _check(self, request: Request) -> Optional[Response]:

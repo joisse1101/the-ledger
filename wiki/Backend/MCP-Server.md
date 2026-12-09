@@ -82,13 +82,26 @@ MCP keys are the credential for another device, and are handled in three layers:
 
 The routes in `api/app/routers/mcp_keys.py` are described in [API routes](API-Routes.md#mcp-keys). The middleware calls `mcp_key_service.resolve` through a constructor argument, so `core` imports no service. See [Security](Security.md#the-mcp-endpoint).
 
+## Logging
+
+The key service and the key store log as events (`mcp_key.create`, `mcp_key.revoke`, `mcp_key.unreadable` and `mcp_key.entry_skipped`), and every tool call logs `mcp.tool_call`. The events, their attributes and levels are in the [catalog](Logging.md#mcp). No event holds a key value or a hash, a tool's arguments or a tool's result, and an error is logged by its type and never its message.
+
+A key is named by its ID in the attribute `id`, not `key_id`, because the log formatter masks any attribute whose name contains `key`. The same rule gives `mcp.tool_call` the attribute `client`, which holds the ID of the key behind the call, or `local` when the caller used no key.
+
+One wrapper logs every tool, so a tool added later is logged without any extra code. `_with_logging` in `api/app/mcp/tools.py` wraps each function inside `register`, and the wrapper is sync when the tool is sync and async when it is async, so the SDK still runs a sync tool on a worker thread as it did before. It keeps the tool's name, description and annotations, and the tool's input and output schema are the same as the SDK derives from the bare function (a test compares them).
+
+The wrapper needs the request to know the client, and the SDK hands the request only to a tool that declares a `Context` parameter. So the wrapper declares one itself: `__signature__` and `__annotations__` are the tool's own plus `ctx: Context` when the tool has none. The SDK reads the context parameter from them, passes it in and leaves it out of the schema. A tool that declares its own (`list_live_sessions`) receives it unchanged, and for any other the wrapper takes `ctx` out before it calls the tool. The key ID reaches the wrapper through the request's ASGI scope: `SecurityMiddleware` stores it under `security.MCP_KEY_SCOPE_KEY` when it accepts a non-local caller's key, and the wrapper reads `ctx.request_context.request.scope`.
+
+Two things were assumed in the design and are now checked by tests that call the tools through `POST /api/mcp`: the SDK does read the context parameter from the wrapper's `__signature__`, and a sync tool runs in the request's context, so the line carries the request's `trace_id` (the same value as the `X-Request-ID` response header). Both hold, so the fallbacks the design named (a context variable set by the middleware for the key ID, and a catalog note that the line has no `trace_id`) were not needed.
+
 ## Tests
 
 - `api/tests/test_mcp_endpoint.py` covers the mount and the access rules.
-- `api/tests/test_mcp_tools.py` covers each tool against its route, the limit and id checks, and that no tool changes state.
+- `api/tests/test_mcp_tools.py` covers each tool against its route, the limit and id checks, that no tool changes state, and the `mcp.tool_call` line: one per call, `local` or the key's ID, no argument or result data, the request's `trace_id`, and unchanged schemas. `api/tests/core/test_security.py` covers the key ID left in the scope.
 - `api/tests/domain/test_transcript_messages.py` covers the parser over fixture lines, and `api/tests/services/test_mcp_key_service.py` and `api/tests/repositories/test_mcp_key_store.py` cover the keys. See [Testing](../Contributing/Testing.md).
 
 ## Checked and unchecked
 
 - Checked: every tool name, parameter, default and rule above against `api/app/mcp/tools.py`, `api/app/domain/transcript_messages.py`, `api/app/services/message_service.py`, `api/app/services/mcp_key_service.py` and `api/app/repositories/mcp_key_store.py`.
+- Checked: the logging section against `api/tests/test_mcp_tools.py`, `api/tests/core/test_security.py`, `api/tests/test_mcp_key_routes.py`, `api/tests/services/test_mcp_key_service.py` and `api/tests/repositories/test_mcp_key_store.py`, which assert each event through the app's own endpoint and stand-in apps.
 - Unchecked: no live MCP client was run against the endpoint for this page.

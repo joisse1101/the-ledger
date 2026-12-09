@@ -106,7 +106,7 @@ The host sends a permission prompt's tool input to the backend only when `backen
 
 ### The MCP key as a path-scoped credential
 
-A non-local request to this path is served only when two things hold: Remote mode is on (the access token exists) and the bearer value resolves to an MCP key. The middleware takes the resolver as a constructor callable, `resolve_key`, because `core` may not import services. `create_app` passes `mcp_key_service.resolve`. With no resolver given, nothing resolves.
+A non-local request to this path is served only when two things hold: Remote mode is on (the access token exists) and the bearer value resolves to an MCP key. The middleware takes the resolver as a constructor callable, `resolve_key`, because `core` may not import services. `create_app` passes `mcp_key_service.resolve`. With no resolver given, nothing resolves. When a key is accepted, the middleware also leaves the key's ID in the ASGI scope under `security.MCP_KEY_SCOPE_KEY`, so the tool-call log line can name the client (see [MCP server: logging](MCP-Server.md#logging)). A local caller has no key and a refused request leaves nothing there, and no response changes.
 
 The access token is not accepted here, and an MCP key is accepted nowhere else: sent to any other path it fails the token comparison and gets a 401. A failure here is a 401 with a short message that says an MCP key is needed and Remote mode must be on. The key is checked only after Remote mode is confirmed on, so a refused request does not touch `last_used`.
 
