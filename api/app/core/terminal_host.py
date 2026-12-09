@@ -16,6 +16,11 @@ def default_registry_dir() -> Path:
 
 
 HOST_FILE_NAME = "terminal-host.json"
+# The host's stdout and stderr, so a crash while starting is readable. Rotated to `.1` at start past the limit.
+HOST_LOG_NAME = "terminal-host.log"
+HOST_LOG_ROTATED_NAME = HOST_LOG_NAME + ".1"
+HOST_LOG_MAX_BYTES = 1024 * 1024
+HOST_LOG_TAIL_BYTES = 4096
 TERMINALS_DIR_NAME = "terminals"
 SECRET_HEADER = "x-ledger-host-secret"
 LOOPBACK = "127.0.0.1"
