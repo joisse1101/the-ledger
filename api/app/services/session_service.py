@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -9,12 +10,15 @@ from typing import Optional
 from urllib.parse import quote
 
 from app import deps, refresh
+from app.core.log_context import log_event
 from app.domain import lineage as lineage_domain
 from app.domain.context import detail, models, tail
 from app.infra.no_window import NO_WINDOW
 from app.repositories import claude_transcripts
 from app.repositories.db import queries
 from app.services.errors import Conflict, NotFound, OperationFailed
+
+logger = logging.getLogger(__name__)
 
 # Invoked, unmodified, by POST /api/sessions/{id}/open-repo - this repo's own copy, not any
 # installed-under-%USERPROFILE% one, so opening a repo window needs no separate install step.
@@ -107,6 +111,7 @@ def delete_session(session_id: str) -> None:
             raise NotFound("unknown session")
         if not claude_transcripts.delete_transcript(session_id):
             raise OperationFailed("could not delete the transcript file")
+    log_event(logger, logging.INFO, "session.delete", "A session's transcript was deleted", session=session_id, result="ok")
 
 
 def open_repo(session_id: str) -> None:
@@ -120,3 +125,4 @@ def open_repo(session_id: str) -> None:
         check=False,
         creationflags=NO_WINDOW,
     )
+    log_event(logger, logging.INFO, "session.open_repo", "A session's repo window was opened", session=session_id, result="ok")

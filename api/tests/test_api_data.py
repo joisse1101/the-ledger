@@ -992,6 +992,29 @@ def test_open_repo_invokes_the_script_with_the_registry_cwd(isolated_db, monkeyp
     assert NO_WINDOW == getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
+def _area_events(logged, prefix):
+    return [item for item in events(logged) if item[0] and item[0].startswith(prefix)]
+
+
+def test_open_repo_logs_one_event_with_the_session_and_not_the_folder(isolated_db, monkeypatch, logged):
+    _use_live(monkeypatch, [_live_session("live-1", cwd="/h/alpha")])
+    monkeypatch.setattr(subprocess, "run", lambda *args, **kwargs: None)
+
+    _client().post("/api/sessions/live-1/open-repo")
+
+    assert _area_events(logged, "session.") == [("session.open_repo", "INFO", {"session": "live-1", "result": "ok"})]
+    assert "/h/alpha" not in json.dumps(logged)
+
+
+def test_a_refused_open_repo_logs_no_event(isolated_db, monkeypatch, logged):
+    _use_live(monkeypatch)
+    monkeypatch.setattr(subprocess, "run", lambda *args, **kwargs: None)
+
+    _client().post("/api/sessions/nope-1/open-repo")
+
+    assert _area_events(logged, "session.") == []
+
+
 def test_open_repo_is_404_for_an_unknown_or_not_live_session(isolated_db, monkeypatch):
     _use_live(monkeypatch)
     calls = []
@@ -1432,6 +1455,30 @@ def test_deleting_an_unknown_session_is_404(api):
     assert api.delete("/api/sessions/nope-404").status_code == 404
 
 
+def test_deleting_a_session_logs_one_event_with_its_id(api, logged):
+    api.delete("/api/sessions/bbb-2")
+
+    assert _area_events(logged, "session.") == [("session.delete", "INFO", {"session": "bbb-2", "result": "ok"})]
+
+
+def test_a_refused_session_delete_logs_no_event(seeded, monkeypatch, logged):
+    _use_live(monkeypatch, [_live_session("bbb-2")])
+    client = _client()
+
+    assert client.delete("/api/sessions/bbb-2").status_code == 409  # live
+    assert client.delete("/api/sessions/nope-404").status_code == 404  # unknown
+
+    assert _area_events(logged, "session.") == []
+
+
+def test_a_failed_transcript_delete_logs_no_session_delete_event(api, monkeypatch, logged):
+    monkeypatch.setattr(claude_transcripts, "delete_transcript", lambda session_id: False)
+
+    api.delete("/api/sessions/bbb-2")
+
+    assert _area_events(logged, "session.") == []
+
+
 # ---------------------------------------------------------------- /api/projects
 
 
@@ -1477,6 +1524,21 @@ def test_a_project_path_not_in_the_snapshot_is_rejected_and_nothing_is_deleted(w
     assert all(f.exists() for f in files)
     assert (seeded / "claude.json").read_text(encoding="utf-8") == config_before
     assert len(with_projects.get("/api/projects").json()["projects"]) == 2
+
+
+def test_deleting_a_project_logs_the_folders_removed_and_the_last_name_only(with_projects, logged):
+    with_projects.delete("/api/projects", params={"path": "/h/alpha"})
+
+    assert _area_events(logged, "project.") == [
+        ("project.delete", "INFO", {"folders": 1, "name": "alpha", "result": "ok"})
+    ]
+    assert "/h/alpha" not in json.dumps(logged)
+
+
+def test_a_refused_project_delete_logs_no_event(with_projects, logged):
+    assert with_projects.delete("/api/projects", params={"path": "/h/alph"}).status_code == 404
+
+    assert _area_events(logged, "project.") == []
 
 
 def test_deleting_a_project_without_a_path_is_422(with_projects):
