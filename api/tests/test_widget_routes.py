@@ -1,7 +1,10 @@
 """POST /api/widget/workouts/open: local only, opens one fixed folder, creating it first."""
 
+import json
+
 import pytest
 from fastapi.testclient import TestClient
+from log_events import events, named
 
 from app import deps
 from app import main as app_main
@@ -77,6 +80,28 @@ def test_a_failing_opener_returns_the_path_to_open_by_hand(tmp_path, monkeypatch
 
     assert response.status_code == 500
     assert str(folder) in response.json()["detail"]
+
+
+def test_a_failing_opener_logs_the_folder_name_and_error_type_and_not_the_path(tmp_path, monkeypatch, logged):
+    def broken(path: str) -> None:
+        raise OSError("no file manager")
+
+    monkeypatch.setattr(deps, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(widget_service, "opener", broken)
+
+    _local().post(URL)
+
+    failed = named(logged, "widget.workouts_open_failed")
+    assert events(failed) == [
+        ("widget.workouts_open_failed", "WARNING", {"name": "mine", "error_type": "OSError"})
+    ]
+    # The generic 500 line (`request.service_error`) carries the message the client gets, so only this event is searched.
+    assert str(tmp_path) not in json.dumps(failed)
+
+
+def test_a_successful_open_logs_no_event_of_its_own(opened, logged):
+    _local().post(URL)
+    assert named(logged, "widget.workouts_open_failed") == []
 
 
 def test_the_personal_folder_is_the_relative_path_the_widget_uses(opened, tmp_path):

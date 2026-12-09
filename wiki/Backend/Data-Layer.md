@@ -129,7 +129,7 @@ It keeps the user's worktree folders and scratch folders in `settings.json` insi
 
 ### Reading
 
-`load_worktree_folders()` re-reads the file only when its mtime or size changes. A missing or unreadable file reads as no folders. It skips entries that fail `normalize_folder`, with a warning. `load_scratch_folders()` reads the `scratch_folders` key the same way, except that a missing key reads as `(".scratch",)`. A saved list, even an empty one, is used as saved, so a removed default stays removed.
+`load_worktree_folders()` re-reads the file only when its mtime or size changes. A missing or unreadable file reads as no folders. It skips entries that fail `normalize_folder`, with a warning. `load_scratch_folders()` reads the `scratch_folders` key the same way, except that a missing key reads as `(".scratch",)`. A saved list, even an empty one, is used as saved, so a removed default stays removed. An unreadable file and each skipped stored value log a WARNING event that names the file or the setting and the reason, never the value or the full path (see the [settings events](Logging.md#settings-and-widget)).
 
 The file also holds `widget_max_projects`, how many projects the widget's tooltip lists. `load_max_projects()` reads it. A missing or out-of-range value reads as 5.
 

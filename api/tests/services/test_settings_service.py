@@ -1,6 +1,9 @@
 """Saving the worktree folders takes effect at once in both stores, and invalid lists are refused."""
 
+import json
+
 import pytest
+from log_events import events
 
 from app.repositories import claude_transcripts, settings_store
 from app.repositories.db import history, paths, snapshot
@@ -362,3 +365,58 @@ def test_bad_terminal_max_sessions_stop_the_other_settings_from_being_saved(isol
     assert settings_store.load_worktree_folders() == ()
     assert settings_service.get_remote_mode_hours() == 8
     assert settings_service.get_terminal_max_sessions() == 4
+
+
+def test_saving_logs_one_event_naming_the_settings_and_not_their_values(isolated_db, logged):
+    settings_service.save_settings(["distinct-folder-name"], 9, None, 237, 19)
+
+    assert events(logged) == [
+        (
+            "settings.save",
+            "INFO",
+            {"changed": ["worktree_folders", "widget_max_projects", "widget_break_minutes", "remote_mode_hours"]},
+        )
+    ]
+    # Body and attributes only: a timestamp can hold any digits.
+    dump = json.dumps([[line["body"], line["attributes"]] for line in logged])
+    assert "distinct-folder-name" not in dump
+    assert "237" not in dump
+    assert "19" not in dump
+
+
+def test_saving_scratch_folders_and_terminal_sessions_names_those_settings_and_not_their_values(isolated_db, logged):
+    settings_service.save_settings(None, None, raw_scratch_folders=["distinct-scratch-name"], raw_terminal_max_sessions=7)
+
+    assert events(logged) == [("settings.save", "INFO", {"changed": ["scratch_folders", "terminal_max_sessions"]})]
+    dump = json.dumps([[line["body"], line["attributes"]] for line in logged])
+    assert "distinct-scratch-name" not in dump
+
+
+def test_an_empty_folder_list_still_counts_as_a_saved_setting(isolated_db, logged):
+    settings_service.save_settings([], None)
+    assert events(logged) == [("settings.save", "INFO", {"changed": ["worktree_folders"]})]
+
+
+def test_saving_only_the_break_minutes_names_only_that_setting(isolated_db, logged):
+    settings_service.save_settings(None, None, None, 45)
+    assert events(logged) == [("settings.save", "INFO", {"changed": ["widget_break_minutes"]})]
+
+
+@pytest.mark.parametrize("args", [(["../shared"], None), ([".trees"], 99), (None, None, 999), (None, None, None, 0), (None, None, None, None, 99)])
+def test_an_invalid_save_logs_no_save_event(isolated_db, logged, args):
+    with pytest.raises(InvalidInput):
+        settings_service.save_settings(*args)
+    assert events(logged) == []
+
+
+def test_a_refused_save_logs_a_warning_and_no_save_event_and_keeps_the_message(isolated_settings, logged):
+    isolated_settings.write_text("{not json", encoding="utf-8")
+    with pytest.raises(OperationFailed) as raised:
+        settings_service.save_settings(None, 3)
+    assert "settings.json" in str(raised.value)
+    # The save reads the saved scratch folders to validate the request, so the unreadable file is logged first.
+    assert events(logged) == [
+        ("settings.unreadable", "WARNING", {"name": "settings.json", "error_type": "JSONDecodeError"}),
+        ("settings.save_refused", "WARNING", {"error_type": "JSONDecodeError"}),
+    ]
+    assert str(isolated_settings.parent) not in json.dumps(logged)
