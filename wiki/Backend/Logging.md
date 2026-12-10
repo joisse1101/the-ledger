@@ -69,6 +69,14 @@ A value that matches none of these is written as it is. Redaction by name and by
 
 The file is in the `logs` folder inside the data folder's `.ledger` folder (found through `ledger_dir()`), so the setting that moves the data folder moves the logs too. `LEDGER_LOG_DIR` names another folder and wins. The file is opened on the first line written, not when `configure` runs, so a process that logs nothing leaves no file.
 
+Which folder that is depends on how the dashboard runs:
+
+- **From a checkout (development):** `api\.ledger\logs\` in the repo, because the data folder is `api\`.
+- **Installed with `Install-Ledger.ps1` (the stable copy):** `%LOCALAPPDATA%\Ledger\data\.ledger\logs\`. The stable home is `LEDGER_STABLE_HOME` when that variable is set, else the `Ledger` folder in `LOCALAPPDATA`, and the data folder is its `data` folder. See [Install and release](../Contributing/Install-And-Release.md).
+- **Either, with a variable set:** `LEDGER_DATA_DIR` replaces the data folder, so the logs sit in `<that folder>\.ledger\logs\`. `LEDGER_LOG_DIR` replaces only the log folder.
+
+The backend writes `backend.jsonl` there and the terminal host writes `terminal-host.jsonl`. The host's raw output, `terminal-host.log`, is a different file one level up, in the `.ledger` folder itself, because a crash before the host sets up logging has no JSON log to go to (see [Setup and run](../Contributing/Setup-And-Run.md)).
+
 ### The level
 
 `LEDGER_LOG_LEVEL` names `DEBUG`, `INFO`, `WARNING`, `ERROR` or `CRITICAL`, in any letter case. It defaults to `INFO`, which hides the successful `GET` polls the dashboard sends all the time. The console and the file share the one level, because both handlers and the root logger use it.
