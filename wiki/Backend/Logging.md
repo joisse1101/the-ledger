@@ -207,7 +207,7 @@ The message text of an exception is not an attribute either, because it can carr
 
 `api/tests/test_logging_conventions.py` parses every module under `api/app/` and fails when `logging.getLogger` is given a string literal, or when `.debug`, `.info`, `.warning`, `.error`, `.exception`, `.critical` or `.log` is called on `logging` or on a name bound from `getLogger(...)`. A `getLogger()` with no argument is the root logger and is allowed.
 
-The guard has no pending list and no per-module skip, so every module under `api/app/` follows the convention, including one added later. The single exemption is `core/log_context.py`, which defines `log_event` and calls `logger.log`. A new module that names its logger with a string or calls `log.info` directly fails the test until it uses `logging.getLogger(__name__)` and `log_event`.
+The guard has no pending list and no per-module skip, so every module under `api/app/` follows the convention, including one added later. The single exemption is `api/app/core/log_context.py`, which defines `log_event` and calls `logger.log`. A new module that names its logger with a string or calls `log.info` directly fails the test until it uses `logging.getLogger(__name__)` and `log_event`.
 
 ### Catalog
 
