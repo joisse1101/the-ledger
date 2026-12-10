@@ -127,6 +127,26 @@ export interface UsageBridge {
   close(): void
 }
 
+/** What the More menu window's preload exposes to its page as `window.menu`. */
+export interface MenuBridge {
+  /** The chimes' AFK switch, pushed on each poll and when the menu first loads. */
+  onAfk(callback: (afk: AfkState) => void): void
+  /** The widget's background opacity, 0.1 to 1, pushed when it changes and when the menu first loads. */
+  onOpacity(callback: (opacity: number) => void): void
+  /** Switches the chimes' AFK flag; resolves false when the flag file could not be changed. */
+  setAfk(enabled: boolean): Promise<boolean>
+  /** Asks main to step the widget's opacity by 10 points: -1 for more transparent, 1 for less. */
+  stepOpacity(direction: 1 | -1): void
+  /** Opens the dashboard; main closes the menu. */
+  openLedger(): void
+  /** The pointer entered or left Open the Ledger, which shows the projects tooltip beside the menu. */
+  ledgerHover(hovering: boolean): void
+  /** Opens the mock usage window; main closes the menu. */
+  openUsage(): void
+  /** The height the page needs; main sizes the menu window to it. */
+  setHeight(height: number): void
+}
+
 /** Which copy this widget belongs to: the installed release or a checkout. */
 export type Role = 'stable' | 'dev'
 
@@ -135,27 +155,23 @@ export interface WidgetBridge {
   /** The copy's role, so the header can mark a dev widget. */
   getRole(): Promise<Role>
   onState(callback: (state: LiveState) => void): void
-  onAfk(callback: (afk: AfkState) => void): void
   onBreakCountdown(callback: (countdown: BreakCountdown) => void): void
-  /** Switches the chimes' AFK flag on or off; resolves false when the flag file could not be changed.
-   *  The new state arrives through `onAfk`. */
-  setAfk(enabled: boolean): Promise<boolean>
   onCollapsed(callback: (collapsed: boolean) => void): void
   onOpacity(callback: (opacity: number) => void): void
-  setOpacity(opacity: number): void
+  /** Whether the More menu is open, pushed by the main process, which owns that state. */
+  onMenuState(callback: (open: boolean) => void): void
+  /** Asks the main process to open the More menu, or to close it when it is open. */
+  toggleMenu(): void
   /** The height the window needs to show its content; the main process resizes to it. */
   setContentHeight(height: number): void
   onRemote(callback: (status: RemoteStatus) => void): void
   /** Asks the backend to turn Remote mode on or off; the new state arrives through `onRemote`. */
   setRemote(enabled: boolean): void
-  /** The pointer entered or left the Ledger button, which shows the projects tooltip. */
-  ledgerHover(hovering: boolean): void
   /** The pointer entered or left the Remote button, which shows the Remote status tooltip. */
   remoteHover(hovering: boolean): void
   /** Switches one session's auto-approve; resolves false when the backend refused or was unreachable.
    *  The new state arrives with the next poll. */
   setAutoApprove(sessionId: string, enabled: boolean): Promise<boolean>
   openSession(sessionId: string): Promise<OpenRepoResult>
-  openLedger(): void
   toggleCollapse(): void
 }

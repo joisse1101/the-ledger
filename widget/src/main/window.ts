@@ -2,7 +2,7 @@ import * as path from 'node:path'
 import { BrowserWindow, screen } from 'electron'
 import { CHANNELS } from '../shared/ipc'
 import type { AfkState, BreakCountdown, LiveState, RemoteStatus } from '../shared/types'
-import { clampOpacity, clampToDisplays, saveState, type Rect, type WidgetState } from './state'
+import { clampOpacity, clampToDisplays, saveState, stepOpacity as nextOpacity, type Rect, type WidgetState } from './state'
 
 const PILL_HEIGHT = 34
 const PILL_MAX_WIDTH = 240
@@ -16,7 +16,13 @@ export interface WidgetWindow {
   sendBreakCountdown(countdown: BreakCountdown): void
   toggleCollapse(): void
   toggleVisible(): void
-  setOpacity(value: number): void
+  /** Steps the background opacity by 10 points (see `stepOpacity` in state.ts), saves it, tells the
+   *  widget page and returns the new value so the caller can tell the More menu. */
+  stepOpacity(direction: 1 | -1): number
+  /** The current background opacity, 0.1 to 1. */
+  getOpacity(): number
+  /** Tells the page whether the More menu is open, so More can look pressed. */
+  sendMenuState(open: boolean): void
   setContentHeight(height: number): void
   show(): void
   isVisible(): boolean
@@ -32,6 +38,7 @@ export function createWidgetWindow(stateFile: string, saved: WidgetState): Widge
   let lastRemote: RemoteStatus | null = null
   let lastAfk: AfkState | null = null
   let lastCountdown: BreakCountdown | null = null
+  let menuOpen = false
   let contentHeight: number | null = null
   let saveTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -73,6 +80,7 @@ export function createWidgetWindow(stateFile: string, saved: WidgetState): Widge
   const push = () => {
     window.webContents.send(CHANNELS.collapsed, collapsed)
     window.webContents.send(CHANNELS.opacity, opacity)
+    window.webContents.send(CHANNELS.menuState, menuOpen)
     if (lastState) window.webContents.send(CHANNELS.state, lastState)
     if (lastRemote) window.webContents.send(CHANNELS.remoteState, lastRemote)
     if (lastAfk) window.webContents.send(CHANNELS.afkState, lastAfk)
@@ -130,10 +138,16 @@ export function createWidgetWindow(stateFile: string, saved: WidgetState): Widge
       saveState(stateFile, { bounds, collapsed, opacity })
       window.webContents.send(CHANNELS.collapsed, collapsed)
     },
-    setOpacity(value) {
-      opacity = clampOpacity(value)
+    stepOpacity(direction) {
+      opacity = nextOpacity(opacity, direction)
       window.webContents.send(CHANNELS.opacity, opacity)
       saveState(stateFile, { bounds, collapsed, opacity })
+      return opacity
+    },
+    getOpacity: () => opacity,
+    sendMenuState(open) {
+      menuOpen = open
+      if (!window.isDestroyed()) window.webContents.send(CHANNELS.menuState, open)
     },
     setContentHeight(height) {
       // While collapsed the list is hidden, so the measurement is the pill's, not the content's.

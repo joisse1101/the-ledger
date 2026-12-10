@@ -11,6 +11,8 @@ const files = [
   'breakWindow.css',
   'usage.html',
   'usage.css',
+  'menu.html',
+  'menu.css',
 ]
 for (const file of files) {
   copyFileSync(`src/renderer/${file}`, `dist/ui/renderer/${file}`)

@@ -13,12 +13,14 @@ export class TooltipSlot {
   // value is always the most recently presented one.
   private readonly contents = new Map<TooltipSource, TooltipContent>()
 
-  constructor(private readonly draw: (content: TooltipContent | null) => void) {}
+  /** `draw` gets the content to show and the source that presented it, or null for both to hide. */
+  constructor(private readonly draw: (content: TooltipContent | null, source: TooltipSource | null) => void) {}
 
   /** `source` now shows `content`, or nothing for null. */
   present(source: TooltipSource, content: TooltipContent | null): void {
     this.contents.delete(source)
     if (content) this.contents.set(source, content)
-    this.draw([...this.contents.values()].at(-1) ?? null)
+    const latest = [...this.contents.entries()].at(-1)
+    this.draw(latest?.[1] ?? null, latest?.[0] ?? null)
   }
 }

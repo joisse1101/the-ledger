@@ -1,13 +1,11 @@
 import type { LiveState, WidgetBridge } from '../shared/types'
-import { afkTitle, countdownText, countdownTitle, remoteTitle, renderBody, summaryText } from './view.js'
+import { countdownText, countdownTitle, remoteTitle, renderBody, summaryText } from './view.js'
 
 const NOTE_MS = 3000
-const OPACITY_STEP = 0.1
-const MIN_OPACITY = 0.1
 const MAX_ROWS = 10
 const BODY_BORDER = 2 // the 1px border above and below, which offsetHeight of the children excludes
 
-/** Wires the page to the preload bridge. `doc` must contain #summary, #dev-mark, #body, #note, #ledger, #afk, #countdown, #remote, #collapse, #fade, #solid. */
+/** Wires the page to the preload bridge. `doc` must contain #summary, #dev-mark, #body, #note, #countdown, #remote, #more, #collapse. */
 export function mount(doc: Document, bridge: WidgetBridge): void {
   const byId = (id: string) => doc.getElementById(id) as HTMLElement
   const summary = byId('summary')
@@ -65,30 +63,8 @@ export function mount(doc: Document, bridge: WidgetBridge): void {
     doc.body.classList.toggle('collapsed', collapsed)
     reportHeight()
   })
-  let opacity = 1
-  const applyOpacity = (next: number) => {
-    opacity = next
-    doc.documentElement.style.setProperty('--bg-alpha', String(next))
-  }
-  const step = (delta: number) => {
-    const next = Math.min(1, Math.max(MIN_OPACITY, Math.round((opacity + delta) * 100) / 100))
-    applyOpacity(next)
-    bridge.setOpacity(next)
-  }
-  bridge.onOpacity(applyOpacity)
-  byId('fade').addEventListener('click', () => step(-OPACITY_STEP))
-  byId('solid').addEventListener('click', () => step(OPACITY_STEP))
-  // AFK: the chimes' switch. The main process reads its flag file on each poll, so the button
-  // follows the file (and shows off once it expires); it is hidden unless the chime hook is installed.
-  const afk = byId('afk') as HTMLButtonElement
-  let afkOn = false
-  bridge.onAfk((next) => {
-    afkOn = next.on
-    afk.hidden = !next.installed
-    afk.dataset.state = next.on ? 'on' : 'off'
-    afk.setAttribute('aria-checked', String(next.on))
-    afk.title = afkTitle(next)
-  })
+  // The More menu owns the opacity control; the page only draws the value main pushes.
+  bridge.onOpacity((opacity) => doc.documentElement.style.setProperty('--bg-alpha', String(opacity)))
   // The break countdown: the main process owns the count and pushes it each second. The page only
   // draws it; the pill hides it with CSS while the pushes carry on.
   const countdown = byId('countdown')
@@ -97,9 +73,6 @@ export function mount(doc: Document, bridge: WidgetBridge): void {
     countdown.title = countdownTitle(next)
     if (next.paused) countdown.dataset.state = 'paused'
     else delete countdown.dataset.state
-  })
-  afk.addEventListener('click', async () => {
-    if (!(await bridge.setAfk(!afkOn))) showNote("Couldn't change AFK")
   })
   // Remote mode: one click turns it on (or retries after a failure), another turns it off, and
   // while it is starting a click cancels. The state comes back from the backend, not from here.
@@ -113,14 +86,14 @@ export function mount(doc: Document, bridge: WidgetBridge): void {
     remote.title = remoteTitle(status)
   })
   remote.addEventListener('click', () => bridge.setRemote(!remoteOn))
-  // Each button's hover shows its own tooltip: the Remote button's is Remote status and the sign-in
-  // code (main/remoteTooltip.ts), the Ledger button's is the projects' open issues and pull requests.
+  // The Remote button's hover shows Remote status and the sign-in code (main/remoteTooltip.ts).
   remote.addEventListener('mouseenter', () => bridge.remoteHover(true))
   remote.addEventListener('mouseleave', () => bridge.remoteHover(false))
-  const ledger = byId('ledger')
-  ledger.addEventListener('mouseenter', () => bridge.ledgerHover(true))
-  ledger.addEventListener('mouseleave', () => bridge.ledgerHover(false))
-  ledger.addEventListener('click', () => bridge.openLedger())
+  // More opens the menu window (AFK, opacity, Open the Ledger, ...). The main process owns whether
+  // it is open and pushes that back, so the button never guesses.
+  const more = byId('more')
+  more.addEventListener('click', () => bridge.toggleMenu())
+  bridge.onMenuState((open) => more.setAttribute('aria-expanded', String(open)))
   byId('collapse').addEventListener('click', () => bridge.toggleCollapse())
   render()
 }

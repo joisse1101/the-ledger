@@ -25,12 +25,14 @@ The widget runs on Windows only. It talks to the Ledger on your PC and nothing e
 1. Click a row to open or focus that session's repository in your editor.
 2. Click the **Auto** button at the end of a row to turn [auto-approve](../Glossary.md#auto-approve) on or off for that session. It appears only after the dashboard has seen a relayed prompt.
 3. Click **Remote** to turn [Remote mode](../Glossary.md#remote-mode) on or off. Hover it while it is on to see the sign-in QR code, the address and the time left.
-4. Click **AFK** to make the chime sounds play even while you use the PC. See [Notifications](Notifications.md). The button shows only when the chime hooks are installed.
-5. Hover the Ledger button (it opens the dashboard) to see your GitHub projects with open issue and pull request counts.
-6. Click the two sun buttons to make the window more or less see-through.
-7. Click the dash button to collapse the widget to one line, and again to expand it.
-8. Drag the window to move it. It remembers where you left it.
-9. Right-click the tray icon for **Open Ledger**, **Start backend**, show or hide, and **Quit**.
+4. Click **More** (⋯) to open a small menu under the widget. Click **More** again, or anywhere else, to close it.
+5. In the menu, click **AFK** to make the chime sounds play even while you use the PC. See [Notifications](Notifications.md). The item shows only when the chime hooks are installed, and the break countdown looks dimmed while AFK is on.
+6. In the menu, use **−** and **+** next to **Opacity** to make the window's background more or less see-through, 10% a click. Text stays solid.
+7. In the menu, click **Open the Ledger** to open the dashboard. Hover it to see your GitHub projects with open issue and pull request counts.
+8. In the menu, click **…I'm WORKING 😰** for a joke usage-limits window. Its numbers are made up and it sends nothing anywhere. Drag its bars, press **Reset for free** for a new message, and close it with ×.
+9. Click the dash button to collapse the widget to one line, and again to expand it.
+10. Drag the window to move it. It remembers where you left it.
+11. Right-click the tray icon for **Open Ledger**, **Start backend**, show or hide, and **Quit**.
 
 ## Take a break
 
@@ -47,7 +49,7 @@ To change the break length, or to add your own workout videos and images, see [S
 
 ## Checked and unchecked
 
-- Checked: control names (**Auto**, **Remote**, **AFK**, **Open Ledger**, **Start**, **Skip**, **Close**) against `widget/src/renderer/index.html`, `widget/src/renderer/view.ts` and `widget/src/renderer/breakView.ts`, and the behaviour against `openspec/specs/desktop-widget/spec.md` and `openspec/specs/break-timer/spec.md`.
+- Checked: control names (**Auto**, **Remote**, **More**, **AFK**, **Opacity**, **Open the Ledger**, **Open Ledger**, **Start**, **Skip**, **Close**) against `widget/src/renderer/index.html`, `widget/src/renderer/menu.html`, `widget/src/renderer/usage.html`, `widget/src/renderer/view.ts` and `widget/src/renderer/breakView.ts`, and the behaviour against `openspec/specs/desktop-widget/spec.md` and `openspec/specs/break-timer/spec.md`.
 - Unchecked: the tray menu item names, taken from [Widget](../Services/Widget.md) and the spec, not from the tray source.
 - Unchecked: the shortcut's exact name "Ledger Widget", taken from [Widget](../Services/Widget.md).
 - Unchecked: the break window's button after a workout finishes. The source shows "Play again" in place of **Start**.

@@ -6,11 +6,13 @@ import { BreakController } from './breakController'
 import { BREAK_MINUTES_POLL_MS, BreakTimer, breakCountdown, DEFAULT_BREAK_MINUTES } from './breakTimer'
 import { createBreakWindow } from './breakWindow'
 import { loadConfig } from './config'
+import { MenuController } from './menuController'
+import { createMenuWindow } from './menuWindow'
 import { CHANNELS } from '../shared/ipc'
 import { trayTooltip, widgetIdentity } from './identity'
 import { startPoller } from './poller'
 import { loadProjects, PROJECTS_POLL_MS, ProjectsTooltip } from './projectsTooltip'
-import { RemoteTooltip } from './remoteTooltip'
+import { placeBeside, placeTooltip, RemoteTooltip } from './remoteTooltip'
 import type { RemoteStatus } from '../shared/types'
 import { loadState } from './state'
 import { Supervisor } from './supervisor'
@@ -48,6 +50,9 @@ if (!app.requestSingleInstanceLock()) {
 
     const win = createWidgetWindow(stateFile, loadState(stateFile))
     widget = win
+    // The More menu is its own window under the widget; the controller below decides when it is open.
+    const menu = createMenuWindow(() => menuController.onBlur())
+    menu.sendOpacity(win.getOpacity())
     // The AFK flag is a local file, read on every poll beside /api/live, so the button works with the backend down.
     const chimes = chimeFolder()
     // The break count pauses while AFK is on; it reads the latest flag the poll below saw.
@@ -58,6 +63,7 @@ if (!app.requestSingleInstanceLock()) {
         afkOn = afk.on
         win.sendState(live)
         win.sendAfk(afk)
+        menu.sendAfk(afk)
       },
     )
 
@@ -85,10 +91,14 @@ if (!app.requestSingleInstanceLock()) {
     // Remote mode is the backend's to run; the widget only shows it and asks for it on or off.
     let remote: RemoteStatus = { state: 'unavailable' }
     const tooltipWindow = createTooltipWindow()
-    // The Remote button and the Ledger button each have a tooltip; they share this one window.
-    const slot = new TooltipSlot((content) =>
-      content ? tooltipWindow.show(content, win.window.getBounds()) : tooltipWindow.hide(),
-    )
+    // The Remote button and the menu's Open the Ledger item each have a tooltip; they share this one window.
+    // The projects list sits beside the menu, not covering it; Remote status stays under the widget.
+    const slot = new TooltipSlot((content, source) => {
+      if (!content) return tooltipWindow.hide()
+      const menuBounds = source === 'projects' ? menu.bounds() : null
+      if (menuBounds) tooltipWindow.show(content, menuBounds, placeBeside)
+      else tooltipWindow.show(content, win.window.getBounds(), placeTooltip)
+    })
     const tooltip = new RemoteTooltip({
       fetchQr: () => api.fetchQr(),
       present: (content) => slot.present('remote', content),
@@ -144,22 +154,56 @@ if (!app.requestSingleInstanceLock()) {
       if (typeof hovering === 'boolean') projects.setHover(hovering)
     })
     ipcMain.handle(CHANNELS.getRole, () => config.role)
-    ipcMain.on(CHANNELS.openLedger, () => void supervisor.openLedger())
-    ipcMain.on(CHANNELS.setOpacity, (_event, value: unknown) => {
-      if (typeof value === 'number') win.setOpacity(value)
+    // Open the Ledger lives in the More menu now, so choosing it also closes the menu.
+    ipcMain.on(CHANNELS.openLedger, () => menuController.openLedger())
+    ipcMain.on(CHANNELS.stepOpacity, (_event, direction: unknown) => {
+      if (direction === 1 || direction === -1) menu.sendOpacity(win.stepOpacity(direction))
     })
     ipcMain.on(CHANNELS.setContentHeight, (_event, value: unknown) => {
-      if (typeof value === 'number' && Number.isFinite(value)) win.setContentHeight(value)
+      if (typeof value !== 'number' || !Number.isFinite(value)) return
+      win.setContentHeight(value)
+      // A resize from the content emits no `resized` event, so the menu is moved here.
+      menu.place(win.window.getBounds())
     })
-    ipcMain.on(CHANNELS.toggleCollapse, () => win.toggleCollapse())
+    ipcMain.on(CHANNELS.toggleCollapse, () => {
+      win.toggleCollapse()
+      menuController.close()
+    })
+    ipcMain.on(CHANNELS.toggleMenu, () => menuController.toggle())
+    ipcMain.on(CHANNELS.menuHeight, (_event, value: unknown) => {
+      if (typeof value === 'number') menu.setHeight(value)
+    })
     ipcMain.on(CHANNELS.breakStart, () => breaks.start())
     ipcMain.on(CHANNELS.breakSkip, () => breaks.skip())
     ipcMain.on(CHANNELS.breakClose, () => breaks.close())
     ipcMain.on(CHANNELS.breakFinished, () => breaks.finished())
 
-    // The mock usage window makes its BrowserWindow on its first `open()`; nothing calls that yet.
+    // The mock usage window makes its BrowserWindow on its first `open()`.
     const usage = createUsageWindow()
     ipcMain.on(CHANNELS.usageClose, (event) => usage.close(event.sender))
+    ipcMain.on(CHANNELS.openUsage, () => menuController.openUsage())
+
+    // Main owns whether the menu is open and tells the widget, so More can look pressed. Opening it
+    // hides a shown Remote tooltip, and closing it hides the projects tooltip, whose mouseleave
+    // never arrives once the menu is hidden.
+    const menuController = new MenuController({
+      show: () => {
+        tooltip.dismiss()
+        menu.show(win.window.getBounds())
+      },
+      hide: () => {
+        menu.hide()
+        projects.setHover(false)
+      },
+      isFocused: () => menu.isFocused() || win.window.isFocused(),
+      onChange: (open) => win.sendMenuState(open),
+      openLedger: () => void supervisor.openLedger(),
+      openUsage: () => usage.open(),
+    })
+    // The menu follows the widget when it moves or is resized, and closes when focus leaves both.
+    win.window.on('move', () => menu.place(win.window.getBounds()))
+    win.window.on('resize', () => menu.place(win.window.getBounds()))
+    win.window.on('blur', () => menuController.onBlur())
 
     const tray = new Tray(nativeImage.createFromPath(path.join(__dirname, '..', '..', 'assets', 'tray.png')))
     tray.setToolTip(trayTooltip(config.role))
@@ -167,7 +211,13 @@ if (!app.requestSingleInstanceLock()) {
       Menu.buildFromTemplate([
         { label: 'Open Ledger', click: () => void supervisor.openLedger() },
         { label: 'Start backend', click: () => void supervisor.ensureBackend().then(() => poller.refresh()) },
-        { label: win.isVisible() ? 'Hide widget' : 'Show widget', click: () => win.toggleVisible() },
+        {
+          label: win.isVisible() ? 'Hide widget' : 'Show widget',
+          click: () => {
+            win.toggleVisible()
+            menuController.close()
+          },
+        },
         { type: 'separator' },
         { label: 'Quit', click: () => app.quit() },
       ])
@@ -186,6 +236,8 @@ if (!app.requestSingleInstanceLock()) {
       tooltip.dispose()
       projects.dispose()
       tooltipWindow.destroy()
+      menuController.dispose()
+      menu.destroy()
       usage.destroy()
       const remoteActive = remote.state === 'starting' || remote.state === 'ready'
       if (!quitting && remoteActive && supervisor.ownedNames().includes('backend')) {

@@ -21,7 +21,7 @@ The gateway is a containerized Nginx, started as its own third piece alongside t
 
 Normally you do not start the gateway yourself. Turn **Remote mode** on from the Ledger's Sessions page or the desktop widget. See the [Glossary](../Glossary.md#remote-mode).
 
-The backend then starts Docker Desktop if needed, the frontend if it is not up, and the gateway. It then shows the sign-in QR code. In the Ledger the QR is a modal; on the widget it is a tooltip on the Ledger button. Both show `https://<address>:<port>` and never the token.
+The backend then starts Docker Desktop if needed, the frontend if it is not up, and the gateway. It then shows the sign-in QR code. In the Ledger the QR is a modal; on the widget it is a tooltip on the Remote button. Both show `https://<address>:<port>` and never the token.
 
 Turning Remote mode off, or the saved Remote mode duration running out (8 hours until set), runs `docker compose down`. It stops the frontend only if Remote mode started it. Docker Desktop is left running.
 

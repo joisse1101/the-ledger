@@ -2,7 +2,7 @@ import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { clampToDisplays, DEFAULT_SIZE, loadState, saveState } from '../src/main/state'
+import { clampToDisplays, DEFAULT_SIZE, loadState, saveState, stepOpacity } from '../src/main/state'
 
 const screen = { x: 0, y: 0, width: 1920, height: 1040 }
 const second = { x: 1920, y: 0, width: 1280, height: 1024 }
@@ -57,5 +57,43 @@ describe('persistence', () => {
     expect(loadState(file)).toEqual({ bounds: null, collapsed: false, opacity: 1 })
     fs.writeFileSync(file, JSON.stringify({ bounds: { x: 'a' }, collapsed: 1 }))
     expect(loadState(file)).toEqual({ bounds: null, collapsed: false, opacity: 1 })
+  })
+})
+
+describe('stepOpacity', () => {
+  it('goes from 100% to 70% after three steps down', () => {
+    let value = 1
+    for (let i = 0; i < 3; i++) value = stepOpacity(value, -1)
+    expect(value).toBe(0.7)
+  })
+
+  it('steps up by ten points', () => {
+    expect(stepOpacity(0.7, 1)).toBe(0.8)
+  })
+
+  it('stays at 10% when stepping down', () => {
+    expect(stepOpacity(0.1, -1)).toBe(0.1)
+  })
+
+  it('stays at 100% when stepping up', () => {
+    expect(stepOpacity(1, 1)).toBe(1)
+  })
+
+  it('reaches both limits one step at a time without drifting', () => {
+    let value = 1
+    for (let i = 0; i < 12; i++) value = stepOpacity(value, -1)
+    expect(value).toBe(0.1)
+    for (let i = 0; i < 12; i++) value = stepOpacity(value, 1)
+    expect(value).toBe(1)
+  })
+
+  it('rounds an off-grid stored value to the nearest ten before stepping', () => {
+    expect(stepOpacity(0.30000000004, -1)).toBe(0.2)
+    expect(stepOpacity(0.34, 1)).toBe(0.4)
+    expect(stepOpacity(0.46, -1)).toBe(0.4)
+  })
+
+  it('treats an unreadable value as 100%', () => {
+    expect(stepOpacity(Number.NaN, -1)).toBe(0.9)
   })
 })

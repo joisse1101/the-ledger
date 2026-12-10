@@ -8,7 +8,7 @@ export const CHANNELS = {
   getRole: 'widget:get-role',
   toggleCollapse: 'widget:toggle-collapse',
   opacity: 'widget:opacity',
-  setOpacity: 'widget:set-opacity',
+  stepOpacity: 'widget:step-opacity',
   setContentHeight: 'widget:set-content-height',
   remoteState: 'widget:remote-state',
   setRemote: 'widget:set-remote',
@@ -25,4 +25,8 @@ export const CHANNELS = {
   breakClose: 'widget:break-close',
   breakFinished: 'widget:break-finished',
   usageClose: 'widget:usage-close',
+  toggleMenu: 'widget:toggle-menu',
+  menuState: 'widget:menu-state',
+  menuHeight: 'widget:menu-height',
+  openUsage: 'widget:open-usage',
 } as const

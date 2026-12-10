@@ -75,6 +75,14 @@ export class RemoteTooltip {
     this.refresh()
   }
 
+  /** Hides the tooltip now, whether it came from a hover or from the automatic pop-up. */
+  dismiss(): void {
+    clearTimeout(this.hoverTimer)
+    this.hovering = false
+    this.stopAutoShow()
+    this.refresh()
+  }
+
   dispose(): void {
     clearTimeout(this.hoverTimer)
     clearTimeout(this.autoTimer)
@@ -148,4 +156,21 @@ export function placeTooltip(
   const fitsBelow = below + size.height <= workArea.y + workArea.height
   const y = fitsBelow || above < workArea.y ? below : above
   return { x, y: clamp(y, workArea.y, workArea.y + workArea.height - size.height) }
+}
+
+/** Where to put a tooltip of `size` beside the `anchor` window without covering it: to its left, or
+ *  to its right when there is no room on the left. Its top lines up with the anchor's top, and it
+ *  is clamped into the display's work area. */
+export function placeBeside(
+  anchor: Rect,
+  size: { width: number; height: number },
+  workArea: Rect,
+): { x: number; y: number } {
+  const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(value, max))
+  const left = anchor.x - GAP - size.width
+  const x = left >= workArea.x ? left : anchor.x + anchor.width + GAP
+  return {
+    x: clamp(x, workArea.x, workArea.x + workArea.width - size.width),
+    y: clamp(anchor.y, workArea.y, workArea.y + workArea.height - size.height),
+  }
 }
