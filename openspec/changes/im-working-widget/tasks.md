@@ -20,7 +20,7 @@
 
 ## 3. Integration checks
 
-- [ ] 3.1 Run the widget suite and build (`cd widget; npm test; npm run build`) and the docs check (`python scripts/check_docs.py`); verify every command exits 0
+- [x] 3.1 Run the widget suite and build (`cd widget; npm test; npm run build`) and the docs check (`python scripts/check_docs.py`); verify every command exits 0
 - [ ] 3.2 Launch the dev widget (`.\widget\Start-Widget.ps1`) and check by hand: the header shows countdown, Remote, More, collapse at one height; the menu opens under the widget, takes the first click, and closes on More, collapse and a click elsewhere; the projects list appears beside the menu without covering it; opacity steps 10% with solid text; the usage window opens, drags by its title bar, snaps back when dragged off screen, × closes it without dragging, and its sliders change colour at 70 and 90. Record the result in the PR description
 
 ## Workflow follow-up
