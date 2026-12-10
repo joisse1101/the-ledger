@@ -65,11 +65,18 @@ Terminal activity SHALL log `terminal.start` (session, target, mode, caller), `t
 - **THEN** `terminal.start` carries the session ID, target ID, mode and who started it
 
 ### Requirement: The terminal host logs its lifecycle as events
-The session host SHALL log `terminal_host.idle_exit`, `terminal_host.shutdown_requested`, `terminal.write_failed`, `terminal.resize_failed` and `terminal.exit_timeout` as named events with the session ID where there is one. The host's `terminal_host.control` line and its `trace_id` are required by `backend-logging` and are not changed here.
+The session host SHALL log `terminal_host.idle_exit`, `terminal_host.shutdown_requested` and, for each session, `terminal.session_started`, `terminal.session_ended`, `terminal.cleared`, `terminal.input` and `terminal.decision` as named events with the session ID. The host's `terminal_host.control` line and its `trace_id` are required by `backend-logging` and are not changed here.
 
 #### Scenario: Host exits when idle
 - **WHEN** the host has had no sessions for its idle time and stops
 - **THEN** `terminal_host.idle_exit` is logged in `terminal-host.jsonl`
+
+### Requirement: The terminal host logs what goes wrong as warnings
+The session host SHALL log `terminal.spawn_failed`, `terminal.server_info_failed`, `terminal.process_error`, `terminal.end_step_failed`, `terminal.exit_timeout`, `terminal.kill_failed`, `terminal.tree_kill_failed` and a failed `terminal.input` or `terminal.decision` at WARNING, with the error type or exit code and never the error's text, the input or the answers.
+
+#### Scenario: Input the client refuses
+- **WHEN** the host cannot pass a message to Claude
+- **THEN** a WARNING `terminal.input` names the session, the operation and `result` `failed`, and does not hold the message
 
 ### Requirement: MCP keys and tool calls are logged without secrets or data
 The MCP server SHALL log `mcp_key.create` and `mcp_key.revoke` with the key ID, `mcp_key.unreadable` and `mcp_key.entry_skipped` for the key store, and one `mcp.tool_call` per tool call with the tool name, the key ID (or `local`), the duration and `result`. No event SHALL contain a key value, a tool argument value or a tool result.

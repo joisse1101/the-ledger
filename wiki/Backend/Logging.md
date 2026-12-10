@@ -182,10 +182,11 @@ An attribute holds an identifier, a count, a size, a duration, the name of a cha
 
 No event contains a transcript's text, a file's contents, a tool's input, an access token, an MCP key value, a download or terminal ticket, the device pairing code or a sign-in code. A path under a user's folders is reduced to its last name segment with `Path(p).name`. The one exception is a failure that cannot be diagnosed without the full path, such as a failed worktree add.
 
-The message text of an exception is not an attribute either, because it can carry a user's path. The event carries `error_type` instead. Two events built by the logging change are the documented exceptions and stay as they are:
+The message text of an exception is not an attribute either, because it can carry a user's path. The event carries `error_type` instead. Three events are the documented exceptions and stay as they are:
 
 - `request.service_error` carries `error_message`, which is the text the client already receives in the response.
 - `log.file_unavailable` carries the log folder's path and the error text, because a log folder that cannot be created cannot be diagnosed without them.
+- `terminal_host.start_timeout` carries `log_tail`, the tail of the host's own output file, because a host that crashed before it set up logging can only be diagnosed from what it printed. It is host output, not an exception's message, and no other event carries it.
 
 ### How to add an event
 
@@ -250,7 +251,7 @@ A create refused for its name, a revoke of an unknown ID and the `resolve` that 
 
 #### Settings and widget
 
-Saving settings logs from `api/app/services/settings_service.py`, reading the settings file logs from `api/app/repositories/settings_store.py`, and opening the widget's workouts folder logs from `api/app/services/widget_service.py`. A setting is named by the name it is stored under in `settings.json` (`worktree_folders`, `widget_max_projects`, `widget_afk_minutes`, `widget_break_minutes` or `remote_mode_hours`). No event carries a setting's value, because a worktree folder can be a path in the user's own folders. A skipped stored value is reported by setting and reason only, so neither the bad value nor the folder entry reaches the log. The events replace the old `settings_unreadable`, `settings_save_refused`, `workouts_open_failed` and five separate `settings_*_skipped` messages (one for the folder list and one for each number); `settings.save` is new.
+Saving settings logs from `api/app/services/settings_service.py`, reading the settings file logs from `api/app/repositories/settings_store.py`, and opening the widget's workouts folder logs from `api/app/services/widget_service.py`. A setting is named by the name it is stored under in `settings.json` (`worktree_folders`, `scratch_folders`, `widget_max_projects`, `widget_afk_minutes`, `widget_break_minutes`, `remote_mode_hours` or `terminal_max_sessions`). No event carries a setting's value, because a worktree folder can be a path in the user's own folders. A skipped stored value is reported by setting and reason only, so neither the bad value nor the folder entry reaches the log. The events replace the old `settings_unreadable`, `settings_save_refused`, `workouts_open_failed` and five separate `settings_*_skipped` messages (one for the folder list and one for each number); `settings.save` is new.
 
 | Event | Level | Attributes | When |
 |---|---|---|---|
@@ -310,23 +311,40 @@ In the `repo_cli` events `command` is the command's first three words, such as `
 
 #### Terminals
 
-Starting and ending a session log from `api/app/services/terminal_service.py`, creating a worktree from `api/app/services/terminal_target_service.py`, a failed `git worktree add` from `api/app/infra/git_worktree.py`, and a browser that closed before the relay did from `api/app/routers/terminal_relay.py`. These go to `backend.jsonl`. The host is a separate process, so its events go to `terminal-host.jsonl` (see [Terminal host](#terminal-host)). A session is named by its ID in `session`, a target by its ID in `target`, and `caller` is `local` or the paired device's ID. No event carries terminal output or typed input, a ticket, or the text of an exception. The events replace the old `terminal op=...` and `git_worktree add failed` messages. The host's five events keep the names their old messages had.
+Starting and ending a session log from `api/app/services/terminal_service.py`, creating a worktree from `api/app/services/terminal_target_service.py`, a failed `git worktree add` from `api/app/infra/git_worktree.py`, and a browser that closed before the relay did and a refused frame from `api/app/routers/terminal_relay.py`, the host's start timeout and log rotation from `api/app/infra/terminal_host_client.py`, and the uncommitted-changes count from `api/app/infra/git_diff.py`. These go to `backend.jsonl`. The host is a separate process, so its events go to `terminal-host.jsonl` (see [Terminal host](#terminal-host)). A session is named by its ID in `session`, a target by its ID in `target`, and `caller` is `local` or the paired device's ID. No event carries terminal output or typed input, a ticket, or the text of an exception. The events replace the old `terminal op=...` and `git_worktree add failed` messages. The host's five events keep the names their old messages had.
 
 | Event | Level | Attributes | When |
 |---|---|---|---|
-| `terminal.start` | INFO | `session`, `target`, `mode` (`new`, `continue` or `resume`), `caller` | Once, after the host started the session. A refused start (unknown target, session limit, host unreachable) logs none. |
+| `terminal.start` | INFO | `session`, `target`, `mode` (`new` or `resume`; the browser's continue is resolved to a session ID first), `caller` | Once, after the host started the session. A refused start (unknown target, session limit, host unreachable) logs none. |
 | `terminal.end` | INFO | `session`, `caller` | Once, after the host ended the session. |
 | `terminal.create_worktree` | INFO | `name`, `branch` | After the worktree was added. `name` is the repository folder's last name segment, not its path. A refused or failed add logs none. |
 | `terminal.live_lookup_failed` | WARNING | `result` `host_unreachable`, `error_type` | The live list asked the host for its sessions and could not reach it, so the list shows no terminal buttons. The caller still gets the list. |
 | `terminal.relay_closed` | INFO | `result` `already_closed`, `error_type` | A send or close on the browser's WebSocket failed because the browser had already gone. It is expected, so it is not a warning, and one relay can log it up to three times. |
+| `terminal.frame_refused` | INFO | none | A frame from the browser was refused, for example a paired device switching to the mode that asks nothing. The frame is not logged. |
+| `terminal_host.start_timeout` | ERROR | `log_file`, `log_tail` | The host did not start in time. `log_tail` is the last 4 KiB of the host's own output file (`terminal-host.log`), so a crash while importing leaves its traceback in `backend.jsonl`. It is the only event that carries host output. |
+| `terminal_host.log_not_rotated` | WARNING | `log_file`, `error_type` | The host's output file was over its size limit and could not be renamed, usually because a running host holds it open. The start carries on. |
+| `git_diff.timeout` | WARNING | `name`, `timeout_seconds` | `git diff HEAD --shortstat` took too long, so the target shows no changed-file counts. `name` is the folder's last name segment. |
+| `git_diff.git_failed` | WARNING | `name`, `error_type` | `git` could not be run. |
 | `git_worktree.add_failed` | WARNING | `code` (git's exit code), `path` | `git worktree add` exited with an error. `path` is the full path of the worktree, the one place an event holds a full path, because the failure cannot be diagnosed without it. Git's own error text is not logged; the caller gets it in the response. |
 | `terminal_host.idle_exit` | INFO | none | In `terminal-host.jsonl`. The host had no sessions for its idle time and stops. |
 | `terminal_host.shutdown_requested` | INFO | none | In `terminal-host.jsonl`. The host received the `shutdown` control message, which `Stop-Ledger.ps1` sends. |
-| `terminal.write_failed` | WARNING | `session`, `error_type` | In `terminal-host.jsonl`. Input could not be written to a session's terminal because it had closed. What was typed is not logged. |
-| `terminal.resize_failed` | WARNING | `session`, `error_type` | In `terminal-host.jsonl`. A resize failed for the same reason; the session keeps its old size. |
-| `terminal.exit_timeout` | WARNING | `session`, `action` `kill_tree` | In `terminal-host.jsonl`. Claude was asked to exit and still ran after the grace period, so its process tree was killed. |
+| `terminal.session_started` | INFO | `session`, `claude_session`, `mode`, `result` `ok`, `duration_ms` | In `terminal-host.jsonl`. The host started a session. |
+| `terminal.session_ended` | INFO | `session`, `claude_session`, `result` (the final status), `duration_ms` | In `terminal-host.jsonl`. A session was ended. |
+| `terminal.start_refused` | INFO | `result` `limit`, `running`, `limit` | In `terminal-host.jsonl`. A start was refused because the limit of running sessions was reached. |
+| `terminal.cleared` | INFO | `session`, `claude_session` | In `terminal-host.jsonl`. The conversation was cleared with `/clear` and the session now has a new Claude session ID. |
+| `terminal.input` | INFO or WARNING | `op` (`send`, `interrupt` or `set_mode`), `session`, `claude_session`, `result` (`ok` or `failed`), `duration_ms` | In `terminal-host.jsonl`. The host passed a message, an interrupt or a permission-mode switch to Claude. A failed one is a WARNING. What was typed is not logged. |
+| `terminal.decision` | INFO or WARNING | `session`, `claude_session`, `tool`, `result`, `duration_ms` | In `terminal-host.jsonl`. A permission question was decided. `result` is `allow`, `deny`, `answer` or `withdrawn`, or `no_backend` or `backend_error` (a WARNING) when the question never reached the user. The tool's name is logged, never its input or the answer. |
+| `terminal.decision_post_failed` | WARNING | `session`, `error_type` | In `terminal-host.jsonl`. Asking the backend for a permission decision failed. |
+| `terminal.spawn_failed` | WARNING | `session`, `error_type` | In `terminal-host.jsonl`. Claude could not be started. The error's text is not logged. |
+| `terminal.server_info_failed` | WARNING | `session`, `error_type` | In `terminal-host.jsonl`. The session's server information could not be read. The session still starts. |
+| `terminal.process_error` | WARNING | `session`, `claude_session`, `exit_code` | In `terminal-host.jsonl`. Claude's process ended with an error. |
+| `terminal.end_step_failed` | WARNING | `session`, `step`, `error_type` | In `terminal-host.jsonl`. A step of ending a session (interrupt or disconnect) failed or timed out. |
+| `terminal.exit_timeout` | WARNING | `session`, `action` `kill_tree` | In `terminal-host.jsonl`. Claude did not stop within the grace time after the interrupt and disconnect, so its process tree is killed. |
+| `terminal.kill_failed` | WARNING | `session`, `pid`, `error_type` | In `terminal-host.jsonl`. Killing the process tree failed. The end carries on. |
+| `terminal.tree_kill_failed` | WARNING | `pid`, `exit_code` | In `terminal-host.jsonl`. `taskkill` exited with an error. |
+| `terminal.registry_cleanup` | INFO or WARNING | `session`, `result` (`removed`, `other_pid`, `pid_alive`, `unreadable` or `remove_failed`), and `error_type` for the last two | In `terminal-host.jsonl`. The host checked the registry file Claude leaves for the session. The two failures are WARNINGs. |
 
-The old host messages for `write_failed`, `resize_failed` and `exit_timeout` were INFO. They are WARNING now because each one records something that went wrong, and `terminal.relay_closed` stays INFO because the browser leaving first is normal. The host's `terminal_host.control` line is described under [Terminal host](#terminal-host) and is unchanged.
+The host's old messages for a failed input, a Claude that did not exit in time, a failed kill and the registry failures were all INFO. They are WARNING now because each one records something that went wrong, and `terminal.relay_closed` stays INFO because the browser leaving first is normal. The host runs Claude through the Agent SDK, so there is no terminal to write to or resize and the earlier `terminal.write_failed` and `terminal.resize_failed` events are gone. The host's `terminal_host.control` line is described under [Terminal host](#terminal-host) and is unchanged.
 
 ## Startup and reload mode
 
