@@ -17,6 +17,7 @@ import { Supervisor } from './supervisor'
 import { createDeps } from './system'
 import { TooltipSlot } from './tooltipSlot'
 import { createTooltipWindow } from './tooltipWindow'
+import { createUsageWindow } from './usageWindow'
 import { createWidgetWindow, type WidgetWindow } from './window'
 import { registerWorkoutHandler, registerWorkoutScheme } from './workoutProtocol'
 import { discoverWorkouts, workoutFolders } from './workouts'
@@ -156,6 +157,10 @@ if (!app.requestSingleInstanceLock()) {
     ipcMain.on(CHANNELS.breakClose, () => breaks.close())
     ipcMain.on(CHANNELS.breakFinished, () => breaks.finished())
 
+    // The mock usage window makes its BrowserWindow on its first `open()`; nothing calls that yet.
+    const usage = createUsageWindow()
+    ipcMain.on(CHANNELS.usageClose, (event) => usage.close(event.sender))
+
     const tray = new Tray(nativeImage.createFromPath(path.join(__dirname, '..', '..', 'assets', 'tray.png')))
     tray.setToolTip(trayTooltip(config.role))
     const buildMenu = () =>
@@ -181,6 +186,7 @@ if (!app.requestSingleInstanceLock()) {
       tooltip.dispose()
       projects.dispose()
       tooltipWindow.destroy()
+      usage.destroy()
       const remoteActive = remote.state === 'starting' || remote.state === 'ready'
       if (!quitting && remoteActive && supervisor.ownedNames().includes('backend')) {
         quitting = true

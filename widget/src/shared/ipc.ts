@@ -24,4 +24,5 @@ export const CHANNELS = {
   breakSkip: 'widget:break-skip',
   breakClose: 'widget:break-close',
   breakFinished: 'widget:break-finished',
+  usageClose: 'widget:usage-close',
 } as const

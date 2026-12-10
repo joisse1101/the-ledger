@@ -120,6 +120,13 @@ export interface BreakBridge {
   finished(): void
 }
 
+/** What the usage window's preload exposes to its page as `window.usage`. The page makes no other
+ *  call: it reads nothing from the backend. */
+export interface UsageBridge {
+  /** Closes the usage window. */
+  close(): void
+}
+
 /** Which copy this widget belongs to: the installed release or a checkout. */
 export type Role = 'stable' | 'dev'
 

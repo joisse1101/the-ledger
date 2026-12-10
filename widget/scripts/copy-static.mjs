@@ -2,6 +2,16 @@
 import { copyFileSync, mkdirSync } from 'node:fs'
 
 mkdirSync('dist/ui/renderer', { recursive: true })
-for (const file of ['index.html', 'style.css', 'tooltip.html', 'tooltip.css', 'breakWindow.html', 'breakWindow.css']) {
+const files = [
+  'index.html',
+  'style.css',
+  'tooltip.html',
+  'tooltip.css',
+  'breakWindow.html',
+  'breakWindow.css',
+  'usage.html',
+  'usage.css',
+]
+for (const file of files) {
   copyFileSync(`src/renderer/${file}`, `dist/ui/renderer/${file}`)
 }
