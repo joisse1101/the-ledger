@@ -7,8 +7,10 @@ import logging
 import re
 import subprocess
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Callable, Optional
 
+from app.core.log_context import log_event
 from app.infra.no_window import NO_WINDOW
 
 logger = logging.getLogger(__name__)
@@ -39,10 +41,17 @@ def diff_stat(
     try:
         result = run(command, capture_output=True, text=True, timeout=GIT_DIFF_TIMEOUT_SECONDS, creationflags=NO_WINDOW)
     except subprocess.TimeoutExpired:
-        logger.warning("git_diff timed out folder=%s timeout=%s", folder, GIT_DIFF_TIMEOUT_SECONDS)
+        # The folder's last name only: its full path holds the user's folders.
+        log_event(
+            logger, logging.WARNING, "git_diff.timeout", "git diff took too long",
+            name=Path(folder).name, timeout_seconds=GIT_DIFF_TIMEOUT_SECONDS,
+        )
         return None
     except OSError as err:
-        logger.warning("git_diff could not run git folder=%s error=%s", folder, err)
+        log_event(
+            logger, logging.WARNING, "git_diff.git_failed", "git could not be run",
+            name=Path(folder).name, error_type=type(err).__name__,
+        )
         return None
     if result.returncode != 0:
         return None
