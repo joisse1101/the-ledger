@@ -35,6 +35,8 @@ This is the only place disk gets rescanned. It runs in three ways:
 - once automatically, via `startup()` on process start
 - on a periodic 10-minute `asyncio` loop task (see `api/app/refresh.py`)
 
+`api/app/refresh.py` logs each completed rescan as the event `snapshot.rescan`, with a `trigger` of `startup`, `timer` or `manual` and its `duration_ms`. A timed rescan that raises is logged as ERROR `snapshot.refresh_failed` with its traceback, and the loop carries on with the next tick. The events are listed in the [logging catalog](Logging.md#sessions-projects-and-snapshot).
+
 ### Startup and the database file
 
 `startup()` treats the database as a pure derived cache. It deletes any leftover db file from a previous run. It calls `refresh()` to rebuild it from disk. It registers an `atexit` handler to delete it again on exit, best-effort. `startup()` and its `atexit` hook also clean up the `-wal` and `-shm` files.
@@ -129,7 +131,7 @@ It keeps the user's worktree folders and scratch folders in `settings.json` insi
 
 ### Reading
 
-`load_worktree_folders()` re-reads the file only when its mtime or size changes. A missing or unreadable file reads as no folders. It skips entries that fail `normalize_folder`, with a warning. `load_scratch_folders()` reads the `scratch_folders` key the same way, except that a missing key reads as `(".scratch",)`. A saved list, even an empty one, is used as saved, so a removed default stays removed.
+`load_worktree_folders()` re-reads the file only when its mtime or size changes. A missing or unreadable file reads as no folders. It skips entries that fail `normalize_folder`, with a warning. `load_scratch_folders()` reads the `scratch_folders` key the same way, except that a missing key reads as `(".scratch",)`. A saved list, even an empty one, is used as saved, so a removed default stays removed. An unreadable file and each skipped stored value log a WARNING event that names the file or the setting and the reason, never the value or the full path (see the [settings events](Logging.md#settings-and-widget)).
 
 The file also holds `widget_max_projects`, how many projects the widget's tooltip lists. `load_max_projects()` reads it. A missing or out-of-range value reads as 5.
 
@@ -210,4 +212,4 @@ The same scan also collects the startup-content `attachment` entries. They are `
 
 So every response's rows sum to its exact context. Initial listings replace a category; later ones add. No removal has ever been seen in a real transcript.
 
-A bad attachment drops the breakdown, as `None`, logged with the session id. It never drops the detail.
+A bad attachment drops the breakdown, as `None`, logged as the WARNING event `context.breakdown_failed` with the session ID in `session`. It never drops the detail.

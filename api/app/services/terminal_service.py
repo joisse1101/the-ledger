@@ -18,6 +18,7 @@ from urllib.parse import urlsplit
 from websockets.asyncio.client import ClientConnection
 
 from app import deps
+from app.core.log_context import log_event
 from app.core.terminal_host import DEFAULT_COLS, DEFAULT_ROWS, MODE_NEW, MODE_RESUME, PC_ONLY_PERMISSION_MODES
 from app.domain import start_targets
 from app.domain.new_worktree import NewWorktree
@@ -46,7 +47,7 @@ from app.services.errors import (
     Unavailable,
 )
 
-log = logging.getLogger("ledger")
+logger = logging.getLogger(__name__)
 
 STATUS_RUNNING = "running"
 STATUS_EXITED = "exited"
@@ -313,14 +314,17 @@ async def _start_in(
         except TerminalSessionLimitError as err:
             running = sum(1 for s in await list_sessions() if s.get("status") == STATUS_RUNNING)
             raise Conflict(_limit_message(max_running, max(running, max_running))) from err
-    log.info("terminal op=start session=%s target=%s mode=%s by=%s", session.get("id"), target.id, mode, caller)
+    log_event(
+        logger, logging.INFO, "terminal.start", "A terminal session was started",
+        session=session.get("id"), target=target.id, mode=mode, caller=caller,
+    )
     return session
 
 
 async def end_session(session_id: str, caller: str) -> dict[str, Any]:
     with _host_errors():
         session = await deps.terminal_host.end(session_id)
-    log.info("terminal op=end session=%s by=%s", session_id, caller)
+    log_event(logger, logging.INFO, "terminal.end", "A terminal session was ended", session=session_id, caller=caller)
     return session
 
 
@@ -350,7 +354,10 @@ async def sessions_if_host_running() -> list[dict[str, Any]]:
     try:
         return await deps.terminal_host.list_sessions_if_running()
     except TerminalHostError as err:
-        log.info("terminal op=live_lookup result=host_unreachable error=%s", err)
+        log_event(
+            logger, logging.WARNING, "terminal.live_lookup_failed", "The terminal host could not be reached",
+            result="host_unreachable", error_type=type(err).__name__,
+        )
         return []
 
 

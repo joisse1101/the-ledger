@@ -1,10 +1,14 @@
 """Access control: who may reach the API, and cross-origin access from the frontend."""
 
 import asyncio
+import json
 from datetime import datetime
 
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from starlette.responses import PlainTextResponse
+from starlette.routing import Route
 from starlette.websockets import WebSocketDisconnect
 
 from app.repositories.db import snapshot
@@ -12,7 +16,8 @@ from app import main as app_main
 from app import deps
 from app.domain.live_snapshot import LiveSnapshot
 from app.domain.pending_decisions import PendingDecisions
-from app.core.security import SecurityMiddleware, new_token
+from app.core.request_log import RequestLogMiddleware
+from app.core.security import MCP_KEY_SCOPE_KEY, Refusal, SecurityMiddleware, new_token
 
 TOKEN = "s3cret-token-value_0123456789"
 HEADER = {"X-Requested-With": "ledger"}
@@ -366,3 +371,189 @@ def test_a_local_page_get_still_needs_a_loopback_host(tmp_path):
         headers={"Host": "evil.example"},
     )
     assert client.get("/").status_code == 403
+
+
+# ------------------------------------------------ the access line names why a request was refused
+
+MOCK_PRESENTED = "mock-token-value"  # what the caller sends; it must never reach a log line
+REASONS = [
+    "no_token", "bad_host", "missing_csrf_header", "mcp_origin", "mcp_not_json", "mcp_key_invalid",
+    "websocket_refused",
+]
+
+
+class _McpStandIn:
+    async def __call__(self, scope, receive, send):
+        await PlainTextResponse("mcp")(scope, receive, send)
+
+
+def _logged_app(token="mock-other-token"):
+    """Security inside the request-log middleware, as the real app is ordered, over two stand-in routes."""
+    app = FastAPI()
+
+    @app.get("/api/ping")
+    def ping() -> dict:
+        return {"ok": True}
+
+    @app.post("/api/refresh")
+    def refresh() -> dict:
+        return {"ok": True}
+
+    app.router.routes.append(Route("/api/mcp", endpoint=_McpStandIn()))
+    app.add_middleware(SecurityMiddleware, token=lambda: token, resolve_key=lambda presented: None)
+    app.add_middleware(RequestLogMiddleware)
+    return app
+
+
+def _remote_client(app, **kwargs):
+    return TestClient(app, base_url="http://192.168.1.20:8501", client=("192.168.1.50", 5000), **kwargs)
+
+
+def _local_client(app, host="localhost", **kwargs):
+    return TestClient(
+        app, base_url="http://localhost", client=("127.0.0.1", 50000), headers={"Host": host, **kwargs.pop("headers", {})},
+        **kwargs,
+    )
+
+
+def _the_line(logged, event="http.request"):
+    found = [line for line in logged if line["attributes"].get("event") == event]
+    assert len(found) == 1
+    assert MOCK_PRESENTED not in json.dumps(logged)
+    return found[0]
+
+
+def test_a_wrong_token_is_logged_as_no_token_without_the_token(logged):
+    response = _remote_client(_logged_app()).get("/api/ping", headers={"Authorization": f"Bearer {MOCK_PRESENTED}"})
+
+    line = _the_line(logged)
+    assert response.status_code == 401
+    assert (line["severity_text"], line["attributes"]["status"], line["attributes"]["reason"]) == ("WARNING", 401, "no_token")
+
+
+def test_a_non_loopback_host_is_logged_as_bad_host(logged):
+    response = _local_client(_logged_app(), host="evil.example").get(
+        "/api/ping", headers={"Authorization": f"Bearer {MOCK_PRESENTED}"}
+    )
+
+    line = _the_line(logged)
+    assert (response.status_code, line["attributes"]["status"], line["attributes"]["reason"]) == (403, 403, "bad_host")
+
+
+def test_a_missing_csrf_header_is_logged_as_missing_csrf_header(logged):
+    response = _local_client(_logged_app()).post("/api/refresh", headers={"Authorization": f"Bearer {MOCK_PRESENTED}"})
+
+    line = _the_line(logged)
+    assert (response.status_code, line["attributes"]["reason"]) == (403, "missing_csrf_header")
+
+
+def test_a_browser_calling_the_mcp_address_is_logged_as_mcp_origin(logged):
+    response = _local_client(_logged_app()).get(
+        "/api/mcp", headers={"Origin": "https://evil.example", "Authorization": f"Bearer {MOCK_PRESENTED}"}
+    )
+
+    line = _the_line(logged)
+    assert (response.status_code, line["attributes"]["reason"]) == (403, "mcp_origin")
+
+
+def test_a_non_json_post_to_the_mcp_address_is_logged_as_mcp_not_json(logged):
+    response = _local_client(_logged_app()).post(
+        "/api/mcp", content=b"x", headers={"Content-Type": "text/plain", "Authorization": f"Bearer {MOCK_PRESENTED}"}
+    )
+
+    line = _the_line(logged)
+    assert (response.status_code, line["attributes"]["reason"]) == (403, "mcp_not_json")
+
+
+def test_an_unknown_mcp_key_is_logged_as_mcp_key_invalid_without_the_key(logged):
+    response = _remote_client(_logged_app()).post(
+        "/api/mcp", json={}, headers={"Authorization": f"Bearer {MOCK_PRESENTED}"}
+    )
+
+    line = _the_line(logged)
+    assert (response.status_code, line["attributes"]["reason"]) == (401, "mcp_key_invalid")
+
+
+def test_a_refused_websocket_is_logged_as_websocket_refused_without_its_ticket(logged):
+    client = _remote_client(_logged_app())
+
+    with pytest.raises(WebSocketDisconnect):
+        with client.websocket_connect(f"/somewhere/else?ticket={MOCK_PRESENTED}"):
+            pass
+
+    line = _the_line(logged, event="websocket.end")
+    assert (line["attributes"]["close_code"], line["attributes"]["reason"]) == (1008, "websocket_refused")
+
+
+def test_every_listed_reason_has_a_test_and_a_refusal_code():
+    assert sorted(REASONS) == sorted(reason.value for reason in Refusal)
+
+
+def test_a_request_that_is_served_carries_no_reason(logged):
+    _local_client(_logged_app()).post("/api/refresh", headers=HEADER)
+
+    line = _the_line(logged)
+    assert (line["attributes"]["status"], "reason" in line["attributes"]) == (200, False)
+
+
+# ------------------------------------------------ an accepted MCP key leaves its id in the scope
+
+MOCK_KEY_VALUE = "mock-valid-key-value"
+MOCK_KEY_ID = "mockkeyid0001"
+
+
+class _ScopeRecorder:
+    """A stand-in for the MCP endpoint that keeps the scope key it was reached with."""
+
+    def __init__(self):
+        self.seen = []
+
+    async def __call__(self, scope, receive, send):
+        self.seen.append(scope.get(MCP_KEY_SCOPE_KEY))
+        await PlainTextResponse("mcp")(scope, receive, send)
+
+
+def _key_app(recorder, remote_mode_on=True):
+    app = FastAPI()
+    app.router.routes.append(Route("/api/mcp", endpoint=recorder))
+    resolve = lambda presented: MOCK_KEY_ID if presented == MOCK_KEY_VALUE else None  # noqa: E731
+    app.add_middleware(
+        SecurityMiddleware, token=lambda: "mock-other-token" if remote_mode_on else None, resolve_key=resolve
+    )
+    return app
+
+
+def _post_mcp(client, key_value):
+    return client.post("/api/mcp", json={}, headers={"Authorization": f"Bearer {key_value}"})
+
+
+def test_an_accepted_mcp_key_leaves_its_id_in_the_scope():
+    recorder = _ScopeRecorder()
+
+    response = _post_mcp(_remote_client(_key_app(recorder)), MOCK_KEY_VALUE)
+
+    assert (response.status_code, recorder.seen) == (200, [MOCK_KEY_ID])
+
+
+def test_a_refused_mcp_key_leaves_no_id_in_the_scope():
+    recorder = _ScopeRecorder()
+
+    response = _post_mcp(_remote_client(_key_app(recorder)), "mock-wrong-key-value")
+
+    assert (response.status_code, recorder.seen) == (401, [])
+
+
+def test_a_valid_key_while_remote_mode_is_off_leaves_no_id_in_the_scope():
+    recorder = _ScopeRecorder()
+
+    response = _post_mcp(_remote_client(_key_app(recorder, remote_mode_on=False)), MOCK_KEY_VALUE)
+
+    assert (response.status_code, recorder.seen) == (401, [])
+
+
+def test_a_local_caller_leaves_no_id_in_the_scope_even_when_it_sends_a_valid_key():
+    recorder = _ScopeRecorder()
+
+    response = _post_mcp(_local_client(_key_app(recorder)), MOCK_KEY_VALUE)
+
+    assert (response.status_code, recorder.seen) == (200, [None])

@@ -2,6 +2,7 @@
 
 import pytest
 from fastapi.testclient import TestClient
+from log_events import events
 
 from app import deps
 from app import main as app_main
@@ -106,6 +107,19 @@ def test_an_unknown_device_is_refused_and_nothing_changes():
 
     assert response.status_code == 403
     assert deps.decisions.auto_approve_enabled("s1") is False
+
+
+def auto_approve_events(logged):
+    return [item for item in events(logged) if item[0] and item[0].startswith("auto_approve.")]
+
+
+def test_a_switch_by_a_paired_device_is_logged_once_and_a_refused_one_not_at_all(paired_credential, logged):
+    deps.decisions.set_remote_mode(True, 3600)
+
+    phone().post(URL, json=ON)  # no proof: refused
+    phone(paired_credential[1]).post(URL, json=ON)
+
+    assert auto_approve_events(logged) == [("auto_approve.set", "INFO", {"session": "s1", "enabled": True})]
 
 
 def test_a_refused_device_cannot_switch_off_what_the_pc_set():

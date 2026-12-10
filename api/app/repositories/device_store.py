@@ -10,6 +10,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from app.core import data_dir
+from app.core.log_context import log_event
 from app.repositories.json_file import write_json_atomic
 
 logger = logging.getLogger(__name__)
@@ -69,7 +70,10 @@ class DeviceStore:
         except FileNotFoundError:
             return []
         except (OSError, ValueError) as err:
-            logger.warning("devices_unreadable path=%s error=%s", self._path, err)
+            log_event(
+                logger, logging.WARNING, "device_store.unreadable", "The paired-device file could not be read",
+                name=self._path.name, error_type=type(err).__name__,
+            )
             return []
         entries = raw.get("devices") if isinstance(raw, dict) else None
         devices: list[Device] = []
@@ -77,7 +81,10 @@ class DeviceStore:
             try:
                 devices.append(Device(**entry))
             except TypeError:
-                logger.warning("devices_entry_skipped path=%s", self._path)
+                log_event(
+                    logger, logging.WARNING, "device_store.entry_skipped", "A paired-device entry was skipped",
+                    name=self._path.name,
+                )
         return devices
 
     def _write(self, devices: list[Device]) -> None:

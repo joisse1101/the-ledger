@@ -203,7 +203,7 @@ Local requests only, like the other deletes.
 
 The folder is `api/.ledger/transfer/` (gitignored), or `LEDGER_TRANSFER_DIR` if set. Its logic lives in `api/app/infra/file_drop.py`, which has no web imports. That module also holds `DownloadTickets`.
 
-The routes never accept a path, only a bare file name. They log `file_drop op=... name=...` lines without contents or tickets.
+The routes never accept a path, only a bare file name. `file_service.py` logs the events `file_drop.upload`, `file_drop.download`, `file_drop.delete`, `file_drop.link_issued` and `file_drop.ticket_refused` with the file name, never the contents, the ticket or the link. The list route logs nothing of its own. The events are described in the [Files entry of the logging catalog](Logging.md#files).
 
 ### Devices (pairing)
 

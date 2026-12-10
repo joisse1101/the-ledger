@@ -1,7 +1,10 @@
 """The /api/devices routes: pairing, the PC-only decisions, revoking and proofs."""
 
+import json
+
 import pytest
 from fastapi.testclient import TestClient
+from log_events import events
 
 from app import deps
 from app import main as app_main
@@ -292,3 +295,78 @@ def test_resolve_credential_helper_returns_the_device_id():
     assert device_service.resolve_credential(credential) == device_id
     assert device_service.resolve_credential("bogus") is None
     assert device_service.resolve_credential(None) is None
+
+
+def device_events(logged):
+    return [item for item in events(logged) if item[0] and item[0].startswith("device_pairing.")]
+
+
+def test_a_pairing_request_is_logged_with_its_id_and_never_its_code(logged):
+    _, created = request_pairing()
+
+    assert device_events(logged) == [("device_pairing.request", "INFO", {"pairing_id": created["id"]})]
+    assert len(created["short_code"]) == 6
+    assert created["short_code"] not in json.dumps(logged)
+
+
+def test_approving_and_revoking_are_each_logged_once_with_identifiers(logged):
+    _, created = request_pairing()
+    approved = _local().post(f"/api/devices/pair-requests/{created['id']}/approve").json()
+    _local().delete(f"/api/devices/{approved['id']}")
+
+    assert device_events(logged) == [
+        ("device_pairing.request", "INFO", {"pairing_id": created["id"]}),
+        ("device_pairing.approve", "INFO", {"pairing_id": created["id"], "device_id": approved["id"]}),
+        ("device_pairing.revoke", "INFO", {"device_id": approved["id"]}),
+    ]
+    assert created["short_code"] not in json.dumps(logged)
+
+
+def test_rejecting_is_logged_once_with_the_request_id(logged):
+    _, created = request_pairing()
+    _local().post(f"/api/devices/pair-requests/{created['id']}/reject")
+
+    assert device_events(logged)[1:] == [("device_pairing.reject", "INFO", {"pairing_id": created["id"]})]
+    assert created["short_code"] not in json.dumps(logged)
+
+
+def test_a_refused_pairing_decision_or_revoke_logs_no_success_event(logged):
+    _, created = request_pairing()
+    _local().post("/api/devices/pair-requests/nope/approve")
+    _local().post("/api/devices/pair-requests/nope/reject")
+    _phone().post(f"/api/devices/pair-requests/{created['id']}/approve")
+    _local().delete("/api/devices/nope")
+
+    assert [event for event, _severity, _attributes in device_events(logged)] == ["device_pairing.request"]
+
+
+def test_a_second_decision_on_the_same_request_logs_nothing_more(logged):
+    _, created = request_pairing()
+    _local().post(f"/api/devices/pair-requests/{created['id']}/approve")
+    _local().post(f"/api/devices/pair-requests/{created['id']}/approve")
+    _local().post(f"/api/devices/pair-requests/{created['id']}/reject")
+
+    names = [event for event, _severity, _attributes in device_events(logged)]
+    assert names == ["device_pairing.request", "device_pairing.approve"]
+
+
+def test_a_refused_proof_logs_one_warning_without_device_or_nonce(logged):
+    private, device_id = pair()
+    stranger, _ = make_key()
+    client = _phone()
+    nonce = client.get("/api/devices/challenge").json()["nonce"]
+    logged.clear()
+
+    client.post("/api/devices/proof", json=proof_body(stranger, device_id, nonce))
+
+    assert device_events(logged) == [("device_pairing.proof_refused", "WARNING", {"result": "refused"})]
+    assert nonce not in json.dumps(logged) and device_id not in json.dumps(logged)
+
+
+def test_a_valid_proof_logs_no_event(logged):
+    private, device_id = pair()
+    logged.clear()
+
+    credential_for(private, device_id)
+
+    assert device_events(logged) == []

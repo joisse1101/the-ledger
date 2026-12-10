@@ -21,6 +21,7 @@ from app.core.widget_settings import (
     validate_max_projects,
 )
 from app.core import data_dir
+from app.core.log_context import log_event
 from app.core.worktrees import normalize_folder
 from app.repositories.json_file import write_json_atomic
 
@@ -34,6 +35,10 @@ AFK_MINUTES_KEY = "widget_afk_minutes"
 BREAK_MINUTES_KEY = "widget_break_minutes"
 REMOTE_HOURS_KEY = "remote_mode_hours"
 TERMINAL_MAX_SESSIONS_KEY = "terminal_max_sessions"
+
+# `result` of settings.value_skipped: a stored number that fails its validation, and a folder entry that is not a usable path.
+INVALID = "invalid"
+INVALID_FOLDER = "invalid_folder"
 
 
 @dataclass(frozen=True)
@@ -83,11 +88,22 @@ def _read_raw(path: Path) -> dict:
     try:
         return _parse_raw(path)
     except SettingsUnreadable as err:
-        logger.warning("settings_unreadable error=%s", err)
+        log_event(
+            logger, logging.WARNING, "settings.unreadable", "The settings file could not be read",
+            name=path.name, error_type=type(err.__cause__ or err).__name__,
+        )
         return {}
 
 
-def _folders_from(raw: dict, path: Path, key: str = WORKTREE_FOLDERS_KEY) -> tuple[str, ...]:
+def _log_value_skipped(setting: str, result: str) -> None:
+    """One warning for a stored value that was left out; it names the setting and why, never the value."""
+    log_event(
+        logger, logging.WARNING, "settings.value_skipped", "A stored setting was skipped and its default used",
+        setting=setting, result=result,
+    )
+
+
+def _folders_from(raw: dict, key: str = WORKTREE_FOLDERS_KEY) -> tuple[str, ...]:
     entries = raw.get(key, [])
     folders: list[str] = []
     for entry in entries if isinstance(entries, list) else []:
@@ -96,68 +112,66 @@ def _folders_from(raw: dict, path: Path, key: str = WORKTREE_FOLDERS_KEY) -> tup
         except ValueError:
             folder = None
         if folder is None:
-            logger.warning("settings_folder_skipped path=%s entry=%r", path, entry)
+            _log_value_skipped(key, INVALID_FOLDER)
         elif folder not in folders:
             folders.append(folder)
     return tuple(folders)
 
 
-def _scratch_folders_from(raw: dict, path: Path) -> tuple[str, ...]:
+def _scratch_folders_from(raw: dict) -> tuple[str, ...]:
     """The saved scratch folders; the default only while the key has never been saved."""
     if SCRATCH_FOLDERS_KEY not in raw:
         return DEFAULT_SCRATCH_FOLDERS
-    return _folders_from(raw, path, SCRATCH_FOLDERS_KEY)
+    return _folders_from(raw, SCRATCH_FOLDERS_KEY)
 
 
-def _max_projects_from(raw: dict, path: Path) -> int:
+def _max_projects_from(raw: dict) -> int:
     if MAX_PROJECTS_KEY not in raw:
         return DEFAULT_MAX_PROJECTS
     try:
         return validate_max_projects(raw[MAX_PROJECTS_KEY])
     except ValueError:
-        logger.warning("settings_max_projects_skipped path=%s value=%r", path, raw[MAX_PROJECTS_KEY])
+        _log_value_skipped(MAX_PROJECTS_KEY, INVALID)
         return DEFAULT_MAX_PROJECTS
 
 
-def _afk_minutes_from(raw: dict, path: Path) -> int:
+def _afk_minutes_from(raw: dict) -> int:
     if AFK_MINUTES_KEY not in raw:
         return DEFAULT_AFK_MINUTES
     try:
         return validate_afk_minutes(raw[AFK_MINUTES_KEY])
     except ValueError:
-        logger.warning("settings_afk_minutes_skipped path=%s value=%r", path, raw[AFK_MINUTES_KEY])
+        _log_value_skipped(AFK_MINUTES_KEY, INVALID)
         return DEFAULT_AFK_MINUTES
 
 
-def _break_minutes_from(raw: dict, path: Path) -> int:
+def _break_minutes_from(raw: dict) -> int:
     if BREAK_MINUTES_KEY not in raw:
         return DEFAULT_BREAK_MINUTES
     try:
         return validate_break_minutes(raw[BREAK_MINUTES_KEY])
     except ValueError:
-        logger.warning("settings_break_minutes_skipped path=%s value=%r", path, raw[BREAK_MINUTES_KEY])
+        _log_value_skipped(BREAK_MINUTES_KEY, INVALID)
         return DEFAULT_BREAK_MINUTES
 
 
-def _remote_hours_from(raw: dict, path: Path) -> int:
+def _remote_hours_from(raw: dict) -> int:
     if REMOTE_HOURS_KEY not in raw:
         return DEFAULT_REMOTE_HOURS
     try:
         return validate_remote_hours(raw[REMOTE_HOURS_KEY])
     except ValueError:
-        logger.warning("settings_remote_hours_skipped path=%s value=%r", path, raw[REMOTE_HOURS_KEY])
+        _log_value_skipped(REMOTE_HOURS_KEY, INVALID)
         return DEFAULT_REMOTE_HOURS
 
 
-def _terminal_max_sessions_from(raw: dict, path: Path) -> int:
+def _terminal_max_sessions_from(raw: dict) -> int:
     if TERMINAL_MAX_SESSIONS_KEY not in raw:
         return DEFAULT_TERMINAL_MAX_SESSIONS
     try:
         return validate_terminal_max_sessions(raw[TERMINAL_MAX_SESSIONS_KEY])
     except ValueError:
-        logger.warning(
-            "settings_terminal_max_sessions_skipped path=%s value=%r", path, raw[TERMINAL_MAX_SESSIONS_KEY]
-        )
+        _log_value_skipped(TERMINAL_MAX_SESSIONS_KEY, INVALID)
         return DEFAULT_TERMINAL_MAX_SESSIONS
 
 
@@ -184,13 +198,13 @@ def _load() -> _Loaded:
             key,
             _Loaded(
                 raw,
-                _folders_from(raw, path),
-                _scratch_folders_from(raw, path),
-                _max_projects_from(raw, path),
-                _afk_minutes_from(raw, path),
-                _break_minutes_from(raw, path),
-                _remote_hours_from(raw, path),
-                _terminal_max_sessions_from(raw, path),
+                _folders_from(raw),
+                _scratch_folders_from(raw),
+                _max_projects_from(raw),
+                _afk_minutes_from(raw),
+                _break_minutes_from(raw),
+                _remote_hours_from(raw),
+                _terminal_max_sessions_from(raw),
             ),
         )
     return _cache[1]

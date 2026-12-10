@@ -1,8 +1,10 @@
 """Targets come from the projects list and the disk, using mock repos under pytest's base temp."""
 
+import json
 from pathlib import Path
 
 import pytest
+from log_events import events, named
 
 from app.domain import new_worktree
 from app.domain.new_worktree import NewWorktree
@@ -136,6 +138,35 @@ def test_creating_a_worktree_adds_it_under_the_worktree_folder_on_a_typed_branch
 
     assert git.added == [(str(repo), str(repo / "trees" / "stop-print"), "fix/stop-print")]
     assert (target.kind, target.path, target.guard_root) == ("worktree", str(repo / "trees" / "stop-print"), str(repo))
+
+
+def test_creating_a_worktree_logs_the_branch_and_the_repository_folders_last_name_only(tmp_path, listed, git, logged):
+    repo = tmp_path / "app"
+    repo.mkdir()
+
+    terminal_target_service.create_worktree(_project_id(repo, listed), NewWorktree("stop-print", "fix"))
+
+    assert events(logged) == [("terminal.create_worktree", "INFO", {"name": "app", "branch": "fix/stop-print"})]
+    assert str(tmp_path) not in json.dumps(logged)
+
+
+def test_a_refused_or_failed_worktree_logs_no_create_event(tmp_path, listed, git, logged):
+    repo = tmp_path / "app"
+    (repo / "trees" / "taken").mkdir(parents=True)
+    project_id = _project_id(repo, listed)
+    git.branches.add("fix/old")
+    git.add_error = "fatal: invalid reference: HEAD"
+
+    with pytest.raises(Conflict):
+        terminal_target_service.create_worktree(project_id, NewWorktree("taken", "fix"))
+    with pytest.raises(Conflict):
+        terminal_target_service.create_worktree(project_id, NewWorktree("old", "fix"))
+    with pytest.raises(OperationFailed):
+        terminal_target_service.create_worktree(project_id, NewWorktree("x", "fix"))
+    with pytest.raises(InvalidInput):
+        terminal_target_service.create_worktree(project_id, NewWorktree("a b", "fix"))
+
+    assert named(logged, "terminal.create_worktree") == []
 
 
 @pytest.mark.parametrize("name", ["", "a b", "a/b", "a\b", "..", "a.b", "x" * 61])

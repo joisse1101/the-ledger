@@ -110,7 +110,7 @@ That list is a best-effort regex guard, **not a security boundary**. Obfuscation
 
 ### Logging and the UI wait
 
-Each approval logs the session id and tool name, never `tool_input`. `relay_hook_seen` is set by the first `register()` since the backend started, relayed or portal. `/api/meta` reports it as true also while the session host lists a running session (`prompt_service.auto_approve_available`), so a portal session offers the switch before its first prompt. It is what the UIs wait for before offering the switch.
+An automatic approval logs `prompt.auto_approved` with the session id and the tool name, an answer logs `prompt.answer` with the session id, the prompt id and the decision kind (`allow`, `deny` or `answer`), and switching auto-approve logs `auto_approve.set` with the session id and the new state. No event carries `tool_input`, a typed deny reason or the answers to a question; see the [Logging catalog](Logging.md#live-prompts-and-auto-approve). `relay_hook_seen` is set by the first `register()` since the backend started, relayed or portal. `/api/meta` reports it as true also while the session host lists a running session (`prompt_service.auto_approve_available`), so a portal session offers the switch before its first prompt. It is what the UIs wait for before offering the switch.
 
 ## `RemoteGateway`
 
@@ -134,6 +134,10 @@ These close the gate and run `docker compose down`:
 - a newer `start()`
 
 It stops the frontend only if it started it.
+
+### Logging
+
+Switching Remote mode on or off logs `remote.enable` or `remote.disable` from `remote_service.set_enabled`, and showing the sign-in QR logs `remote.sign_in_code_issued` with the number of addresses. `RemoteGateway` logs `remote.failed` (with the step and the traceback) for an unexpected exception and `remote.compose_down_failed` when `docker compose down` does not succeed. No event carries the access token, the sign-in link or a QR image; see the [Logging catalog](Logging.md#remote-mode).
 
 ### Testing seam
 

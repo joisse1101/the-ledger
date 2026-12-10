@@ -11,11 +11,20 @@ from starlette.websockets import WebSocket, WebSocketDisconnect, WebSocketState
 from websockets.asyncio.client import ClientConnection
 from websockets.exceptions import ConnectionClosed
 
+from app.core.log_context import log_event
 from app.services import terminal_service
 
-log = logging.getLogger("ledger")
+logger = logging.getLogger(__name__)
 
 NORMAL_CLOSE = 1000
+
+
+def _log_already_closed(err: Exception) -> None:
+    """The browser went first; expected, so INFO. Only the error's type: its text can hold a user's path."""
+    log_event(
+        logger, logging.INFO, "terminal.relay_closed", "The browser connection was already closed",
+        result="already_closed", error_type=type(err).__name__,
+    )
 
 
 class Viewer:
@@ -55,7 +64,8 @@ class Viewer:
                     continue
                 refusal = terminal_service.refused_frame(frame, self._local)
                 if refusal is not None:
-                    log.info("terminal op=relay result=frame_refused")
+                    # Which frame and why are not logged: the frame is what the user typed or picked.
+                    log_event(logger, logging.INFO, "terminal.frame_refused", "A frame from the browser was refused")
                     await self._send_text(json.dumps({"type": "error", "message": refusal}))
                     continue
                 await self._host.send(frame)
@@ -76,7 +86,7 @@ class Viewer:
         try:
             await self._websocket.send_text(text)
         except (WebSocketDisconnect, RuntimeError) as err:
-            log.info("terminal op=relay result=already_closed error=%s", err)
+            _log_already_closed(err)
 
     async def _close_browser(self) -> None:
         if self._websocket.application_state == WebSocketState.DISCONNECTED:
@@ -84,7 +94,7 @@ class Viewer:
         try:
             await self._websocket.close(NORMAL_CLOSE)
         except (WebSocketDisconnect, RuntimeError) as err:
-            log.info("terminal op=relay result=already_closed error=%s", err)
+            _log_already_closed(err)
 
     async def _stop(self) -> None:
         others = [task for task in self._tasks if task is not asyncio.current_task()]

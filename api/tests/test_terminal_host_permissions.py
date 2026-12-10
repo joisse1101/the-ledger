@@ -17,6 +17,7 @@ import pytest
 from claude_agent_sdk import PermissionResultAllow, PermissionResultDeny, PermissionUpdate, ToolPermissionContext
 from claude_agent_sdk.types import PermissionRuleValue
 
+from log_events import events
 from app.terminal_host.permissions import (
     BadBackendUrlError,
     DecisionBroker,
@@ -327,14 +328,14 @@ def test_the_sdk_cancelling_the_callback_stops_waiting_on_the_backend(tmp_path):
     run(scenario())
 
 
-def test_the_log_names_the_operation_and_result_but_not_the_input_or_answers(tmp_path, caplog):
+def test_the_log_names_the_tool_and_result_but_not_the_input_or_answers(tmp_path, logged):
     stub = answering({"decision": "answer", "answers": {"Which fruit?": "secret-answer"}})
 
-    with caplog.at_level(logging.INFO):
-        run(ask(broker_with(stub), make_session(tmp_path), "AskUserQuestion", {**QUESTION, "note": "secret-input"}))
+    run(ask(broker_with(stub), make_session(tmp_path), "AskUserQuestion", {**QUESTION, "note": "secret-input"}))
 
-    assert "op=decision" in caplog.text and "result=answer" in caplog.text
-    assert "secret-answer" not in caplog.text and "secret-input" not in caplog.text
+    decided = [attributes for name, _, attributes in events(logged) if name == "terminal.decision"]
+    assert [(a["tool"], a["result"]) for a in decided] == [("AskUserQuestion", "answer")]
+    assert "secret-answer" not in json.dumps(logged) and "secret-input" not in json.dumps(logged)
 
 
 @pytest.mark.parametrize("url", ["http://127.0.0.1:8501", "http://localhost:8502/", "http://[::1]:8503"])

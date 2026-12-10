@@ -8,6 +8,7 @@ import logging
 import subprocess
 from typing import Callable
 
+from app.core.log_context import log_event
 from app.infra.no_window import NO_WINDOW
 
 logger = logging.getLogger(__name__)
@@ -39,7 +40,11 @@ class GitWorktrees:
         """Run `git -C <root> worktree add <path> -b <branch>`; raises `GitWorktreeError` with git's message."""
         result = self._execute(["git", "-C", root, "worktree", "add", path, "-b", branch])
         if result.returncode != 0:
-            logger.warning("git_worktree add failed root=%s path=%s code=%s", root, path, result.returncode)
+            # The one place a full path is logged: the failure cannot be diagnosed without it. Never git's text.
+            log_event(
+                logger, logging.WARNING, "git_worktree.add_failed", "git could not add a worktree",
+                code=result.returncode, path=path,
+            )
             raise GitWorktreeError(_message(result))
 
     def _execute(self, command: list[str]) -> subprocess.CompletedProcess:

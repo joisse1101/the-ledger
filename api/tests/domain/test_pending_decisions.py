@@ -1,8 +1,10 @@
 import asyncio
+import json
 import threading
 from datetime import datetime, timedelta, timezone
 
 import pytest
+from log_events import events
 
 from app.repositories.db import paths
 from app.domain.context import tail
@@ -724,3 +726,24 @@ def test_a_portal_prompt_registering_marks_the_relay_hook_seen():
     store, _ = make_store()
     store.register("s1", "Bash", {}, portal=True)
     assert store.relay_hook_seen() is True
+
+
+def test_an_automatic_approval_logs_the_session_and_tool_once_and_never_the_input(logged):
+    store, _ = make_store()
+    store.register("s1", "Edit", {"file_path": "mock-distinctive-path", "new_string": "mock-distinctive-body"})
+    store.register("s1", "AskUserQuestion", {"questions": []})
+
+    store.approve_pending("s1")
+    store.approve_pending("s1")  # nothing left to approve: no second line
+
+    assert events(logged) == [("prompt.auto_approved", "INFO", {"session": "s1", "tool": "Edit"})]
+    assert "mock-distinctive" not in json.dumps(logged)
+
+
+def test_a_prompt_that_auto_approve_leaves_pending_logs_nothing(logged):
+    store, _ = make_store()
+    store.register("s1", "Bash", {"command": "sudo rm x"})
+
+    store.approve_pending("s1")
+
+    assert events(logged) == []

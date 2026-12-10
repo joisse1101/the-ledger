@@ -1,18 +1,26 @@
 """The read-only tools. Each calls the service its dashboard route calls and shapes the result
-with the same `schemas` helper, so a tool's output equals the route's JSON."""
+with the same `schemas` helper, so a tool's output equals the route's JSON.
+
+`register` wraps every tool in one function that logs the call (the event `mcp.tool_call`): see `_with_logging`."""
 
 from __future__ import annotations
 
+import functools
+import inspect
+import logging
 import re
+import time
+from contextlib import contextmanager
 from dataclasses import asdict
-from typing import Any, Callable, Literal, Optional, TypeVar
+from typing import Any, Callable, Iterator, Literal, Optional, TypeVar
 
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from starlette.requests import Request
 
-from app.core.security import is_local
+from app.core.log_context import log_event
+from app.core.security import MCP_KEY_SCOPE_KEY, is_local
 from app.schemas.common import SESSION_ID_PATTERN
 from app.schemas.projects import projects_json
 from app.schemas.sessions import session_json
@@ -32,6 +40,14 @@ _SESSION_ID = re.compile(SESSION_ID_PATTERN)
 READ_ONLY = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False)
 
 _T = TypeVar("_T")
+
+log = logging.getLogger(__name__)
+
+# The `client` of a call from this machine, which has no MCP key.
+LOCAL_CLIENT = "local"
+# The parameter the wrapper adds, for a tool that does not declare a `Context` of its own.
+_CONTEXT_PARAMETER = "ctx"
+_MILLISECONDS = 1000
 
 
 def check_limit(limit: int) -> None:
@@ -141,6 +157,70 @@ def list_live_sessions(ctx: Context) -> dict[str, Any]:
 _PROJECT_HELP = "the folder path exactly as list_projects returns it"
 
 
+def _client_of(ctx: Context) -> str:
+    """The ID of the MCP key behind this call (left in the scope by `SecurityMiddleware`), or `local`."""
+    scope = getattr(ctx.request_context.request, "scope", None)
+    key_id = scope.get(MCP_KEY_SCOPE_KEY) if scope is not None else None
+    return key_id or LOCAL_CLIENT
+
+
+def _log_call(level: int, tool: str, ctx: Context, started: float, **outcome: str) -> None:
+    duration_ms = round((time.perf_counter() - started) * _MILLISECONDS, 1)
+    log_event(
+        log, level, "mcp.tool_call", "MCP tool called",
+        tool=tool, client=_client_of(ctx), duration_ms=duration_ms, **outcome,
+    )
+
+
+@contextmanager
+def _logged_call(tool: str, ctx: Context) -> Iterator[None]:
+    """Log `mcp.tool_call` once when the block ends. Never the arguments, the result or an error's message."""
+    started = time.perf_counter()
+    try:
+        yield
+    except Exception as err:
+        _log_call(logging.WARNING, tool, ctx, started, result="error", error_type=type(err).__name__)
+        raise
+    _log_call(logging.INFO, tool, ctx, started, result="ok")
+
+
+def _with_logging(fn: Callable[..., Any]) -> Callable[..., Any]:
+    """`fn` wrapped so every call is logged, with the same name, docs, parameters and schema as `fn`.
+
+    The SDK hands the request's `Context` only to a tool that declares a parameter annotated with it, so the
+    wrapper declares one too (`__signature__` and `__annotations__` are what the SDK reads; it leaves a
+    `Context` parameter out of the tool's schema). A tool that has its own gets the context passed on; for any
+    other the wrapper's `ctx` is used for the log line and dropped. The wrapper is async only when `fn` is, so
+    the SDK runs a sync tool on a worker thread as before.
+    """
+    signature = inspect.signature(fn, eval_str=True)
+    parameters = list(signature.parameters.values())
+    declared = next((parameter.name for parameter in parameters if parameter.annotation is Context), None)
+    context_name = declared or _CONTEXT_PARAMETER
+    if declared is None:
+        parameters.append(inspect.Parameter(context_name, inspect.Parameter.KEYWORD_ONLY, annotation=Context))
+
+    if inspect.iscoroutinefunction(fn):
+        @functools.wraps(fn)
+        async def wrapper(**kwargs: Any) -> Any:
+            ctx = kwargs[context_name] if declared else kwargs.pop(context_name)
+            with _logged_call(fn.__name__, ctx):
+                return await fn(**kwargs)
+    else:
+        @functools.wraps(fn)
+        def wrapper(**kwargs: Any) -> Any:
+            ctx = kwargs[context_name] if declared else kwargs.pop(context_name)
+            with _logged_call(fn.__name__, ctx):
+                return fn(**kwargs)
+
+    wrapper.__signature__ = signature.replace(parameters=parameters)  # type: ignore[attr-defined]
+    annotations = {p.name: p.annotation for p in parameters if p.annotation is not inspect.Parameter.empty}
+    if signature.return_annotation is not inspect.Signature.empty:
+        annotations["return"] = signature.return_annotation
+    wrapper.__annotations__ = annotations
+    return wrapper
+
+
 def register(server: MCPServer) -> None:
     """Add every tool to `server`."""
     ranges = ", ".join(f"'{name}'" for name in overview_service.TIME_RANGES)
@@ -148,7 +228,7 @@ def register(server: MCPServer) -> None:
     sizes = " or ".join(str(size) for size in overview_service.BUCKET_SIZES)
 
     def add(fn: Callable[..., Any], description: str) -> None:
-        server.tool(name=fn.__name__, description=description, annotations=READ_ONLY)(fn)
+        server.tool(name=fn.__name__, description=description, annotations=READ_ONLY)(_with_logging(fn))
 
     add(list_projects, (
         "List every project Claude Code has run in, with the figures the Projects page shows: path, name, "

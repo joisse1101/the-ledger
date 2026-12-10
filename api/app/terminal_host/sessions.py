@@ -31,6 +31,7 @@ from claude_agent_sdk import (
     SystemMessage,
 )
 
+from app.core.log_context import log_event
 from app.core.terminal_host import (
     ALLOW_BYPASS_FLAG,
     EXIT_GRACE_SECONDS,
@@ -148,6 +149,14 @@ def json_safe(value: Any) -> Any:
 
 def _elapsed_ms(started: float) -> int:
     return int((time.monotonic() - started) * 1000)
+
+
+def _log_registry(session: "Session", result: str, level: int = logging.INFO, err: Optional[Exception] = None) -> None:
+    """One line for what clearing a session's registry file found; the error's type only, its text can hold a path."""
+    attributes: dict[str, Any] = {"session": session.id, "result": result}
+    if err is not None:
+        attributes["error_type"] = type(err).__name__
+    log_event(log, level, "terminal.registry_cleanup", "A session's registry file was checked", **attributes)
 
 
 class Session:
@@ -292,7 +301,10 @@ class Session:
         self._awaiting_reset_id = False
         self.claude_session_id = claude_session_id
         if reset:
-            log.info("terminal op=cleared portal=%s claude=%s result=ok", self.id, claude_session_id)
+            log_event(
+                log, logging.INFO, "terminal.cleared", "The conversation was cleared",
+                session=self.id, claude_session=claude_session_id,
+            )
             self._broadcast({"type": "cleared", "claude_session_id": claude_session_id})
         self._broadcast(self.status_frame())
 
@@ -352,9 +364,12 @@ class Session:
         self._log_input("set_mode", "ok", started)
 
     def _log_input(self, op: str, result: str, started: float) -> None:
-        log.info(
-            "terminal op=%s portal=%s claude=%s result=%s ms=%d",
-            op, self.id, self.claude_session_id, result, _elapsed_ms(started),
+        sent = result == "ok"
+        log_event(
+            log, logging.INFO if sent else logging.WARNING, "terminal.input",
+            "Input was sent to the session" if sent else "Input could not be sent to the session",
+            op=op, session=self.id, claude_session=self.claude_session_id, result=result,
+            duration_ms=_elapsed_ms(started),
         )
 
 
@@ -466,14 +481,18 @@ class SessionManager:
             self.purge_expired()
             running = sum(1 for s in self._sessions.values() if s.status == STATUS_RUNNING)
             if running >= limit:
-                log.info("terminal op=start result=limit running=%d limit=%d", running, limit)
+                log_event(
+                    log, logging.INFO, "terminal.start_refused", "A session was not started: the limit is reached",
+                    result="limit", running=running, limit=limit,
+                )
                 raise SessionLimitError(f"{limit} portal sessions already run")
             session = await self._launch(target, started_by, resume_id)
             self._sessions[session.id] = session
             self._empty_since = None
-        log.info(
-            "terminal op=start portal=%s claude=%s mode=%s result=ok ms=%d",
-            session.id, session.claude_session_id, mode, _elapsed_ms(began),
+        log_event(
+            log, logging.INFO, "terminal.session_started", "A session was started",
+            session=session.id, claude_session=session.claude_session_id, mode=mode, result="ok",
+            duration_ms=_elapsed_ms(began),
         )
         return session.record()
 
@@ -498,7 +517,10 @@ class SessionManager:
             await client.connect()
         except (ClaudeSDKError, OSError) as err:  # CLI missing or refused to start
             settings_file.unlink(missing_ok=True)
-            log.info("terminal op=start portal=%s result=spawn_failed", portal_id)
+            log_event(
+                log, logging.WARNING, "terminal.spawn_failed", "Claude could not be started",
+                session=portal_id, error_type=type(err).__name__,
+            )
             raise SpawnFailedError(f"could not start claude: {err}") from err
         session.client = client
         session.pid = self._pid_of(client)
@@ -511,7 +533,10 @@ class SessionManager:
         try:
             info = await session.client.get_server_info()
         except (ClaudeSDKError, OSError) as err:
-            log.info("terminal op=server_info portal=%s result=failed error=%s", session.id, err)
+            log_event(
+                log, logging.WARNING, "terminal.server_info_failed", "The session's server info could not be read",
+                session=session.id, error_type=type(err).__name__,
+            )
             info = None
         session.apply_server_info(info)
 
@@ -522,9 +547,9 @@ class SessionManager:
                 session.on_message(message)
         except (ClaudeSDKError, OSError) as err:
             code = getattr(err, "exit_code", None) or 1
-            log.info(
-                "terminal op=read portal=%s claude=%s result=process_error code=%s",
-                session.id, session.claude_session_id, code,
+            log_event(
+                log, logging.WARNING, "terminal.process_error", "The Claude process ended with an error",
+                session=session.id, claude_session=session.claude_session_id, exit_code=code,
             )
         if session.ending:
             code = 0
@@ -540,9 +565,10 @@ class SessionManager:
             await self._shut_down(session)
         elif session.status == STATUS_RUNNING:
             await self._wait_exited(session)
-        log.info(
-            "terminal op=end portal=%s claude=%s result=%s ms=%d",
-            session.id, session.claude_session_id, session.status, _elapsed_ms(began),
+        log_event(
+            log, logging.INFO, "terminal.session_ended", "A session was ended",
+            session=session.id, claude_session=session.claude_session_id, result=session.status,
+            duration_ms=_elapsed_ms(began),
         )
         return session.record()
 
@@ -551,9 +577,15 @@ class SessionManager:
             try:
                 await asyncio.wait_for(step(), self._exit_grace)
             except (asyncio.TimeoutError, ClaudeSDKError, OSError) as err:
-                log.info("terminal op=end_step portal=%s step=%s error=%s", session.id, step.__name__, type(err).__name__)
+                log_event(
+                    log, logging.WARNING, "terminal.end_step_failed", "A step of ending the session failed",
+                    session=session.id, step=step.__name__, error_type=type(err).__name__,
+                )
         if not await self._wait_exited(session):
-            log.info("terminal op=end portal=%s action=kill_tree", session.id)
+            log_event(
+                log, logging.WARNING, "terminal.exit_timeout", "Claude did not exit in time, so its process tree is killed",
+                session=session.id, action="kill_tree",
+            )
             if session.pid is not None:
                 await self._kill_tree(session)
             if session.reader is not None:
@@ -566,9 +598,9 @@ class SessionManager:
         try:
             await asyncio.to_thread(self._killer.kill, session.pid)
         except (OSError, subprocess.SubprocessError) as err:
-            log.info(
-                "terminal op=end portal=%s pid=%s result=kill_failed error=%s",
-                session.id, session.pid, type(err).__name__,
+            log_event(
+                log, logging.WARNING, "terminal.kill_failed", "The session's process tree could not be killed",
+                session=session.id, pid=session.pid, error_type=type(err).__name__,
             )
 
     def _remove_stale_registry_file(self, session: Session) -> None:
@@ -581,20 +613,20 @@ class SessionManager:
         except FileNotFoundError:
             return
         except (OSError, ValueError) as err:
-            log.info("terminal op=registry portal=%s result=unreadable error=%s", session.id, type(err).__name__)
+            _log_registry(session, "unreadable", logging.WARNING, err)
             return
         if not isinstance(registered, dict) or registered.get("pid") != session.pid:
-            log.info("terminal op=registry portal=%s result=other_pid", session.id)
+            _log_registry(session, "other_pid")
             return
         if self._pid_alive(session.pid):
-            log.info("terminal op=registry portal=%s result=pid_alive", session.id)
+            _log_registry(session, "pid_alive")
             return
         try:
             path.unlink(missing_ok=True)
         except OSError as err:
-            log.info("terminal op=registry portal=%s result=remove_failed error=%s", session.id, type(err).__name__)
+            _log_registry(session, "remove_failed", logging.WARNING, err)
             return
-        log.info("terminal op=registry portal=%s result=removed", session.id)
+        _log_registry(session, "removed")
 
     async def _wait_exited(self, session: Session) -> bool:
         try:

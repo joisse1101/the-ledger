@@ -5,11 +5,18 @@ from __future__ import annotations
 import asyncio
 import logging
 import threading
+import time
 from datetime import datetime
 
+from app.core.log_context import log_event
 from app.repositories.db import snapshot
 
-log = logging.getLogger("ledger")
+logger = logging.getLogger(__name__)
+
+# Where a rescan came from, as `snapshot.rescan` reports it.
+STARTUP = "startup"
+TIMER = "timer"
+MANUAL = "manual"
 
 # The background rescan runs every 10 minutes for as long as the server is up.
 REFRESH_INTERVAL_SECONDS = 10 * 60
@@ -20,14 +27,24 @@ REFRESH_INTERVAL_SECONDS = 10 * 60
 lock = threading.Lock()
 
 
-def locked_refresh() -> datetime:
+def _log_rescan(trigger: str, started: float) -> None:
+    duration_ms = round((time.perf_counter() - started) * 1000)
+    log_event(logger, logging.INFO, "snapshot.rescan", "The snapshot was rescanned", trigger=trigger, duration_ms=duration_ms)
+
+
+def locked_refresh(trigger: str = MANUAL) -> datetime:
     with lock:
-        return snapshot.refresh()
+        started = time.perf_counter()
+        refreshed_at = snapshot.refresh()
+    _log_rescan(trigger, started)
+    return refreshed_at
 
 
 def startup_snapshot() -> None:
     with lock:
+        started = time.perf_counter()
         snapshot.startup()
+    _log_rescan(STARTUP, started)
 
 
 async def refresh_loop(interval: float = REFRESH_INTERVAL_SECONDS) -> None:
@@ -35,7 +52,10 @@ async def refresh_loop(interval: float = REFRESH_INTERVAL_SECONDS) -> None:
     while True:
         await asyncio.sleep(interval)
         try:
-            await asyncio.to_thread(locked_refresh)
-        except Exception:
+            await asyncio.to_thread(locked_refresh, TIMER)
+        except Exception as err:
             # A bad scan must not end the loop; the next tick tries again.
-            log.exception("background refresh failed")
+            log_event(
+                logger, logging.ERROR, "snapshot.refresh_failed", "The background rescan failed",
+                error_type=type(err).__name__, exc_info=True,
+            )

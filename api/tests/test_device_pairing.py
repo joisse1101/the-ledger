@@ -2,8 +2,11 @@
 
 import base64
 import hashlib
+import json
+from dataclasses import asdict
 
 import pytest
+from log_events import events
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
@@ -160,3 +163,32 @@ def test_store_remove_and_unreadable_file(tmp_path):
     assert store.remove("d1") is False
     path.write_text("not json", encoding="utf-8")
     assert store.load() == []
+
+
+def test_an_unreadable_device_file_logs_a_warning_with_its_name_and_error_type(tmp_path, logged):
+    path = tmp_path / "private-folder" / "devices.json"
+    path.parent.mkdir()
+    path.write_text("not json", encoding="utf-8")
+
+    assert DeviceStore(path).load() == []
+
+    assert events(logged) == [("device_store.unreadable", "WARNING", {"name": "devices.json", "error_type": "JSONDecodeError"})]
+    assert "private-folder" not in json.dumps(logged) and "Expecting value" not in json.dumps(logged)
+
+
+def test_a_missing_device_file_logs_nothing(tmp_path, logged):
+    assert DeviceStore(tmp_path / "devices.json").load() == []
+
+    assert events(logged) == []
+
+
+def test_a_bad_device_entry_is_skipped_with_one_warning_naming_the_file(tmp_path, logged):
+    path = tmp_path / "devices.json"
+    good = Device("d1", "Phone", make_key()[1], 1.0, 2.0)
+    store = DeviceStore(path)
+    store.save(good)
+    path.write_text(json.dumps({"devices": [{"id": "broken"}, asdict(good)]}), encoding="utf-8")
+
+    assert store.load() == [good]
+
+    assert events(logged) == [("device_store.entry_skipped", "WARNING", {"name": "devices.json"})]

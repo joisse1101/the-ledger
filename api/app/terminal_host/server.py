@@ -21,6 +21,7 @@ from websockets.asyncio.server import Server, ServerConnection, serve
 from websockets.exceptions import ConnectionClosed
 from websockets.http11 import Request, Response
 
+from app.core import log_context
 from app.core.terminal_host import (
     ATTACH_PATH_PREFIX,
     ATTACH_PATH_SUFFIX,
@@ -38,6 +39,7 @@ from app.core.terminal_host import (
     MODE_NEW,
     PERMISSION_MODES,
     SECRET_HEADER,
+    TRACE_ID_FIELD,
 )
 from app.repositories.json_file import write_json_atomic
 from app.terminal_host.permissions import BadBackendUrlError, checked_backend_url
@@ -55,6 +57,9 @@ from app.terminal_host.sessions import (
 
 log = logging.getLogger(__name__)
 
+CONTROL_EVENT = "terminal_host.control"
+OP_START = "start"
+OP_END = "end"
 TICK_SECONDS = 5.0
 # The WebSocket's own frame cap; the 100 KB message cap (`MAX_MESSAGE_BYTES`) is checked on the text.
 MAX_FRAME_BYTES = 2**20
@@ -202,7 +207,9 @@ class HostServer:
         while True:
             await asyncio.sleep(self._tick_seconds)
             if self._manager.idle_expired():
-                log.info("terminal_host.idle_exit")
+                log_context.log_event(
+                    log, logging.INFO, "terminal_host.idle_exit", "The host had no sessions for its idle time and is stopping"
+                )
                 self._stopped.set()
                 return
 
@@ -240,7 +247,13 @@ class HostServer:
             payload = json.loads(message)
             if not isinstance(payload, dict):
                 raise BadRequestError("a control message is a JSON object")
-            return {"ok": True, **(await self._dispatch(payload))}
+            # Bound for this one operation only, and reset even when it fails, so the next message on this
+            # connection does not inherit it. A missing or malformed `trace_id` just binds nothing.
+            token = log_context.set_request_id(log_context.valid_request_id(payload.get(TRACE_ID_FIELD)))
+            try:
+                return {"ok": True, **(await self._dispatch(payload))}
+            finally:
+                log_context.reset_request_id(token)
         except ValueError:
             return {"ok": False, "error": ERROR_BAD_REQUEST, "message": "not valid JSON"}
         except (BadRequestError, BadStartError, BadBackendUrlError) as err:
@@ -261,7 +274,10 @@ class HostServer:
                 self._on_backend_url(url)
         if op == "list":
             return {"sessions": self._manager.list_sessions(), "protocol": HOST_PROTOCOL}
-        if op == "start":
+        if op in (OP_START, OP_END):
+            # The op alone: never the command, folder, environment or anything that could hold a secret.
+            log_context.log_event(log, logging.INFO, CONTROL_EVENT, f"control {op}", op=op)
+        if op == OP_START:
             session = await self._manager.start(
                 _parse_target(payload.get("target")),
                 _text(payload, "started_by"),
@@ -270,12 +286,14 @@ class HostServer:
                 _max_running(payload),
             )
             return {"session": session}
-        if op == "end":
+        if op == OP_END:
             return {"session": await self._manager.end(_text(payload, "id"))}
         if op == "shutdown":
             # Stop-Ledger asks for this. The host's main loop then ends every session the clean way
             # (see `python -m app.terminal_host`) and exits; the reply goes out first.
-            log.info("terminal_host.shutdown_requested")
+            log_context.log_event(
+                log, logging.INFO, "terminal_host.shutdown_requested", "The host was asked to shut down"
+            )
             self._stopped.set()
             return {}
         raise BadRequestError(f"unknown op {op!r}")

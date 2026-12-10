@@ -2,9 +2,15 @@
 
 from __future__ import annotations
 
+import logging
+from pathlib import Path
+
 from app import refresh
+from app.core.log_context import log_event
 from app.repositories import claude_projects, claude_transcripts
 from app.services.errors import NotFound
+
+logger = logging.getLogger(__name__)
 
 
 def list_projects() -> list[claude_projects.ClaudeProject]:
@@ -19,4 +25,10 @@ def delete_project(path: str) -> int:
         raise NotFound("unknown project")
     with refresh.lock:
         claude_projects.delete_project(path)
-        return claude_transcripts.delete_project_transcripts(path)
+        removed = claude_transcripts.delete_project_transcripts(path)
+    # The folder's last name only: the full path holds the user's folders.
+    log_event(
+        logger, logging.INFO, "project.delete", "A project was deleted",
+        folders=removed, name=Path(path).name, result="ok",
+    )
+    return removed

@@ -17,7 +17,9 @@ import threading
 import time
 from typing import Any, Callable, Optional, Protocol
 
-log = logging.getLogger("ledger.remote")
+from app.core.log_context import log_event
+
+log = logging.getLogger(__name__)
 
 DOCKER_TIMEOUT_SECONDS = 120.0
 FRONTEND_TIMEOUT_SECONDS = 60.0
@@ -175,16 +177,21 @@ class RemoteGateway:
             (STEP_FRONTEND, lambda: self._ensure_frontend(generation, cancel)),
             (STEP_GATEWAY, lambda: self._ensure_gateway(cancel)),
         )
+        step: Optional[str] = None
         try:
             for name, ensure in steps:
+                step = name
                 if not self._set_step(generation, name):
                     return
                 ensure()
             self._become_ready(generation)
         except RemoteStartError as err:
             self._fail(generation, str(err))
-        except Exception:
-            log.exception("remote mode failed unexpectedly")
+        except Exception as err:
+            log_event(
+                log, logging.ERROR, "remote.failed", "Remote mode failed unexpectedly", exc_info=True,
+                step=step, error_type=type(err).__name__,
+            )
             self._fail(generation, "Remote mode failed unexpectedly; see the backend log")
 
     def _set_step(self, generation: int, step: str) -> bool:
@@ -282,4 +289,4 @@ class RemoteGateway:
 
     def _close_gateway(self) -> None:
         if not self._system.compose_down():
-            log.warning("docker compose down for the gateway did not succeed")
+            log_event(log, logging.WARNING, "remote.compose_down_failed", "docker compose down for the gateway did not succeed")

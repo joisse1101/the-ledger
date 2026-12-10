@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Optional
 
+from app.core.log_context import log_event
 from app.infra.no_window import NO_WINDOW
 
 logger = logging.getLogger(__name__)
@@ -20,6 +21,16 @@ GIT_TIMEOUT_SECONDS = 10
 GH_TIMEOUT_SECONDS = 20
 # `gh` lists 30 items unless told otherwise; a repo past this many open items shows this many.
 LIST_LIMIT = 1000
+
+
+def _attributes(command: list[str], project_path: str) -> dict[str, str]:
+    """What every failure event says about the call: the command's first three words and the folder's last name.
+
+    `git -C <folder>` puts the folder inside those three words, so a word equal to the folder is cut to its
+    last name segment: the full path of a user's folder never reaches the log.
+    """
+    words = [Path(word).name if word == project_path else word for word in command[:3]]
+    return {"command": " ".join(words), "name": Path(project_path).name}
 
 
 @dataclass(frozen=True)
@@ -56,7 +67,10 @@ class RepoCli:
         try:
             items = json.loads(result.stdout)
         except json.JSONDecodeError:
-            logger.warning("repo_cli unreadable output command=%s path=%s", command[:3], project_path)
+            log_event(
+                logger, logging.WARNING, "repo_cli.unreadable_output", "A repo command printed something unreadable",
+                **_attributes(command, project_path),
+            )
             return None
         return len(items) if isinstance(items, list) else None
 
@@ -73,15 +87,16 @@ class RepoCli:
                 creationflags=NO_WINDOW,
             )
         except (OSError, subprocess.TimeoutExpired) as err:
-            logger.warning("repo_cli failed command=%s path=%s error=%s", command[:3], project_path, err)
+            log_event(
+                logger, logging.WARNING, "repo_cli.failed", "A repo command could not be run",
+                error_type=type(err).__name__, **_attributes(command, project_path),
+            )
             return None
         if result.returncode != 0:
-            logger.warning(
-                "repo_cli nonzero exit command=%s path=%s code=%s stderr=%s",
-                command[:3],
-                project_path,
-                result.returncode,
-                (result.stderr or "").strip()[:200],
+            # The command's own error text is left out: it can hold paths and account names.
+            log_event(
+                logger, logging.WARNING, "repo_cli.nonzero_exit", "A repo command exited with an error",
+                code=result.returncode, **_attributes(command, project_path),
             )
             return None
         return result

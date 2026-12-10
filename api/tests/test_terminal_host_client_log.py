@@ -7,12 +7,13 @@ from __future__ import annotations
 
 import asyncio
 import io
-import logging
+import json
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
+from log_events import named
 
 from app.core.terminal_host import HOST_LOG_MAX_BYTES, HOST_LOG_NAME, HOST_LOG_ROTATED_NAME
 from app.infra.terminal_host_client import TerminalHostClient, TerminalHostUnavailableError
@@ -83,7 +84,7 @@ def test_a_log_under_the_limit_is_kept(tmp_path):
     assert (tmp_path / HOST_LOG_NAME).read_bytes().startswith(b"y" * HOST_LOG_MAX_BYTES)
 
 
-def test_a_log_that_cannot_be_renamed_does_not_stop_the_start(tmp_path, monkeypatch):
+def test_a_log_that_cannot_be_renamed_does_not_stop_the_start(tmp_path, monkeypatch, logged):
     (tmp_path / HOST_LOG_NAME).write_bytes(b"x" * (HOST_LOG_MAX_BYTES + 1))
 
     def locked(*_args):
@@ -96,36 +97,38 @@ def test_a_log_that_cannot_be_renamed_does_not_stop_the_start(tmp_path, monkeypa
 
     assert len(spawn.calls) == 1
     assert not (tmp_path / HOST_LOG_ROTATED_NAME).exists()
+    assert [(line["severity_text"], line["attributes"]) for line in named(logged, "terminal_host.log_not_rotated")] == [
+        ("WARNING", {"event": "terminal_host.log_not_rotated", "log_file": HOST_LOG_NAME, "error_type": "PermissionError"})
+    ]
+    assert "in use by another process" not in json.dumps(logged)
 
 
-def test_a_start_that_times_out_names_the_log_without_a_path_and_logs_its_tail(tmp_path, caplog):
+def test_a_start_that_times_out_names_the_log_without_a_path_and_logs_its_tail(tmp_path, logged):
     ledger = tmp_path / "ledger"
     client = client_for(ledger, RecordingSpawn())
 
-    with caplog.at_level(logging.ERROR, logger="ledger"):
-        with pytest.raises(TerminalHostUnavailableError) as err:
-            asyncio.run(client.ensure_host())
+    with pytest.raises(TerminalHostUnavailableError) as err:
+        asyncio.run(client.ensure_host())
 
     message = str(err.value)
     assert HOST_LOG_NAME in message and ".ledger" in message
     assert str(tmp_path) not in message and "\\" not in message and "/" not in message
-    records = [record for record in caplog.records if record.name == "ledger" and record.levelno == logging.ERROR]
-    assert len(records) == 1
-    assert "host output" in records[0].log_tail
-    assert records[0].log_file == HOST_LOG_NAME
+    (timeout,) = named(logged, "terminal_host.start_timeout")
+    assert timeout["severity_text"] == "ERROR"
+    assert "host output" in timeout["attributes"]["log_tail"]
+    assert timeout["attributes"]["log_file"] == HOST_LOG_NAME
 
 
-def test_the_logged_tail_is_the_last_4_kib_of_the_log(tmp_path, caplog):
+def test_the_logged_tail_is_the_last_4_kib_of_the_log(tmp_path, logged):
     ledger = tmp_path / "ledger"
     ledger.mkdir()
     (ledger / HOST_LOG_NAME).write_bytes(b"old-" * 5000)
     client = client_for(ledger, RecordingSpawn())
 
-    with caplog.at_level(logging.ERROR, logger="ledger"):
-        with pytest.raises(TerminalHostUnavailableError):
-            asyncio.run(client.ensure_host())
+    with pytest.raises(TerminalHostUnavailableError):
+        asyncio.run(client.ensure_host())
 
-    tail = [record for record in caplog.records if record.levelno == logging.ERROR][0].log_tail
+    tail = named(logged, "terminal_host.start_timeout")[0]["attributes"]["log_tail"]
     assert tail.endswith("host output\n") and len(tail) <= 4096
 
 

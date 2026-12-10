@@ -1,8 +1,11 @@
 """The command line: which address and port the server binds, and who gets a token."""
 
+import logging
+
 import pytest
 
 from app import cli
+from app.core import log_setup
 from app import main as app_main
 from app.core.config import parse_settings
 from app import deps
@@ -94,7 +97,13 @@ def test_default_launch_is_local_with_no_access_log_and_no_token(launched, capsy
 
     (app, kwargs), = launched
     assert app is app_main.app
-    assert kwargs == {"host": "127.0.0.1", "port": 8501, "access_log": False, "proxy_headers": False}
+    assert kwargs == {
+        "host": "127.0.0.1",
+        "port": 8501,
+        "access_log": False,
+        "proxy_headers": False,
+        "log_config": None,
+    }
     # The token belongs to a Remote mode session, so none exists at launch.
     assert deps.access_token is None
     out = capsys.readouterr().out
@@ -124,4 +133,13 @@ def test_reload_passes_an_import_string_not_the_app_object(launched):
         "reload": True,
         "access_log": False,
         "proxy_headers": False,
+        "log_config": None,
     }
+
+
+def test_main_sets_no_logging_up_so_only_the_process_that_serves_requests_does(launched):
+    # In reload mode this process only supervises: the server runs in a child that never executes main().
+    # Logging is set up in lifespan(), so the supervisor and the child cannot both write the same lines.
+    cli.main(["--reload"])
+
+    assert [h for h in logging.getLogger().handlers if getattr(h, log_setup._TAG, False)] == []

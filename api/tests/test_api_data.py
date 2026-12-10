@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from log_events import events, named
 
 from app.infra import banner
 from app.infra.no_window import NO_WINDOW
@@ -496,6 +497,54 @@ def test_auto_approve_for_an_unknown_session_is_404(isolated_db, monkeypatch):
     assert response.status_code == 404
 
 
+def _prompt_events(logged):
+    return [
+        item for item in events(logged)
+        if item[0] and item[0].startswith(("prompt.", "auto_approve."))
+    ]
+
+
+def test_auto_approve_route_logs_each_switch_once_with_the_session_and_the_new_state(isolated_db, monkeypatch, logged):
+    monkeypatch.setattr(deps, "decisions", PendingDecisions())
+    _use_live(monkeypatch, [_live_session("live-1")])
+
+    _client().post("/api/sessions/live-1/auto-approve", json={"enabled": True})
+    _client().post("/api/sessions/live-1/auto-approve", json={"enabled": False})
+
+    assert _prompt_events(logged) == [
+        ("auto_approve.set", "INFO", {"session": "live-1", "enabled": True}),
+        ("auto_approve.set", "INFO", {"session": "live-1", "enabled": False}),
+    ]
+
+
+def test_switching_auto_approve_on_logs_each_approved_prompt_with_its_tool_and_never_its_input(
+    isolated_db, monkeypatch, logged
+):
+    store = PendingDecisions()
+    monkeypatch.setattr(deps, "decisions", store)
+    _use_live(monkeypatch, [_live_session("live-1")])
+    store.register("live-1", "Edit", {"file_path": "mock-distinctive-path.txt", "new_string": "mock-distinctive-body"})
+
+    _client().post("/api/sessions/live-1/auto-approve", json={"enabled": True})
+
+    assert _prompt_events(logged) == [
+        ("auto_approve.set", "INFO", {"session": "live-1", "enabled": True}),
+        ("prompt.auto_approved", "INFO", {"session": "live-1", "tool": "Edit"}),
+    ]
+    assert "mock-distinctive" not in json.dumps(logged)
+
+
+def test_a_refused_auto_approve_switch_logs_no_event(isolated_db, monkeypatch, logged):
+    monkeypatch.setattr(deps, "decisions", PendingDecisions())
+    monkeypatch.setattr(deps, "access_token", TOKEN)
+    _use_live(monkeypatch, [_live_session("live-1")])
+
+    _remote_client().post("/api/sessions/live-1/auto-approve", json={"enabled": True})  # 403: Remote mode is off
+    _client().post("/api/sessions/nope/auto-approve", json={"enabled": True})  # 404: not live
+
+    assert _prompt_events(logged) == []
+
+
 def test_meta_reports_when_the_relay_hook_has_been_seen(isolated_db, monkeypatch):
     store = PendingDecisions()
     monkeypatch.setattr(deps, "decisions", store)
@@ -573,6 +622,59 @@ def test_answer_resolves_the_hook_with_each_shape(isolated_db, monkeypatch, tool
     assert response.status_code == 200
     assert response.json() == {"answered": prompt["id"]}
     assert result["response"].json() == expected
+
+
+@pytest.mark.parametrize(
+    "tool_name, tool_input, body, kind",
+    [
+        ("Bash", {"command": "ls"}, {"decision": "allow"}, "allow"),
+        ("Bash", {"command": "rm"}, {"decision": "deny", "reason": "not now"}, "deny"),
+        ("AskUserQuestion", QUESTION_INPUT, {"decision": "answer", "answers": {"Which db?": "sqlite", "Which extras?": "auth"}}, "answer"),
+    ],
+    ids=["allow", "deny", "answer"],
+)
+def test_answer_logs_one_event_with_the_session_the_prompt_and_the_decision_kind(
+    isolated_db, monkeypatch, logged, tool_name, tool_input, body, kind
+):
+    store = PendingDecisions()
+    monkeypatch.setattr(deps, "decisions", store)
+    prompt_id = store.register("live-1", tool_name, tool_input)
+
+    assert _answer("live-1", prompt_id, body).status_code == 200
+
+    assert _prompt_events(logged) == [
+        ("prompt.answer", "INFO", {"session": "live-1", "prompt": prompt_id, "decision": kind})
+    ]
+
+
+def test_answer_logs_neither_the_typed_reason_nor_the_answers_nor_the_tool_input(isolated_db, monkeypatch, logged):
+    store = PendingDecisions()
+    monkeypatch.setattr(deps, "decisions", store)
+    denied = store.register("live-1", "Bash", {"command": "mock-distinctive-command"})
+    asked = store.register(
+        "live-1", "AskUserQuestion",
+        {"questions": [{"question": "mock-distinctive-question?", "options": [{"label": "a"}], "multiSelect": False}]},
+    )
+
+    _answer("live-1", denied, {"decision": "deny", "reason": "mock-distinctive-reason"})
+    _answer("live-1", asked, {"decision": "answer", "answers": {"mock-distinctive-question?": "mock-distinctive-answer"}})
+
+    assert [item[0] for item in _prompt_events(logged)] == ["prompt.answer", "prompt.answer"]
+    assert "mock-distinctive" not in json.dumps(logged)
+
+
+def test_a_refused_answer_logs_no_prompt_answer_event(isolated_db, monkeypatch, logged):
+    store = PendingDecisions()
+    monkeypatch.setattr(deps, "decisions", store)
+    monkeypatch.setattr(deps, "access_token", TOKEN)
+    ask_prompt = store.register("live-1", "AskUserQuestion", QUESTION_INPUT)
+    bash_prompt = store.register("live-1", "Bash", {"command": "ls"})
+
+    assert _answer("live-1", "deadbeef", {"decision": "allow"}).status_code == 409  # unknown prompt
+    assert _answer("live-1", ask_prompt, {"decision": "allow"}).status_code == 422  # wrong shape
+    assert _answer("live-1", bash_prompt, {"decision": "allow"}, client=_remote_client()).status_code == 403  # Remote mode off
+
+    assert _prompt_events(logged) == []
 
 
 @pytest.mark.parametrize(
@@ -811,6 +913,42 @@ def test_a_remote_request_with_a_valid_token_cannot_switch_remote_mode(isolated_
     assert store.remote_mode()["enabled"] is True
 
 
+def _remote_events(logged):
+    return [item for item in events(logged) if item[0] and item[0].startswith("remote.")]
+
+
+def test_switching_remote_mode_logs_one_event_each_way_with_the_request_id(isolated_db, monkeypatch, logged):
+    _use_remote(monkeypatch, PendingDecisions())
+    client = _client()
+
+    client.post("/api/remote-mode", json={"enabled": True})
+    client.post("/api/remote-mode", json={"enabled": False})
+
+    assert _remote_events(logged) == [("remote.enable", "INFO", {}), ("remote.disable", "INFO", {})]
+    for line in named(logged, "remote.enable") + named(logged, "remote.disable"):
+        assert len(line["trace_id"]) == 32
+
+
+def test_switching_remote_mode_on_never_logs_the_access_token(isolated_db, monkeypatch, logged):
+    _use_remote(monkeypatch, PendingDecisions())
+
+    _client().post("/api/remote-mode", json={"enabled": True})
+
+    assert deps.access_token
+    assert deps.access_token not in json.dumps(logged)
+
+
+def test_an_unavailable_or_refused_switch_logs_no_remote_event(isolated_db, monkeypatch, logged):
+    monkeypatch.setattr(deps, "decisions", PendingDecisions())
+    monkeypatch.setattr(deps, "remote", None)
+    assert _client().post("/api/remote-mode", json={"enabled": True}).status_code == 503
+
+    monkeypatch.setattr(deps, "access_token", TOKEN)
+    assert _remote_client().post("/api/remote-mode", json={"enabled": True}).status_code == 403
+
+    assert _remote_events(logged) == []
+
+
 def test_a_remote_request_without_the_token_cannot_switch_remote_mode(isolated_db, monkeypatch):
     store = PendingDecisions()
     monkeypatch.setattr(deps, "decisions", store)
@@ -852,6 +990,29 @@ def test_open_repo_invokes_the_script_with_the_registry_cwd(isolated_db, monkeyp
     assert command[-1] == "claudecode://open?path=%2Fh%2Falpha"
     assert kwargs == {"check": False, "creationflags": NO_WINDOW}
     assert NO_WINDOW == getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
+def _area_events(logged, prefix):
+    return [item for item in events(logged) if item[0] and item[0].startswith(prefix)]
+
+
+def test_open_repo_logs_one_event_with_the_session_and_not_the_folder(isolated_db, monkeypatch, logged):
+    _use_live(monkeypatch, [_live_session("live-1", cwd="/h/alpha")])
+    monkeypatch.setattr(subprocess, "run", lambda *args, **kwargs: None)
+
+    _client().post("/api/sessions/live-1/open-repo")
+
+    assert _area_events(logged, "session.") == [("session.open_repo", "INFO", {"session": "live-1", "result": "ok"})]
+    assert "/h/alpha" not in json.dumps(logged)
+
+
+def test_a_refused_open_repo_logs_no_event(isolated_db, monkeypatch, logged):
+    _use_live(monkeypatch)
+    monkeypatch.setattr(subprocess, "run", lambda *args, **kwargs: None)
+
+    _client().post("/api/sessions/nope-1/open-repo")
+
+    assert _area_events(logged, "session.") == []
 
 
 def test_open_repo_is_404_for_an_unknown_or_not_live_session(isolated_db, monkeypatch):
@@ -1294,6 +1455,30 @@ def test_deleting_an_unknown_session_is_404(api):
     assert api.delete("/api/sessions/nope-404").status_code == 404
 
 
+def test_deleting_a_session_logs_one_event_with_its_id(api, logged):
+    api.delete("/api/sessions/bbb-2")
+
+    assert _area_events(logged, "session.") == [("session.delete", "INFO", {"session": "bbb-2", "result": "ok"})]
+
+
+def test_a_refused_session_delete_logs_no_event(seeded, monkeypatch, logged):
+    _use_live(monkeypatch, [_live_session("bbb-2")])
+    client = _client()
+
+    assert client.delete("/api/sessions/bbb-2").status_code == 409  # live
+    assert client.delete("/api/sessions/nope-404").status_code == 404  # unknown
+
+    assert _area_events(logged, "session.") == []
+
+
+def test_a_failed_transcript_delete_logs_no_session_delete_event(api, monkeypatch, logged):
+    monkeypatch.setattr(claude_transcripts, "delete_transcript", lambda session_id: False)
+
+    api.delete("/api/sessions/bbb-2")
+
+    assert _area_events(logged, "session.") == []
+
+
 # ---------------------------------------------------------------- /api/projects
 
 
@@ -1339,6 +1524,21 @@ def test_a_project_path_not_in_the_snapshot_is_rejected_and_nothing_is_deleted(w
     assert all(f.exists() for f in files)
     assert (seeded / "claude.json").read_text(encoding="utf-8") == config_before
     assert len(with_projects.get("/api/projects").json()["projects"]) == 2
+
+
+def test_deleting_a_project_logs_the_folders_removed_and_the_last_name_only(with_projects, logged):
+    with_projects.delete("/api/projects", params={"path": "/h/alpha"})
+
+    assert _area_events(logged, "project.") == [
+        ("project.delete", "INFO", {"folders": 1, "name": "alpha", "result": "ok"})
+    ]
+    assert "/h/alpha" not in json.dumps(logged)
+
+
+def test_a_refused_project_delete_logs_no_event(with_projects, logged):
+    assert with_projects.delete("/api/projects", params={"path": "/h/alph"}).status_code == 404
+
+    assert _area_events(logged, "project.") == []
 
 
 def test_deleting_a_project_without_a_path_is_422(with_projects):
@@ -1486,6 +1686,33 @@ def test_the_qr_is_refused_to_a_device_without_the_token(isolated_db, monkeypatc
     gateway = _ready_remote(monkeypatch)
     gateway.start()
     assert _remote_client(token=False).get("/api/remote-mode/qr").status_code == 401
+
+
+def test_issuing_the_qr_logs_the_address_count_and_no_token_link_or_image(isolated_db, monkeypatch, logged):
+    gateway = _ready_remote(monkeypatch)
+    qr_image = "<svg>distinctive-qr-image-data</svg>"
+    monkeypatch.setattr(banner, "render_qr_svg", lambda text: qr_image)
+    gateway.start()
+
+    _client().get("/api/remote-mode/qr")
+
+    assert _remote_events(logged) == [("remote.sign_in_code_issued", "INFO", {"addresses": 2})]
+    everything = json.dumps(logged)
+    assert TOKEN not in everything
+    assert "?token=" not in everything
+    assert "distinctive-qr-image-data" not in everything
+    assert "192.168.1.20:8080/?" not in everything  # the sign-in link
+
+
+def test_a_refused_qr_logs_no_sign_in_event(isolated_db, monkeypatch, logged):
+    gateway = _ready_remote(monkeypatch)
+    assert _client().get("/api/remote-mode/qr").status_code == 409  # not ready yet
+
+    gateway.start()
+    monkeypatch.setattr(banner, "discover_ipv4", lambda: [])
+    assert _client().get("/api/remote-mode/qr").status_code == 409  # ready, but no address
+
+    assert _remote_events(logged) == []
 
 
 def test_the_qr_needs_a_network_address(isolated_db, monkeypatch):

@@ -1,7 +1,10 @@
 """RepoCli with a fake `run`: the commands it issues and how it answers each failure."""
 
+import json
 import subprocess
 from pathlib import Path
+
+from log_events import events
 
 from app.infra.repo_cli import LIST_LIMIT, OpenCounts, RepoCli
 
@@ -91,3 +94,61 @@ def test_open_counts_are_none_when_gh_prints_something_else():
     cli, _ = _cli(gh_issue=(0, "not json"), gh_pr=(0, "[]"))
 
     assert cli.open_counts("/work/app") is None
+
+
+# ------------------------------------------------ the events a failure leaves
+
+
+def test_a_nonzero_exit_logs_the_code_and_the_command_but_not_its_error_text(logged):
+    cli, _ = _cli(gh_issue=(1, ""), gh_pr=(0, "[]"))
+
+    cli.open_counts("/work/app")
+
+    assert events(logged) == [
+        ("repo_cli.nonzero_exit", "WARNING", {"command": "gh issue list", "name": "app", "code": 1})
+    ]
+    assert "not logged in" not in json.dumps(logged)
+
+
+def test_a_git_failure_keeps_the_folder_out_of_the_command_words(logged):
+    cli, _ = _cli(git=(2, ""))
+
+    cli.remote_url("/work/app")
+
+    assert events(logged) == [
+        ("repo_cli.nonzero_exit", "WARNING", {"command": "git -C app", "name": "app", "code": 2})
+    ]
+    assert "/work/app" not in json.dumps(logged)
+
+
+def test_a_missing_binary_or_a_timeout_logs_the_error_type_and_not_its_message(logged):
+    timeout = subprocess.TimeoutExpired(cmd="gh", timeout=20)
+    cli, _ = _cli(git=FileNotFoundError("mock-secret-message"), gh_issue=timeout, gh_pr=(0, "[]"))
+
+    cli.remote_url("/work/app")
+    cli.open_counts("/work/app")
+
+    assert events(logged) == [
+        ("repo_cli.failed", "WARNING", {"command": "git -C app", "name": "app", "error_type": "FileNotFoundError"}),
+        ("repo_cli.failed", "WARNING", {"command": "gh issue list", "name": "app", "error_type": "TimeoutExpired"}),
+    ]
+    assert "mock-secret-message" not in json.dumps(logged)
+
+
+def test_unreadable_output_logs_one_event_with_the_command_and_the_folder_name(logged):
+    cli, _ = _cli(gh_issue=(0, "not json"), gh_pr=(0, "[]"))
+
+    cli.open_counts("/work/app")
+
+    assert events(logged) == [
+        ("repo_cli.unreadable_output", "WARNING", {"command": "gh issue list", "name": "app"})
+    ]
+
+
+def test_a_successful_call_logs_nothing(logged):
+    cli, _ = _cli(git=(0, "git@github.com:acme/app.git\n"), gh_issue=(0, "[]"), gh_pr=(0, "[]"))
+
+    cli.remote_url("/work/app")
+    cli.open_counts("/work/app")
+
+    assert events(logged) == []

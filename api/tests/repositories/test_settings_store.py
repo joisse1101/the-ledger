@@ -3,6 +3,7 @@
 import json
 
 import pytest
+from log_events import events
 
 from app.repositories import settings_store
 
@@ -194,11 +195,65 @@ def test_saving_remote_hours_keeps_the_other_settings_and_the_other_way_round(is
 
 
 @pytest.mark.parametrize("stored", [0, 25, 1.5, True, "8", None, [8]])
-def test_an_invalid_stored_remote_hours_reads_as_the_default_and_logs_a_warning(isolated_settings, caplog, stored):
+def test_an_invalid_stored_remote_hours_reads_as_the_default_and_logs_a_warning(isolated_settings, logged, stored):
     isolated_settings.write_text(json.dumps({"remote_mode_hours": stored}), encoding="utf-8")
     assert settings_store.load_remote_hours() == 8
-    assert "settings_remote_hours_skipped" in caplog.text
+    assert events(logged) == [
+        ("settings.value_skipped", "WARNING", {"setting": "remote_mode_hours", "result": "invalid"})
+    ]
 
+
+@pytest.mark.parametrize(
+    ("setting", "stored", "load"),
+    [
+        ("widget_max_projects", 987654, settings_store.load_max_projects),
+        ("widget_afk_minutes", 987654, settings_store.load_afk_minutes),
+        ("widget_break_minutes", 987654, settings_store.load_break_minutes),
+        ("remote_mode_hours", 987654, settings_store.load_remote_hours),
+    ],
+)
+def test_a_skipped_number_is_logged_by_setting_and_reason_and_its_value_is_not(
+    isolated_settings, logged, setting, stored, load
+):
+    isolated_settings.write_text(json.dumps({setting: stored}), encoding="utf-8")
+    load()
+    assert events(logged) == [("settings.value_skipped", "WARNING", {"setting": setting, "result": "invalid"})]
+    assert "987654" not in json.dumps(logged)
+
+
+def test_a_skipped_folder_entry_is_logged_without_the_entry_or_the_path(isolated_settings, logged):
+    isolated_settings.write_text(
+        json.dumps({"worktree_folders": ["../private-folder-name", 3, ".trees"]}), encoding="utf-8"
+    )
+    assert settings_store.load_worktree_folders() == (".trees",)
+    assert events(logged) == [
+        ("settings.value_skipped", "WARNING", {"setting": "worktree_folders", "result": "invalid_folder"})
+    ] * 2
+    dump = json.dumps(logged)
+    assert "private-folder-name" not in dump
+    assert str(isolated_settings.parent) not in dump
+
+
+@pytest.mark.parametrize("content", ["{not json", json.dumps(["a"])])
+def test_an_unreadable_file_is_logged_with_its_name_and_error_type_and_not_its_path(
+    isolated_settings, logged, content
+):
+    isolated_settings.write_text(content, encoding="utf-8")
+    settings_store.load_max_projects()
+    assert events(logged) == [
+        (
+            "settings.unreadable",
+            "WARNING",
+            {"name": "settings.json", "error_type": "JSONDecodeError" if content == "{not json" else "SettingsUnreadable"},
+        )
+    ]
+    assert str(isolated_settings.parent) not in json.dumps(logged)
+
+
+def test_a_clean_read_logs_nothing(isolated_settings, logged):
+    settings_store.save_max_projects(3)
+    settings_store.load_max_projects()
+    assert events(logged) == []
 
 def test_scratch_folders_default_to_dot_scratch_when_the_file_is_missing(isolated_settings):
     assert settings_store.load_scratch_folders() == (".scratch",)
@@ -222,12 +277,14 @@ def test_scratch_folders_round_trip_and_keep_worktree_folders(isolated_settings)
     assert settings_store.load_worktree_folders() == (".trees",)
 
 
-def test_hand_edited_scratch_entries_are_normalised_and_bad_ones_skipped(isolated_settings, caplog):
+def test_hand_edited_scratch_entries_are_normalised_and_bad_ones_skipped(isolated_settings, logged):
     isolated_settings.write_text(
         json.dumps({"scratch_folders": ["tools\\scratch\\", "../x", 3, ".scratch", ".scratch/"]}), encoding="utf-8"
     )
     assert settings_store.load_scratch_folders() == ("tools/scratch", ".scratch")
-    assert "settings_folder_skipped" in caplog.text
+    assert events(logged) == [
+        ("settings.value_skipped", "WARNING", {"setting": "scratch_folders", "result": "invalid_folder"})
+    ] * 2
 
 
 def test_terminal_max_sessions_default_to_four_when_the_file_is_missing(isolated_settings):
@@ -256,8 +313,10 @@ def test_saving_terminal_max_sessions_keeps_the_other_settings_and_the_other_way
 
 @pytest.mark.parametrize("stored", [0, 11, 2.5, True, "4", None, [4]])
 def test_an_invalid_stored_terminal_max_sessions_reads_as_the_default_and_logs_a_warning(
-    isolated_settings, caplog, stored
+    isolated_settings, logged, stored
 ):
     isolated_settings.write_text(json.dumps({"terminal_max_sessions": stored}), encoding="utf-8")
     assert settings_store.load_terminal_max_sessions() == 4
-    assert "settings_terminal_max_sessions_skipped" in caplog.text
+    assert events(logged) == [
+        ("settings.value_skipped", "WARNING", {"setting": "terminal_max_sessions", "result": "invalid"})
+    ]

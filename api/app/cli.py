@@ -35,7 +35,9 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     os.environ["LEDGER_PORT"] = str(settings.port)
 
     # No access log: it would write every ?token=... URL to the terminal. proxy_headers off:
-    # the peer address must stay the real one, not whatever a header claims.
+    # the peer address must stay the real one, not whatever a header claims. log_config=None: uvicorn
+    # installs no handlers of its own, so its lines reach the ones `configure("backend")` adds at startup
+    # (see lifespan() in main.py, which also runs in the reload child).
     if settings.reload:
         # The reload subprocess builds its own Remote mode lifecycle (see lifespan()); the ports
         # reach it through the same env vars parse_settings reads.
@@ -50,6 +52,14 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
             reload=True,
             access_log=False,
             proxy_headers=False,
+            log_config=None,
         )
     else:
-        uvicorn.run(app, host=settings.host, port=settings.port, access_log=False, proxy_headers=False)
+        uvicorn.run(
+            app,
+            host=settings.host,
+            port=settings.port,
+            access_log=False,
+            proxy_headers=False,
+            log_config=None,
+        )

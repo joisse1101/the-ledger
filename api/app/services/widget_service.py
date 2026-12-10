@@ -6,6 +6,7 @@ import logging
 from typing import Callable
 
 from app import deps
+from app.core.log_context import log_event
 from app.infra import folder_opener
 from app.services.errors import OperationFailed
 
@@ -27,6 +28,9 @@ def open_personal_workouts_folder() -> str:
     try:
         folder_opener.open_folder(folder, opener)
     except OSError as err:
-        logger.warning("workouts_open_failed path=%s error=%s", folder, err)
+        log_event(
+            logger, logging.WARNING, "widget.workouts_open_failed", "The workouts folder could not be opened",
+            name=folder.name, error_type=type(err).__name__,
+        )
         raise OperationFailed(f"Could not open the folder. Open it by hand: {folder}") from err
     return str(folder)

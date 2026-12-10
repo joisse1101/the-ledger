@@ -8,13 +8,14 @@ import uuid
 from typing import Callable, Optional
 
 from app import deps
+from app.core.log_context import log_event
 from app.domain import device_pairing
 from app.domain.device_pairing import PairRequest
 from app.repositories import device_store
 from app.repositories.device_store import Device, DeviceStore
 from app.services.errors import Forbidden, InvalidInput, NotFound
 
-log = logging.getLogger("ledger")
+log = logging.getLogger(__name__)
 
 # POSIX seconds; tests replace it to fix `paired_at` and `last_seen`.
 clock: Callable[[], float] = time.time
@@ -51,7 +52,8 @@ def create_pair_request(name: str, public_key: object) -> PairRequest:
     except ValueError as err:
         raise InvalidInput(str(err)) from err
     request = deps.pair_requests.create(cleaned, jwk)
-    log.info("device_pairing op=request id=%s code=%s", request.id, request.short_code)
+    # The short code is what a person compares across two screens, so it is never logged.
+    log_event(log, logging.INFO, "device_pairing.request", "Pairing requested", pairing_id=request.id)
     return request
 
 
@@ -76,7 +78,9 @@ def approve(request_id: str) -> Device:
         id=device_id, name=pending.name, public_key_jwk=pending.public_key_jwk, paired_at=now, last_seen=now
     )
     _store().save(device)
-    log.info("device_pairing op=approve device=%s", device_id)
+    log_event(
+        log, logging.INFO, "device_pairing.approve", "Pairing approved", pairing_id=request_id, device_id=device_id
+    )
     return device
 
 
@@ -84,7 +88,7 @@ def reject(request_id: str) -> None:
     pair_request(request_id)
     if deps.pair_requests.resolve(request_id, device_pairing.STATUS_REJECTED) is None:
         raise NotFound("this pairing request was already decided")
-    log.info("device_pairing op=reject id=%s", request_id)
+    log_event(log, logging.INFO, "device_pairing.reject", "Pairing rejected", pairing_id=request_id)
 
 
 def list_devices() -> list[Device]:
@@ -109,7 +113,7 @@ def revoke(device_id: str, *, local: bool, caller_device_id: Optional[str]) -> N
     deps.device_credentials.revoke_device(device_id)
     for listener in list(_revoke_listeners):
         listener(device_id)
-    log.info("device_pairing op=revoke device=%s", device_id)
+    log_event(log, logging.INFO, "device_pairing.revoke", "Device revoked", device_id=device_id)
 
 
 def issue_challenge() -> tuple[str, float]:
@@ -123,7 +127,8 @@ def prove(device_id: str, nonce: str, signature: str) -> tuple[str, float]:
     if device is None or not nonce_is_live or not device_pairing.verify_signature(
         device.public_key_jwk, nonce, signature
     ):
-        log.warning("device_pairing op=proof result=refused")
+        # Every failure reads the same to the caller, and the log names no device or nonce either.
+        log_event(log, logging.WARNING, "device_pairing.proof_refused", "Device proof refused", result="refused")
         raise Forbidden("the proof was refused")
     _store().save(Device(device.id, device.name, device.public_key_jwk, device.paired_at, clock()))
     return deps.device_credentials.issue(device.id)

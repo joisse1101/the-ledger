@@ -16,6 +16,7 @@ from app.terminal_host.sessions import (
     PORTAL_SESSION_ENV,
     BadStartError,
     ExitEvent,
+    InputFailedError,
     SessionEndedError,
     SessionLimitError,
     SessionManager,
@@ -36,6 +37,7 @@ from terminal_host_fakes import (
 )
 
 from claude_agent_sdk import ClaudeSDKError  # noqa: E402
+from log_events import events, named
 
 TARGET = SessionTarget(target_id="t1", path="C:\\repo\\wt", guard_root="C:\\repo", label="repo wt")
 RESUME_ID = "0f6c1c2e-1d3b-4a8e-9c55-2b7f4e5a9d10"
@@ -514,7 +516,7 @@ def test_end_stops_the_whole_process_tree_after_the_grace_time(factory, tmp_path
     asyncio.run(scenario())
 
 
-def test_a_tree_that_refuses_to_stop_is_logged_and_does_not_block_the_end(factory, tmp_path, caplog):
+def test_a_tree_that_refuses_to_stop_is_logged_and_does_not_block_the_end(factory, tmp_path, logged):
     async def scenario():
         killer = FakeKiller()
         killer.error = OSError("access denied")
@@ -522,11 +524,13 @@ def test_a_tree_that_refuses_to_stop_is_logged_and_does_not_block_the_end(factor
         record = await manager.start(TARGET, "local")
         factory.clients[0].stuck = True
 
-        with caplog.at_level(logging.INFO):
-            ended = await asyncio.wait_for(manager.end(record["id"]), 2)
+        ended = await asyncio.wait_for(manager.end(record["id"]), 2)
 
         assert ended["status"] == "exited" and killer.killed == [1000]
-        assert "result=kill_failed" in caplog.text
+        assert [e for e in events(logged) if e[0] == "terminal.kill_failed"] == [
+            ("terminal.kill_failed", "WARNING", {"session": record["id"], "pid": 1000, "error_type": "OSError"})
+        ]
+        assert "access denied" not in json.dumps(logged)
 
     asyncio.run(scenario())
 
@@ -757,7 +761,82 @@ def test_default_timings_are_ten_minutes_and_four_sessions():
 # ------------------------------------------------------------------ logging
 
 
-def test_logs_name_the_ids_but_never_message_text(factory, tmp_path, caplog):
+def test_a_kill_after_the_grace_period_logs_exit_timeout_with_the_session_at_warning(factory, tmp_path, logged):
+    async def scenario():
+        manager = make_manager(factory, tmp_path)
+        record = await manager.start(TARGET, "local")
+        factory.clients[0].stuck = True
+        await manager.end(record["id"])
+        return record["id"]
+
+    session_id = asyncio.run(scenario())
+
+    assert [e for e in events(logged) if e[0] == "terminal.exit_timeout"] == [
+        ("terminal.exit_timeout", "WARNING", {"session": session_id, "action": "kill_tree"})
+    ]
+
+
+def test_a_session_that_stops_when_asked_logs_no_exit_timeout(factory, tmp_path, logged):
+    async def scenario():
+        manager = make_manager(factory, tmp_path)
+        record = await manager.start(TARGET, "local")
+        await manager.end(record["id"])
+
+    asyncio.run(scenario())
+
+    assert named(logged, "terminal.exit_timeout") == []
+    assert [e[0] for e in events(logged) if e[0] in ("terminal.session_started", "terminal.session_ended")] == [
+        "terminal.session_started", "terminal.session_ended",
+    ]
+
+
+def test_input_the_client_refuses_logs_a_warning_with_the_error_type_and_not_the_input(factory, tmp_path, logged):
+    async def scenario():
+        manager = make_manager(factory, tmp_path)
+        record = await manager.start(TARGET, "local")
+        factory.clients[0].refuse_input = CLIConnectionError("pipe closed, distinctive-typed-text")
+        with pytest.raises(InputFailedError):
+            await manager.get(record["id"]).send("distinctive-typed-text")
+        return record["id"]
+
+    session_id = asyncio.run(scenario())
+
+    (failed,) = [e for e in events(logged) if e[0] == "terminal.input"]
+    assert failed[1] == "WARNING"
+    assert (failed[2]["op"], failed[2]["session"], failed[2]["result"]) == ("send", session_id, "failed")
+    assert "distinctive-typed-text" not in json.dumps(logged)
+
+
+def test_a_start_over_the_limit_logs_the_refusal_with_the_counts(factory, tmp_path, logged):
+    async def scenario():
+        manager = make_manager(factory, tmp_path)
+        for _ in range(4):
+            await manager.start(TARGET, "local")
+        with pytest.raises(SessionLimitError):
+            await manager.start(TARGET, "local")
+
+    asyncio.run(scenario())
+
+    assert [e for e in events(logged) if e[0] == "terminal.start_refused"] == [
+        ("terminal.start_refused", "INFO", {"result": "limit", "running": 4, "limit": 4})
+    ]
+
+
+def test_a_claude_that_cannot_start_logs_the_session_and_error_type_and_not_the_message(factory, tmp_path, logged):
+    async def scenario():
+        factory.connect_error = CLIConnectionError("no claude at /home/mock/secret")
+        manager = make_manager(factory, tmp_path)
+        with pytest.raises(SpawnFailedError):
+            await manager.start(TARGET, "local")
+
+    asyncio.run(scenario())
+
+    (spawn_failed,) = [e for e in events(logged) if e[0] == "terminal.spawn_failed"]
+    assert spawn_failed[1] == "WARNING" and spawn_failed[2]["error_type"] == "CLIConnectionError"
+    assert "secret" not in json.dumps(logged)
+
+
+def test_logs_name_the_ids_but_never_message_text(factory, tmp_path, logged):
     async def scenario():
         manager = make_manager(factory, tmp_path)
         record = await manager.start(TARGET, "local", mode="resume", resume_id=RESUME_ID)
@@ -767,9 +846,10 @@ def test_logs_name_the_ids_but_never_message_text(factory, tmp_path, caplog):
         await manager.end(record["id"])
         return record["id"]
 
-    with caplog.at_level(logging.INFO, logger="app.terminal_host.sessions"):
-        portal_id = asyncio.run(scenario())
+    portal_id = asyncio.run(scenario())
 
-    text = caplog.text
-    assert portal_id in text and RESUME_ID in text and "op=start" in text and "op=send" in text
-    assert "secret" not in text
+    started = named(logged, "terminal.session_started")[0]["attributes"]
+    assert (started["session"], started["claude_session"], started["mode"]) == (portal_id, RESUME_ID, "resume")
+    sent = [attributes for name, _, attributes in events(logged) if name == "terminal.input"]
+    assert [(a["op"], a["result"]) for a in sent] == [("send", "ok")]
+    assert "secret" not in json.dumps(logged)

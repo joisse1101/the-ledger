@@ -1,7 +1,10 @@
 """/api/settings: local only (even with a valid token), and an invalid folder is refused with its reason."""
 
+import json
+
 import pytest
 from fastapi.testclient import TestClient
+from log_events import events
 
 from app import deps
 from app import main as app_main
@@ -269,3 +272,30 @@ def test_a_phone_with_the_token_cannot_read_or_save_the_terminal_max_sessions(ap
     assert _phone().get("/api/settings").status_code == 403
     assert _phone().put("/api/settings", json={"terminals": {"max_sessions": 2}}).status_code == 403
     assert isolated_settings.read_bytes() == saved
+
+
+def test_a_save_logs_the_names_of_the_changed_settings_and_not_their_values(api, logged):
+    response = _local().put(
+        "/api/settings",
+        json={"worktree_folders": ["distinct-folder-name"], "widget": {"max_projects": 9}, "remote": {"duration_hours": 19}},
+    )
+    assert response.status_code == 200
+    saved = [entry for entry in events(logged) if entry[0] == "settings.save"]
+    assert saved == [("settings.save", "INFO", {"changed": ["worktree_folders", "widget_max_projects", "remote_mode_hours"]})]
+    attributes = json.dumps([line["attributes"] for line in logged])
+    assert "distinct-folder-name" not in attributes
+    assert "19" not in attributes
+
+
+def test_a_refused_save_logs_no_save_event(api, logged):
+    response = _local().put("/api/settings", json={"worktree_folders": ["../shared"]})
+    assert response.status_code == 422
+    assert [entry for entry in events(logged) if entry[0] == "settings.save"] == []
+
+
+def test_a_save_over_an_unreadable_file_logs_the_refusal_and_returns_500(api, isolated_settings, logged):
+    isolated_settings.write_text("{not json", encoding="utf-8")
+    response = _local().put("/api/settings", json={"widget": {"max_projects": 3}})
+    assert response.status_code == 500
+    assert ("settings.save_refused", "WARNING", {"error_type": "JSONDecodeError"}) in events(logged)
+    assert [entry for entry in events(logged) if entry[0] == "settings.save"] == []

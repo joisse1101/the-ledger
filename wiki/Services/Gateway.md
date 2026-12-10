@@ -27,6 +27,8 @@ Turning Remote mode off, or the saved Remote mode duration running out (8 hours 
 
 The lifecycle is `api/app/infra/remote_gateway.py`, a state machine. It sits over `api/app/infra/remote_system.py`, which makes the real Docker, npm and port calls. See [Live sessions and prompts](../Backend/Live-Sessions-And-Prompts.md).
 
+The backend logs each switch, each sign-in code it issues and each failure to bring the gateway up or down as a named event in its log file. None of them carries the token or the sign-in link. See the [Remote mode events](../Backend/Logging.md#remote-mode).
+
 ### By hand
 
 ```powershell

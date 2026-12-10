@@ -34,6 +34,11 @@ ATTACH_PATH_SUFFIX = "/attach"
 # when busy.
 HOST_PROTOCOL = 2
 
+# A control message may carry the backend request's ID under this key, so the host's lines for that call
+# share its `trace_id`. It is optional and additive: an old host ignores it and an old backend sends none,
+# so HOST_PROTOCOL did not change.
+TRACE_ID_FIELD = "trace_id"
+
 # What the backend sends the host. The browser's "continue" is resolved to a session id first
 # (see `domain.start_targets.MODE_CONTINUE`).
 MODE_NEW = "new"

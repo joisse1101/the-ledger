@@ -7,6 +7,7 @@ import pytest
 from app.repositories import mcp_key_store
 from app.services import mcp_key_service
 from app.services.errors import InvalidInput, NotFound
+from log_events import events
 
 
 class Clock:
@@ -122,3 +123,42 @@ def test_keys_survive_a_fresh_cache():
     mcp_key_service._invalidate()
 
     assert mcp_key_service.resolve(value) == info.id
+
+
+# ------------------------------------------------ the log: ids yes, key values and hashes never
+
+
+def test_create_and_revoke_log_one_event_each_with_the_id_and_no_key_value(logged):
+    info, value = mcp_key_service.create("laptop")
+    mcp_key_service.revoke(info.id)
+
+    assert events(logged) == [
+        ("mcp_key.create", "INFO", {"id": info.id}),
+        ("mcp_key.revoke", "INFO", {"id": info.id}),
+    ]
+    assert value not in json.dumps(logged)
+    assert mcp_key_service._hash(value) not in json.dumps(logged)
+
+
+def test_a_refused_create_or_revoke_logs_no_success_event(logged):
+    mcp_key_service.create("Laptop")
+    logged.clear()
+
+    with pytest.raises(InvalidInput):
+        mcp_key_service.create(" laptop ")
+    with pytest.raises(InvalidInput):
+        mcp_key_service.create("")
+    with pytest.raises(NotFound):
+        mcp_key_service.revoke("nope")
+
+    assert events(logged) == []
+
+
+def test_resolving_a_key_logs_nothing_and_never_the_presented_value(logged):
+    _, value = mcp_key_service.create("laptop")
+    logged.clear()
+
+    mcp_key_service.resolve(value)
+    mcp_key_service.resolve("lk_wrong")
+
+    assert events(logged) == []

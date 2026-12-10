@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Optional
@@ -14,21 +15,42 @@ from starlette.middleware.gzip import GZipMiddleware
 from starlette.staticfiles import StaticFiles
 
 from app import deps, refresh
-from app.core import instance
+from app.core import instance, log_setup
 from app.core.config import parse_settings
+from app.core.log_context import log_event
+from app.core.request_log import RequestLogMiddleware, unhandled_exception_handler
 from app.core.security import SecurityMiddleware
 from app.mcp import server as mcp_server
 from app.routers.errors import register_error_handlers
 from app.services import mcp_key_service, settings_service, terminal_service
 from app.routers import auto_approve, decisions, devices, files, live, mcp_keys, meta, overview, projects, remote_mode, sessions, settings, terminals, transcripts, widget
 
-log = logging.getLogger("ledger")
+log = logging.getLogger(__name__)
+
+APP_START_EVENT = "app.start"
 
 terminal_service.connect_device_events()
 
 
+def _log_start(setup: log_setup.LogSetup) -> None:
+    """The one `app.start` line: who is running (process, role, version) and where the log goes."""
+    copy = instance.current()
+    attributes = {
+        "pid": os.getpid(),
+        "role": copy.role,
+        "level": setup.level,
+        "log_file": str(setup.file) if setup.file is not None else None,
+    }
+    if copy.version is not None:
+        attributes["version"] = copy.version
+    log_event(log, logging.INFO, APP_START_EVENT, "Backend started", **attributes)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # First, and here rather than at import: this runs once in the process that serves requests, which in
+    # reload mode is the child that never runs cli.main().
+    _log_start(log_setup.configure("backend"))
     if deps.remote is None:
         env_settings = parse_settings([])
         deps.remote = deps.make_remote(
@@ -82,6 +104,11 @@ def create_app(*, stable: Optional[bool] = None, dist_dir: Optional[Path] = None
 
     app.add_middleware(GZipMiddleware, minimum_size=1024)
     app.add_middleware(SecurityMiddleware, token=lambda: deps.access_token, resolve_key=mcp_key_service.resolve)
+    # Last, so it is outermost: it sees refusals from the security checks and stamps their responses.
+    app.add_middleware(RequestLogMiddleware)
+    # Starlette's outer error layer answers an unhandled exception outside the middleware above, so this
+    # handler adds the request ID to that 500. It still re-raises to the server afterwards.
+    app.add_exception_handler(Exception, unhandled_exception_handler)
 
     register_error_handlers(app)
     for module in _ROUTERS:

@@ -1,5 +1,7 @@
 """The /api/mcp-keys routes: local only, create shows the key once."""
 
+import json
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -7,6 +9,7 @@ from app import deps
 from app import main as app_main
 from app.domain.device_pairing import DeviceCredentials
 from app.services import mcp_key_service
+from log_events import events, named
 
 TOKEN = "s3cret-token-value_0123456789"
 
@@ -88,3 +91,42 @@ def test_a_non_local_request_with_an_mcp_key_is_refused_and_creates_or_lists_not
     assert client.get("/api/mcp-keys").status_code == 401
     assert client.post("/api/mcp-keys", json={"name": "other"}).status_code == 401
     assert [key["name"] for key in _local().get("/api/mcp-keys").json()["keys"]] == ["laptop"]
+
+
+# ------------------------------------------------ the log: ids yes, key values and hashes never
+
+
+def key_events(logged):
+    return [item for item in events(logged) if item[0] and item[0].startswith("mcp_key.")]
+
+
+def test_creating_and_revoking_a_key_are_each_logged_once_with_its_id_and_never_its_value(logged):
+    created = _local().post("/api/mcp-keys", json={"name": "laptop"}).json()
+    _local().delete(f"/api/mcp-keys/{created['id']}")
+
+    assert key_events(logged) == [
+        ("mcp_key.create", "INFO", {"id": created["id"]}),
+        ("mcp_key.revoke", "INFO", {"id": created["id"]}),
+    ]
+    assert created["key"] not in json.dumps(logged)
+    assert mcp_key_service._hash(created["key"]) not in json.dumps(logged)
+
+
+def test_the_logged_id_is_not_masked(logged):
+    created = _local().post("/api/mcp-keys", json={"name": "laptop"}).json()
+
+    (line,) = named(logged, "mcp_key.create")
+
+    assert line["attributes"]["id"] == created["id"] != "***"
+
+
+def test_a_refused_create_or_revoke_logs_no_success_event(logged):
+    _local().post("/api/mcp-keys", json={"name": "laptop"})
+    logged.clear()
+
+    assert _local().post("/api/mcp-keys", json={"name": "Laptop"}).status_code == 422
+    assert _local().post("/api/mcp-keys", json={"name": " "}).status_code == 422
+    assert _local().delete("/api/mcp-keys/nope").status_code == 404
+    assert _remote().post("/api/mcp-keys", json={"name": "x"}).status_code == 403
+
+    assert key_events(logged) == []

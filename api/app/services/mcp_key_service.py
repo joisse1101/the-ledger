@@ -12,12 +12,13 @@ from dataclasses import replace
 from datetime import datetime, timezone
 from typing import Callable, Optional
 
+from app.core.log_context import log_event
 from app.domain.mcp_keys import KeyInfo
 from app.repositories import mcp_key_store
 from app.repositories.mcp_key_store import McpKey, McpKeyStore
 from app.services.errors import InvalidInput, NotFound
 
-log = logging.getLogger("ledger")
+log = logging.getLogger(__name__)
 
 KEY_PREFIX = "lk_"
 MAX_NAME_LENGTH = 64
@@ -77,7 +78,8 @@ def create(name: str) -> tuple[KeyInfo, str]:
         key = McpKey(id=secrets.token_hex(8), name=cleaned, hash=_hash(value), created_at=clock(), last_used=None)
         _store().save(key)
         _invalidate()
-    log.info("mcp_key op=create id=%s", key.id)
+    # The attribute is `id`, not `key_id`: the formatter masks any attribute whose name contains "key".
+    log_event(log, logging.INFO, "mcp_key.create", "MCP key created", id=key.id)
     return _info(key), value
 
 
@@ -94,7 +96,7 @@ def revoke(key_id: str) -> None:
         _last_persisted.pop(key_id, None)
     if not removed:
         raise NotFound("no such key")
-    log.info("mcp_key op=revoke id=%s", key_id)
+    log_event(log, logging.INFO, "mcp_key.revoke", "MCP key revoked", id=key_id)
 
 
 def resolve(presented: Optional[str]) -> Optional[str]:

@@ -4,7 +4,9 @@ from pathlib import Path
 import pytest
 
 from app import deps
+from app.core import log_setup
 from app.repositories.db import paths
+from log_events import logged  # noqa: F401  (fixture)
 
 
 @pytest.fixture
@@ -96,6 +98,20 @@ def isolated_settings(tmp_path, monkeypatch):
 def isolated_mcp_keys(tmp_path, monkeypatch):
     """Point the MCP key file at tmp_path, so no test reads or writes the real api/.ledger/mcp-keys.json."""
     monkeypatch.setenv("LEDGER_MCP_KEYS_PATH", str(tmp_path / "mcp-keys.json"))
+
+
+@pytest.fixture(autouse=True)
+def isolated_log_dir(tmp_path, monkeypatch):
+    """Point the log folder at tmp_path, so no test writes a log file under the real api/.ledger/logs."""
+    monkeypatch.setenv("LEDGER_LOG_DIR", str(tmp_path / "logs"))
+
+
+@pytest.fixture(autouse=True)
+def reset_logging_setup():
+    """Remove the handlers log_setup.configure added and close their files after each test (Windows cannot
+    delete an open file), and put the root logger's level back."""
+    yield
+    log_setup.reset()
 
 
 @pytest.fixture(autouse=True)

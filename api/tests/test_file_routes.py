@@ -1,11 +1,12 @@
 """The /api/files routes: the Remote-mode gate, local-only delete, and streamed upload/download."""
 
 import errno
-import logging
+import json
 
 import pytest
 from fastapi.testclient import TestClient
 
+from log_events import events, named
 from app.infra import file_drop
 from app import main as app_main
 from app import deps
@@ -197,17 +198,51 @@ def test_delete_of_a_missing_file_is_404(remote_on):
 # ------------------------------------------------------------------ logging
 
 
-def test_operations_are_logged_as_key_value_lines_without_contents(remote_on, caplog):
-    caplog.set_level(logging.INFO, logger="ledger")
+def test_operations_are_logged_as_events_without_contents(remote_on, logged):
     _local().put("/api/files?name=a.txt", content=b"top secret contents")
     _local().get("/api/files/a.txt")
     _local().delete("/api/files/a.txt")
 
-    lines = [r.getMessage() for r in caplog.records if r.name == "ledger"]
-    assert "file_drop op=upload name=a.txt size=19" in lines
-    assert "file_drop op=download name=a.txt" in lines
-    assert "file_drop op=delete name=a.txt" in lines
-    assert not any("top secret" in line for line in lines)
+    written = events(logged)
+    assert ("file_drop.upload", "INFO", {"name": "a.txt", "size": 19, "result": "ok"}) in written
+    assert ("file_drop.download", "INFO", {"name": "a.txt", "result": "ok"}) in written
+    assert ("file_drop.delete", "INFO", {"name": "a.txt", "result": "ok"}) in written
+    assert "top secret" not in json.dumps(logged)
+
+
+def test_each_operation_is_logged_once(remote_on, logged):
+    _local().put("/api/files?name=a.txt", content=b"x")
+    _local().get("/api/files/a.txt")
+    _local().delete("/api/files/a.txt")
+
+    names = [event for event, _severity, _attributes in events(logged)]
+    assert [n for n in names if n and n.startswith("file_drop.")] == ["file_drop.upload", "file_drop.download", "file_drop.delete"]
+
+
+def test_a_refused_delete_or_missing_download_logs_no_success_event(remote_on, logged):
+    _phone().delete("/api/files/a.txt")
+    _local().get("/api/files/gone.txt")
+
+    assert not [event for event, _severity, _attributes in events(logged) if event and event.startswith("file_drop.")]
+
+
+def test_listing_files_logs_no_file_drop_event(remote_on, logged):
+    _phone().get("/api/files")
+
+    assert not [event for event, _severity, _attributes in events(logged) if event and event.startswith("file_drop.")]
+
+
+def test_a_full_disk_logs_a_warning_event_and_the_caller_still_gets_507(remote_on, monkeypatch, logged):
+    def full(*_args, **_kwargs):
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(file_drop.os, "link", full)
+
+    response = _phone().put("/api/files?name=big.bin", content=b"data")
+
+    assert response.status_code == 507
+    uploads = [item for item in events(logged) if item[0] == "file_drop.upload"]
+    assert uploads == [("file_drop.upload", "WARNING", {"name": "big.bin", "result": "disk_full", "error_type": "OSError"})]
 
 
 # ------------------------------------------------------------------ single-use download links
@@ -281,11 +316,65 @@ def test_a_download_link_is_refused_once_remote_mode_is_off(remote_on):
     assert _bare_phone().get(url).status_code == 403
 
 
-def test_the_ticket_is_never_logged(remote_on, caplog):
-    caplog.set_level(logging.INFO, logger="ledger")
+def test_issuing_a_link_logs_the_file_name_once(remote_on, logged):
+    _phone().put("/api/files?name=a.txt", content=b"x")
+    logged.clear()
+
+    _link()
+
+    assert [item for item in events(logged) if item[0] == "file_drop.link_issued"] == [
+        ("file_drop.link_issued", "INFO", {"name": "a.txt"})
+    ]
+
+
+def test_a_link_for_a_missing_file_logs_no_link_issued_event(remote_on, logged):
+    _phone().post("/api/files/gone.txt/download-link")
+
+    assert not named(logged, "file_drop.link_issued")
+
+
+def test_a_used_ticket_logs_a_warning_without_the_ticket(remote_on, logged):
+    _phone().put("/api/files?name=a.txt", content=b"x")
+    url = _link()
+    ticket = url.rsplit("/", 1)[1]
+    _bare_phone().get(url)
+    logged.clear()
+
+    second = _bare_phone().get(url)
+
+    assert second.status_code == 403
+    assert [item for item in events(logged) if item[0] == "file_drop.ticket_refused"] == [
+        ("file_drop.ticket_refused", "WARNING", {"result": "refused"})
+    ]
+    assert ticket not in json.dumps(logged)
+
+
+def test_an_expired_ticket_logs_a_refusal(remote_on, monkeypatch, logged):
+    clock = [0.0]
+    monkeypatch.setattr(deps, "download_tickets", file_drop.DownloadTickets(ttl=60, clock=lambda: clock[0]))
+    _phone().put("/api/files?name=a.txt", content=b"x")
+    url = _link()
+    clock[0] = 61
+
+    assert _bare_phone().get(url).status_code == 403
+    assert len(named(logged, "file_drop.ticket_refused")) == 1
+
+
+def test_an_invented_ticket_logs_a_refusal_without_the_value(remote_on, logged):
+    invented = "b" * 32
+
+    assert _bare_phone().get("/api/files/download/" + invented).status_code == 403
+
+    assert len(named(logged, "file_drop.ticket_refused")) == 1
+    assert invented not in json.dumps(logged)
+
+
+def test_the_ticket_is_never_logged(remote_on, logged):
     _phone().put("/api/files?name=a.txt", content=b"x")
     url = _link()
     _bare_phone().get(url)
+    _bare_phone().get(url)
 
     ticket = url.rsplit("/", 1)[1]
-    assert not any(ticket in record.getMessage() for record in caplog.records if record.name == "ledger")
+    assert named(logged, "file_drop.link_issued") and named(logged, "file_drop.ticket_refused")
+    assert ticket not in json.dumps(logged)

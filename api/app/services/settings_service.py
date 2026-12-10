@@ -6,6 +6,7 @@ import logging
 from typing import Optional
 
 from app import refresh
+from app.core.log_context import log_event
 from app.core.remote_settings import validate_remote_hours
 from app.core.terminal_settings import validate_terminal_max_sessions
 from app.core.widget_settings import validate_afk_minutes, validate_break_minutes, validate_max_projects
@@ -141,6 +142,14 @@ def _apply_folders(worktree_folders: Optional[list[str]], scratch_folders: Optio
         snapshot.refresh()
 
 
+def _log_save_refused(err: settings_store.SettingsUnreadable) -> None:
+    """The error's type only: its text names the settings file's path."""
+    log_event(
+        logger, logging.WARNING, "settings.save_refused", "A settings save was refused: the file cannot be read",
+        error_type=type(err.__cause__ or err).__name__,
+    )
+
+
 def save_settings(
     raw_folders: Optional[list[str]],
     raw_max_projects: Optional[object],
@@ -159,7 +168,7 @@ def save_settings(
         saved_worktree = list(settings_store.load_worktree_folders())
         saved_scratch = list(settings_store.load_scratch_folders())
     except settings_store.SettingsUnreadable as err:
-        logger.warning("settings_save_refused error=%s", err)
+        _log_save_refused(err)
         raise OperationFailed(f"The settings file can't be read, so nothing was saved. Fix or delete it: {err}") from err
     folders = None if raw_folders is None else _validated(raw_folders, saved_scratch, raw_scratch_folders)
     scratch_folders = (
@@ -186,5 +195,20 @@ def save_settings(
         if folders is not None or scratch_folders is not None:
             _apply_folders(folders, scratch_folders)
     except settings_store.SettingsUnreadable as err:
-        logger.warning("settings_save_refused error=%s", err)
+        _log_save_refused(err)
         raise OperationFailed(f"The settings file can't be read, so nothing was saved. Fix or delete it: {err}") from err
+    # The names of what was saved, never the values: a worktree folder can be a user's own path.
+    changed = [
+        key
+        for key, saved in (
+            (settings_store.WORKTREE_FOLDERS_KEY, folders),
+            (settings_store.SCRATCH_FOLDERS_KEY, scratch_folders),
+            (settings_store.MAX_PROJECTS_KEY, max_projects),
+            (settings_store.AFK_MINUTES_KEY, afk_minutes),
+            (settings_store.BREAK_MINUTES_KEY, break_minutes),
+            (settings_store.REMOTE_HOURS_KEY, remote_hours),
+            (settings_store.TERMINAL_MAX_SESSIONS_KEY, terminal_max_sessions),
+        )
+        if saved is not None
+    ]
+    log_event(logger, logging.INFO, "settings.save", "Settings saved", changed=changed)

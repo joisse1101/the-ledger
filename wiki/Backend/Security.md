@@ -8,6 +8,8 @@ This page explains how the backend decides who may call it: what counts as a loc
 
 `api/app/core/security.py` is one ASGI middleware that gates every request. Its requirements are the `network-access` spec.
 
+Every refusal also leaves a short reason code (such as `no_token` or `bad_host`) in the request scope, which the access line logs without the credential that was presented. See [Backend: logging](Logging.md#refusal-reasons).
+
 ## What counts as local
 
 ### The test
@@ -104,7 +106,7 @@ The host sends a permission prompt's tool input to the backend only when `backen
 
 ### The MCP key as a path-scoped credential
 
-A non-local request to this path is served only when two things hold: Remote mode is on (the access token exists) and the bearer value resolves to an MCP key. The middleware takes the resolver as a constructor callable, `resolve_key`, because `core` may not import services. `create_app` passes `mcp_key_service.resolve`. With no resolver given, nothing resolves.
+A non-local request to this path is served only when two things hold: Remote mode is on (the access token exists) and the bearer value resolves to an MCP key. The middleware takes the resolver as a constructor callable, `resolve_key`, because `core` may not import services. `create_app` passes `mcp_key_service.resolve`. With no resolver given, nothing resolves. When a key is accepted, the middleware also leaves the key's ID in the ASGI scope under `security.MCP_KEY_SCOPE_KEY`, so the tool-call log line can name the client (see [MCP server: logging](MCP-Server.md#logging)). A local caller has no key and a refused request leaves nothing there, and no response changes.
 
 The access token is not accepted here, and an MCP key is accepted nowhere else: sent to any other path it fails the token comparison and gets a 401. A failure here is a 401 with a short message that says an MCP key is needed and Remote mode must be on. The key is checked only after Remote mode is confirmed on, so a refused request does not touch `last_used`.
 
@@ -134,7 +136,7 @@ The short code is the first 6 characters of the unpadded, uppercase base32 (RFC 
 
 A device posts its name and public key to `POST /api/devices/pair-requests`. That needs the token like any non-local request. The request lives in memory for ten minutes and the device polls it until it is `approved` (it then gets its `device_id`) or `rejected`.
 
-Only a local request can approve or reject. A valid token or device credential does not change that: the route answers 403. An approval stores `{id, name, public_key_jwk, paired_at, last_seen}` in `api/.ledger/devices.json` (or `LEDGER_DEVICES_PATH`), written with `write_json_atomic`. Only public keys are stored, so pairings survive a restart and Remote mode turning off and on.
+Only a local request can approve or reject. A valid token or device credential does not change that: the route answers 403. An approval stores `{id, name, public_key_jwk, paired_at, last_seen}` in `api/.ledger/devices.json` (or `LEDGER_DEVICES_PATH`), written with `write_json_atomic`. Only public keys are stored, so pairings survive a restart and Remote mode turning off and on. Each pairing step is logged by request or device ID, and the short code is never logged (see the [Devices events](Logging.md#devices)).
 
 ### Proving a device
 
