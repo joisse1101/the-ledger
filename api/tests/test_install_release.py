@@ -144,6 +144,19 @@ class Box:
     def install(self, zip_path: Path, *switches: str, expect: int | None = 0) -> subprocess.CompletedProcess:
         return self.run("-Release", str(zip_path), *NO_EXTRAS, *switches, expect=expect)
 
+    def add_stubs(self, text: str) -> None:
+        """Appends stubs that override the defaults, which are defined earlier in the same file."""
+        with self.stubs.open("a", encoding="utf-8") as handle:
+            handle.write(text)
+
+    def with_console(self, extras_only: bool) -> None:
+        """Pretends a console is there and answers the extras-or-rebuild question, logging that it was asked.
+        Autostart and the lineage hook must then be answered by the test, or the checklist would show."""
+        self.add_stubs(
+            "function Test-InteractiveConsole { return $true }\n"
+            f"function Read-ExtrasOrRebuild {{ param([string]$Version) Add-Content -LiteralPath $log -Value 'asked'; return ${str(extras_only).lower()} }}\n"
+        )
+
     @property
     def app(self) -> Path:
         return self.stable_home / "app"
@@ -383,6 +396,112 @@ def test_a_rollback_with_nothing_installed_creates_nothing(box):
     assert "nothing to roll back" in result.stdout
     assert not box.app.exists()
     assert box.log_lines() == []
+
+
+# --- the same version: extras only, or rebuild ---------------------------------------------------
+
+ANSWERED = ("-Autostart", "no", "-LineageHook", "no")
+
+
+def install_with_marker(box, packages, version: str = "1.0.0") -> Path:
+    """Installs a version, drops a marker file in its folder (a rebuild deletes it) and clears the log."""
+    box.install(packages(version))
+    marker = box.app / version / "marker.txt"
+    marker.write_text("left by the test", encoding="utf-8")
+    box.log.unlink()
+    return marker
+
+
+def test_a_console_answer_of_extras_only_leaves_the_app_untouched(box, packages):
+    marker = install_with_marker(box, packages)
+    box.with_console(extras_only=True)
+
+    output = box.install(packages("1.0.0"), *ANSWERED).stdout
+
+    assert marker.is_file()
+    assert box.log_lines() == ["asked"]
+    assert "only the extras will be changed" in output
+    assert "Installing version" not in output
+    assert "Done. The stable copy runs from" in output
+
+
+def test_a_console_answer_of_rebuild_rebuilds_the_version(box, packages):
+    marker = install_with_marker(box, packages)
+    box.with_console(extras_only=False)
+
+    box.install(packages("1.0.0"), *ANSWERED)
+
+    assert not marker.exists()
+    assert box.log_lines() == ["asked", "stop 1.0.0", "repair 1.0.0 api,widget", "start 1.0.0"]
+
+
+def test_extras_only_changes_the_extras_through_the_current_junction(box, packages):
+    install_with_marker(box, packages)
+
+    box.run("-Release", str(packages("1.0.0")), "-ExtrasOnly", "-Shortcut", "yes", "-Autostart", "no", "-ChimeHooks", "no",
+            "-ToastHooks", "no", "-RelayHook", "no", "-LineageHook", "no", "-BackupTask", "no")
+
+    assert shortcut_arguments(box, box.desktop) == f'"{box.app / "current"}\\widget\\Start-Widget.vbs"'
+    assert not any(line.startswith(("stop", "start")) for line in box.log_lines())
+
+
+def test_the_extras_only_switch_answers_without_a_console_and_without_asking(box, packages):
+    marker = install_with_marker(box, packages)
+    box.with_console(extras_only=False)
+    box.add_stubs("function Test-InteractiveConsole { return $false }\n")
+
+    box.install(packages("1.0.0"), "-ExtrasOnly")
+
+    assert marker.is_file()
+    assert box.log_lines() == []
+
+
+def test_a_different_version_installs_as_before_without_asking(box, packages):
+    install_with_marker(box, packages)
+    box.with_console(extras_only=True)
+
+    box.install(packages("1.1.0"), *ANSWERED)
+
+    assert box.current_version() == "1.1.0"
+    assert box.log_lines() == ["stop 1.0.0", "repair 1.1.0 api,widget", "start 1.1.0"]
+
+
+def test_the_extras_only_switch_is_ignored_with_a_line_when_the_version_differs(box, packages):
+    install_with_marker(box, packages)
+
+    output = box.install(packages("1.1.0"), "-ExtrasOnly").stdout
+
+    assert "-ExtrasOnly ignored" in output
+    assert box.current_version() == "1.1.0"
+    assert box.log_lines() == ["stop 1.0.0", "repair 1.1.0 api,widget", "start 1.1.0"]
+
+
+def test_the_extras_only_switch_is_ignored_with_a_line_when_nothing_is_installed(box, packages):
+    output = box.install(packages("1.0.0"), "-ExtrasOnly").stdout
+
+    assert "-ExtrasOnly ignored: there is no stable copy" in output
+    assert box.current_version() == "1.0.0"
+    assert box.log_lines() == ["repair 1.0.0 api,widget", "start 1.0.0"]
+
+
+def test_without_a_console_the_same_version_is_rebuilt_without_asking(box, packages):
+    marker = install_with_marker(box, packages)
+    box.add_stubs("function Read-ExtrasOrRebuild { param([string]$Version) Add-Content -LiteralPath $log -Value 'asked'; return $true }\n")
+
+    box.install(packages("1.0.0"))
+
+    assert not marker.exists()
+    assert box.log_lines() == ["stop 1.0.0", "repair 1.0.0 api,widget", "start 1.0.0"]
+
+
+def test_yes_rebuilds_the_same_version_without_asking(box, packages):
+    marker = install_with_marker(box, packages)
+    box.with_console(extras_only=True)
+
+    box.install(packages("1.0.0"), "-Yes", *ANSWERED)
+
+    assert not marker.exists()
+    assert box.log_lines() == ["stop 1.0.0", "repair 1.0.0 api,widget", "start 1.0.0"]
 
 
 # --- 8.3 data import -----------------------------------------------------------------------------

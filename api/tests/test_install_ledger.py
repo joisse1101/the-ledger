@@ -4,7 +4,9 @@ Everything it touches is redirected: USERPROFILE is a throwaway folder (so the r
 never read or written), the shortcuts go to throwaway folders, and the backup task has a unique name
 that is removed afterwards. The toast hooks are never accepted here, because they also write the real
 claudecode:// protocol handler under HKCU. Stdin is closed, so a question that was asked instead of
-pre-answered would show up as a skip, never a hang.
+pre-answered would show up as a skip, never a hang. The checklist is driven through the installer's
+test-only -StubsFile: the stubs pretend a console is there and feed the real checklist a scripted list of
+keys, and answer the removal question.
 """
 
 import json
@@ -46,8 +48,39 @@ STABLE_COPY_FILES = [
 ]
 
 
+CHECKLIST_STUBS = """
+function Test-InteractiveConsole {{ return $true }}
+function Read-YesNo {{ param([string]$Question) Write-Host "QUESTION: $Question"; return {confirm} }}
+$script:realChecklist = ${{function:Read-ExtraSelection}}
+$script:pressed = New-Object System.Collections.Queue
+foreach ($name in '{keys}'.Split(',')) {{ $script:pressed.Enqueue($name) }}
+function Read-ExtraSelection {{
+    param($State, [int]$AppPort, [string[]]$Ticked)
+    & $script:realChecklist -State $State -AppPort $AppPort -Ticked $Ticked -Redraw $false `
+        -ReadKey {{ [PSCustomObject]@{{ Key = $script:pressed.Dequeue() }} }}
+}}
+"""
+# Row order on the checklist, as the number of Down presses from the first row.
+ROW = {"shortcut": 0, "autostart": 1, "chime": 2, "toast": 3, "relay": 4, "lineage": 5, "backup": 6}
+SWITCH_OF = {
+    "shortcut": "-Shortcut", "autostart": "-Autostart", "chime": "-ChimeHooks", "toast": "-ToastHooks",
+    "relay": "-RelayHook", "lineage": "-LineageHook", "backup": "-BackupTask",
+}
+
+
+def no_except(*asked: str) -> tuple[str, ...]:
+    """Answer 'no' on every switch but the ones left at ask, which go to the checklist."""
+    return tuple(part for key, switch in SWITCH_OF.items() if key not in asked for part in (switch, "no"))
+
+
+def toggle(row: str) -> list[str]:
+    """Keys that move from the first row to `row` and tick or untick it."""
+    return ["DownArrow"] * ROW[row] + ["Spacebar"] + ["UpArrow"] * ROW[row]
+
+
 class Sandbox:
     def __init__(self, base: Path):
+        self.base = base
         self.home = base / "home"
         self.desktop = base / "Desktop"
         self.startup = base / "Startup"
@@ -55,8 +88,8 @@ class Sandbox:
         for folder in (self.home / ".claude", self.desktop, self.startup):
             folder.mkdir(parents=True)
 
-    def run(self, *switches: str, port: str = BACKEND_PORT) -> str:
-        result = subprocess.run(
+    def run_unchecked(self, *switches: str, port: str = BACKEND_PORT) -> subprocess.CompletedProcess:
+        return subprocess.run(
             ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(INSTALLER),
              "-DesktopPath", str(self.desktop), "-StartupPath", str(self.startup),
              "-TaskName", self.task_name, "-BackendPort", port, *switches],
@@ -65,8 +98,21 @@ class Sandbox:
             # working directory; run in the sandbox so nothing lands in the repo.
             cwd=self.home.parent, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300, check=False,
         )
+
+    def run(self, *switches: str, port: str = BACKEND_PORT) -> str:
+        result = self.run_unchecked(*switches, port=port)
         assert result.returncode == 0, result.stdout + result.stderr
         return result.stdout
+
+    def stubs(self, text: str) -> tuple[str, str]:
+        """The -StubsFile switch for a stubs script written under the sandbox."""
+        path = self.base / f"stubs-{uuid.uuid4().hex[:6]}.ps1"
+        path.write_text(text, encoding="ascii")
+        return ("-StubsFile", str(path))
+
+    def checklist(self, *keys: str, confirm: bool = True) -> tuple[str, str]:
+        """Pretend a console is there, press `keys` on the real checklist and answer the removal question."""
+        return self.stubs(CHECKLIST_STUBS.format(keys=",".join(keys), confirm="$true" if confirm else "$false"))
 
     def task_count(self) -> int:
         script = f"@(Get-ScheduledTask -TaskName '{self.task_name}' -ErrorAction SilentlyContinue).Count"
@@ -111,24 +157,52 @@ def test_accepting_some_extras_installs_only_those(sandbox):
     assert sandbox.task_count() == 1
 
 
-def test_each_extra_is_explained_before_it_is_offered(sandbox):
-    output = sandbox.run("-Shortcut", "yes", "-Autostart", "no", "-ToastHooks", "no", "-RelayHook", "no", "-BackupTask", "no")
+def test_the_checklist_shows_every_extra_and_what_ticking_it_does(sandbox):
+    output = sandbox.run(*sandbox.checklist("Escape"))
 
-    assert output.count("What it does:") == 7
-    assert output.count("What it changes:") == 7
-    assert output.count("If you decline:") == 7
-    toast = output[output.index("== Toast hooks"):output.index("== Relay hook")]
-    assert "registers the claudecode:// protocol handler" in toast
-    assert "settings.json" in toast
-    # The explanation comes first; the toast install itself never started.
-    assert "Installing: toast hooks" not in output
+    assert "== Widget" in output and "== Claude Code hooks" in output
+    assert "[ ] Toast hooks" in output
+    assert "What it does:" in output
+    assert "Cancelled" in output
+    assert list(sandbox.desktop.iterdir()) == []
+    assert not sandbox.settings_path.exists()
 
 
-def test_autostart_is_not_offered_when_the_shortcut_is_declined(sandbox):
+def test_the_checklist_picks_are_the_extras_that_get_installed(sandbox):
+    picks = [*toggle("shortcut"), *["DownArrow"] * ROW["backup"], "Spacebar", "Enter"]
+
+    output = sandbox.run(*sandbox.checklist(*picks), "-ToastHooks", "no")
+
+    assert (sandbox.desktop / SHORTCUT).is_file()
+    assert sandbox.task_count() == 1
+    assert list(sandbox.startup.iterdir()) == []
+    assert not sandbox.settings_path.exists()
+    assert "widget shortcut      installed" in output
+    assert "history backup task  installed" in output
+    assert "Will install: shortcut, backup" in output
+
+
+def test_the_checklist_is_skipped_when_every_extra_is_answered(sandbox):
+    output = sandbox.run(*sandbox.checklist("Enter"), *NOTHING, "-Autostart", "no")
+
+    assert "Up/Down move" not in output
+
+
+def test_escape_installs_nothing_for_the_checklists_rows_but_switches_still_run(sandbox):
+    output = sandbox.run(*sandbox.checklist("Escape"), *no_except("relay", "chime"), "-ChimeHooks", "yes")
+
+    assert len(chime_commands(sandbox, "Stop")) == 1
+    assert "PermissionRequest" not in json.loads(sandbox.settings_path.read_text(encoding="utf-8-sig"))["hooks"]
+    assert "relay hook           skipped" in output
+
+
+def test_autostart_is_its_own_row_and_needs_no_desktop_shortcut(sandbox):
     output = sandbox.run("-Shortcut", "no", "-Autostart", "yes", "-ToastHooks", "no", "-RelayHook", "no", "-BackupTask", "no")
 
-    assert "Start the widget at sign-in" not in output
-    assert list(sandbox.startup.iterdir()) == []
+    assert list(sandbox.desktop.iterdir()) == []
+    assert (sandbox.startup / SHORTCUT).is_file()
+    assert "sign-in autostart    installed" in output
+    assert "Checking dependencies (api, widget)" in output
 
 
 def test_autostart_adds_the_sign_in_shortcut_beside_the_desktop_one(sandbox):
@@ -170,8 +244,10 @@ def test_a_second_run_duplicates_no_shortcut_hook_entry_or_task(sandbox):
     sandbox.run(*accept)
     first_settings = sandbox.settings_path.read_text(encoding="utf-8-sig")
 
-    sandbox.run(*accept)
+    output = sandbox.run(*accept)
 
+    assert "widget shortcut      reinstalled" in output
+    assert "history backup task  reinstalled" in output
     assert [path.name for path in sandbox.desktop.iterdir()] == [SHORTCUT]
     assert [path.name for path in sandbox.startup.iterdir()] == [SHORTCUT]
     assert len(sandbox.relay_entries()) == 1
@@ -198,16 +274,6 @@ def test_accepting_only_the_chimes_installs_the_chime_entries_and_nothing_else(s
     assert sandbox.task_count() == 0
 
 
-def test_chimes_are_explained_before_they_are_offered(sandbox):
-    output = sandbox.run(*NOTHING)
-
-    chimes = output[output.index("== Chime hooks"):output.index("== Toast hooks")]
-    assert "settings.json" in chimes
-    assert "sound hooks" in chimes
-    assert "chimeScripts" in chimes
-    assert "Installing: chime hooks" not in output
-
-
 def test_declining_the_chimes_leaves_settings_alone(sandbox):
     sandbox.run("-Shortcut", "no", "-ChimeHooks", "no", "-ToastHooks", "no", "-RelayHook", "yes", "-BackupTask", "no")
 
@@ -228,33 +294,67 @@ def test_a_second_chime_run_changes_nothing(sandbox):
     assert len(chime_commands(sandbox, "Notification")) == 1
 
 
-def test_a_relay_hook_that_is_not_installed_is_offered_a_first_install(sandbox):
-    output = sandbox.run(*NOTHING)
-
-    assert "== Relay hook" in output
-    assert "== Relay hook (already installed)" not in output
-
-
-def test_an_installed_relay_hook_is_offered_a_reinstall_that_updates_its_port(sandbox):
+def test_an_installed_relay_hook_is_reinstalled_for_the_port_in_use(sandbox):
     sandbox.run("-Shortcut", "no", "-ToastHooks", "no", "-RelayHook", "yes", "-BackupTask", "no", port="8511")
 
     output = sandbox.run("-Shortcut", "no", "-ToastHooks", "no", "-RelayHook", "yes", "-BackupTask", "no", port="8522")
 
-    assert "== Relay hook (already installed)" in output
-    assert "installed for backend port 8511" in output
     assert "relay hook           reinstalled" in output
     entries = sandbox.relay_entries()
     assert len(entries) == 1
     assert "-Port 8522" in entries[0]["hooks"][0]["command"]
 
 
-def test_declining_the_reinstall_leaves_the_installed_hook_alone(sandbox):
-    sandbox.run("-Shortcut", "no", "-ToastHooks", "no", "-RelayHook", "yes", "-BackupTask", "no", port="8511")
+def test_the_checklist_marks_an_out_of_date_relay_hook_and_ticks_it(sandbox):
+    sandbox.run(*no_except("relay"), "-RelayHook", "yes", port="8511")
+
+    output = sandbox.run(*sandbox.checklist("Enter"), *no_except("relay"), port="8522")
+
+    assert "needs update (port 8511, app uses 8522)" in output
+    assert "[x] Relay hook" in output
+    assert "-Port 8522" in sandbox.relay_entries()[0]["hooks"][0]["command"]
+
+
+def test_a_relay_port_that_reads_back_wrong_fails_the_run(sandbox):
+    stubs = sandbox.stubs("function Get-RelayHookPort { param($SettingsPath) return 9999 }")
+
+    result = sandbox.run_unchecked(*stubs, *no_except("relay"), "-RelayHook", "yes", port="8511")
+
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "relay hook           failed" in result.stdout
+    assert "holds port 9999" in result.stdout
+
+
+def test_declining_the_relay_hook_leaves_it_alone_and_warns_when_its_port_is_out_of_date(sandbox):
+    sandbox.run(*no_except("relay"), "-RelayHook", "yes", port="8511")
     before = sandbox.settings_path.read_text(encoding="utf-8-sig")
 
-    sandbox.run(*NOTHING, port="8522")
+    output = sandbox.run(*NOTHING, "-Autostart", "no", port="8522")
 
     assert sandbox.settings_path.read_text(encoding="utf-8-sig") == before
+    assert "installed for port 8511 but the app uses 8522" in output
+    assert "relay hook           unchanged" in output
+
+
+def test_declining_a_current_relay_hook_does_not_warn(sandbox):
+    sandbox.run(*no_except("relay"), "-RelayHook", "yes", port="8511")
+
+    output = sandbox.run(*NOTHING, "-Autostart", "no", port="8511")
+
+    assert "WARNING" not in output
+
+
+def test_a_relay_hook_installed_with_no_backend_running_says_so_without_failing(sandbox):
+    output = sandbox.run(*no_except("relay"), "-RelayHook", "yes")
+
+    assert f"no Ledger backend answers on port {BACKEND_PORT}" in output
+    assert "relay hook           installed" in output
+
+
+def chime_commands_or_none(sandbox):
+    """The chime entries left in settings.json (none when the file has no hooks at all)."""
+    hooks = json.loads(sandbox.settings_path.read_text(encoding="utf-8-sig")).get("hooks", {})
+    return [h for event in hooks.values() for e in event for h in e["hooks"] if CHIME_SCRIPT in h["command"]]
 
 
 def lineage_commands(sandbox):
@@ -282,17 +382,6 @@ def test_declining_the_lineage_hook_leaves_settings_alone(sandbox):
     assert not sandbox.settings_path.exists()
     assert not (sandbox.home / ".claude" / "hooks").exists()
     assert "lineage hook         skipped" in output
-    assert "Installing: lineage hook" not in output
-
-
-def test_the_lineage_hook_is_explained_before_it_is_offered(sandbox):
-    output = sandbox.run(*NOTHING)
-
-    lineage = output[output.index("== Lineage hook"):output.index("== History backup task")]
-    assert "settings.json" in lineage
-    assert "session-start hook" in lineage
-    assert "ledgerScripts" in lineage
-    assert "which session started which" in lineage
     assert "Installing: lineage hook" not in output
 
 
@@ -337,3 +426,95 @@ def test_accepting_only_the_backup_task_prepares_just_the_backend(sandbox):
 
 def test_declining_everything_checks_no_dependencies(sandbox):
     assert "Checking dependencies" not in sandbox.run(*NOTHING)
+
+
+def install_chime_and_lineage(sandbox):
+    sandbox.run(*no_except("chime", "lineage"), "-ChimeHooks", "yes", "-LineageHook", "yes")
+
+
+def test_unticking_one_hook_removes_it_and_leaves_the_others(sandbox):
+    install_chime_and_lineage(sandbox)
+
+    output = sandbox.run(*sandbox.checklist(*toggle("chime"), "Enter"), *no_except("chime"))
+
+    assert "QUESTION: Remove them?" in output
+    assert "  - chime hooks" in output
+    assert "chime hooks          removed" in output
+    assert "lineage hook         unchanged" in output
+    assert not (sandbox.home / ".claude" / "hooks" / "chimeScripts").exists()
+    assert len(lineage_commands(sandbox)) == 1
+    hooks = json.loads(sandbox.settings_path.read_text(encoding="utf-8-sig"))["hooks"]
+    assert list(hooks) == ["SessionStart"]
+
+
+def test_declining_the_removal_keeps_the_extra_and_still_installs_the_new_ones(sandbox):
+    install_chime_and_lineage(sandbox)
+    keys = [*toggle("chime"), *["DownArrow"] * ROW["relay"], "Spacebar", "Enter"]
+
+    output = sandbox.run(*sandbox.checklist(*keys, confirm=False), *no_except("chime", "relay"))
+
+    assert "Nothing was removed." in output
+    assert len(chime_commands(sandbox, "Stop")) == 1
+    assert len(sandbox.relay_entries()) == 1
+    assert "chime hooks          unchanged" in output
+    assert "relay hook           installed" in output
+
+
+def test_a_remove_switch_removes_without_asking_and_leaves_the_others(sandbox):
+    install_chime_and_lineage(sandbox)
+
+    output = sandbox.run(*no_except("chime"), "-ChimeHooks", "remove")
+
+    assert "QUESTION" not in output
+    assert "chime hooks          removed" in output
+    assert chime_commands_or_none(sandbox) == []
+    assert len(lineage_commands(sandbox)) == 1
+
+
+def test_a_remove_switch_for_an_extra_that_is_not_installed_runs_nothing(sandbox):
+    output = sandbox.run(*no_except("chime"), "-ChimeHooks", "remove")
+
+    assert "Removing:" not in output
+    assert "chime hooks          skipped" in output
+
+
+def test_a_remove_switch_for_the_backup_task_unregisters_it(sandbox):
+    sandbox.run(*no_except("backup"), "-BackupTask", "yes")
+    assert sandbox.task_count() == 1
+
+    output = sandbox.run(*no_except("backup"), "-BackupTask", "remove")
+
+    assert sandbox.task_count() == 0
+    assert "history backup task  removed" in output
+
+
+def test_a_remove_switch_for_the_sign_in_shortcut_keeps_the_desktop_one(sandbox):
+    sandbox.run(*no_except("shortcut", "autostart"), "-Shortcut", "yes", "-Autostart", "yes")
+
+    output = sandbox.run(*no_except("autostart"), "-Autostart", "remove")
+
+    assert (sandbox.desktop / SHORTCUT).is_file()
+    assert list(sandbox.startup.iterdir()) == []
+    assert "sign-in autostart    removed" in output
+
+
+def test_yes_to_all_reinstalls_what_is_installed_and_removes_nothing(sandbox):
+    install_chime_and_lineage(sandbox)
+
+    output = sandbox.run("-Yes", "-ToastHooks", "no", "-Shortcut", "no", "-Autostart", "no", "-RelayHook", "no", "-BackupTask", "no")
+
+    assert "chime hooks          reinstalled" in output
+    assert "lineage hook         reinstalled" in output
+    assert "removed" not in output
+    assert len(chime_commands(sandbox, "Stop")) == 1
+    assert len(lineage_commands(sandbox)) == 1
+
+
+def test_installing_or_reinstalling_the_sign_in_shortcut_checks_the_widget_dependencies(sandbox):
+    sandbox.run(*no_except("autostart"), "-Autostart", "yes")
+
+    output = sandbox.run(*no_except("autostart"), "-Autostart", "yes")
+
+    assert "Checking dependencies (api, widget)" in output
+    assert "sign-in autostart    reinstalled" in output
+
