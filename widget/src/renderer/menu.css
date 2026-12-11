@@ -92,7 +92,7 @@ div.item { cursor: default; }
 
 /* The read-only version line: always one 24 px row under a 1 px rule, so its text changing never
  *  changes the window's height. Muted text; the state is in the words, the dot only repeats it. */
-.rule { height: 1px; margin-top: 4px; background: var(--border-subtle); }
+.rule { height: 1px; margin: 4px 8px 0; background: var(--border-subtle); }
 .instance {
   display: flex;
   align-items: center;
@@ -109,6 +109,7 @@ div.item { cursor: default; }
 .instance-kind { flex: none; }
 .instance-version {
   min-width: 0;
+  color: var(--text-main);
   overflow: hidden;
   font-family: Consolas, "Cascadia Mono", ui-monospace, monospace;
   text-overflow: ellipsis;
