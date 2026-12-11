@@ -85,7 +85,7 @@ The steps, in order:
 6. On success it points `app\current` at the new folder, records the old current version in `previous.txt`, and deletes every other version folder.
 7. On the first install it offers the data import (below).
 8. It starts the stable copy.
-9. It asks the extras questions, run from `app\current`.
+9. It shows the extras checklist (below), run from `app\current`.
 
 If step 4 or 5 fails, the installer says what failed, deletes the new folder (never the one `current` points at), restarts the old current version and exits with code 1. A failed first install leaves no stable copy.
 
@@ -93,7 +93,9 @@ If step 4 or 5 fails, the installer says what failed, deletes the new folder (ne
 
 An upgrade is the same command with a newer package. The version that was current becomes the kept previous version, and the one before it is deleted, so at most two versions are on disk. Installing 1.6.0 over 1.5.0 with 1.4.0 kept removes 1.4.0.
 
-Reinstalling the version that is already current rebuilds it in place: its folder is emptied, extracted again and repaired. Because that folder is the one `current` points at, a failed rebuild cannot keep it. The installer then points `current` at the kept previous version, deletes the broken folder, clears `previous.txt` and restarts the previous version. With no previous version it says so and exits with code 1, and `current` is left as it was.
+Running the installer from a package whose version is already current first asks whether to change the extras only or to rebuild. Extras only is the default. It stops nothing, rebuilds nothing and leaves `app\`, `data\` and `previous.txt` alone, then goes straight to the extras checklist. `-ExtrasOnly` answers the question without asking. With no console, or with `-Yes`, the answer is rebuild, because a script that passed a package before expects the install it always got. A package of a different version installs as before and never offers extras only, and `-ExtrasOnly` is then ignored with a line saying so.
+
+Rebuilding the version that is already current replaces it in place: its folder is emptied, extracted again and repaired. Because that folder is the one `current` points at, a failed rebuild cannot keep it. The installer then points `current` at the kept previous version, deletes the broken folder, clears `previous.txt` and restarts the previous version. With no previous version it says so and exits with code 1, and `current` is left as it was.
 
 `-Rollback` stops the stable copy, makes the kept previous version current, records the version it left as the new previous one, and starts it. Run it again to go forward. It uses the same data. With no previous version, or no stable copy, it says so, changes nothing and exits with code 1.
 
@@ -113,9 +115,28 @@ The import copies and never moves, so the checkout is unchanged. It skips `termi
 
 With a console and no `-ImportDataFrom`, the installer asks for a checkout folder, and an empty answer skips the import. With `-Yes` or with no console, nothing is imported unless `-ImportDataFrom` is given. Stop the checkout's backend first, so its databases are not being written while they are copied.
 
+## The extras checklist
+
+The installer shows one checklist of the seven extras: the widget shortcut, starting the widget at sign-in, the chime hooks, the toast hooks, the relay hook, the lineage hook and the daily history backup task. Rows start ticked for what is already installed, so the screen is the current state. Each row says `installed` or `not installed`. The relay hook row reads `installed (port N)` when its port matches the app, or `needs update (port N, app uses M)` when it does not, and a hook that needs an update starts ticked. The highlighted row says what the extra does, what it changes on the machine and what leaving it out means.
+
+Up and Down move, Space ticks, Enter applies and Esc cancels with nothing changed. A summary line before anything runs says how many extras will be installed, reinstalled and removed, and how many stay as they are.
+
+What each row does when applied:
+
+- Ticked and not installed: installed.
+- Ticked and installed: reinstalled, so its scripts, links and port are current. Nothing is duplicated and the app is not stopped or rebuilt.
+- Unticked and installed: removed, after one confirmation that lists every removal. Removing the toast hooks also removes the `claudecode://` handler. If you decline, nothing is removed and the installs still run.
+- Unticked and not installed: untouched.
+
+The relay hook has the backend port baked in. The checklist compares its port with the one the app uses now (a backend that already answers on its port wins). After a reinstall the installer reads the port back from the Claude Code settings file and fails the run if it is not the requested one. With the relay switch at `no`, an out-of-date hook is left alone and the installer warns that dashboard answers will not reach sessions until it is reinstalled.
+
+Each extra has a switch (`-Shortcut`, `-Autostart`, `-ChimeHooks`, `-ToastHooks`, `-RelayHook`, `-LineageHook`, `-BackupTask`) that takes `ask`, `yes`, `no` or `remove`. `no` leaves the extra alone, and `remove` removes it with no question, because naming it on the command line is the confirmation. The checklist appears only when a console exists and at least one switch is at `ask`; with every switch answered the run is unattended. With no console, an extra at `ask` is left alone. `-Yes` turns each `ask` into `yes` and never removes anything. Uninstalling the stable copy itself is not part of this.
+
+Not verified: the checklist's redraw in place has been tested only with scripted keys, not on a real console.
+
 ## Extras follow upgrades
 
-The extras (widget shortcut, sign-in startup entry, backup task, relay hook) run from `app\current`. The shortcut, the startup entry and the backup task therefore point through the junction and keep working after an upgrade or rollback without being reinstalled. The relay hook is installed for the stable copy's backend port.
+The extras run from `app\current`. The shortcut, the startup entry and the backup task therefore point through the junction and keep working after an upgrade or rollback without being reinstalled. The relay hook is installed for the stable copy's backend port, so the checklist marks it `needs update` when that port changes.
 
 When a stable copy is installed and the installer runs from a checkout with no `-Release`, it hands the extras to `<stable home>\app\current\Install-Ledger.ps1` and passes its switches on, so the extras always target the stable copy.
 
@@ -131,4 +152,4 @@ To go back to running from a checkout only, run `Install-Ledger.ps1` from the ch
 
 ## Test hooks
 
-`-StubsFile <script>` is for the tests. The script is dot-sourced after the installer's helpers, so it can replace `Invoke-StableStop`, `Invoke-StableStart`, `Invoke-InstallerDependencyRepair`, `Get-CheckoutBackendPorts` and `Read-ImportSource`. The tests in `api/tests/test_install_release.py` use it, with a mock package built by `build_release.py`, so nothing is installed, started or stopped.
+`-StubsFile <script>` is for the tests. The script is dot-sourced after the installer's helpers, so it can replace `Invoke-StableStop`, `Invoke-StableStart`, `Invoke-InstallerDependencyRepair`, `Get-CheckoutBackendPorts` and `Read-ImportSource`. For the checklist it can also replace `Test-InteractiveConsole` (is there a console), `Read-ExtraSelection` (the checklist, which takes a scripted list of keys) and `Read-ExtrasOrRebuild` (the same-version question). The tests in `api/tests/test_install_release.py` use it, with a mock package built by `build_release.py`, so nothing is installed, started or stopped.

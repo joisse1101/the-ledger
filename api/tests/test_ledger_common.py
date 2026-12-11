@@ -435,37 +435,6 @@ def test_relay_hook_on_the_current_port_is_left_alone_silently(tmp_path):
     assert _update(_settings_with_relay(tmp_path, 8520), 8520, interactive="$true") == ["current"]
 
 
-# --- install choices ---------------------------------------------------------------------------
-
-def _choice(mode: str, interactive: str, answer: str = "$true") -> list[str]:
-    """Resolve-InstallChoice with a fake prompt; returns what it printed, the choice, whether it asked."""
-    output = _ps(
-        f"$script:asked = $false; Resolve-InstallChoice -Mode {mode} -Question 'Do it?' -Interactive {interactive} "
-        f"-Ask {{ param($q) $script:asked = $true; {answer} }} 6>&1; \"asked=$script:asked\""
-    )
-    return output.splitlines()
-
-
-def test_install_choice_yes_is_pre_answered_without_asking():
-    assert _choice("yes", "$true") == ["True", "asked=False"]
-
-
-def test_install_choice_no_is_pre_answered_without_asking():
-    assert _choice("no", "$true") == ["False", "asked=False"]
-
-
-def test_install_choice_asks_on_a_console_and_follows_the_answer():
-    assert _choice("ask", "$true", answer="$true") == ["True", "asked=True"]
-    assert _choice("ask", "$true", answer="$false") == ["False", "asked=True"]
-
-
-def test_install_choice_ask_without_a_console_is_a_no_with_a_notice():
-    lines = _choice("ask", "$false")
-
-    assert lines[0].startswith("No console to ask on, so not installing: Do it?")
-    assert lines[1:] == ["False", "asked=False"]
-
-
 # --- role, config root and port ranges ----------------------------------------------------------
 
 
@@ -659,3 +628,267 @@ def test_requirements_file_is_the_dev_one_in_a_checkout_and_the_plain_one_in_a_p
 
     assert _ps(f"Get-RequirementsFile -ApiDir '{tmp_path / 'package'}'") == "requirements.txt"
     assert _ps(f"Get-RequirementsFile -ApiDir '{tmp_path / 'checkout'}'") == "requirements-dev.txt"
+
+
+# --- installed extras --------------------------------------------------------------------------
+
+ABSENT_TASK = "Ledger Test Task That Does Not Exist"
+HOOK_SCRIPTS = {
+    "toast": ("Notification", "Send-ClaudeToast.ps1"),
+    "chime": ("Stop", "Play-ClaudeChime.ps1"),
+    "relay": ("PermissionRequest", "Relay-PermissionRequest.ps1"),
+    "lineage": ("SessionStart", "Register-SessionLineage.ps1"),
+}
+
+
+def _extra_sandbox(tmp_path: Path, hooks: dict[str, str] | None = None, relay_port: int | None = None) -> dict[str, Path]:
+    """Throwaway Desktop, Startup and settings.json; hooks maps an extra to the folder its command runs from."""
+    desktop, startup = tmp_path / "desktop", tmp_path / "startup"
+    desktop.mkdir()
+    startup.mkdir()
+    events: dict = {}
+    for key, folder in (hooks or {}).items():
+        event, script = HOOK_SCRIPTS[key]
+        command = f'powershell.exe -NoProfile -File "{folder}/{script}"'
+        if key == "relay" and relay_port is not None:
+            command += f" -Port {relay_port}"
+        events[event] = [{"matcher": "", "hooks": [{"type": "command", "command": command}]}]
+    settings = tmp_path / "settings.json"
+    settings.write_text(json.dumps({"hooks": events}), encoding="utf-8")
+    return {"desktop": desktop, "startup": startup, "settings": settings}
+
+
+def _extra_states(box: dict[str, Path], task_exists: str = "$false") -> dict[str, tuple[str, str]]:
+    """Get-ExtraState over the sandbox; maps each key to (installed, port)."""
+    output = _ps(
+        f"Get-ExtraState -DesktopPath '{box['desktop']}' -StartupPath '{box['startup']}' "
+        f"-SettingsPath '{box['settings']}' -TaskName '{ABSENT_TASK}' -TaskExists {{ param($n) {task_exists} }} | "
+        f"ForEach-Object {{ \"$($_.Key)|$($_.Installed)|$($_.Port)\" }}"
+    )
+    states = {}
+    for line in output.splitlines():
+        key, installed, port = line.split("|")
+        states[key] = (installed, port)
+    return states
+
+
+def test_extras_are_all_reported_not_installed_on_a_clean_machine(tmp_path):
+    states = _extra_states(_extra_sandbox(tmp_path))
+
+    assert list(states) == ["shortcut", "autostart", "chime", "toast", "relay", "lineage", "backup"]
+    assert {installed for installed, _ in states.values()} == {"False"}
+
+
+def test_extras_report_missing_settings_file_as_no_hooks_installed(tmp_path):
+    box = _extra_sandbox(tmp_path)
+    box["settings"].unlink()
+
+    assert {key: s[0] for key, s in _extra_states(box).items() if key in HOOK_SCRIPTS} == {
+        "chime": "False", "toast": "False", "relay": "False", "lineage": "False"}
+
+
+def test_shortcut_is_installed_when_the_desktop_link_exists(tmp_path):
+    box = _extra_sandbox(tmp_path)
+    (box["desktop"] / "Ledger Widget.lnk").write_bytes(b"")
+
+    states = _extra_states(box)
+
+    assert (states["shortcut"][0], states["autostart"][0]) == ("True", "False")
+
+
+def test_autostart_is_installed_when_the_startup_link_exists(tmp_path):
+    box = _extra_sandbox(tmp_path)
+    (box["startup"] / "Ledger Widget.lnk").write_bytes(b"")
+
+    states = _extra_states(box)
+
+    assert (states["shortcut"][0], states["autostart"][0]) == ("False", "True")
+
+
+@pytest.mark.parametrize("key", list(HOOK_SCRIPTS))
+def test_hook_is_installed_when_settings_name_its_script(tmp_path, key):
+    states = _extra_states(_extra_sandbox(tmp_path, {key: "C:/home/hooks"}))
+
+    assert states[key][0] == "True"
+    assert {k for k, (installed, _) in states.items() if installed == "True"} == {key}
+
+
+def test_relay_row_reports_the_port_in_its_command(tmp_path):
+    states = _extra_states(_extra_sandbox(tmp_path, {"relay": "C:/home/hooks"}, relay_port=8501))
+
+    assert states["relay"] == ("True", "8501")
+
+
+def test_relay_row_is_installed_with_no_port_when_its_command_names_none(tmp_path):
+    states = _extra_states(_extra_sandbox(tmp_path, {"relay": "C:/home/hooks"}))
+
+    assert states["relay"] == ("True", "")
+
+
+def test_relay_row_has_no_port_when_not_installed(tmp_path):
+    assert _extra_states(_extra_sandbox(tmp_path))["relay"] == ("False", "")
+
+
+def test_rows_other_than_relay_have_no_port(tmp_path):
+    box = _extra_sandbox(tmp_path, {key: "C:/home/hooks" for key in HOOK_SCRIPTS}, relay_port=8501)
+    (box["desktop"] / "Ledger Widget.lnk").write_bytes(b"")
+
+    states = _extra_states(box, task_exists="$true")
+
+    assert {key: port for key, (_, port) in states.items() if key != "relay"} == {
+        key: "" for key in states if key != "relay"}
+
+
+def test_backup_is_not_installed_when_the_task_is_absent(tmp_path):
+    assert _extra_states(_extra_sandbox(tmp_path))["backup"][0] == "False"
+
+
+def test_backup_is_installed_when_the_task_exists(tmp_path):
+    states = _extra_states(_extra_sandbox(tmp_path), task_exists="$n -eq '" + ABSENT_TASK + "'")
+
+    assert states["backup"][0] == "True"
+
+
+# --- the extras catalog, plan and checklist -----------------------------------------------------
+
+EXTRA_KEYS = ["shortcut", "autostart", "chime", "toast", "relay", "lineage", "backup"]
+
+
+def _state_snippet(installed: list[str], relay_port: int | None = None) -> str:
+    """PowerShell that builds $state like Get-ExtraState would, with the given extras installed."""
+    rows = []
+    for key in EXTRA_KEYS:
+        port = relay_port if key == "relay" and key in installed else None
+        rows.append(f"[PSCustomObject]@{{ Key = '{key}'; Installed = ${key in installed}; Port = {'$null' if port is None else port} }}")
+    return "$state = @(" + ", ".join(rows) + "); "
+
+
+def _keys_snippet(keys: list[str]) -> str:
+    """PowerShell for a key reader that hands out the scripted keys in order, and fails when they run out."""
+    quoted = ", ".join(f"'{k}'" for k in keys)
+    return (f"$script:keys = [System.Collections.Queue]@({quoted}); "
+            "$reader = { if ($script:keys.Count -eq 0) { throw 'out of keys' }; [PSCustomObject]@{ Key = $script:keys.Dequeue() } }; ")
+
+
+def _select(installed: list[str], keys: list[str], extra: str = "", relay_port: int | None = None) -> list[str]:
+    """Run Read-ExtraSelection with scripted keys; returns the output lines (frames, then the result line)."""
+    snippet = (_state_snippet(installed, relay_port) + _keys_snippet(keys)
+               + f"$r = Read-ExtraSelection -State $state -ReadKey $reader -Redraw $false {extra}; "
+               + "Write-Output \"RESULT|$($r.Cancelled)|$($r.Ticked -join ',')\"")
+    return _ps(snippet).splitlines()
+
+
+def _result(lines: list[str]) -> tuple[str, list[str]]:
+    _, cancelled, ticked = lines[-1].split("|")
+    return cancelled, [k for k in ticked.split(",") if k]
+
+
+def test_catalog_lists_every_extra_in_state_order_with_all_three_texts():
+    output = _ps("$script:LedgerExtraCatalog | ForEach-Object { \"$($_.Key)|$($_.Group)|$([bool]$_.Does)|$([bool]$_.Changes)|$([bool]$_.Declining)\" }")
+
+    rows = [line.split("|") for line in output.splitlines()]
+    assert [r[0] for r in rows] == EXTRA_KEYS
+    assert [r[1] for r in rows] == ["Widget", "Widget", "Claude Code hooks", "Claude Code hooks",
+                                     "Claude Code hooks", "Claude Code hooks", "Scheduled"]
+    assert all(r[2:] == ["True", "True", "True"] for r in rows)
+
+
+def test_catalog_texts_state_what_the_specs_require():
+    texts = {line.split("|")[0]: line.split("|", 1)[1] for line in _ps(
+        "$script:LedgerExtraCatalog | ForEach-Object { \"$($_.Key)|$($_.Changes)|$($_.Does)\" }").splitlines()}
+
+    assert "protocol handler" in texts["toast"] and "settings.json" in texts["toast"]
+    assert "sound hooks" in texts["chime"] and "hooks\\chimeScripts" in texts["chime"]
+    assert "session-start hook" in texts["lineage"] and "which session started which" in texts["lineage"]
+
+
+@pytest.mark.parametrize("installed, ticked, install, reinstall, remove", [
+    ([], ["shortcut"], "shortcut", "", ""),                    # ticked and missing
+    (["shortcut"], ["shortcut"], "", "shortcut", ""),          # ticked and installed
+    (["shortcut"], [], "", "", "shortcut"),                    # unticked and installed
+    ([], [], "", "", ""),                                      # unticked and missing
+    (["chime", "backup"], ["backup", "toast"], "toast", "backup", "chime"),
+])
+def test_plan_sorts_each_extra_by_ticked_and_installed(installed, ticked, install, reinstall, remove):
+    quoted = ",".join(f"'{k}'" for k in ticked)
+    output = _ps(_state_snippet(installed) + f"$p = Get-ExtraPlan -State $state -Ticked @({quoted}); "
+                 "\"$($p.Install -join ',')|$($p.Reinstall -join ',')|$($p.Remove -join ',')\"")
+
+    assert output == f"{install}|{reinstall}|{remove}"
+
+
+def test_checklist_prefills_installed_extras_and_returns_them_on_enter():
+    lines = _select(["shortcut", "chime", "backup"], ["Enter"])
+
+    assert _result(lines) == ("False", ["shortcut", "chime", "backup"])
+    first_frame = lines[: lines.index("Up/Down move, Space ticks, Enter applies, Esc cancels.")]
+    assert first_frame[1].startswith("> [x] Widget shortcut")
+    assert first_frame[1].endswith("installed")
+    assert sum(1 for line in first_frame if "[x]" in line) == 3
+
+
+def test_checklist_on_a_clean_machine_starts_unticked():
+    lines = _select([], ["Enter"])
+
+    assert _result(lines) == ("False", [])
+    assert not any("[x]" in line for line in lines)
+
+
+def test_space_toggles_the_highlighted_row_and_arrows_move():
+    lines = _select([], ["DownArrow", "DownArrow", "Spacebar", "UpArrow", "Spacebar", "Spacebar", "Enter"])
+
+    assert _result(lines) == ("False", ["chime"])
+
+
+def test_cursor_stays_within_the_rows():
+    lines = _select([], ["UpArrow", "Spacebar"] + ["DownArrow"] * 20 + ["Spacebar", "Enter"])
+
+    assert _result(lines) == ("False", ["shortcut", "backup"])
+
+
+def test_escape_cancels_and_changes_nothing():
+    lines = _select(["chime"], ["Spacebar", "DownArrow", "Spacebar", "Escape"])
+
+    assert _result(lines) == ("True", ["chime"])
+
+
+def test_initial_ticks_can_be_passed_in():
+    lines = _select(["chime"], ["Enter"], extra="-Ticked @('backup')")
+
+    assert _result(lines) == ("False", ["backup"])
+
+
+def test_frame_shows_the_highlighted_rows_texts_and_follows_the_cursor():
+    lines = _select([], ["DownArrow", "DownArrow", "DownArrow", "Enter"])
+    text = "\n".join(lines)
+
+    assert "What it changes: Copies the toast scripts" in text
+    assert "registers the claudecode:// protocol handler" in text
+    assert "What it does:    Plays a short sound" in text  # the earlier frame, on the chime row
+
+
+def test_summary_line_updates_with_each_key():
+    lines = _select(["chime", "toast"], ["Spacebar", "DownArrow", "DownArrow", "Spacebar", "Escape"])
+    summaries = [line for line in lines if line.startswith("Will install")]
+
+    start = "Will install: none  Will reinstall: chime, toast  Will remove: none  Unchanged: 5"
+    added = "Will install: shortcut  Will reinstall: chime, toast  Will remove: none  Unchanged: 4"
+    removed = "Will install: shortcut  Will reinstall: toast  Will remove: chime  Unchanged: 4"
+    assert summaries == [start, added, added, added, removed]
+
+
+@pytest.mark.parametrize("relay_port, app_port, label", [
+    (8501, 8501, "installed (port 8501)"),
+    (8501, 8502, "needs update (port 8501, app uses 8502)"),
+])
+def test_relay_row_label_shows_its_port_and_whether_it_is_current(relay_port, app_port, label):
+    lines = _select(["relay"], ["Enter"], extra=f"-AppPort {app_port}", relay_port=relay_port)
+
+    assert any(line.startswith("  [x] Relay hook") and line.endswith(label) for line in lines)
+    assert _result(lines) == ("False", ["relay"])  # an out-of-date hook is ticked, so applying reinstalls it
+
+
+def test_rows_not_installed_read_not_installed():
+    lines = _select([], ["Enter"])
+
+    assert all(line.endswith("not installed") for line in lines if "[ ]" in line)

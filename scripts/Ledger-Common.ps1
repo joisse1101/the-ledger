@@ -462,24 +462,6 @@ function Read-YesNo {
     return ((Read-Host "$Question [y/N]") -match '^(y|yes)$')
 }
 
-function Resolve-InstallChoice {
-    # Whether to go ahead with an extra: 'yes' and 'no' are pre-answered, 'ask' asks on a console. With
-    # no console to ask on, 'ask' is a no, so nothing is installed without the user's say-so.
-    param(
-        [ValidateSet('ask', 'yes', 'no')][string]$Mode,
-        [string]$Question,
-        [bool]$Interactive = (Test-InteractiveConsole),
-        [scriptblock]$Ask = { param($question) Read-YesNo -Question $question }
-    )
-    if ($Mode -eq 'yes') { return $true }
-    if ($Mode -eq 'no') { return $false }
-    if (-not $Interactive) {
-        Write-Host "No console to ask on, so not installing: $Question (pass the extra's switch, or -Yes, to install it)"
-        return $false
-    }
-    return [bool](& $Ask $Question)
-}
-
 function Resolve-BackendPort {
     # The backend port by the shared rules (parameter, .env, saved, first free); a scanned port is saved.
     # .env and the saved ports come from the copy's config root.
@@ -510,6 +492,206 @@ function Get-RelayHookPort {
         }
     }
     return $null
+}
+
+# The optional extras, with the script name their hook entry is found by (as the installers do).
+$script:LedgerHookScripts = [ordered]@{
+    chime   = 'Play-ClaudeChime.ps1'
+    toast   = 'Send-ClaudeToast.ps1'
+    relay   = 'Relay-PermissionRequest.ps1'
+    lineage = 'Register-SessionLineage.ps1'
+}
+$script:LedgerShortcutName = 'Ledger Widget.lnk'
+
+function Get-ExtraState {
+    # One object per extra (shortcut, autostart, chime, toast, relay, lineage, backup) with Key,
+    # Installed and Port. Port is the backend port the relay hook was installed for ($null on every
+    # other row, and on the relay row when the hook is missing or its command names no port). The
+    # paths and -TaskExists take the places the real Desktop, Startup, settings.json and Task
+    # Scheduler would be, so a test can point them at a sandbox; -TaskExists takes the task name
+    # and returns $true or $false.
+    param(
+        [string]$DesktopPath = [Environment]::GetFolderPath('Desktop'),
+        [string]$StartupPath = [Environment]::GetFolderPath('Startup'),
+        [string]$SettingsPath = (Join-Path $env:USERPROFILE '.claude\settings.json'),
+        [string]$TaskName = 'Ledger History Backup',
+        [scriptblock]$TaskExists = { param($name) [bool](Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue) }
+    )
+    function New-State([string]$Key, [bool]$Installed, $Port = $null) {
+        [PSCustomObject]@{ Key = $Key; Installed = $Installed; Port = $Port }
+    }
+    function Test-HookInstalled($Settings, [string]$ScriptName) {
+        if (-not $Settings -or -not $Settings.PSObject.Properties['hooks']) { return $false }
+        foreach ($event in $Settings.hooks.PSObject.Properties) {
+            foreach ($entry in @($event.Value)) {
+                foreach ($hook in @($entry.hooks)) {
+                    if ($hook.command -like "*$ScriptName*") { return $true }
+                }
+            }
+        }
+        return $false
+    }
+    $settings = $null
+    if (Test-Path -LiteralPath $SettingsPath) { $settings = Get-Content -LiteralPath $SettingsPath -Raw | ConvertFrom-Json }
+
+    New-State 'shortcut' (Test-Path -LiteralPath (Join-Path $DesktopPath $script:LedgerShortcutName))
+    New-State 'autostart' (Test-Path -LiteralPath (Join-Path $StartupPath $script:LedgerShortcutName))
+    foreach ($key in $script:LedgerHookScripts.Keys) {
+        $port = $null
+        if ($key -eq 'relay') { $port = Get-RelayHookPort -SettingsPath $SettingsPath }
+        New-State $key (Test-HookInstalled $settings $script:LedgerHookScripts[$key]) $port
+    }
+    New-State 'backup' ([bool](& $TaskExists $TaskName))
+}
+
+# What the installer tells the user about each extra, in checklist order (the order of Get-ExtraState).
+# Does / Changes / Declining are shown for the highlighted row, so each one says what the user needs
+# to decide: what it gives, what it touches on the machine, and what leaving it out means.
+function New-ExtraInfo([string]$Key, [string]$Name, [string]$Group, [string]$Does, [string]$Changes, [string]$Declining) {
+    [PSCustomObject]@{ Key = $Key; Name = $Name; Group = $Group; Does = $Does; Changes = $Changes; Declining = $Declining }
+}
+
+$script:LedgerExtraCatalog = @(
+    New-ExtraInfo 'shortcut' 'Widget shortcut' 'Widget' `
+        'Puts a "Ledger Widget" shortcut on your Desktop that starts the always-on-top live-sessions widget and the backend it needs, with no console window.' `
+        'Creates "Ledger Widget.lnk" on your Desktop.' `
+        'No shortcut. You can still start the widget with widget\Start-Widget.ps1, or everything with Start-Ledger.ps1.'
+    New-ExtraInfo 'autostart' 'Start the widget at sign-in' 'Widget' `
+        'Starts the widget, and the backend it needs, each time you sign in to Windows.' `
+        'Creates "Ledger Widget.lnk" in your Startup folder; it appears in Windows'' Startup apps list, where you can also switch it off.' `
+        'Nothing starts at sign-in. The desktop shortcut keeps working.'
+    New-ExtraInfo 'chime' 'Chime hooks' 'Claude Code hooks' `
+        'Plays a short sound when a Claude Code session finishes or needs input while you are away from the keyboard. Works without the toast hooks and without the dashboard.' `
+        'Copies one script into %USERPROFILE%\.claude\hooks\chimeScripts and edits %USERPROFILE%\.claude\settings.json to add sound hooks (a Stop and a Notification entry), next to any hooks already there.' `
+        'No sounds, and your Claude Code settings are left alone.'
+    New-ExtraInfo 'toast' 'Toast hooks' 'Claude Code hooks' `
+        'Shows a Windows toast when a Claude Code session needs input or finishes; clicking it focuses that repo''s VS Code window. Needs the BurntToast PowerShell module.' `
+        'Copies the toast scripts into %USERPROFILE%\.claude\hooks, registers the claudecode:// protocol handler for your user, and edits %USERPROFILE%\.claude\settings.json to add Notification and Stop hooks.' `
+        'No toasts, and your Claude Code settings are left alone.'
+    New-ExtraInfo 'relay' 'Relay hook' 'Claude Code hooks' `
+        'Lets you answer a live session''s permission prompts and questions from the Ledger dashboard, on this PC or another device. The terminal dialog keeps working either way.' `
+        'Copies the relay script into %USERPROFILE%\.claude\hooks\ledgerScripts and adds a PermissionRequest hook to %USERPROFILE%\.claude\settings.json with the backend port baked in. Reinstalling updates the port and refreshes the script, without adding the entry again.' `
+        'Prompts can only be answered in the terminal, and your Claude Code settings are left alone. An installed hook stays on its old port, so if the backend runs on another port, dashboard answers will not reach your sessions.'
+    New-ExtraInfo 'lineage' 'Lineage hook' 'Claude Code hooks' `
+        'Lets the dashboard show which session started which, for example a "claude -p" run from another session. It adds one short PowerShell start (about 0.3 s) to every Claude Code session start and never blocks one.' `
+        'Copies one script into %USERPROFILE%\.claude\hooks\ledgerScripts and edits %USERPROFILE%\.claude\settings.json to add a session-start hook (a SessionStart entry). The hook records links in the history folder of the copy the extras target.' `
+        'Sessions started by other sessions are listed on their own, and your Claude Code settings are left alone.'
+    New-ExtraInfo 'backup' 'History backup task' 'Scheduled' `
+        'Runs api\backup_history.py every day at 14:00 so the session history database keeps growing even when the app is not running.' `
+        'Registers a Task Scheduler task named "Ledger History Backup" that runs as you, without elevation.' `
+        'History only grows while the app runs. Unticking the task once it is installed removes it.'
+)
+
+function Get-ExtraPlan {
+    # What applying the checklist does: ticked and missing -> Install, ticked and installed ->
+    # Reinstall, unticked and installed -> Remove; unticked and missing is left out. -State is the
+    # output of Get-ExtraState and -Ticked the keys left ticked. Each list keeps the state's order.
+    param([Parameter(Mandatory)][object[]]$State, [string[]]$Ticked = @())
+    $install = @(); $reinstall = @(); $remove = @()
+    foreach ($row in $State) {
+        $isTicked = $Ticked -contains $row.Key
+        if ($isTicked -and -not $row.Installed) { $install += $row.Key }
+        elseif ($isTicked) { $reinstall += $row.Key }
+        elseif ($row.Installed) { $remove += $row.Key }
+    }
+    return [PSCustomObject]@{ Install = $install; Reinstall = $reinstall; Remove = $remove }
+}
+
+function Get-ExtraSummaryLine {
+    # The line under the checklist: what applying will install, reinstall and remove, and how many extras stay.
+    param([Parameter(Mandatory)]$Plan, [Parameter(Mandatory)][int]$Total)
+    $none = { param($keys) if (@($keys).Count -eq 0) { 'none' } else { @($keys) -join ', ' } }
+    $changed = @($Plan.Install).Count + @($Plan.Reinstall).Count + @($Plan.Remove).Count
+    return ('Will install: {0}  Will reinstall: {1}  Will remove: {2}  Unchanged: {3}' -f
+        (& $none $Plan.Install), (& $none $Plan.Reinstall), (& $none $Plan.Remove), ($Total - $changed))
+}
+
+function Get-ExtraStatusText {
+    # The state word beside a row: "installed", "not installed", and for the relay hook its port, or
+    # "needs update" when that port is not the one the app uses (-AppPort, 0 when unknown).
+    param([Parameter(Mandatory)]$Row, [int]$AppPort = 0)
+    if (-not $Row.Installed) { return 'not installed' }
+    if ($null -eq $Row.Port) { return 'installed' }
+    if ($AppPort -gt 0 -and $Row.Port -ne $AppPort) { return "needs update (port $($Row.Port), app uses $AppPort)" }
+    return "installed (port $($Row.Port))"
+}
+
+function Write-ExtraFrame {
+    # One picture of the checklist: grouped rows with [x] / [ ] marks and a ">" on the highlighted
+    # row, that row's three texts, and the summary line. Returns how many lines it printed.
+    param($Catalog, $State, [string[]]$Ticked, [int]$Cursor, [int]$AppPort, [int]$Width = 0)
+    $lines = New-Object System.Collections.Generic.List[string]
+    $group = $null
+    for ($i = 0; $i -lt $Catalog.Count; $i++) {
+        if ($Catalog[$i].Group -ne $group) {
+            $group = $Catalog[$i].Group
+            $lines.Add("== $group")
+        }
+        $row = $State | Where-Object { $_.Key -eq $Catalog[$i].Key }
+        $marker = if ($i -eq $Cursor) { '>' } else { ' ' }
+        $box = if ($Ticked -contains $Catalog[$i].Key) { '[x]' } else { '[ ]' }
+        $lines.Add(('{0} {1} {2,-30} {3}' -f $marker, $box, $Catalog[$i].Name, (Get-ExtraStatusText -Row $row -AppPort $AppPort)))
+    }
+    $current = $Catalog[$Cursor]
+    $lines.Add('')
+    $lines.Add("What it does:    $($current.Does)")
+    $lines.Add("What it changes: $($current.Changes)")
+    $lines.Add("If you leave out: $($current.Declining)")
+    $lines.Add('')
+    $lines.Add((Get-ExtraSummaryLine -Plan (Get-ExtraPlan -State $State -Ticked $Ticked) -Total $Catalog.Count))
+    $lines.Add('Up/Down move, Space ticks, Enter applies, Esc cancels.')
+    $printed = 0
+    foreach ($line in $lines) {
+        # In place, a line shorter than the last one's would leave its tail behind, so pad to the width.
+        Write-Host $(if ($Width -gt 0) { $line.PadRight($Width - 1) } else { $line })
+        $printed += if ($Width -gt 0) { [math]::Max(1, [math]::Ceiling($line.Length / ($Width - 1))) } else { 1 }
+    }
+    return $printed
+}
+
+function Read-ExtraSelection {
+    # The tick-box checklist. -State is the output of Get-ExtraState; rows start ticked when
+    # installed unless -Ticked gives the starting keys. -ReadKey returns the next key (an object with
+    # a Key property named like ConsoleKey: UpArrow, DownArrow, Spacebar, Enter, Escape); the default
+    # reads the console, and a test passes a scripted one. Redraws in place only with -Redraw (a real
+    # console); otherwise each frame is printed in turn. Returns Cancelled and Ticked (the keys), and
+    # a cancel gives back the starting ticks, so nothing changes.
+    param(
+        [Parameter(Mandatory)][object[]]$State,
+        [object[]]$Catalog = $script:LedgerExtraCatalog,
+        [int]$AppPort = 0,
+        [string[]]$Ticked,
+        [scriptblock]$ReadKey = { [Console]::ReadKey($true) },
+        [bool]$Redraw = (Test-InteractiveConsole)
+    )
+    if (-not $PSBoundParameters.ContainsKey('Ticked')) { $Ticked = @($State | Where-Object { $_.Installed } | ForEach-Object { $_.Key }) }
+    $start = @($Ticked)
+    $current = @($Ticked)
+    $cursor = 0
+    $width = if ($Redraw) { [Console]::BufferWidth } else { 0 }
+    $previousHeight = 0
+    $top = if ($Redraw) { [Console]::CursorTop } else { 0 }
+    while ($true) {
+        if ($Redraw) { [Console]::SetCursorPosition(0, $top) }
+        $height = Write-ExtraFrame -Catalog $Catalog -State $State -Ticked $current -Cursor $cursor -AppPort $AppPort -Width $width
+        if ($Redraw) {
+            for ($blank = $height; $blank -lt $previousHeight; $blank++) { Write-Host ''.PadRight($width - 1) }
+            $top = [Console]::CursorTop - [math]::Max($height, $previousHeight)
+            $previousHeight = $height
+        }
+        $pressed = & $ReadKey
+        if ($null -eq $pressed) { throw 'The key reader returned no key.' }
+        switch ([string]$pressed.Key) {
+            'UpArrow'   { $cursor = [math]::Max(0, $cursor - 1) }
+            'DownArrow' { $cursor = [math]::Min($Catalog.Count - 1, $cursor + 1) }
+            'Spacebar'  {
+                $key = $Catalog[$cursor].Key
+                $current = if ($current -contains $key) { @($current | Where-Object { $_ -ne $key }) } else { @($current) + $key }
+            }
+            'Enter'  { return [PSCustomObject]@{ Cancelled = $false; Ticked = @($Catalog.Key | Where-Object { $current -contains $_ }) } }
+            'Escape' { return [PSCustomObject]@{ Cancelled = $true; Ticked = $start } }
+        }
+    }
 }
 
 function Update-StaleRelayHook {

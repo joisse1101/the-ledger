@@ -50,7 +50,7 @@ Silence leaves the terminal dialog as the only way to answer. That is exactly as
 
 ### Installing it
 
-`Install-Ledger.ps1` offers the toast hooks and the relay hook as separate choices. Each choice is preceded by what it changes. It edits `settings.json`. The toast hooks also register the `claudecode://` handler. It offers a reinstall instead when the relay hook is already installed.
+`Install-Ledger.ps1` lists the toast hooks and the relay hook as separate rows on its extras checklist. The highlighted row says what it changes. It edits `settings.json`. The toast hooks also register the `claudecode://` handler, and unticking them removes it. An installed hook starts ticked, and leaving it ticked reinstalls it. See [Install and release](../Contributing/Install-And-Release.md#the-extras-checklist).
 
 `Install-Ledger.ps1` calls `Install-ClaudeHooks.ps1`, which installs the relay separately from the toast hooks. `-IncludeSessionControl` installs the relay. Add `-SkipToastHooks` for the relay alone.
 
