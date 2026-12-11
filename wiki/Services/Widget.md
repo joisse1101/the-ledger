@@ -236,7 +236,8 @@ The menu ends with a thin rule (`role="separator"`) and one muted, read-only lin
 | --- | --- | --- | --- |
 | Installed, version known | Installed | `v1.0.0` | "Installed copy, v1.0.0, commit 4491750" |
 | Checkout | Checkout | not versioned | "Source checkout, not the installed release" |
-| Installed, release file unreadable or backend not answered | Installed | unknown | "Installed copy, its release file could not be read" |
+| Installed, release file unreadable | Installed | unknown | "Installed copy, its release file could not be read" |
+| Installed, backend not answered yet | Installed | unknown | "Installed copy, version not read yet" |
 
 The version gets a "v" only when it starts with a digit (a PR build such as `pr-98-425056d` has none), and the commit is cut to 7 characters, as on the web Settings page. The widget imports nothing from `web/`, so `widget/src/renderer/instanceLine.ts` holds its own small copy of that rule.
 

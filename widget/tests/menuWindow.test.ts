@@ -81,28 +81,28 @@ describe('pushMenuInstance', () => {
     const sent: InstanceInfo[] = []
     const fresh = { ...installed, version: '1.1.0' }
     await pushMenuInstance('stable', source(installed, fresh), (i) => sent.push(i))
-    expect(sent).toEqual([installed, fresh])
+    expect(sent).toEqual([{ ...installed, answered: true }, { ...fresh, answered: true }])
   })
 
   it('pushes the role with no version before anything was read, and nothing more when the fetch fails', async () => {
     const sent: InstanceInfo[] = []
     await pushMenuInstance('stable', source(null, null), (i) => sent.push(i))
-    expect(sent).toEqual([{ role: 'stable', version: null, commit: null }])
+    expect(sent).toEqual([{ role: 'stable', version: null, commit: null, answered: false }])
   })
 
   it('shows a checkout as a checkout with the backend down', async () => {
     const sent: InstanceInfo[] = []
     await pushMenuInstance('dev', source(null, null), (i) => sent.push(i))
-    expect(sent).toEqual([{ role: 'dev', version: null, commit: null }])
+    expect(sent).toEqual([{ role: 'dev', version: null, commit: null, answered: false }])
   })
 
   it('lets the widget role win over a backend that reports the other one', () => {
-    expect(toMenuInstance('dev', installed)).toEqual({ role: 'dev', version: '1.0.0', commit: '4491750abcdef' })
+    expect(toMenuInstance('dev', installed)).toEqual({ role: 'dev', version: '1.0.0', commit: '4491750abcdef', answered: true })
   })
 
   it('keeps the cached value when the fetch fails', async () => {
     const sent: InstanceInfo[] = []
     await pushMenuInstance('stable', source(installed, null), (i) => sent.push(i))
-    expect(sent).toEqual([installed])
+    expect(sent).toEqual([{ ...installed, answered: true }])
   })
 })

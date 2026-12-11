@@ -28,6 +28,9 @@ export function describeInstanceLine(instance: InstanceInfo): InstanceLine {
     }
   }
   if (instance.version === null) {
+    if (instance.answered === false) {
+      return { state: 'installed', kind: 'Installed', version: 'unknown', tooltip: 'Installed copy, version not read yet' }
+    }
     return {
       state: 'unreadable',
       kind: 'Installed',

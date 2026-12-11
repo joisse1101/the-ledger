@@ -159,6 +159,8 @@ export interface InstanceInfo {
   role: Role
   version: string | null
   commit: string | null
+  /** False when the backend has not answered yet, so a missing version is not called unreadable. Only the menu push sets it. */
+  answered?: boolean
 }
 
 /** What the preload bridge exposes to the renderer as `window.widget`. */

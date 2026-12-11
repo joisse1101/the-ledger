@@ -12,7 +12,7 @@ export interface InstanceSource {
  * backend answer yet carries none, which the page words as "unknown" (installed) or "not versioned".
  */
 export function toMenuInstance(role: Role, seen: InstanceInfo | null): InstanceInfo {
-  return { role, version: seen?.version ?? null, commit: seen?.commit ?? null }
+  return { role, version: seen?.version ?? null, commit: seen?.commit ?? null, answered: seen !== null }
 }
 
 /**
