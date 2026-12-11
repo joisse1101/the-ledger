@@ -1,7 +1,7 @@
 import type { InstanceInfo } from '../shared/types'
 
 /** The menu's version line as words. `state` picks the dot: filled green for an installed copy, an
- *  empty ring for a checkout, a muted fill when the release file could not be read. */
+ *  empty ring for a checkout, green too when the release file could not be read. */
 export interface InstanceLine {
   state: 'installed' | 'checkout' | 'unreadable'
   kind: string

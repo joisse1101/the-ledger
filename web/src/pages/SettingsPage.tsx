@@ -153,7 +153,7 @@ export function SettingsPage() {
             <dt>Version</dt>
             <dd>
               <code>{about.version}</code>
-              {about.versionNote && <span className={styles.badge}> {about.versionNote}</span>}
+              {about.versionNote && <>{" "}<span className={styles.badge}>{about.versionNote}</span></>}
             </dd>
             <dt>Commit</dt>
             <dd>

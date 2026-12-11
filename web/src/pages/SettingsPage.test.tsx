@@ -251,6 +251,24 @@ describe("SettingsPage About card", () => {
     expect(screen.queryByText("About this copy")).toBeNull();
     expect(screen.queryByText("Version")).toBeNull();
   });
+
+  it("shows no card when the instance data fails to load", async () => {
+    const fetchMock = vi.fn(async () => new Response("{}", { status: 500 }));
+    vi.stubGlobal("fetch", fetchMock);
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <MemoryRouter initialEntries={["/settings"]}>
+          <Routes>
+            <Route path="/settings" element={<SettingsPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    expect(screen.queryByText("About this copy")).toBeNull();
+    expect(screen.queryByText("Version")).toBeNull();
+  });
 });
 
 describe("SettingsPage", () => {
