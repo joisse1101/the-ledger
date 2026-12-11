@@ -13,11 +13,11 @@ This page explains how to install, start and stop the Ledger, how its ports are 
 
 ## Install the extras
 
-`Install-Ledger.ps1` offers each extra one at a time and says first what it does, what it changes on the machine and what declining means. It installs only what you accept. Accepting the widget shortcut also installs the widget's packages up front.
+`Install-Ledger.ps1` shows one checklist of every extra, with what is already installed ticked. Move with the arrow keys, tick with space, apply with enter, cancel with escape. The highlighted row says what the extra does, what it changes on the machine and what leaving it out means. Ticking a missing extra installs it, leaving an installed one ticked reinstalls it, and unticking an installed one removes it after one confirmation. Installing or reinstalling the widget shortcut or the startup entry also installs the widget's packages up front. [Install and release](Install-And-Release.md#the-extras-checklist) has the details.
 
 Running it again updates what is installed in place and duplicates nothing. When a stable copy is installed, a run from a checkout hands the extras to the stable copy's installer (`app\current\Install-Ledger.ps1`), so the shortcut, the startup entry, the backup task, the relay hook and the lineage hook target the stable copy. The lineage hook records its links in the stable copy's history folder. They point through the `app\current` junction, so an upgrade or rollback needs no reinstall. See [Hooks](../Services/Hooks.md) and [Widget](../Services/Widget.md) for the extras themselves.
 
-Each extra has its own switch, and each takes `ask`, `yes` or `no`:
+Each extra has its own switch, and each takes `ask`, `yes`, `no` or `remove`:
 
 - `-Shortcut`
 - `-Autostart`
@@ -27,7 +27,7 @@ Each extra has its own switch, and each takes `ask`, `yes` or `no`:
 - `-LineageHook`
 - `-BackupTask`
 
-`-Yes` accepts the rest. With no console to ask on, an unanswered extra is skipped.
+`no` leaves the extra alone and `remove` removes it without asking. The checklist shows only while at least one extra is at `ask` and a console exists. `-Yes` answers yes to the rest and never removes anything. With no console, an extra at `ask` is left alone. When the package is the version already installed, the installer first asks whether to change the extras only (the default) or rebuild; `-ExtrasOnly` answers that.
 
 ## Stable and dev copies
 

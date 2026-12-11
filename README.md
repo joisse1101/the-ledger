@@ -46,8 +46,10 @@ root, in Windows PowerShell:
 
 `Start-Ledger.ps1` installs whatever dependency is missing or out of date, picks free ports in
 8501-8599 (and remembers them), starts everything, then prints each address and exits non-zero if
-anything did not come up. `Install-Ledger.ps1` explains each extra before it changes anything and
-installs only what you accept.
+anything did not come up. `Install-Ledger.ps1` shows one checklist of the extras, ticked for what is
+already installed, and explains the highlighted one before it changes anything. Applying installs what
+you ticked, reinstalls what stayed ticked, and removes what you unticked after one confirmation. Run it
+again any time to change your choices.
 
 Open the frontend address the summary prints (http://localhost:8502 by default), not the API's.
 
