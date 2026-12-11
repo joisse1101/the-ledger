@@ -10,7 +10,7 @@ import { startStub, type Stub } from './stubServer'
 
 describe('preload channels', () => {
   it('uses exactly the channel names in shared/ipc.ts', () => {
-    const preloads = ['index.ts', 'tooltip.ts', 'breakWindow.ts'].map((file) =>
+    const preloads = ['index.ts', 'tooltip.ts', 'breakWindow.ts', 'usage.ts', 'menu.ts'].map((file) =>
       fs.readFileSync(path.join(__dirname, '..', 'src', 'preload', file), 'utf8'),
     )
     const used = preloads.flatMap((source) => [...source.matchAll(/'(widget:[a-z-]+)'/g)].map((m) => m[1]))
@@ -28,10 +28,40 @@ describe('preload channels', () => {
     expect(CHANNELS.setAfk).toBe('widget:set-afk')
   })
 
-  it('has the preload send the AFK press on the setAfk channel', () => {
-    const source = fs.readFileSync(path.join(__dirname, '..', 'src', 'preload', 'index.ts'), 'utf8')
+  it('has the menu preload send the AFK press on the setAfk channel and listen for the flag', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'src', 'preload', 'menu.ts'), 'utf8')
     expect(source).toContain(`invoke('${CHANNELS.setAfk}', enabled)`)
     expect(source).toContain(`on('${CHANNELS.afkState}'`)
+  })
+
+  it('has the menu preload step the opacity, open the usage window and report its height', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'src', 'preload', 'menu.ts'), 'utf8')
+    expect(CHANNELS.stepOpacity).toBe('widget:step-opacity')
+    expect(CHANNELS.openUsage).toBe('widget:open-usage')
+    expect(CHANNELS.menuHeight).toBe('widget:menu-height')
+    expect(source).toContain(`send('${CHANNELS.stepOpacity}', direction)`)
+    expect(source).toContain(`send('${CHANNELS.openUsage}')`)
+    expect(source).toContain(`send('${CHANNELS.menuHeight}', height)`)
+    expect(source).toContain(`on('${CHANNELS.opacity}'`)
+    expect(source).toContain(`send('${CHANNELS.ledgerHover}', hovering)`)
+    expect(source).toContain(`send('${CHANNELS.openLedger}')`)
+  })
+
+  it('has the widget preload toggle the menu and follow its state, and no longer carry the moved controls', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'src', 'preload', 'index.ts'), 'utf8')
+    expect(CHANNELS.toggleMenu).toBe('widget:toggle-menu')
+    expect(CHANNELS.menuState).toBe('widget:menu-state')
+    expect(source).toContain(`send('${CHANNELS.toggleMenu}')`)
+    expect(source).toContain(`on('${CHANNELS.menuState}'`)
+    for (const moved of [CHANNELS.setAfk, CHANNELS.afkState, CHANNELS.stepOpacity, CHANNELS.ledgerHover, CHANNELS.openLedger]) {
+      expect(source).not.toContain(`'${moved}'`)
+    }
+  })
+
+  it('copies the menu page and its styles into the build', () => {
+    const script = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'copy-static.mjs'), 'utf8')
+    expect(script).toContain("'menu.html'")
+    expect(script).toContain("'menu.css'")
   })
 })
 

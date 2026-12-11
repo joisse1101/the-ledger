@@ -17,6 +17,7 @@ export interface WidgetState {
 }
 
 export const MIN_OPACITY = 0.1
+const OPACITY_STEP_PERCENT = 10
 export const DEFAULT_SIZE = { width: 300, height: 240 }
 /** How much of the window must stay on a display for it to count as reachable. */
 const MIN_VISIBLE = 48
@@ -54,6 +55,15 @@ export function clampToDisplays(saved: Rect | null, workAreas: Rect[]): Rect {
 
 export const clampOpacity = (value: unknown): number =>
   typeof value === 'number' && Number.isFinite(value) ? Math.min(1, Math.max(MIN_OPACITY, value)) : 1
+
+/** The opacity after one press of the More menu's − (direction -1) or + (1): whole percentages in
+ *  steps of 10, between 10% and 100%. The current value is first rounded to the nearest 10 points,
+ *  so a stored 0.30000000004 or 0.45 steps cleanly. */
+export function stepOpacity(current: number, direction: 1 | -1): number {
+  const percent = Math.round((clampOpacity(current) * 100) / OPACITY_STEP_PERCENT) * OPACITY_STEP_PERCENT
+  const next = Math.min(100, Math.max(MIN_OPACITY * 100, percent + direction * OPACITY_STEP_PERCENT))
+  return next / 100
+}
 
 export function loadState(file: string): WidgetState {
   try {

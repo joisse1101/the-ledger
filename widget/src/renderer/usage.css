@@ -1,0 +1,88 @@
+:root {
+  color-scheme: light dark;
+  --level-ok: #3b82f6;
+  --level-warn: #d9a400;
+  --level-bad: #e0443a;
+}
+
+/* Same palette as style.css, copied by hand (the widget imports nothing from web/). */
+:root {
+  --bg-main: #f3eef0;
+  --bg-surface: #fff;
+  --bg-surface-hover: #f7eef1;
+  --text-main: #241820;
+  --text-muted: #6b5a61;
+  --border-subtle: #e7dfe2;
+  --brand-text: #8a4a5e;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg-main: #121214;
+    --bg-surface: #1b1b1f;
+    --bg-surface-hover: #26262b;
+    --text-main: #fff;
+    --text-muted: #a1a1aa;
+    --border-subtle: #27272a;
+    --brand-text: #d17f9b;
+  }
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg-main);
+  color: var(--text-main);
+  user-select: none;
+  overflow: hidden;
+}
+
+.wg-usage { display: flex; flex-direction: column; width: 100%; height: 100%; border: 1px solid var(--border-subtle); overflow: hidden; background: var(--bg-main); color: var(--text-main); font: 14px/1.4 "Segoe UI", system-ui, sans-serif; }
+.wg-usage h2, .wg-usage h3, .wg-usage p, .wg-usage ul { margin: 0; padding: 0; }
+.wg-usage button { font: inherit; color: inherit; background: transparent; border: 1px solid var(--border-subtle); border-radius: 6px; cursor: pointer; }
+
+/* The title bar drags the frameless window; the close button opts out so a press on it never drags. */
+.wg-usage .wu-title { display: flex; align-items: center; justify-content: space-between; padding: 12px 14px 12px 18px; border-bottom: 1px solid var(--border-subtle); -webkit-app-region: drag; }
+.wg-usage .wu-title h2 { font-size: 15px; font-weight: 600; }
+.wg-usage .x { width: 28px; height: 28px; padding: 0; font-size: 20px; line-height: 1; border: 0; -webkit-app-region: no-drag; }
+.wg-usage .x:hover { background: var(--bg-surface-hover); }
+
+.wg-usage .wu-body { display: flex; flex: 1; min-height: 0; }
+.wg-usage .wu-nav { display: flex; flex-direction: column; gap: 8px; width: 220px; flex-shrink: 0; padding: 12px; border-right: 1px solid var(--border-subtle); background: var(--bg-surface); }
+.wg-usage .wu-search { padding: 6px 10px; border-radius: 6px; background: var(--bg-main); color: var(--text-muted); font-size: 13px; }
+.wg-usage .wu-nav ul { display: flex; flex-direction: column; gap: 2px; list-style: none; }
+.wg-usage .wu-nav li { padding: 6px 10px; border-radius: 6px; font-size: 13px; color: var(--text-muted); }
+.wg-usage .wu-nav li .sub { display: block; font-size: 11px; line-height: 1.3; color: var(--text-muted); opacity: 0.8; }
+.wg-usage .wu-nav li.on { background: var(--bg-surface-hover); color: var(--text-main); font-weight: 600; }
+.wg-usage .wu-nav hr { width: 100%; margin: 4px 0; border: 0; border-top: 1px solid var(--border-subtle); }
+.wg-usage .wu-org { margin-top: auto; padding: 6px 10px; font-size: 12px; color: var(--text-muted); }
+
+.wg-usage .wu-main { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 16px; padding: 20px 24px 14px; }
+.wg-usage .wu-main h3 { font-size: 14px; font-weight: 600; }
+.wg-usage .wu-main h3 .tier { margin-left: 6px; font-weight: 400; color: var(--text-muted); }
+.wg-usage .learn { font-size: 12px; color: var(--brand-text); text-decoration: underline; }
+
+.wg-usage .limit { --c: var(--level-ok); display: grid; grid-template-columns: 120px minmax(0, 1fr) 72px; align-items: center; column-gap: 14px; }
+.wg-usage .limit[data-level="warn"] { --c: var(--level-warn); }
+.wg-usage .limit[data-level="bad"] { --c: var(--level-bad); }
+.wg-usage .limit .what { display: flex; flex-direction: column; }
+.wg-usage .limit .what span { font-size: 12px; color: var(--text-muted); }
+.wg-usage .limit input[type="range"] { -webkit-appearance: none; appearance: none; width: 100%; height: 8px; margin: 0; border-radius: 4px; background: linear-gradient(to right, var(--c) var(--p), var(--bg-surface-hover) var(--p)); cursor: pointer; -webkit-app-region: no-drag; }
+.wg-usage .limit input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 8px; height: 8px; border: 0; border-radius: 4px; background: var(--c); }
+.wg-usage .pct { text-align: right; font-size: 13px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+
+.wg-usage .resets { display: flex; flex-direction: column; gap: 8px; padding-top: 4px; }
+.wg-usage .resets .head { display: flex; justify-content: space-between; align-items: baseline; }
+.wg-usage .resets .head span { font-size: 13px; color: var(--text-muted); }
+.wg-usage .reset-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.wg-usage .reset-row .what { display: flex; flex: 1; min-width: 0; flex-direction: column; }
+.wg-usage .reset-row .what strong { font-size: 13px; font-weight: 400; font-style: italic; color: var(--text-muted); }
+.wg-usage .quip { font-size: 13px; font-style: italic; color: var(--text-muted); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.wg-usage .reset-btn { flex-shrink: 0; padding: 4px 12px; font-size: 13px; opacity: 0.55; background: var(--bg-surface-hover); border-color: transparent; -webkit-app-region: no-drag; }
+.wg-usage .reset-btn:hover { opacity: 0.8; }
+
+.wg-usage .wu-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: auto; padding-top: 8px; font-size: 12px; color: var(--text-muted); }
+.wg-usage .wu-foot span { display: inline-flex; align-items: center; gap: 6px; }
+.wg-usage .wu-foot .disc { font-style: italic; }

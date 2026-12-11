@@ -21,7 +21,7 @@ Each section below carries one label, so you can tell what is settled from what 
 - **Parked:** everything else on this page (the "full tiering"), including a delayed reminder when a session sits unanswered, and away detection from session activity, instead of keyboard and mouse input.
 - **Owner of the next step:** the repo owner, who decides when to start tiering. No date is set.
 
-Away means Windows sees no keyboard or mouse input for 5 minutes, or the widget's AFK button is on.
+Away means Windows sees no keyboard or mouse input for 5 minutes, or the widget's AFK switch (in its More menu) is on.
 
 ## Why
 

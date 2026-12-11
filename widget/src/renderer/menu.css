@@ -1,0 +1,91 @@
+:root {
+  color-scheme: light dark;
+  --status-ok: #3a9d5d;
+}
+
+/* Values copied by hand from web/src/theme/tokens.css, as style.css does (see there). */
+:root {
+  --bg-main: #f3eef0;
+  --bg-surface-hover: #f7eef1;
+  --text-main: #241820;
+  --text-muted: #6b5a61;
+  --text-on-accent: #fff;
+  --border-subtle: #e7dfe2;
+  --brand-accent: #8a4a5e;
+  --brand-text: #8a4a5e;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg-main: #121214;
+    --bg-surface-hover: #26262b;
+    --text-main: #fff;
+    --text-muted: #a1a1aa;
+    --border-subtle: #27272a;
+    --brand-accent: #96556c;
+    --brand-text: #d17f9b;
+  }
+}
+
+* { box-sizing: border-box; }
+
+/* The window is opaque: it does not follow the widget's transparency, like the tooltip window. */
+html, body {
+  margin: 0;
+  background: var(--bg-main);
+  color: var(--text-main);
+  user-select: none;
+  overflow: hidden;
+}
+
+.menu {
+  display: flex;
+  flex-direction: column;
+  width: 240px;
+  padding: 4px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-main);
+  font: 12px/1.35 "Segoe UI", system-ui, sans-serif;
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 28px;
+  padding: 2px 8px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-main);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.item[hidden] { display: none; }
+button.item:hover { background: var(--bg-surface-hover); }
+div.item { cursor: default; }
+
+.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--text-muted); }
+.item[aria-checked="true"] .dot { background: var(--status-ok); }
+
+.stepper { display: inline-flex; align-items: center; gap: 6px; }
+.stepper button {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--brand-text);
+  font: inherit;
+  line-height: 1;
+  cursor: pointer;
+}
+.stepper button:hover { background: var(--brand-accent); color: var(--text-on-accent); }
+.pct { min-width: 3ch; text-align: center; font-variant-numeric: tabular-nums; }
+
+/* One line, only while it has text: the window's height follows the content. */
+.status { padding: 3px 8px; border-top: 1px solid var(--border-subtle); color: var(--text-muted); }
+.status:empty { display: none; }

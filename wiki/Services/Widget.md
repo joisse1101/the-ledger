@@ -8,13 +8,13 @@ This page explains how the desktop widget in `widget/` is built: its window, how
 
 `widget/` is a small Electron app (a desktop app built on web technology). Its window is frameless and always on top. It lists the live Claude Code sessions with each one's context size, so the Ledger is useful without opening it. A live session is defined in the [Glossary](../Glossary.md#live-session).
 
-It only reads sessions, apart from three switches. It is Windows-only, like `hooks/`. It has its own `package.json` and imports nothing from `web/`. It is the only part of the repo that is not a service, a hook or a skill.
+It only reads sessions, apart from three switches and a joke window that does nothing. It is Windows-only, like `hooks/`. It has its own `package.json` and imports nothing from `web/`. It is the only part of the repo that is not a service, a hook or a skill.
 
 ### What it writes
 
 - The Remote mode switch, through the backend.
 - The per-row auto-approve button, through the backend.
-- The AFK button, a local file write described under [AFK button](#afk-button).
+- The AFK switch in the More menu, a local file write described under [AFK switch](#afk-switch).
 
 ## How it works
 
@@ -63,7 +63,7 @@ A row's tint follows its `status`. A pending decision always wins. The rest foll
 - `busy`, `unknown` or an empty status keeps the default look.
 - Any other status gets the `error` class (red background).
 
-The rule is `rowTint` in `widget/src/renderer/view.ts`. The tint colours are mixed with `--bg-alpha`, so they follow the transparency buttons like the window background. Text and the compact dot stay opaque.
+The rule is `rowTint` in `widget/src/renderer/view.ts`. The tint colours are mixed with `--bg-alpha`, so they follow the opacity setting like the window background. Text and the compact dot stay opaque.
 
 #### Branch
 
@@ -143,7 +143,7 @@ The stable copy is put on the machine by the installer. See [Install and release
 
 ### Open Ledger
 
-It is in the tray and as the header button. In a stable copy it starts only the backend, if the backend is not up, waits for it to answer and opens the backend's address. It starts no frontend and runs no build. The rest of this section is the dev copy.
+It is in the tray and in the More menu as "Open the Ledger". In a stable copy it starts only the backend, if the backend is not up, waits for it to answer and opens the backend's address. It starts no frontend and runs no build. The rest of this section is the dev copy.
 
 It starts the frontend only if the frontend is not already up. It runs `npm run build` first if `web/dist` is missing or older than `web/src`, `web/index.html` or `web/package.json`. It then runs `npm run preview -- --port <f>` hidden. Then it opens the browser. The widget never starts Docker or the gateway itself.
 
@@ -169,13 +169,13 @@ That window is in `widget/src/main/tooltipWindow.ts`. It is frameless, unfocusab
 
 `remoteTooltip.ts` holds the message text and placement logic. When a start the widget watched finishes, the tooltip also pops up by itself for a few seconds.
 
-## AFK button
+## AFK switch
 
-AFK means away from keyboard. The header has an "AFK" switch for the session chimes (see [Hooks](Hooks.md)).
+AFK means away from keyboard. The More menu has an "AFK" item that is a switch for the session chimes (see [Hooks](Hooks.md)).
 
 ### What it looks like and does
 
-It looks like the Remote button: a small dot and the fixed label "AFK". The dot is green when on and grey when off. On makes the chime hook play even while you are using the PC, until the AFK duration runs out.
+It is a menu item with the fixed label "AFK" and a dot. The dot is green when on and grey when off. On makes the chime hook play even while you are using the PC, until the AFK duration runs out. The header shows it too, with the menu closed: while AFK is on the break countdown looks dimmed.
 
 ### How it switches
 
@@ -194,21 +194,57 @@ Each function takes the chime folder as an argument, so tests use throwaway fold
 
 ### State
 
-Each poll reads the flag beside `/api/live`. It pushes the flag on its own channel, `afkState`. The button therefore follows the file. It shows off within one poll (2 s) of expiry. It works with the backend down.
+Each poll reads the flag beside `/api/live`. It pushes the flag on its own channel, `afkState`, to the menu window. The item therefore follows the file. It shows off within one poll (2 s) of expiry. It works with the backend down.
 
-The button is hidden unless the script is installed. It is also hidden in the collapsed pill.
+The item is hidden unless the script is installed, and the menu is then one item shorter.
 
 ### Switching on
 
-It uses the `setAfk` bridge channel, like `setAutoApprove`. It reads `widget.afk_minutes` from `GET /api/settings`: 1 to 240, 30 until set. It writes now plus that. If the backend does not answer, it uses the last value read, or 30 if there is none. An AFK already on keeps the time it was given. A failed write shows a brief note.
+It uses the `setAfk` bridge channel, like `setAutoApprove`. It reads `widget.afk_minutes` from `GET /api/settings`: 1 to 240, 30 until set. It writes now plus that. If the backend does not answer, it uses the last value read, or 30 if there is none. An AFK already on keeps the time it was given.
+
+A failed write shows "Couldn't change AFK" for 3 seconds in a one-line status row at the bottom of the menu. The widget's own note bar would be hidden under the menu.
 
 ### Hover text
 
 It says what a click does. While on, it also says the minutes left.
 
+## More menu
+
+The header's More button (a row of dots) opens a small window under the widget. It holds, in order, AFK, Opacity, Open the Ledger and "...I'm WORKING". The code is `widget/src/main/menuWindow.ts`, `menuController.ts` and the page `widget/src/renderer/menu.html`, built by `menuApp.ts`.
+
+### Why a window
+
+The widget's height follows its content, so a dropdown drawn inside it would be clipped or would force a resize. A native menu cannot be hovered to show the projects list. So the menu is its own window: frameless, opaque, always on top, with no taskbar entry. Like the break window it takes clicks but is shown with `showInactive`. It is created on first use and hidden between uses, with the same sandbox, CSP and navigation guards as the other pages.
+
+### Who owns what
+
+The main process owns whether the menu is open. The widget only sends `toggleMenu` when More is pressed, and main pushes `menuState` back, so More shows `aria-expanded` and a pressed look. `MenuController` is pure, with the window and focus checks injected.
+
+The menu closes on a second press of More, when the widget collapses or is hidden from the tray, after Open the Ledger or "...I'm WORKING" is chosen, and when focus leaves both windows. On a blur of either window, main waits one tick and closes unless one of the two is focused. Clicking More focuses the widget, so that check keeps the menu from closing and reopening.
+
+### Placement and height
+
+`placeTooltip` puts the menu under the widget. It follows the widget's `move` and `resize` events. A resize caused by the content emits no event, so the `setContentHeight` handler places the menu itself. The menu never resizes or moves the widget.
+
+The page reports its own height over `menuHeight`, so the window is as tall as the items showing: three without the AFK item, plus the status row only while it has text. Opening the menu also hides a shown Remote tooltip.
+
+### Opacity
+
+The Opacity item has a minus, the value and a plus. The page does not keep its own copy. A press sends `stepOpacity` with -1 or 1, and main steps a whole percentage by 10, between 10 and 100 (`stepOpacity` in `widget/src/main/state.ts`, which first rounds to the nearest 10). It saves the value as before, then pushes it to the widget, which sets `--bg-alpha`, and to the menu, which draws the percentage. Doing it in main avoids two pages racing and avoids float drift. The menu itself stays opaque.
+
+## Mock usage window
+
+Choosing "...I'm WORKING" opens a joke window styled like a settings screen: a title bar with a close button, a sidebar with joke subtitles, and three sliders ("Current session", "Elbow grease" and "Heavy lifting"). It is invented. It makes no request and reads nothing from the backend. "For entertainment purposes only" shows at its bottom right.
+
+The code is `widget/src/main/usageWindow.ts` and the page `widget/src/renderer/usage.html`, with `usageApp.ts` and the pure helpers in `usageView.ts`. It is 860 by 680, frameless and not resizable. Unlike the other windows it is an ordinary one: not always on top, with a taskbar entry, shown with `show()` and focused. Only one exists, and a second open brings it forward.
+
+A bar is blue below 70, amber from 70 and red from 90 (`barLevel`). Its handle matches the bar's height and colour. The reset time is the opening time plus two hours (`resetLabel`). "Reset for free" never resets anything: it only picks another message from 15 (`pickQuip`). Its preload has one call, `close`.
+
+The title bar drags the window through `-webkit-app-region`. After each move, `keepTitleBarReachable` (`usageBounds.ts`) nudges the window back if its title bar would be out of reach. Main destroys it, with the menu window, before quitting.
+
 ## Projects tooltip
 
-Hovering the Ledger button shows the same kind of window below the widget. It lists the **GitHub** projects with name, source, open issues and open pull requests.
+Hovering Open the Ledger in the More menu shows the same kind of window beside the menu. It lists the **GitHub** projects with name, source, open issues and open pull requests.
 
 ### Where the data comes from
 
@@ -234,7 +270,9 @@ The widget never calls `/api/refresh`, so it can be as stale as the backend's ca
 
 ### One window, two tooltips
 
-The Remote and Ledger buttons are separate tooltips, using the `remoteHover` and `ledgerHover` IPC messages. They draw into one window through `TooltipSlot` (`widget/src/main/tooltipSlot.ts`). The most recently presented content wins. The window hides only when neither tooltip has content. So the sign-in code appearing on ready and going away does not take a hovered projects list with it.
+The Remote button and the menu's Open the Ledger item are separate tooltips, using the `remoteHover` and `ledgerHover` IPC messages. They draw into one window through `TooltipSlot` (`widget/src/main/tooltipSlot.ts`). The most recently presented content wins. The window hides only when neither tooltip has content. So the sign-in code appearing on ready and going away does not take a hovered projects list with it.
+
+The slot tells the draw which source the content came from, so each source has its own anchor. Remote status goes under the widget with `placeTooltip`. The projects list goes beside the menu with `placeBeside` (`widget/src/main/remoteTooltip.ts`): to the left of it, or to the right when there is no room, with its top level with the menu's and clamped into the work area. It therefore never covers the menu. If the menu is not shown when the content arrives, the list falls back to the widget's `placeTooltip` spot. Closing the menu clears the projects hover, because the pointer-leave never arrives once the window is hidden.
 
 `tooltipSize` sizes the window. The projects page draws every line 20 px tall, so its height follows the line count. Values are set as text, never markup.
 
@@ -315,7 +353,7 @@ The list window is always open. Closing the break window therefore cannot fire `
 
 The last position and size persist to `widget-state.json` under Electron's `userData`. They are clamped onto a visible display on load, in `widget/src/main/state.ts`.
 
-The header's `–` collapses the window to a one-line pill (count and pending count). It expands the window again on a second click.
+The header holds the break countdown, Remote, More and `–`, after the summary, with Remote, More and `–` all 22 px tall. The `–` collapses the window to a one-line pill (count and pending count) that keeps only the summary and that button. It expands the window again on a second click. Collapsing also closes the More menu.
 
 ### Auto height
 
@@ -323,16 +361,16 @@ The renderer measures its header, rows and note after every render. It sends the
 
 ### Single instance and tray
 
-A second launch focuses the running widget (`requestSingleInstanceLock`). The window has no taskbar entry. The tray menu has four entries:
+A second launch focuses the running widget (`requestSingleInstanceLock`). The window has no taskbar entry. The tray menu has four entries (hiding the widget from it also closes the More menu):
 
 - Open Ledger
 - Start backend
 - Show/Hide widget
 - Quit
 
-### Transparency
+### Opacity
 
-The header has a small-sun and a big-sun button. They step the background transparency, 10 to 100%, 10% a click; big sun is more opaque. The text does not fade. The value is remembered with the window position.
+The More menu's Opacity item steps the background opacity, 10 to 100%, 10 points a press (see [More menu](#more-menu)). The text does not fade. The value is remembered with the window position.
 
 A transparent frameless window may not be resizable by dragging on Windows.
 

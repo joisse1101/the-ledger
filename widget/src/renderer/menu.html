@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ledger widget menu</title>
+  <link rel="stylesheet" href="menu.css">
+</head>
+<body>
+  <div class="menu" role="menu">
+    <button id="afk" type="button" role="menuitemcheckbox" class="item" aria-checked="false" hidden><span>AFK</span><span class="dot" aria-hidden="true"></span></button>
+    <div class="item" role="group" aria-label="Opacity"><span>Opacity</span><span class="stepper"><button id="more-transparent" type="button" aria-label="More transparent">&minus;</button><span id="opacity-pct" class="pct">100%</span><button id="less-transparent" type="button" aria-label="Less transparent">+</button></span></div>
+    <button id="ledger" type="button" role="menuitem" class="item" title="Open the Ledger dashboard"><span>Open the Ledger</span></button>
+    <button id="working" type="button" role="menuitem" class="item" title="Show the usage limits"><span>&hellip;I'm WORKING &#128560;</span></button>
+    <div id="status" class="status" role="status"></div>
+  </div>
+  <script type="module" src="menu.js"></script>
+</body>
+</html>

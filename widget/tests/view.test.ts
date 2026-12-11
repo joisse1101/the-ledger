@@ -9,8 +9,8 @@ import type { BreakCountdown, WidgetBridge } from '../src/shared/types'
 function setup() {
   document.body.className = ''
   document.body.innerHTML = `
-    <span id="summary"></span><span id="dev-mark" hidden></span><span class="actions"><span id="countdown"></span><button id="afk"></button></span>
-    <button id="remote"></button><button id="ledger"></button><button id="collapse"></button><button id="fade"></button><button id="solid"></button>
+    <span id="summary"></span><span id="dev-mark" hidden></span><span class="actions"><span id="countdown"></span></span>
+    <button id="remote"></button><button id="more"></button><button id="collapse"></button>
     <main id="body"></main><footer id="note"></footer>`
   let push!: (c: BreakCountdown) => void
   let setCollapsed!: (c: boolean) => void
@@ -20,17 +20,14 @@ function setup() {
     onCollapsed: (cb) => (setCollapsed = cb),
     onOpacity: vi.fn(),
     onRemote: vi.fn(),
-    onAfk: vi.fn(),
+    onMenuState: vi.fn(),
     onBreakCountdown: (cb) => (push = cb),
-    setAfk: vi.fn(async () => true),
     setRemote: vi.fn(),
     setAutoApprove: vi.fn(async () => true),
-    ledgerHover: vi.fn(),
     remoteHover: vi.fn(),
-    setOpacity: vi.fn(),
     setContentHeight: vi.fn(),
     openSession: vi.fn(async () => 'opened' as const),
-    openLedger: vi.fn(),
+    toggleMenu: vi.fn(),
     toggleCollapse: vi.fn(),
   }
   mount(document, bridge)

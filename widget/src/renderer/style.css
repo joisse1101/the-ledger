@@ -95,20 +95,19 @@ button {
   padding: 1px 7px;
   cursor: pointer;
 }
-.actions button { color: var(--brand-text); background: var(--brand-border-muted); border-color: var(--brand-border-strong); line-height: 1.2; }
+.actions button { display: inline-flex; align-items: center; justify-content: center; height: 22px; min-width: 22px; padding: 0 7px; color: var(--brand-text); background: var(--brand-border-muted); border-color: var(--brand-border-strong); line-height: 1; }
 .actions button:hover { background: var(--brand-accent); color: var(--text-on-accent); }
 /* Remote mode: the dot says where it is without a hover (amber pulse while starting). */
-.remote, .afk { display: inline-flex; align-items: center; gap: 5px; }
+.remote { gap: 5px; }
 .remote:disabled { opacity: 0.5; cursor: default; }
-.afk[hidden] { display: none; }
 .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--text-muted); }
-.afk[data-state="on"] .dot { background: var(--status-ok); }
 .remote[data-state="ready"] .dot { background: var(--status-ok); }
 .remote[data-state="failed"] .dot { background: var(--status-bad); }
 .remote[data-state="starting"] .dot { background: var(--status-busy); animation: pulse 1s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: 0.3; } }
-.sun.small { font-size: 10px; }
-.sun.big { font-size: 16px; line-height: 1; }
+/* More: the menu button. It looks pressed while the menu window is open. */
+.actions .more { font-size: 15px; padding: 0 7px 3px; }
+.actions .more[aria-expanded="true"] { background: var(--brand-accent); color: var(--text-on-accent); }
 
 button:hover { background: var(--bg-surface-hover); }
 
@@ -201,9 +200,7 @@ button:hover { background: var(--bg-surface-hover); }
 
 body.collapsed .list,
 body.collapsed .note,
-body.collapsed .sun,
 body.collapsed #remote,
-body.collapsed #afk,
-body.collapsed #countdown,
-body.collapsed #ledger { display: none; }
+body.collapsed #more,
+body.collapsed #countdown { display: none; }
 body.collapsed .bar { border-bottom: 0; }

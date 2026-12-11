@@ -2,13 +2,19 @@ import * as path from 'node:path'
 import { BrowserWindow, nativeTheme, screen } from 'electron'
 import { CHANNELS } from '../shared/ipc'
 import type { TooltipContent } from '../shared/types'
-import { placeTooltip } from './remoteTooltip'
 import type { Rect } from './state'
 import { MESSAGE_SIZE, tooltipSize } from './tooltipSize'
 
+/** Where a tooltip of `size` goes relative to `anchor`, inside `workArea`: `placeTooltip` or `placeBeside`. */
+export type Placement = (
+  anchor: Rect,
+  size: { width: number; height: number },
+  workArea: Rect,
+) => { x: number; y: number }
+
 export interface TooltipWindow {
-  /** Draws `content` next to `anchor` (the widget's bounds) without taking focus. */
-  show(content: TooltipContent, anchor: Rect): void
+  /** Draws `content` where `place` puts it relative to `anchor` (a window's bounds) without taking focus. */
+  show(content: TooltipContent, anchor: Rect, place: Placement): void
   hide(): void
   destroy(): void
 }
@@ -62,11 +68,11 @@ export function createTooltipWindow(): TooltipWindow {
   }
 
   return {
-    show(content, anchor) {
+    show(content, anchor, place) {
       const target = ensure()
       const size = tooltipSize(content)
       const workArea = screen.getDisplayMatching(anchor).workArea
-      target.setBounds({ ...placeTooltip(anchor, size, workArea), ...size })
+      target.setBounds({ ...place(anchor, size, workArea), ...size })
       pending = content
       if (loaded) target.webContents.send(CHANNELS.tooltip, content)
       if (!target.isVisible()) target.showInactive()

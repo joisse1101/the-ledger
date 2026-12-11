@@ -3,8 +3,8 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '../src/renderer/app'
-import { afkTitle, remoteTitle, summaryText, trimSparkline } from '../src/renderer/view'
-import type { AfkState, LiveSession, LiveState, OpenRepoResult, RemoteStatus, Role, WidgetBridge } from '../src/shared/types'
+import { remoteTitle, summaryText, trimSparkline } from '../src/renderer/view'
+import type { BreakCountdown, LiveSession, LiveState, OpenRepoResult, RemoteStatus, Role, WidgetBridge } from '../src/shared/types'
 
 const session = (over: Partial<LiveSession> = {}): LiveSession => ({
   session_id: 's1',
@@ -19,37 +19,35 @@ const session = (over: Partial<LiveSession> = {}): LiveSession => ({
   ...over,
 })
 
-function setup(openResult: OpenRepoResult = 'opened', autoApproveResult = true, afkResult = true, role: Role = 'stable') {
+function setup(openResult: OpenRepoResult = 'opened', autoApproveResult = true, role: Role = 'stable') {
   document.body.className = ''
   document.body.innerHTML = `
-    <span id="summary"></span><span id="dev-mark" hidden>dev</span><span id="countdown"></span><button id="afk" hidden><span class="dot"></span>AFK</button><button id="remote"></button><button id="ledger"></button><button id="collapse"></button><button id="fade"></button><button id="solid"></button>
+    <span id="summary"></span><span id="dev-mark" hidden>dev</span><span id="countdown"></span><button id="remote"></button><button id="more" aria-expanded="false"></button><button id="collapse"></button>
     <main id="body"></main><footer id="note"></footer>`
   let push!: (s: LiveState) => void
   let setCollapsed!: (c: boolean) => void
   let setOpacity!: (o: number) => void
   let pushRemote!: (s: RemoteStatus) => void
-  let pushAfk!: (a: AfkState) => void
+  let pushMenu!: (open: boolean) => void
+  let pushCountdown!: (c: BreakCountdown) => void
   const bridge: WidgetBridge = {
     getRole: vi.fn(async () => role),
     onState: (cb) => (push = cb),
     onCollapsed: (cb) => (setCollapsed = cb),
     openSession: vi.fn(async () => openResult),
-    openLedger: vi.fn(),
     toggleCollapse: vi.fn(),
     onOpacity: (cb) => (setOpacity = cb),
     onRemote: (cb) => (pushRemote = cb),
     setRemote: vi.fn(),
-    onAfk: (cb) => (pushAfk = cb),
-    onBreakCountdown: vi.fn(),
-    setAfk: vi.fn(async () => afkResult),
+    onBreakCountdown: (cb) => (pushCountdown = cb),
+    onMenuState: (cb) => (pushMenu = cb),
+    toggleMenu: vi.fn(),
     setAutoApprove: vi.fn(async () => autoApproveResult),
-    ledgerHover: vi.fn(),
     remoteHover: vi.fn(),
-    setOpacity: vi.fn(),
     setContentHeight: vi.fn(),
   }
   mount(document, bridge)
-  return { bridge, pushAfk: (a: AfkState) => pushAfk(a), pushRemote: (s: RemoteStatus) => pushRemote(s), push: (s: LiveState) => push(s), setCollapsed: (c: boolean) => setCollapsed(c), setOpacity: (o: number) => setOpacity(o) }
+  return { bridge, pushMenu: (open: boolean) => pushMenu(open), pushCountdown: (c: BreakCountdown) => pushCountdown(c), pushRemote: (s: RemoteStatus) => pushRemote(s), push: (s: LiveState) => push(s), setCollapsed: (c: boolean) => setCollapsed(c), setOpacity: (o: number) => setOpacity(o) }
 }
 
 const text = (selector: string) => document.querySelector(selector)?.textContent
@@ -60,13 +58,13 @@ describe('dev mark', () => {
   const mark = () => document.getElementById('dev-mark') as HTMLElement
 
   it('shows the mark in the header when the role is dev', async () => {
-    setup('opened', true, true, 'dev')
+    setup('opened', true, 'dev')
     await vi.advanceTimersByTimeAsync(0)
     expect(mark().hidden).toBe(false)
   })
 
   it('shows no mark when the role is stable', async () => {
-    setup('opened', true, true, 'stable')
+    setup('opened', true, 'stable')
     await vi.advanceTimersByTimeAsync(0)
     expect(mark().hidden).toBe(true)
   })
@@ -369,48 +367,103 @@ describe('auto-approve button', () => {
 })
 
 describe('toolbar', () => {
-  it('forwards Ledger and collapse clicks and mirrors the collapsed state', () => {
+  it('forwards the collapse click and mirrors the collapsed state', () => {
     const { bridge, setCollapsed } = setup()
-    ;(document.getElementById('ledger') as HTMLElement).click()
     ;(document.getElementById('collapse') as HTMLElement).click()
-    expect(bridge.openLedger).toHaveBeenCalled()
     expect(bridge.toggleCollapse).toHaveBeenCalled()
     setCollapsed(true)
     expect(document.body.classList.contains('collapsed')).toBe(true)
     setCollapsed(false)
     expect(document.body.classList.contains('collapsed')).toBe(false)
   })
+
+  it('holds exactly the countdown, Remote, More and collapse, in that order', () => {
+    const page = new DOMParser().parseFromString(readFileSync(resolve(__dirname, '../src/renderer/index.html'), 'utf8'), 'text/html')
+    const controls = [...page.querySelectorAll('.actions > *')].map((node) => node.id)
+    expect(controls).toEqual(['countdown', 'remote', 'more', 'collapse'])
+    for (const gone of ['fade', 'solid', 'afk', 'ledger']) expect(page.getElementById(gone)).toBeNull()
+  })
+
+  it('makes Remote, More and collapse the same height and hides More and Remote in the pill', () => {
+    const css = readFileSync(resolve(__dirname, '../src/renderer/style.css'), 'utf8')
+    expect(css).toMatch(/\.actions button \{[^}]*height: 22px/)
+    expect(css).toMatch(/body\.collapsed #more/)
+    expect(css).toMatch(/body\.collapsed #remote/)
+    expect(css).not.toMatch(/body\.collapsed #collapse/)
+    expect(css).not.toMatch(/#(afk|ledger|fade|solid)\b|\.(sun|afk)\b/)
+  })
+
+  it('describes the More button as a menu button', () => {
+    const page = new DOMParser().parseFromString(readFileSync(resolve(__dirname, '../src/renderer/index.html'), 'utf8'), 'text/html')
+    const more = page.getElementById('more')!
+    expect(more.getAttribute('aria-haspopup')).toBe('menu')
+    expect(more.getAttribute('aria-expanded')).toBe('false')
+    expect(more.getAttribute('aria-label')).toBe('More')
+  })
+})
+
+describe('More button', () => {
+  const more = () => document.getElementById('more') as HTMLButtonElement
+
+  it('sends the toggle on each press and does not guess the state itself', () => {
+    const { bridge } = setup()
+    more().click()
+    expect(bridge.toggleMenu).toHaveBeenCalledTimes(1)
+    expect(more().getAttribute('aria-expanded')).toBe('false')
+    more().click()
+    expect(bridge.toggleMenu).toHaveBeenCalledTimes(2)
+  })
+
+  it('follows the menu state main pushes', () => {
+    const { pushMenu } = setup()
+    pushMenu(true)
+    expect(more().getAttribute('aria-expanded')).toBe('true')
+    pushMenu(false)
+    expect(more().getAttribute('aria-expanded')).toBe('false')
+  })
+
+  it('looks pressed while expanded, by its stylesheet rule', () => {
+    const css = readFileSync(resolve(__dirname, '../src/renderer/style.css'), 'utf8')
+    expect(css).toMatch(/\.more\[aria-expanded="true"\]/)
+  })
+})
+
+describe('break countdown', () => {
+  const countdown = () => document.getElementById('countdown') as HTMLElement
+
+  it('shows the time and dims while paused, as the AFK switch holds it', () => {
+    const { pushCountdown } = setup()
+    pushCountdown({ remainingSeconds: 2530, paused: false })
+    expect(countdown().textContent).toBe('42:10')
+    expect(countdown().dataset.state).toBeUndefined()
+    pushCountdown({ remainingSeconds: 2530, paused: true })
+    expect(countdown().dataset.state).toBe('paused')
+    expect(countdown().title).toContain('paused')
+    pushCountdown({ remainingSeconds: 2529, paused: false })
+    expect(countdown().dataset.state).toBeUndefined()
+  })
+
+  it('dims through the paused state in the stylesheet', () => {
+    const css = readFileSync(resolve(__dirname, '../src/renderer/style.css'), 'utf8')
+    expect(css).toMatch(/\.countdown\[data-state="paused"\]/)
+  })
 })
 
 describe('opacity', () => {
   const alpha = () => document.documentElement.style.getPropertyValue('--bg-alpha')
-  const click = (id: string) => document.getElementById(id)!.click()
 
-  it('applies the saved opacity to the background', () => {
+  it('applies the opacity main pushes to the background', () => {
     const { setOpacity } = setup()
     setOpacity(0.4)
     expect(alpha()).toBe('0.4')
+    setOpacity(0.7)
+    expect(alpha()).toBe('0.7')
   })
 
-  it('steps down and up with the small and big sun, telling the main process', () => {
-    const { bridge, setOpacity } = setup()
-    setOpacity(0.5)
-    click('fade')
-    expect(alpha()).toBe('0.4')
-    expect(bridge.setOpacity).toHaveBeenLastCalledWith(0.4)
-    click('solid')
-    click('solid')
-    expect(bridge.setOpacity).toHaveBeenLastCalledWith(0.6)
-  })
-
-  it('stays between 10% and 100%', () => {
-    const { setOpacity } = setup()
-    setOpacity(0.1)
-    click('fade')
-    expect(alpha()).toBe('0.1')
-    setOpacity(1)
-    click('solid')
-    expect(alpha()).toBe('1')
+  it('has no opacity buttons of its own any more', () => {
+    setup()
+    expect(document.getElementById('fade')).toBeNull()
+    expect(document.getElementById('solid')).toBeNull()
   })
 })
 
@@ -462,96 +515,10 @@ describe('Remote mode toggle', () => {
     expect(remoteTitle({ state: 'failed', reason: 'Docker Desktop is not installed' })).toContain('Docker Desktop is not installed')
   })
 
-  it('tells the main process when the pointer enters and leaves the Ledger button', () => {
-    const { bridge } = setup()
-    const ledger = document.getElementById('ledger')!
-    ledger.dispatchEvent(new MouseEvent('mouseenter'))
-    ledger.dispatchEvent(new MouseEvent('mouseleave'))
-    expect(vi.mocked(bridge.ledgerHover).mock.calls).toEqual([[true], [false]])
-    expect(bridge.remoteHover).not.toHaveBeenCalled()
-  })
-
   it('tells the main process when the pointer enters and leaves the Remote button, and only that', () => {
     const { bridge } = setup()
     remote().dispatchEvent(new MouseEvent('mouseenter'))
     remote().dispatchEvent(new MouseEvent('mouseleave'))
     expect(vi.mocked(bridge.remoteHover).mock.calls).toEqual([[true], [false]])
-    expect(bridge.ledgerHover).not.toHaveBeenCalled()
-  })
-})
-
-describe('AFK button', () => {
-  const afk = () => document.getElementById('afk') as HTMLButtonElement
-  const noteText = () => document.getElementById('note')!.textContent
-  const installed = (on: boolean, minutesLeft = 0): AfkState => ({ installed: true, on, minutesLeft })
-
-  it('is hidden until the chime hook is known to be installed', () => {
-    const { pushAfk } = setup()
-    expect(afk().hidden).toBe(true)
-    pushAfk({ installed: false, on: false, minutesLeft: 0 })
-    expect(afk().hidden).toBe(true)
-    pushAfk(installed(false))
-    expect(afk().hidden).toBe(false)
-  })
-
-  it('marks the switch checked with state on, and the time left in the hover text', () => {
-    const { pushAfk } = setup()
-    pushAfk(installed(true, 20))
-    expect(afk().dataset.state).toBe('on')
-    expect(afk().getAttribute('aria-checked')).toBe('true')
-    expect(afk().title).toContain('20 minutes')
-  })
-
-  it('marks the switch unchecked with state off, and what a click does in the hover text', () => {
-    const { pushAfk } = setup()
-    pushAfk(installed(false))
-    expect(afk().dataset.state).toBe('off')
-    expect(afk().getAttribute('aria-checked')).toBe('false')
-    expect(afk().title).toMatch(/^Turn on AFK/)
-  })
-
-  it('keeps the dot and the fixed label AFK whether on or off', () => {
-    const { pushAfk } = setup()
-    pushAfk(installed(true, 5))
-    expect(afk().querySelector('.dot')).not.toBeNull()
-    expect(afk().textContent).toBe('AFK')
-    pushAfk(installed(false))
-    expect(afk().querySelector('.dot')).not.toBeNull()
-    expect(afk().textContent).toBe('AFK')
-  })
-
-  it('switches to off when the next poll says the flag has expired', () => {
-    const { pushAfk } = setup()
-    pushAfk(installed(true, 1))
-    expect(afk().dataset.state).toBe('on')
-    pushAfk(installed(false))
-    expect(afk().dataset.state).toBe('off')
-    expect(afk().getAttribute('aria-checked')).toBe('false')
-  })
-
-  it('asks the bridge to switch on from off, and off from on', () => {
-    const { bridge, pushAfk } = setup()
-    pushAfk(installed(false))
-    afk().click()
-    pushAfk(installed(true, 30))
-    afk().click()
-    expect(vi.mocked(bridge.setAfk).mock.calls).toEqual([[true], [false]])
-  })
-
-  it('shows a note when the flag could not be changed', async () => {
-    const { pushAfk } = setup('opened', true, false)
-    pushAfk(installed(false))
-    afk().click()
-    await vi.advanceTimersByTimeAsync(0)
-    expect(noteText()).toBe("Couldn't change AFK")
-  })
-
-  it('words the time left in the singular for one minute', () => {
-    expect(afkTitle(installed(true, 1))).toContain('1 minute more')
-  })
-
-  it('is hidden by the collapsed pill rule in the stylesheet', () => {
-    const css = readFileSync(resolve(__dirname, '../src/renderer/style.css'), 'utf8')
-    expect(css).toMatch(/body\.collapsed #afk/)
   })
 })

@@ -3,6 +3,7 @@ import {
   AUTO_SHOW_MS,
   formatTimeLeft,
   HOVER_DELAY_MS,
+  placeBeside,
   placeTooltip,
   RemoteTooltip,
 } from '../src/main/remoteTooltip'
@@ -217,5 +218,63 @@ describe('placeTooltip', () => {
     const placed = placeTooltip({ x: 0, y: 100, width: 300, height: 120 }, size, { x: 0, y: 0, width: 800, height: 300 })
     expect(placed.y).toBeGreaterThanOrEqual(0)
     expect(placed.y + size.height).toBeLessThanOrEqual(300)
+  })
+})
+
+describe('dismiss', () => {
+  it('hides a hover tooltip and an automatic one', async () => {
+    const { tooltip, last } = setup()
+    tooltip.onStatus({ state: 'starting', step: 'docker' })
+    await hover(tooltip)
+    expect(last()).not.toBeNull()
+    tooltip.dismiss()
+    expect(last()).toBeNull()
+
+    tooltip.onStatus(ready())
+    await vi.advanceTimersByTimeAsync(0)
+    expect(last()).not.toBeNull()
+    tooltip.dismiss()
+    expect(last()).toBeNull()
+  })
+
+  it('leaves nothing shown when nothing was', () => {
+    const { tooltip, shown } = setup()
+    tooltip.dismiss()
+    expect(shown.filter((content) => content !== null)).toEqual([])
+  })
+})
+
+describe('placeBeside', () => {
+  const work = { x: 0, y: 0, width: 1920, height: 1040 }
+  const size = { width: 220, height: 280 }
+  const menu = { x: 600, y: 200, width: 240, height: 130 }
+
+  it('goes to the left of the anchor, its top level with the anchor, leaving a gap', () => {
+    expect(placeBeside(menu, size, work)).toEqual({ x: 600 - 6 - 220, y: 200 })
+  })
+
+  it('goes to the right when there is no room on the left', () => {
+    expect(placeBeside({ ...menu, x: 100 }, size, work)).toEqual({ x: 100 + 240 + 6, y: 200 })
+  })
+
+  it('uses the left side when it fits exactly', () => {
+    expect(placeBeside({ ...menu, x: 226 }, size, work).x).toBe(0)
+  })
+
+  it('is pulled up inside the bottom edge of the display', () => {
+    expect(placeBeside({ ...menu, y: 900 }, size, work).y).toBe(1040 - 280)
+  })
+
+  it('is pulled back inside the right edge when neither side has room', () => {
+    const placed = placeBeside({ x: 10, y: 0, width: 240, height: 130 }, size, { x: 0, y: 0, width: 300, height: 600 })
+    expect(placed.x).toBe(80)
+    expect(placed.x + size.width).toBeLessThanOrEqual(300)
+  })
+
+  it('stays on a secondary display whose work area does not start at the origin', () => {
+    const second = { x: 1920, y: 0, width: 1280, height: 1000 }
+    const placed = placeBeside({ x: 1930, y: 20, width: 240, height: 130 }, size, second)
+    expect(placed.x).toBeGreaterThanOrEqual(1920)
+    expect(placed.x + size.width).toBeLessThanOrEqual(3200)
   })
 })
