@@ -210,7 +210,7 @@ It says what a click does. While on, it also says the minutes left.
 
 ## More menu
 
-The header's More button (a row of dots) opens a small window under the widget. It holds, in order, AFK, Opacity, Open the Ledger and "...I'm WORKING". The code is `widget/src/main/menuWindow.ts`, `menuController.ts` and the page `widget/src/renderer/menu.html`, built by `menuApp.ts`.
+The header's More button (a row of dots) opens a small window under the widget. It holds, in order, AFK, Opacity, Open the Ledger and "...I'm WORKING", then a read-only [version line](#version-line). The code is `widget/src/main/menuWindow.ts`, `menuController.ts` and the page `widget/src/renderer/menu.html`, built by `menuApp.ts`.
 
 ### Why a window
 
@@ -226,7 +226,21 @@ The menu closes on a second press of More, when the widget collapses or is hidde
 
 `placeTooltip` puts the menu under the widget. It follows the widget's `move` and `resize` events. A resize caused by the content emits no event, so the `setContentHeight` handler places the menu itself. The menu never resizes or moves the widget.
 
-The page reports its own height over `menuHeight`, so the window is as tall as the items showing: three without the AFK item, plus the status row only while it has text. Opening the menu also hides a shown Remote tooltip.
+The page reports its own height over `menuHeight`, so the window is as tall as the items showing: three without the AFK item, plus the status row only while it has text, plus the version line below. Before the first report the window is sized for the most it can hold (`INITIAL_HEIGHT`: four items and the version line). Opening the menu also hides a shown Remote tooltip.
+
+### Version line
+
+The menu ends with a thin rule (`role="separator"`) and one muted, read-only line (`role="none"`) under the status row. It says which copy this is: a dot, the kind ("Installed" or "Checkout") and the version in the monospace font. The words carry the state and the dot only repeats it: filled green for an installed copy, an empty ring for a checkout (green also when the release file could not be read). The line is not an action: it has no tabindex and no click handler. Long text is cut with an ellipsis. The page reports its height again each time the line's text changes, and the row has a fixed height, so the window does not grow when the backend answers.
+
+| Copy | Kind | Version | Hover text |
+| --- | --- | --- | --- |
+| Installed, version known | Installed | `v1.0.0` | "Installed copy, v1.0.0, commit 4491750" |
+| Checkout | Checkout | not versioned | "Source checkout, not the installed release" |
+| Installed, release file unreadable or backend not answered | Installed | unknown | "Installed copy, its release file could not be read" |
+
+The version gets a "v" only when it starts with a digit (a PR build such as `pr-98-425056d` has none), and the commit is cut to 7 characters, as on the web Settings page. The widget imports nothing from `web/`, so `widget/src/renderer/instanceLine.ts` holds its own small copy of that rule.
+
+The page cannot ask the backend itself (its CSP is `default-src 'none'`), so main supplies the data. `fetchInstance()` in `api.ts` reads `instance` from `/api/meta` and keeps the last good answer for `lastInstance()`. When the menu opens, `pushMenuInstance` (`menuInstance.ts`) pushes the cached value on the `menuInstance` channel at once, then pushes again after the fetch finishes; a failed fetch leaves the cached value showing. The kind comes from the widget's own `config.role` (whether `ledger-release.json` is present), never from the backend, so a checkout reads "Checkout" and "not versioned" even with the backend down, and an installed copy then reads "unknown". `menuWindow.ts` keeps the last push and replays it on `did-finish-load`, so the first open does not lose it.
 
 ### Opacity
 

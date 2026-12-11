@@ -1,4 +1,5 @@
 import type {
+  InstanceInfo,
   LiveSession,
   LiveState,
   OpenRepoResult,
@@ -43,6 +44,11 @@ export interface Api {
   /** The break length in minutes as the Settings page has it; when it cannot be read, the last
    *  value read, or 60 if none was. Read every 30 seconds, so a change reaches a count in progress. */
   fetchBreakMinutes(): Promise<number>
+  /** The `instance` object of `/api/meta`; null when the backend did not answer or answered something
+   *  unreadable. A good answer is kept for `lastInstance`. */
+  fetchInstance(): Promise<InstanceInfo | null>
+  /** The last instance `fetchInstance` read, or null if it has read none yet. */
+  lastInstance(): InstanceInfo | null
 }
 
 const STEPS: readonly string[] = ['docker', 'frontend', 'gateway']
@@ -69,6 +75,14 @@ const nullableString = (value: unknown): string | null => (typeof value === 'str
 const nullableCount = (value: unknown): number | null =>
   typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : null
 
+/** The backend's `instance` object; null for anything without a known role, never a guess. */
+export function toInstanceInfo(value: unknown): InstanceInfo | null {
+  if (typeof value !== 'object' || value === null) return null
+  const { role, version, commit } = value as Record<string, unknown>
+  if (role !== 'stable' && role !== 'dev') return null
+  return { role, version: nullableString(version), commit: nullableString(commit) }
+}
+
 /** One entry of `/api/projects/repos`; null for anything without a path, so one bad entry never hides the rest. */
 function toProjectRepo(entry: unknown): ProjectRepo | null {
   if (typeof entry !== 'object' || entry === null) return null
@@ -93,6 +107,7 @@ export function createApi(
   const signal = () => AbortSignal.timeout(timeoutMs)
   let lastAfkMinutes = DEFAULT_AFK_MINUTES
   let lastBreakMinutes = DEFAULT_BREAK_MINUTES
+  let lastInstance: InstanceInfo | null = null
 
   /** Whether `/api/meta` says a prompt has been relayed. Anything unreadable counts as not seen:
    *  the auto-approve button stays hidden rather than appear on a guess. */
@@ -232,6 +247,20 @@ export function createApi(
         return lastBreakMinutes
       }
     },
+
+    async fetchInstance() {
+      try {
+        const response = await fetchImpl(`${base}/api/meta`, { signal: signal() })
+        if (!response.ok) return null
+        const instance = toInstanceInfo(((await response.json()) as { instance?: unknown }).instance)
+        if (instance) lastInstance = instance
+        return instance
+      } catch {
+        return null
+      }
+    },
+
+    lastInstance: () => lastInstance,
 
     async backendUp() {
       try {

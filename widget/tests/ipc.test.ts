@@ -47,6 +47,12 @@ describe('preload channels', () => {
     expect(source).toContain(`send('${CHANNELS.openLedger}')`)
   })
 
+  it('has the menu preload listen for the version line on its own channel', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'src', 'preload', 'menu.ts'), 'utf8')
+    expect(CHANNELS.menuInstance).toBe('widget:menu-instance')
+    expect(source).toContain(`on('${CHANNELS.menuInstance}'`)
+  })
+
   it('has the widget preload toggle the menu and follow its state, and no longer carry the moved controls', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'src', 'preload', 'index.ts'), 'utf8')
     expect(CHANNELS.toggleMenu).toBe('widget:toggle-menu')
