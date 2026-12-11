@@ -215,8 +215,11 @@ def test_scan_transcript_file_aggregates_fields(tmp_path, write_transcript):
     assert row["project"] == "repo"
 
 
-def _cost_state(total, *, has_unknown=False):
-    return {"type": "cost-state", "totalCostUSD": total, "hasUnknownModelCost": has_unknown}
+def _cost_state(total, *, has_unknown=False, model_usage=None):
+    line = {"type": "cost-state", "totalCostUSD": total, "hasUnknownModelCost": has_unknown}
+    if model_usage is not None:
+        line["modelUsage"] = model_usage
+    return line
 
 
 def test_scan_transcript_file_prefers_clean_cost_state_line(tmp_path, write_transcript):
@@ -423,6 +426,44 @@ def _assistant(message_id, *, new=0, read=0, written=0, model="claude-sonnet-5",
         },
         **extra,
     }
+
+
+def _synthetic_turn(message_id):
+    # Claude Code's locally written placeholder response: no model call, so zero usage.
+    turn = _assistant(message_id, model="<synthetic>")
+    turn["message"]["usage"]["output_tokens"] = 0
+    return turn
+
+
+def test_scan_transcript_file_synthetic_response_is_not_an_unpriced_model(
+    tmp_path, write_transcript
+):
+    path = tmp_path / "projects" / "f" / "abc.jsonl"
+    write_transcript(path, [_sonnet_turn("m1", 1.00), _synthetic_turn("m2")])
+
+    row = scanner._scan_transcript_file(path, project_by_folder={})
+
+    assert row["unpriced_models"] == []
+    assert row["cost"] == pytest.approx(1.00)
+
+
+def test_scan_transcript_file_names_only_the_real_unpriced_model_next_to_a_synthetic_one(
+    tmp_path, write_transcript
+):
+    path = tmp_path / "projects" / "f" / "abc.jsonl"
+    write_transcript(
+        path,
+        [
+            _sonnet_turn("m1", 1.00),
+            _assistant("m2", model="mock-model-x"),
+            _synthetic_turn("m3"),
+        ],
+    )
+
+    row = scanner._scan_transcript_file(path, project_by_folder={})
+
+    assert row["unpriced_models"] == ["mock-model-x"]
+    assert row["cost"] == pytest.approx(1.00)
 
 
 def test_scan_transcript_file_context_is_the_last_real_turns_total(tmp_path, write_transcript):
@@ -1154,6 +1195,23 @@ def test_scan_subagents_names_unpriced_model(isolated_db, write_transcript):
     assert agent["cost"] == 0.0
 
 
+def test_scan_subagents_synthetic_response_is_not_an_unpriced_model(isolated_db, write_transcript):
+    session_dir = _session_with_main(paths.projects_dir(), write_transcript)
+    _write_subagent(
+        write_transcript,
+        session_dir,
+        "mock-agent-a",
+        [_sonnet_turn("a1", 0.50), _synthetic_turn("a2")],
+    )
+
+    (agent,) = _subagents_of()
+    (row,) = scanner.scan_transcripts({})
+
+    assert agent["unpriced_models"] == []
+    assert agent["cost"] == pytest.approx(0.50)
+    assert row["unpriced_models"] == []
+
+
 def test_scan_subagents_skips_an_unparseable_file_and_keeps_the_others(
     isolated_db, write_transcript
 ):
@@ -1285,3 +1343,69 @@ def test_scan_transcripts_adds_subagent_estimates_to_an_estimated_cost(
     assert row["cost_source"] == "estimated"
     assert row["cost"] == pytest.approx(1.50)
     assert row["unpriced_models"] == ["mock-model-x"]
+
+
+_MODEL_USAGE = {"claude-sonnet-5": {"inputTokens": 1_000_000}}
+
+
+def test_scan_transcripts_estimates_a_placeholder_total_with_subagents(
+    isolated_db, write_transcript
+):
+    session_dir = _session_with_main(
+        paths.projects_dir(),
+        write_transcript,
+        lines=[_cost_state(0, model_usage={}), _sonnet_turn("main-1", 2.00)],
+    )
+    _write_subagent(write_transcript, session_dir, "mock-agent-a", [_sonnet_turn("a1", 0.50)])
+
+    (row,) = scanner.scan_transcripts({})
+
+    assert row["cost_source"] == "estimated"
+    assert row["cost"] == pytest.approx(2.50)
+
+
+def test_scan_transcripts_keeps_a_real_total_and_does_not_add_subagents(
+    isolated_db, write_transcript
+):
+    session_dir = _session_with_main(
+        paths.projects_dir(),
+        write_transcript,
+        lines=[_sonnet_turn("main-1", 3.00), _cost_state(2.00, model_usage=_MODEL_USAGE)],
+    )
+    _write_subagent(write_transcript, session_dir, "mock-agent-a", [_sonnet_turn("a1", 0.50)])
+
+    (row,) = scanner.scan_transcripts({})
+
+    assert row["cost_source"] == "exact"
+    assert row["cost"] == 2.00
+
+
+def test_scan_transcripts_estimates_a_placeholder_total_written_after_a_real_one(
+    isolated_db, write_transcript
+):
+    _session_with_main(
+        paths.projects_dir(),
+        write_transcript,
+        lines=[
+            _cost_state(1.00, model_usage=_MODEL_USAGE),
+            _sonnet_turn("main-1", 2.00),
+            _cost_state(0, model_usage={}),
+        ],
+    )
+
+    (row,) = scanner.scan_transcripts({})
+
+    assert row["cost_source"] == "estimated"
+    assert row["cost"] == pytest.approx(2.00)
+
+
+def test_scan_transcripts_estimates_a_placeholder_total_with_no_activity_as_zero(
+    isolated_db, write_transcript
+):
+    _session_with_main(paths.projects_dir(), write_transcript, lines=[_cost_state(0)])
+
+    (row,) = scanner.scan_transcripts({})
+
+    assert row["cost_source"] == "estimated"
+    assert row["cost"] == 0.0
+    assert row["cost_state_flagged"] is False
