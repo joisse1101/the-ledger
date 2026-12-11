@@ -1,12 +1,22 @@
 # Guide: Settings
 
-Change how the dashboard groups worktree and scratch sessions, how the desktop widget behaves and which MCP keys exist.
+See which copy you are running, change how the dashboard groups worktree and scratch sessions, how the desktop widget behaves and which MCP keys exist.
 The Settings page appears only in a browser on the PC that runs the Ledger. On any other device it is hidden and the address sends you home.
 
 ## Open the page
 
 1. Open the dashboard on the PC that runs the Ledger.
 2. Click **Settings** in the navigation.
+
+## See which copy you are using
+
+The first card, **About this copy**, tells you which copy of the Ledger is running. It is read only.
+
+1. Open **Settings** and read the sentence under **About this copy**.
+2. Read **Version** and **Commit** below it.
+3. For the installed release, the sentence says "You are using the installed release.", the version looks like `v1.0.0` (a pull-request build such as `pr-98-425056d` shows as it is) and the commit is its first 7 characters.
+4. For a source checkout, the sentence says it is not the installed release, Version reads "Not versioned" and Commit reads "None recorded".
+5. If the installed release's file `ledger-release.json` cannot be read, the sentence says so, Version and Commit read "Unknown", and a note beside Version says the file is unreadable.
 
 ## Count worktree sessions under their repository
 

@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { AfkState, MenuBridge } from '../shared/types'
+import type { AfkState, InstanceInfo, MenuBridge } from '../shared/types'
 
 // Channel names repeated from shared/ipc.ts (a sandboxed preload cannot import it);
 // tests/ipc.test.ts fails if the two drift.
@@ -9,6 +9,9 @@ const bridge: MenuBridge = {
   },
   onOpacity: (callback) => {
     ipcRenderer.on('widget:opacity', (_event, opacity: number) => callback(opacity))
+  },
+  onInstance: (callback) => {
+    ipcRenderer.on('widget:menu-instance', (_event, instance: InstanceInfo) => callback(instance))
   },
   setAfk: (enabled): Promise<boolean> => ipcRenderer.invoke('widget:set-afk', enabled),
   stepOpacity: (direction) => ipcRenderer.send('widget:step-opacity', direction),

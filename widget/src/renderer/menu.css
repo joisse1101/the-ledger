@@ -89,3 +89,29 @@ div.item { cursor: default; }
 /* One line, only while it has text: the window's height follows the content. */
 .status { padding: 3px 8px; border-top: 1px solid var(--border-subtle); color: var(--text-muted); }
 .status:empty { display: none; }
+
+/* The read-only version line: always one 24 px row under a 1 px rule, so its text changing never
+ *  changes the window's height. Muted text; the state is in the words, the dot only repeats it. */
+.rule { height: 1px; margin: 4px 8px 0; background: var(--border-subtle); }
+.instance {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 8px;
+  color: var(--text-muted);
+  cursor: default;
+}
+.instance-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: transparent; }
+.instance[data-state="installed"] .instance-dot,
+.instance[data-state="unreadable"] .instance-dot { background: var(--status-ok); }
+.instance[data-state="checkout"] .instance-dot { border: 1.5px solid var(--text-muted); }
+.instance-kind { flex: none; }
+.instance-version {
+  min-width: 0;
+  color: var(--text-main);
+  overflow: hidden;
+  font-family: Consolas, "Cascadia Mono", ui-monospace, monospace;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

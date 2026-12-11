@@ -1,13 +1,16 @@
 import * as path from 'node:path'
 import { BrowserWindow, nativeTheme, screen } from 'electron'
 import { CHANNELS } from '../shared/ipc'
-import type { AfkState } from '../shared/types'
+import type { AfkState, InstanceInfo } from '../shared/types'
 import { placeTooltip } from './remoteTooltip'
 import type { Rect } from './state'
 
 export const MENU_WIDTH = 240
-/** Until the page reports its real height: four 28 px items and the padding and border around them. */
-const INITIAL_HEIGHT = 4 * 28 + 10
+/** Until the page reports its real height, sized for the most it can hold: four 28 px items (AFK,
+ *  Opacity, Open the Ledger, the joke item), the version line (a 1 px rule with 4 px above it, then
+ *  24 px of text), and the padding and border around them. Without the AFK item the page reports
+ *  28 px less. */
+const INITIAL_HEIGHT = 4 * 28 + 29 + 10
 
 export interface MenuWindow {
   /** Shows the menu under `anchor` (the widget's bounds) without taking focus. */
@@ -22,6 +25,7 @@ export interface MenuWindow {
   setHeight(height: number): void
   sendAfk(afk: AfkState): void
   sendOpacity(opacity: number): void
+  sendInstance(instance: InstanceInfo): void
   destroy(): void
 }
 
@@ -30,7 +34,7 @@ export interface MenuWindow {
  * taskbar entry. Like the break window it is focusable (its buttons take clicks) but shown with
  * `showInactive`. It is created on first use and kept hidden between uses, in the same sandbox and
  * with the same navigation guards as the other windows. It is placed under the widget by
- * `placeTooltip`. It keeps the latest AFK and opacity pushes and sends them when its page has
+ * `placeTooltip`. It keeps the latest AFK, opacity and version-line pushes and sends them when its page has
  * loaded. `onBlur` runs when the window loses focus.
  */
 export function createMenuWindow(onBlur: () => void): MenuWindow {
@@ -41,6 +45,7 @@ export function createMenuWindow(onBlur: () => void): MenuWindow {
   let height = INITIAL_HEIGHT
   let lastAfk: AfkState | null = null
   let lastOpacity: number | null = null
+  let lastInstance: InstanceInfo | null = null
 
   const reposition = (target: BrowserWindow): void => {
     if (!anchor) return
@@ -85,6 +90,7 @@ export function createMenuWindow(onBlur: () => void): MenuWindow {
       loaded = true
       if (lastOpacity !== null) created.webContents.send(CHANNELS.opacity, lastOpacity)
       if (lastAfk) created.webContents.send(CHANNELS.afkState, lastAfk)
+      if (lastInstance) created.webContents.send(CHANNELS.menuInstance, lastInstance)
       // The window is shown only now, so the first paint already has its items and its height.
       if (wanted) reveal(created)
     })
@@ -136,6 +142,11 @@ export function createMenuWindow(onBlur: () => void): MenuWindow {
       lastOpacity = opacity
       const target = live()
       if (target && loaded) target.webContents.send(CHANNELS.opacity, opacity)
+    },
+    sendInstance(instance) {
+      lastInstance = instance
+      const target = live()
+      if (target && loaded) target.webContents.send(CHANNELS.menuInstance, instance)
     },
     destroy() {
       wanted = false

@@ -7,6 +7,7 @@ import { BREAK_MINUTES_POLL_MS, BreakTimer, breakCountdown, DEFAULT_BREAK_MINUTE
 import { createBreakWindow } from './breakWindow'
 import { loadConfig } from './config'
 import { MenuController } from './menuController'
+import { pushMenuInstance } from './menuInstance'
 import { createMenuWindow } from './menuWindow'
 import { CHANNELS } from '../shared/ipc'
 import { trayTooltip, widgetIdentity } from './identity'
@@ -189,6 +190,8 @@ if (!app.requestSingleInstanceLock()) {
     const menuController = new MenuController({
       show: () => {
         tooltip.dismiss()
+        // The version line shows the cached value at once and the fresh one when the backend answers.
+        void pushMenuInstance(config.role, api, (instance) => menu.sendInstance(instance))
         menu.show(win.window.getBounds())
       },
       hide: () => {

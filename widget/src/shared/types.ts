@@ -133,6 +133,9 @@ export interface MenuBridge {
   onAfk(callback: (afk: AfkState) => void): void
   /** The widget's background opacity, 0.1 to 1, pushed when it changes and when the menu first loads. */
   onOpacity(callback: (opacity: number) => void): void
+  /** The copy's kind, version and commit for the read-only last line, pushed when the menu opens and
+   *  again when main has asked the backend. */
+  onInstance(callback: (instance: InstanceInfo) => void): void
   /** Switches the chimes' AFK flag; resolves false when the flag file could not be changed. */
   setAfk(enabled: boolean): Promise<boolean>
   /** Asks main to step the widget's opacity by 10 points: -1 for more transparent, 1 for less. */
@@ -149,6 +152,16 @@ export interface MenuBridge {
 
 /** Which copy this widget belongs to: the installed release or a checkout. */
 export type Role = 'stable' | 'dev'
+
+/** The `instance` object of `/api/meta`, and what the menu page gets for its version line. A
+ *  `stable` copy with a null version has a release file that could not be read. */
+export interface InstanceInfo {
+  role: Role
+  version: string | null
+  commit: string | null
+  /** False when the backend has not answered yet, so a missing version is not called unreadable. Only the menu push sets it. */
+  answered?: boolean
+}
 
 /** What the preload bridge exposes to the renderer as `window.widget`. */
 export interface WidgetBridge {

@@ -135,6 +135,52 @@ describe('backendUp', () => {
   })
 })
 
+describe('fetchInstance', () => {
+  const installed = { role: 'stable', version: '1.0.0', commit: '4491750abcdef' }
+
+  it('reads the instance object of /api/meta and keeps it as the last instance', async () => {
+    stub = await startStub((_req, res) => json(res, 200, { instance: installed }))
+    const api = createApi(stub.port)
+    expect(api.lastInstance()).toBeNull()
+    expect(await api.fetchInstance()).toEqual(installed)
+    expect(api.lastInstance()).toEqual(installed)
+  })
+
+  it('reads a checkout with no version or commit', async () => {
+    stub = await startStub((_req, res) => json(res, 200, { instance: { role: 'dev', version: null, commit: null } }))
+    expect(await createApi(stub.port).fetchInstance()).toEqual({ role: 'dev', version: null, commit: null })
+  })
+
+  it.each([
+    ['an error status', 500, { instance: installed }],
+    ['no instance', 200, {}],
+    ['an unknown role', 200, { instance: { role: 'other', version: '1', commit: null } }],
+  ])('is null on %s', async (_name, status, body) => {
+    stub = await startStub((_req, res) => json(res, status, body))
+    const api = createApi(stub.port)
+    expect(await api.fetchInstance()).toBeNull()
+    expect(api.lastInstance()).toBeNull()
+  })
+
+  it('is null when the backend is not listening', async () => {
+    stub = await startStub((_req, res) => res.end())
+    const port = stub.port
+    await stub.close()
+    stub = undefined
+    expect(await createApi(port).fetchInstance()).toBeNull()
+  })
+
+  it('keeps the last instance when a later read fails', async () => {
+    stub = await startStub((_req, res) => json(res, 200, { instance: installed }))
+    const api = createApi(stub.port)
+    await api.fetchInstance()
+    await stub.close()
+    stub = undefined
+    expect(await api.fetchInstance()).toBeNull()
+    expect(api.lastInstance()).toEqual(installed)
+  })
+})
+
 const meta = (remote_mode: unknown) => ({ refreshed_at: null, is_local: true, remote_mode })
 const remoteOff = { enabled: false, expires_at: null, state: 'off', step: null, reason: null }
 

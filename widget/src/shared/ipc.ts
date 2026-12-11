@@ -28,5 +28,6 @@ export const CHANNELS = {
   toggleMenu: 'widget:toggle-menu',
   menuState: 'widget:menu-state',
   menuHeight: 'widget:menu-height',
+  menuInstance: 'widget:menu-instance',
   openUsage: 'widget:open-usage',
 } as const
