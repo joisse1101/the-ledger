@@ -89,7 +89,7 @@ The session ID stored for a file is the `sessionId` read from its lines, not the
 
 `context` is the same latest-real-main-thread-turn figure `api/app/domain/context/` shows live, via `scanner._context_tokens`.
 
-`cost` is Claude Code's own `cost-state` total when the transcript has a clean one (`cost_source` is `exact`). That total already includes the session's subagents, so nothing is added to it. Otherwise (`estimated`) it prices each turn's `message.usage` via `_MODEL_PRICING`, once per unique `message.id`, and adds the estimates of the session's subagents. Unrecognized models are skipped and named in `unpriced_models`, merged from the session and its subagents.
+`cost` is Claude Code's own `cost-state` total when the transcript has a clean one (`cost_source` is `exact`). Only the last `cost-state` line counts, and it is trusted only when it is a running total: above $0, or with an entry in `modelUsage`. A $0 total with no per-model usage is a placeholder, so the session is estimated, even after an earlier real total (a placeholder written later means a new process started from zero). That total already includes the session's subagents, so nothing is added to it. Otherwise (`estimated`) it prices each turn's `message.usage` via `_MODEL_PRICING`, once per unique `message.id`, and adds the estimates of the session's subagents. Unrecognized models are skipped and named in `unpriced_models`, merged from the session and its subagents. `<synthetic>` responses (written locally by Claude Code, with no model call) are skipped before the price lookup, in the main thread and in subagents, so they are never named in `unpriced_models`.
 
 ### Subagents
 

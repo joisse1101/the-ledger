@@ -87,6 +87,16 @@ _CACHE_WRITE_1H_MULTIPLIER = 2.0
 _CACHE_READ_MULTIPLIER = 0.1
 
 
+# Claude Code writes this model name on a response it produced locally (an API-error
+# notice, say): no model call, so nothing to price and no model to name as unpriced.
+_PLACEHOLDER_MODEL = "<synthetic>"
+
+
+def _is_real_model(model: Any) -> bool:
+    """True when `model` names a model that was actually called (not empty, not a placeholder)."""
+    return bool(model) and model != _PLACEHOLDER_MODEL
+
+
 def _message_cost(model: str, usage: dict[str, Any]) -> Optional[float]:
     """Dollar cost of one API response, or None if the model has no pricing entry."""
     pricing = _MODEL_PRICING.get(model)
@@ -261,7 +271,7 @@ def _context_tokens(entry: dict[str, Any]) -> Optional[int]:
         return None
     usage = message.get("usage")
     if (
-        message.get("model") == "<synthetic>"
+        message.get("model") == _PLACEHOLDER_MODEL
         or not isinstance(usage, dict)
         or not isinstance(message.get("id"), str)
     ):
@@ -294,6 +304,7 @@ def _scan_transcript_file(
     cost = 0.0
     cost_state_total: Optional[float] = None
     cost_state_has_unknown = False
+    cost_state_model_usage: object = None
     unpriced_models: set[str] = set()
     model_turns: Counter[str] = Counter()
     used_openspec = False
@@ -340,6 +351,7 @@ def _scan_transcript_file(
                     if isinstance(total, (int, float)):
                         cost_state_total = float(total)
                         cost_state_has_unknown = bool(entry.get("hasUnknownModelCost", False))
+                        cost_state_model_usage = entry.get("modelUsage")
 
                 turn_context = _context_tokens(entry)
                 if turn_context is not None:
@@ -354,14 +366,15 @@ def _scan_transcript_file(
                         seen_message_ids.add(message_id)
                         usage = message.get("usage")
                         model = message.get("model")
-                        if model and model != "<synthetic>" and not entry.get("isSidechain"):
-                            model_turns[model] += 1
-                        if isinstance(usage, dict) and model:
-                            turn_cost = _message_cost(model, usage)
-                            if turn_cost is not None:
-                                cost += turn_cost
-                            else:
-                                unpriced_models.add(model)
+                        if _is_real_model(model):
+                            if not entry.get("isSidechain"):
+                                model_turns[model] += 1
+                            if isinstance(usage, dict):
+                                turn_cost = _message_cost(model, usage)
+                                if turn_cost is not None:
+                                    cost += turn_cost
+                                else:
+                                    unpriced_models.add(model)
 
                     text = _extract_text(message.get("content"))
                     if text:
@@ -397,8 +410,16 @@ def _scan_transcript_file(
     # Prefer Claude Code's own cumulative, Anthropic-priced, subagent-inclusive
     # tracker over this file's per-message recompute - the latter is kept only
     # as a fallback estimate for a transcript with no clean cost-state line
-    # (still in progress, predates cost-state, or flags an unpriced model itself).
-    if cost_state_total is not None and not cost_state_has_unknown:
+    # (still in progress, predates cost-state, or flags an unpriced model itself). A zero total
+    # with no per-model usage is a placeholder written before any spend was tracked, not a
+    # running total, so it is not trusted; the last line decides, as a placeholder after a real
+    # total means a new process started from zero.
+    cost_state_is_placeholder = cost_state_total == 0 and not cost_state_model_usage
+    if (
+        cost_state_total is not None
+        and not cost_state_has_unknown
+        and not cost_state_is_placeholder
+    ):
         cost, cost_source = cost_state_total, "exact"
         cost_state_flagged = False
     else:
@@ -537,10 +558,11 @@ def _parse_subagent_file(path: Path) -> Optional[_SubagentFile]:
                     continue
                 seen_message_ids.add(message_id)
                 model = message.get("model")
-                if model and model != "<synthetic>":
-                    model_turns[model] += 1
+                if not _is_real_model(model):
+                    continue
+                model_turns[model] += 1
                 usage = message.get("usage")
-                if isinstance(usage, dict) and model:
+                if isinstance(usage, dict):
                     turn_cost = _message_cost(model, usage)
                     if turn_cost is None:
                         unpriced_models.add(model)
