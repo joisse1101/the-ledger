@@ -268,6 +268,13 @@ describe('version line', () => {
     expect(line().dataset.state).toBe('unreadable')
   })
 
+  it('says the version is not read yet when the backend has not answered', () => {
+    setup()
+    pushInstance({ role: 'stable', version: null, commit: null, answered: false })
+    expect(version()).toBe('unknown')
+    expect(line().title).toBe('Installed copy, version not read yet')
+  })
+
   it('marks the dot as a decoration and shows the version in the monospace font', () => {
     setup()
     const css = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'menu.css'), 'utf8')
