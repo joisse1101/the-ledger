@@ -82,6 +82,34 @@
   font-weight: 700;
 }
 
+/* Label and value side by side on desktop; each label above its value on a phone. */
+.facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0.5rem 1.5rem;
+  margin: 1rem 0 0;
+}
+
+.facts dt {
+  color: var(--text-muted);
+}
+
+.facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (--narrow) {
+  .facts {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.15rem;
+  }
+
+  .facts dd {
+    margin-bottom: 0.5rem;
+  }
+}
+
 .labelRow {
   display: flex;
   align-items: center;

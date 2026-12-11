@@ -21,6 +21,7 @@ import { McpKeyDialog } from "../components/McpKeyDialog";
 import { FolderListCard } from "./FolderListCard";
 import { Tooltip } from "../components/Tooltip";
 import { formatDateTime } from "../lib/format";
+import { describeInstance } from "../lib/instanceCopy";
 import styles from "./SettingsPage.module.css";
 
 /** The personal workouts folder, relative to the repo. The widget and the server build the same path. */
@@ -63,6 +64,7 @@ export function SettingsPage() {
   if (meta.data && !isLocal) return <Navigate to="/" replace />;
   if (!meta.data) return null;
 
+  const about = describeInstance(meta.data.instance);
   const folders = settings.data?.worktree_folders ?? [];
   const builtInPaths = folders.filter((folder) => folder.built_in).map((folder) => folder.path);
   const userFolders = folders.filter((folder) => !folder.built_in).map((folder) => folder.path);
@@ -142,6 +144,24 @@ export function SettingsPage() {
       <h1>Settings</h1>
 
       <div className={styles.grid}>
+        <section className={styles.card} aria-labelledby="about-heading">
+          <h2 id="about-heading" className={styles.heading}>
+            About this copy
+          </h2>
+          <p className={styles.hint}>{about.summary}</p>
+          <dl className={styles.facts}>
+            <dt>Version</dt>
+            <dd>
+              <code>{about.version}</code>
+              {about.versionNote && <span className={styles.badge}> {about.versionNote}</span>}
+            </dd>
+            <dt>Commit</dt>
+            <dd>
+              <code>{about.commit}</code>
+            </dd>
+          </dl>
+        </section>
+
         <FolderListCard
           id="worktree"
           title="Worktree folders"

@@ -30,6 +30,9 @@ interface World {
   remoteOn: boolean;
   /** Which copy answers: the key dialog names the server after it. */
   role: "stable" | "dev";
+  /** What the copy's release file records; null for a checkout or an unreadable file. */
+  version: string | null;
+  commit: string | null;
   /** While set, a save waits for it, so a test can look at the pending state. */
   gate: Promise<void> | null;
 }
@@ -55,7 +58,7 @@ function stubServer(world: World) {
       const method = (init?.method ?? "GET").toUpperCase();
       if (input === "/api/meta") {
         return json({
-          instance: { role: world.role, version: null, commit: null },
+          instance: { role: world.role, version: world.version, commit: world.commit },
           refreshed_at: null,
           is_local: world.isLocal,
           remote_mode: world.remoteOn
@@ -166,10 +169,89 @@ beforeEach(() => {
     ],
     remoteOn: false,
     role: "stable",
+    version: null,
+    commit: null,
     gate: null,
   };
 });
 afterEach(() => vi.unstubAllGlobals());
+
+describe("SettingsPage About card", () => {
+  async function aboutCard(): Promise<HTMLElement> {
+    return await screen.findByRole("region", { name: "About this copy" });
+  }
+
+  it("shows the installed release with a v version and a short commit", async () => {
+    world.version = "1.0.0";
+    world.commit = "4491750abcdef0123";
+    renderPage(world);
+
+    const card = await aboutCard();
+    expect(within(card).getByText("You are using the installed release.")).toBeInTheDocument();
+    expect(within(card).getByText("v1.0.0")).toBeInTheDocument();
+    expect(within(card).getByText("4491750")).toBeInTheDocument();
+  });
+
+  it("shows a pull-request build version as it is", async () => {
+    world.version = "pr-98-425056d";
+    world.commit = "425056dffff";
+    renderPage(world);
+
+    expect(within(await aboutCard()).getByText("pr-98-425056d")).toBeInTheDocument();
+  });
+
+  it("says a source checkout is not versioned", async () => {
+    world.role = "dev";
+    renderPage(world);
+
+    const card = await aboutCard();
+    expect(
+      within(card).getByText("You are using a source checkout, not the installed release. It has no version of its own."),
+    ).toBeInTheDocument();
+    expect(within(card).getByText("Not versioned")).toBeInTheDocument();
+    expect(within(card).getByText("None recorded")).toBeInTheDocument();
+  });
+
+  it("says the release file is unreadable when the installed copy has no version", async () => {
+    renderPage(world);
+
+    const card = await aboutCard();
+    expect(
+      within(card).getByText("You are using the installed release, but its release file could not be read."),
+    ).toBeInTheDocument();
+    expect(within(card).getAllByText("Unknown")).toHaveLength(2);
+    expect(within(card).getByText("ledger-release.json is unreadable")).toBeInTheDocument();
+  });
+
+  it("is the first card and has no button, input or link", async () => {
+    renderPage(world);
+
+    const card = await aboutCard();
+    const cards = Array.from(card.parentElement?.children ?? []);
+    expect(cards[0]).toBe(card);
+    expect(within(card).queryByRole("button")).toBeNull();
+    expect(within(card).queryByRole("textbox")).toBeNull();
+    expect(within(card).queryByRole("spinbutton")).toBeNull();
+    expect(within(card).queryByRole("link")).toBeNull();
+  });
+
+  it("shows no card while the instance data has not arrived", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => {})));
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <MemoryRouter initialEntries={["/settings"]}>
+          <Routes>
+            <Route path="/settings" element={<SettingsPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    await Promise.resolve();
+    expect(screen.queryByText("About this copy")).toBeNull();
+    expect(screen.queryByText("Version")).toBeNull();
+  });
+});
 
 describe("SettingsPage", () => {
   it("lists the built-in folder with no way to remove it", async () => {
