@@ -13,13 +13,14 @@ from log_events import events, named
 
 from app.infra import banner
 from app.infra.no_window import NO_WINDOW
+from app.domain.project_init import InitBlock, InitCheck
 from app.infra.repo_cli import OpenCounts
 from app.repositories import claude_transcripts
 from app.repositories.db import connection, history, paths, queries, scanner, snapshot
 from app import main as app_main
 from app import deps
 from app.repositories.device_store import Device
-from app.services import device_service, project_repo_service, session_service, settings_service
+from app.services import device_service, project_init_service, project_repo_service, session_service, settings_service
 from app.domain.context import breakdown as context_breakdown, detail as context_detail, tail as context_tail
 from app.domain.context.models import LiveContext
 from app.repositories.claude_sessions import ClaudeSession
@@ -1583,6 +1584,51 @@ def test_project_repos_only_run_git_in_known_projects(with_projects, repo_cli):
     with_projects.get("/api/projects/repos", params={"path": "/etc"})
 
     assert set(repo_cli.paths_run_in) == {"/h/alpha", "/h/beta"}
+
+
+class _FakeInitCli:
+    def __init__(self, answers):
+        self.answers = answers  # (path, command) -> InitCheck
+        self.paths_run_in: list[str] = []
+
+    def available(self):
+        return True
+
+    def check(self, path, command):
+        self.paths_run_in.append(path)
+        return self.answers.get((path, command), InitCheck("unknown"))
+
+
+@pytest.fixture
+def init_cli(monkeypatch):
+    cli = _FakeInitCli(
+        {
+            ("/h/alpha", "opsx"): InitCheck("up-to-date"),
+            ("/h/alpha", "docs"): InitCheck("outdated", (InitBlock("CLAUDE.md", None, "stale"),)),
+        }
+    )
+    monkeypatch.setattr(project_init_service, "lookup", project_init_service.ProjectInitLookup(cli))
+    return cli
+
+
+def test_project_init_status_lists_each_known_project_with_both_commands(with_projects, init_cli):
+    body = with_projects.get("/api/projects/init-status").json()
+
+    by_path = {s["path"]: s for s in body["statuses"]}
+    assert by_path["/h/alpha"] == {
+        "path": "/h/alpha",
+        "opsx": {"status": "up-to-date", "blocks": []},
+        "docs": {"status": "outdated", "blocks": [{"file": "CLAUDE.md", "section": None, "state": "stale"}]},
+    }
+    assert by_path["/h/beta"] == {
+        "path": "/h/beta", "opsx": {"status": "unknown", "blocks": []}, "docs": {"status": "unknown", "blocks": []},
+    }
+
+
+def test_project_init_status_only_runs_the_check_in_known_projects(with_projects, init_cli):
+    with_projects.get("/api/projects/init-status", params={"path": "/etc"})
+
+    assert set(init_cli.paths_run_in) == {"/h/alpha", "/h/beta"}
 
 
 # ---------------------------------------------------------------- GET /api/remote-mode/qr

@@ -70,7 +70,7 @@ Returns `{svg, display_url, expires_at, addresses}`. It is the sign-in QR. The Q
 
 #### `POST /api/refresh`
 
-It drops the cached repo lookups, so the next `GET /api/projects/repos` re-reads `gh`. It forces a `locked_refresh()`. It returns the new `refreshed_at`.
+It drops the cached repo lookups, so the next `GET /api/projects/repos` re-reads `gh`. It also drops the cached init statuses, so the next `GET /api/projects/init-status` runs the check again. It forces a `locked_refresh()`. It returns the new `refreshed_at`.
 
 ### Live sessions and prompts
 
@@ -166,6 +166,12 @@ Returns `{projects: [...]}`.
 Returns `{repos: [{path, host, url, issues, prs}]}`, one per known project. Every field after `path` is `null` when unknown. Unknown means no `origin`, not a GitHub repo, or `gh` missing or signed out.
 
 It takes no parameters. So `git` and `gh` only ever run in the known projects' folders. The code is `api/app/services/project_repo_service.py`, via `api/app/infra/repo_cli.py`. It is cached per project for 5 minutes, or 1 minute when incomplete.
+
+#### `GET /api/projects/init-status`
+
+Returns `{statuses: [{path, opsx, docs}]}`, one per known project, where `opsx` and `docs` are each `{status, blocks}`. `status` is the toolkit check's own value: `up-to-date`, `outdated`, `not-set-up` or `not-applicable`. It is `unknown` (with `blocks: []`) when the check is not installed, exits with an error, runs past 20 seconds, prints output that is not a valid report, or reports a status this app does not know. `blocks` is the check's list of `{file, section, state}`, passed through; `section` may be `null` and `state` is `current`, `stale` or `missing`.
+
+It takes no parameters, so the check only ever runs in the known projects' folders and writes nothing. The code is `api/app/services/project_init_service.py`, via `api/app/infra/init_check_cli.py`. That module runs `check_init.py` from `~/.claude/skills/jois-init-docs-templates/check/` with the backend's own Python. It is cached per project for 5 minutes, or 1 minute when either command is `unknown`. A moved Claude config folder (`CLAUDE_CONFIG_DIR`) is not followed, so every status is `unknown` there.
 
 #### `DELETE /api/projects?path=`
 
