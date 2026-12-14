@@ -2,7 +2,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createQueryClient } from "../../api/queryClient";
-import type { Project, ProjectRepo } from "../../api/types";
+import type { Project, ProjectInitStatus, ProjectRepo } from "../../api/types";
 import { ProjectDetailPanel } from "./ProjectDetailPanel";
 import styles from "./ProjectDetailPanel.module.css";
 
@@ -93,6 +93,8 @@ interface ApiOptions {
   overview?: unknown;
   /** The project's repo info; the default is a GitHub repo. */
   repo?: ProjectRepo;
+  /** The project's init status; the default is up to date in both commands. */
+  initStatus?: ProjectInitStatus;
   /** Answers `DELETE /api/projects`; the default succeeds. */
   deleteResponse?: () => Response | Promise<Response>;
 }
@@ -108,13 +110,26 @@ const githubRepo: ProjectRepo = {
   prs: 2,
 };
 
-function stubApi({ isLocal = true, overview = populated, repo = githubRepo, deleteResponse }: ApiOptions = {}) {
+const upToDate: ProjectInitStatus = {
+  path: project.path,
+  opsx: { status: "up-to-date", blocks: [{ file: "openspec/config.yaml", section: null, state: "current" }] },
+  docs: { status: "up-to-date", blocks: [{ file: "CLAUDE.md", section: "Project", state: "current" }] },
+};
+
+function stubApi({
+  isLocal = true,
+  overview = populated,
+  repo = githubRepo,
+  initStatus = upToDate,
+  deleteResponse,
+}: ApiOptions = {}) {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string, init?: RequestInit) => {
       if (url.startsWith("/api/meta")) return json({ refreshed_at: null, is_local: isLocal, remote_mode: { enabled: false, expires_at: null, state: "off", step: null, reason: null } });
       if (url.startsWith("/api/overview")) return json(overview);
       if (url.startsWith("/api/projects/repos")) return json({ repos: [repo] });
+      if (url.startsWith("/api/projects/init-status")) return json({ statuses: [initStatus] });
       if (url.startsWith("/api/projects") && init?.method === "DELETE") {
         return deleteResponse ? deleteResponse() : json({ deleted: project.path });
       }
@@ -358,6 +373,55 @@ describe("ProjectDetailPanel delete", () => {
 
     finish(json({ deleted: project.path }));
     await waitFor(() => expect(dialog.open).toBe(false));
+    client.clear();
+  });
+});
+
+describe("ProjectDetailPanel init status", () => {
+  const outdatedDocs: ProjectInitStatus = {
+    path: project.path,
+    opsx: { status: "up-to-date", blocks: [{ file: "openspec/config.yaml", section: null, state: "current" }] },
+    docs: {
+      status: "outdated",
+      blocks: [
+        { file: "CLAUDE.md", section: "Commands", state: "stale" },
+        { file: "wiki/Home.md", section: null, state: "missing" },
+        { file: "CLAUDE.md", section: "Project", state: "current" },
+      ],
+    },
+  };
+
+  it("lists an outdated docs setup's stale and missing blocks under Docs only", async () => {
+    stubApi({ initStatus: outdatedDocs });
+    const { client } = renderPanel();
+
+    const section = await screen.findByRole("region", { name: "Init status" });
+
+    expect(within(section).getByRole("heading", { name: "Docs" })).toBeInTheDocument();
+    expect(within(section).queryByRole("heading", { name: "OpenSpec" })).not.toBeInTheDocument();
+    const lines = within(section).getAllByRole("listitem").map((item) => item.textContent);
+    expect(lines).toEqual(["CLAUDE.md (Commands): stale", "wiki/Home.md: missing"]);
+    client.clear();
+  });
+
+  it("shows no section for an up-to-date project", async () => {
+    stubApi();
+    const { client } = renderPanel();
+    await screen.findByTestId("donut");
+    await waitFor(() => expect(calls("/api/projects/init-status").length).toBeGreaterThan(0));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(screen.queryByRole("region", { name: "Init status" })).not.toBeInTheDocument();
+    client.clear();
+  });
+
+  it("is shown on another device too", async () => {
+    stubApi({ isLocal: false, initStatus: outdatedDocs });
+    const { client } = renderPanel();
+
+    expect(await screen.findByRole("region", { name: "Init status" })).toBeInTheDocument();
+    await waitFor(() => expect(calls("/api/meta").length).toBeGreaterThan(0));
+    expect(screen.queryByRole("button", { name: "Delete project" })).not.toBeInTheDocument();
     client.clear();
   });
 });

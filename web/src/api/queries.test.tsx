@@ -316,6 +316,35 @@ describe("the session control hooks", () => {
       client.clear();
     });
 
+    it("refreshing refetches the init statuses and stays pending until they settle", async () => {
+      let releaseStatuses: () => void = () => {};
+      let statusRequests = 0;
+      const fetchMock = vi.fn(async (url: string) => {
+        if (!url.startsWith("/api/projects/init-status")) return jsonResponse({ refreshed_at: "2026-10-24T22:00:00" });
+        statusRequests += 1;
+        if (statusRequests > 1) await new Promise<void>((resolve) => (releaseStatuses = resolve));
+        return jsonResponse({ statuses: [] });
+      });
+      vi.stubGlobal("fetch", fetchMock);
+      const client = createQueryClient();
+      const observer = new QueryObserver(client, {
+        queryKey: keys.projectInitStatus,
+        queryFn: () => apiFetch("/api/projects/init-status"),
+      });
+      const unsubscribe = observer.subscribe(() => {});
+      await waitFor(() => expect(statusRequests).toBe(1));
+
+      const { result } = renderHook(() => useRefresh(), { wrapper: wrapper(client) });
+      act(() => result.current.mutate());
+      await waitFor(() => expect(statusRequests).toBe(2));
+      expect(result.current.isPending).toBe(true);
+
+      releaseStatuses();
+      await waitFor(() => expect(result.current.isSuccess).toBe(true));
+      unsubscribe();
+      client.clear();
+    });
+
     it("refreshing does not request the repos when none are on screen", async () => {
       const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ refreshed_at: "2026-10-24T22:00:00" }));
       vi.stubGlobal("fetch", fetchMock);

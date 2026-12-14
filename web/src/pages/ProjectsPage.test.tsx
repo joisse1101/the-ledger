@@ -81,6 +81,7 @@ function stubApi() {
       if (url.startsWith("/api/meta")) return json({ refreshed_at: null, is_local: true, remote_mode: { enabled: false, expires_at: null, state: "off", step: null, reason: null } });
       if (url.startsWith("/api/overview")) return json(populated);
       if (url.startsWith("/api/projects/repos")) return json({ repos: [] });
+      if (url.startsWith("/api/projects/init-status")) return json({ statuses: [] });
       if (url.startsWith("/api/projects")) return json({ projects: [alpha, beta] });
       return json({});
     }),

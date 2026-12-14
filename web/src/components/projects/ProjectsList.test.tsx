@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createQueryClient } from "../../api/queryClient";
-import type { Project, ProjectRepo } from "../../api/types";
+import type { InitCheck, Project, ProjectInitStatus, ProjectRepo } from "../../api/types";
 import { ProjectsList } from "./ProjectsList";
 
 const project = {
@@ -41,7 +41,7 @@ const githubRepo: ProjectRepo = {
   prs: 2,
 };
 
-function stubApi(isLocal: boolean, repos: ProjectRepo[] = [], narrow = false) {
+function stubApi(isLocal: boolean, repos: ProjectRepo[] = [], narrow = false, statuses: ProjectInitStatus[] = []) {
   stubViewport(narrow);
   vi.stubGlobal(
     "fetch",
@@ -51,6 +51,8 @@ function stubApi(isLocal: boolean, repos: ProjectRepo[] = [], narrow = false) {
         body = { refreshed_at: null, is_local: isLocal, remote_mode: { enabled: false, expires_at: null, state: "off", step: null, reason: null } };
       } else if (url.startsWith("/api/projects/repos")) {
         body = { repos };
+      } else if (url.startsWith("/api/projects/init-status")) {
+        body = { statuses };
       }
       return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
     }),
@@ -183,6 +185,78 @@ describe("ProjectsList", () => {
     await screen.findByText("Details for demo");
 
     expect(scrollIntoView).not.toHaveBeenCalled();
+    client.clear();
+  });
+});
+
+function initStatus(opsx: InitCheck["status"], docs: InitCheck["status"]): ProjectInitStatus {
+  return { path: project.path, opsx: { status: opsx, blocks: [] }, docs: { status: docs, blocks: [] } };
+}
+
+async function rowOf(): Promise<HTMLElement> {
+  return (await screen.findByRole("button", { name: "Show details for demo" })).closest("tr") as HTMLElement;
+}
+
+/** The cell under a column's header, found by the header's position so a label that two columns share
+ *  ("Up to date") is still read from the right one. */
+function cellUnder(header: string, row: HTMLElement): HTMLElement {
+  const headers = screen.getAllByRole("columnheader").map((th) => th.textContent);
+  return within(row).getAllByRole("cell")[headers.indexOf(header)];
+}
+
+describe("ProjectsList init status columns", () => {
+  it.each([
+    ["up-to-date", "Up to date", "Up to date"],
+    ["outdated", "Outdated", "Outdated"],
+    ["not-set-up", "Not set up", "Not set up"],
+    ["not-applicable", "No OpenSpec", "No wiki"],
+    ["unknown", "Unknown", "Unknown"],
+  ] as const)("reads %s as its label in each column", async (status, opsxLabel, docsLabel) => {
+    stubApi(true, [], false, [initStatus(status, status)]);
+    const { client } = renderList();
+    const row = await rowOf();
+
+    await waitFor(() => expect(cellUnder("OpenSpec", row)).toHaveTextContent(opsxLabel));
+    expect(cellUnder("Docs", row)).toHaveTextContent(docsLabel);
+    client.clear();
+  });
+
+  it("shows dashes until the statuses arrive", async () => {
+    stubApi(true);
+    const answer = vi.mocked(fetch).getMockImplementation()!;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string, init?: RequestInit) =>
+        url.startsWith("/api/projects/init-status") ? new Promise<Response>(() => {}) : answer(url, init),
+      ),
+    );
+    const { client } = renderList();
+    const row = await rowOf();
+
+    expect(cellUnder("OpenSpec", row)).toHaveTextContent("--");
+    expect(cellUnder("Docs", row)).toHaveTextContent("--");
+    client.clear();
+  });
+
+  it("shows dashes and keeps the rest of the table when the request fails", async () => {
+    stubApi(true, [githubRepo]);
+    const answer = vi.mocked(fetch).getMockImplementation()!;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) =>
+        url.startsWith("/api/projects/init-status")
+          ? new Response(JSON.stringify({ detail: "boom" }), { status: 500, headers: { "content-type": "application/json" } })
+          : answer(url, init),
+      ),
+    );
+    const { client } = renderList();
+    const row = await rowOf();
+    await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).startsWith("/api/projects/init-status"))).toBe(true));
+
+    expect(cellUnder("OpenSpec", row)).toHaveTextContent("--");
+    expect(cellUnder("Docs", row)).toHaveTextContent("--");
+    expect(await within(row).findByRole("link", { name: "GitHub" })).toBeInTheDocument();
+    expect(within(row).getByText("demo")).toBeInTheDocument();
     client.clear();
   });
 });

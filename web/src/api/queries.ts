@@ -22,6 +22,7 @@ import type {
   OverviewGroupBy,
   OverviewResponse,
   PendingDecisionResponse,
+  ProjectInitStatusResponse,
   ProjectReposResponse,
   ProjectsResponse,
   RemoteMode,
@@ -70,6 +71,7 @@ export const keys = {
     ["overview", range, project ?? null, groupBy ?? "project", bucketMinutes ?? DEFAULT_BUCKET_MINUTES] as const,
   projects: ["projects"] as const,
   projectRepos: ["project-repos"] as const,
+  projectInitStatus: ["project-init-status"] as const,
   files: ["files"] as const,
   settings: ["settings"] as const,
   mcpKeys: ["mcp-keys"] as const,
@@ -103,10 +105,14 @@ export function useRefresh() {
       for (const key of [keys.transcripts, ["session"], ["session-helpers"], ["overview"], keys.projects]) {
         void client.invalidateQueries({ queryKey: key });
       }
-      // The server dropped its repo cache, so this refetch re-reads issue and PR counts from gh.
-      // Returned, so the refresh stays pending until it settles; it never rejects, so a gh failure
-      // (null counts) doesn't fail the refresh. Only a mounted repos query is refetched.
-      return client.invalidateQueries({ queryKey: keys.projectRepos });
+      // The server dropped its repo and init-status caches, so these refetches re-read issue and PR
+      // counts from gh and rerun the toolkit's check. Returned, so the refresh stays pending until
+      // both settle; neither rejects, so a gh or check failure (null counts, Unknown) doesn't fail
+      // the refresh. Only mounted queries are refetched.
+      return Promise.all([
+        client.invalidateQueries({ queryKey: keys.projectRepos }),
+        client.invalidateQueries({ queryKey: keys.projectInitStatus }),
+      ]);
     },
   });
 }
@@ -252,6 +258,16 @@ export function useProjectRepos() {
   return useQuery({
     queryKey: keys.projectRepos,
     queryFn: () => apiFetch<ProjectReposResponse>("/api/projects/repos"),
+    staleTime: PROJECT_REPOS_STALE_MS,
+  });
+}
+
+/** Each project's OpenSpec and docs init status. Its own query, like the repos: the server runs the
+ *  toolkit's check once per project and command, so the table never waits on it. */
+export function useProjectInitStatus() {
+  return useQuery({
+    queryKey: keys.projectInitStatus,
+    queryFn: () => apiFetch<ProjectInitStatusResponse>("/api/projects/init-status"),
     staleTime: PROJECT_REPOS_STALE_MS,
   });
 }
