@@ -30,6 +30,11 @@ from claude_agent_sdk import (
     PermissionMode,
     ResultMessage,
     SystemMessage,
+    ToolUseBlock,
+    TaskNotificationMessage,
+    TaskProgressMessage,
+    TaskStartedMessage,
+    TaskUpdatedMessage,
 )
 
 from app.core.log_context import log_event
@@ -45,6 +50,7 @@ from app.core.terminal_host import (
     TERMINALS_DIR_NAME,
 )
 from app.infra.terminal_host_client import pid_is_alive
+from app.terminal_host.tasks import TaskBook
 from app.terminal_host.tree_killer import TreeKiller
 
 log = logging.getLogger(__name__)
@@ -210,6 +216,7 @@ class Session:
         self._turn_events: list[Frame] = []
         self._awaiting_reset_id = False
         self._viewers: list[Viewer] = []
+        self.task_book = TaskBook()
 
     @property
     def viewer_count(self) -> int:
@@ -250,8 +257,12 @@ class Session:
             "crash_tool": self.crash_tool,
         }
 
+    def tasks_frame(self) -> Frame:
+        tasks, omitted = self.task_book.snapshot()
+        return {"type": "tasks", "tasks": tasks, "omitted": omitted}
+
     def attach(self) -> Viewer:
-        initial = [self.status_frame(), *self._turn_events]
+        initial = [self.status_frame(), self.tasks_frame(), *self._turn_events]
         viewer = Viewer(self, initial)
         self._viewers.append(viewer)
         if self.status == STATUS_EXITED:
@@ -283,9 +294,28 @@ class Session:
             # A subagent's reply (it has a parent tool call) or an SDK-made message must not rename the session.
             self._on_model(message.model)
         self._observe_session_id(getattr(message, "session_id", None))
+        if self._track_tasks(message):
+            self._broadcast(self.tasks_frame())
         if isinstance(message, ResultMessage):
             self._turn_events = []  # replay holds only the events since the last result
             self._set_state(STATE_IDLE)
+
+    def _track_tasks(self, message: object) -> bool:
+        """Feed the task book; True when the task list a viewer sees changed."""
+        book = self.task_book
+        if isinstance(message, TaskStartedMessage):
+            return book.on_started(message)
+        if isinstance(message, TaskProgressMessage):
+            return book.on_progress(message)
+        if isinstance(message, TaskNotificationMessage):
+            return book.on_ended(message)
+        if isinstance(message, TaskUpdatedMessage):
+            return book.on_updated(message)
+        if isinstance(message, AssistantMessage):
+            for block in message.content:
+                if isinstance(block, ToolUseBlock):
+                    book.remember_tool_use(block.id, block.name, block.input)
+        return False
 
     def _emit_event(self, message: object) -> None:
         self._seq += 1
@@ -363,6 +393,8 @@ class Session:
         self.ended_at = now.isoformat()
         self.exited.set()
         self._broadcast(self.status_frame())
+        if self.task_book.mark_unfinished():
+            self._broadcast(self.tasks_frame())
         event = self._exit_event()
         for viewer in self._viewers:
             viewer.queue.put_nowait(event)

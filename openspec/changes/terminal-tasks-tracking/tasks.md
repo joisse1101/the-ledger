@@ -12,10 +12,10 @@
 
 ## 3. Host: wire it into the session and the frame
 
-- [ ] 3.1 In `api/app/terminal_host/sessions.py`, give `Session` a `TaskBook`, feed it from `on_message` (task messages, and Agent tool-use blocks of `AssistantMessage`), and broadcast a `tasks` frame when the snapshot changed.
-- [ ] 3.2 Add `tasks_frame()` and send it in `Session.attach()` after `status_frame()` and before the turn's events; call `mark_unfinished()` in `Session.mark_exited()` and broadcast before the exit event.
-- [ ] 3.3 Add tests to `api/tests/test_terminal_host_sessions.py`: a frame on connect with an empty list, with a task started in an earlier turn, a frame on each change, no frame when a progress message changes nothing, and the unfinished frame before the exit on both End and a crash.
-- [ ] 3.4 Add a test in `api/tests/test_terminal_websocket.py` that a `tasks` frame from the host reaches the browser unchanged, and one in `api/tests/test_terminal_host_server.py` that a viewer attached over the host socket receives it right after `status`.
+- [x] 3.1 In `api/app/terminal_host/sessions.py`, give `Session` a `TaskBook`, feed it from `on_message` (task messages, and Agent tool-use blocks of `AssistantMessage`), and broadcast a `tasks` frame when the snapshot changed.
+- [x] 3.2 Add `tasks_frame()` and send it in `Session.attach()` after `status_frame()` and before the turn's events; call `mark_unfinished()` in `Session.mark_exited()` and broadcast before the exit event.
+- [x] 3.3 Add tests to `api/tests/test_terminal_host_sessions.py`: a frame on connect with an empty list, with a task started in an earlier turn, a frame on each change, no frame when a progress message changes nothing, and the unfinished frame before the exit on both End and a crash.
+- [x] 3.4 Add a test in `api/tests/test_terminal_websocket.py` that a `tasks` frame from the host reaches the browser unchanged, and one in `api/tests/test_terminal_host_server.py` that a viewer attached over the host socket receives it right after `status`.
 
 ## 4. Web: parse and hold the list
 

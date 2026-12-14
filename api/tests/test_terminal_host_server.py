@@ -39,6 +39,8 @@ from terminal_host_fakes import (
     pid_of,
     reset_message,
     result_message,
+    task_notification_message,
+    task_started_message,
     text_message,
     tool_use_message,
 )
@@ -199,6 +201,7 @@ def test_attach_sends_status_then_the_current_turn_then_live_events_to_every_vie
                         "permission_mode": "default", "model": "m", "worktree": None,
                         "slash_commands": ["compact", "review"], "ended_by": None, "crash_tool": None,
                     }
+                    assert await recv_json(ws) == {"type": "tasks", "tasks": [], "omitted": 0}
                     replay = await recv_json(ws)
                     assert replay["type"] == "event" and replay["message"]["content"][0]["text"] == "replayed"
                     assert replay["message"]["kind"] == "AssistantMessage"
@@ -209,6 +212,28 @@ def test_attach_sends_status_then_the_current_turn_then_live_events_to_every_vie
                 assert (await control(host, {"op": "list"}))["sessions"][0]["viewers"] == 2
         await asyncio.sleep(0.1)
         assert (await control(host, {"op": "list"}))["sessions"][0]["viewers"] == 0
+
+    asyncio.run(with_host(tmp_path, body))
+
+
+def test_a_viewer_gets_the_task_list_right_after_the_status(tmp_path):
+    async def body(host):
+        session_id = await started_session(host)
+        client = host.factory.clients[0]
+        client.feed(init_message("cid-1"))
+        client.feed(task_started_message("t1", "cid-1", description="Watch the build"))
+        await asyncio.sleep(0.1)
+
+        async with connect(attach_url(host, session_id), additional_headers=host.headers()) as ws:
+            assert (await recv_json(ws))["type"] == "status"
+            frame = await recv_json(ws)
+            assert frame["type"] == "tasks" and frame["omitted"] == 0
+            assert [(t["id"], t["state"]) for t in frame["tasks"]] == [("t1", "running")]
+            assert [(await recv_json(ws))["type"] for _ in range(2)] == ["event", "event"]  # the replayed init and start
+            client.feed(task_notification_message("t1", "cid-1"))
+            assert (await recv_json(ws))["type"] == "event"
+            changed = await recv_json(ws)
+            assert changed["type"] == "tasks" and changed["tasks"][0]["state"] == "done"
 
     asyncio.run(with_host(tmp_path, body))
 
@@ -246,6 +271,7 @@ def test_inbound_send_and_set_mode_reach_the_client(tmp_path):
         client = host.factory.clients[0]
         async with connect(attach_url(host, session_id), additional_headers=host.headers()) as ws:
             await recv_json(ws)  # the status
+            await recv_json(ws)  # the tasks list
             await ws.send(json.dumps({"type": "send", "text": "héllo"}))
             await ws.send(json.dumps({"type": "set_mode", "mode": "plan"}))
             await ws.send(json.dumps({"type": "set_mode", "mode": "bypassPermissions"}))
@@ -266,6 +292,7 @@ def test_an_oversized_message_gets_an_error_event_and_the_connection_stays(tmp_p
         client = host.factory.clients[0]
         async with connect(attach_url(host, session_id), additional_headers=host.headers()) as ws:
             await recv_json(ws)
+            await recv_json(ws)  # the tasks list
             await ws.send(json.dumps({"type": "send", "text": "x" * (100 * 1024 + 1)}))
             error = await recv_json(ws)
             assert error["type"] == "error" and "100 KB" in error["message"]
@@ -307,6 +334,7 @@ def test_an_unknown_or_malformed_frame_gets_an_error_event_and_is_dropped(tmp_pa
         client = host.factory.clients[0]
         async with connect(attach_url(host, session_id), additional_headers=host.headers()) as ws:
             await recv_json(ws)
+            await recv_json(ws)  # the tasks list
             await ws.send(frame)
             error = await recv_json(ws)
             assert error["type"] == "error" and error["message"]
@@ -324,6 +352,7 @@ def test_the_interrupt_frame_gets_the_unknown_frame_error_and_never_reaches_the_
         client = host.factory.clients[0]
         async with connect(attach_url(host, session_id), additional_headers=host.headers()) as ws:
             await recv_json(ws)
+            await recv_json(ws)  # the tasks list
             await ws.send(json.dumps({"type": "interrupt"}))
             assert await recv_json(ws) == {"type": "error", "message": "unknown frame type"}
             assert client.interrupts == 0
@@ -343,6 +372,7 @@ def test_a_late_viewer_gets_how_it_ended_in_the_status_frame_and_the_exit_frame(
         async with connect(attach_url(host, session_id), additional_headers=host.headers()) as ws:
             status = await recv_json(ws)
             assert status["ended_by"] == "crash" and status["crash_tool"] == wanted
+            assert (await recv_json(ws))["type"] == "tasks"
             frames = [await recv_json(ws) for _ in range(2)]  # the replayed tool call, then the exit
             assert frames[-1] == {
                 "type": "exit", "code": 2, "ended_at": frames[-1]["ended_at"], "ended_by": "crash", "crash_tool": wanted,
@@ -358,6 +388,7 @@ def test_the_exit_frame_of_an_ended_session_says_user_and_has_no_tool(tmp_path):
         session_id = await started_session(host)
         async with connect(attach_url(host, session_id), additional_headers=host.headers()) as ws:
             await recv_json(ws)
+            await recv_json(ws)  # the tasks list
             await control(host, {"op": "end", "id": session_id})
             status = await recv_json(ws)  # the status frame sent as the session exits
             exit_frame = await recv_json(ws)
@@ -374,6 +405,7 @@ def test_input_the_client_refuses_gets_an_error_event_without_the_sdk_text(tmp_p
         host.factory.clients[0].refuse_input = CLIConnectionError("secret detail")
         async with connect(attach_url(host, session_id), additional_headers=host.headers()) as ws:
             await recv_json(ws)
+            await recv_json(ws)  # the tasks list
             await ws.send(json.dumps({"type": "send", "text": "hi"}))
             error = await recv_json(ws)
             assert error["type"] == "error" and "secret" not in error["message"]
@@ -389,6 +421,7 @@ def test_clear_sends_a_cleared_event_to_an_attached_viewer(tmp_path):
         await asyncio.sleep(0.05)
         async with connect(attach_url(host, session_id), additional_headers=host.headers()) as ws:
             await recv_json(ws)  # the status
+            await recv_json(ws)  # the tasks list
             await recv_json(ws)  # the replayed init
             client.feed(reset_message("cid-1"))
             client.feed(init_message("cid-2"))
@@ -414,6 +447,7 @@ def test_attach_to_an_exited_session_gets_status_then_exit_and_input_gets_an_err
 
         async with connect(attach_url(host, session_id), additional_headers=host.headers()) as ws:
             assert (await recv_json(ws))["state"] == "exited"
+            assert (await recv_json(ws))["type"] == "tasks"
             frame = await recv_json(ws)
             assert frame["type"] == "exit" and frame["code"] == 0 and frame["ended_at"]
             await ws.send(json.dumps({"type": "send", "text": "x"}))
@@ -512,6 +546,7 @@ def test_client_start_list_end_and_attach_through_the_host(tmp_path):
         await asyncio.sleep(0.1)
         ws = await client.attach(session["id"])
         assert (await recv_json(ws))["type"] == "status"
+        assert (await recv_json(ws))["type"] == "tasks"
         assert (await recv_json(ws))["message"]["content"][0]["text"] == "hi"
         await ws.close()
 
