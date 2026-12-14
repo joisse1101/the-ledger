@@ -77,6 +77,7 @@ STATE_IDLE = "idle"
 STATE_BUSY = "busy"
 STATE_EXITED = "exited"
 INIT_SUBTYPE = "init"
+SYNTHETIC_MODEL = "<synthetic>"  # the model the SDK puts on messages it makes itself, not a real reply
 DEFAULT_PERMISSION_MODE = "default"
 
 
@@ -266,7 +267,8 @@ class Session:
         self._emit_event(message)
         if isinstance(message, SystemMessage) and message.subtype == INIT_SUBTYPE:
             self._on_init(message.data)
-        if isinstance(message, AssistantMessage):
+        if isinstance(message, AssistantMessage) and not message.parent_tool_use_id and message.model != SYNTHETIC_MODEL:
+            # A subagent's reply (it has a parent tool call) or an SDK-made message must not rename the session.
             self._on_model(message.model)
         self._observe_session_id(getattr(message, "session_id", None))
         if isinstance(message, ResultMessage):

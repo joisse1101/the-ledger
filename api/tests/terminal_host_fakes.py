@@ -155,8 +155,12 @@ def init_message(
     return SystemMessage(subtype="init", data=data)
 
 
-def text_message(text: str, session_id: str, model: str = "m") -> AssistantMessage:
-    return AssistantMessage(content=[TextBlock(text=text)], model=model, session_id=session_id)
+def text_message(
+    text: str, session_id: str, model: str = "m", parent_tool_use_id: str | None = None
+) -> AssistantMessage:
+    return AssistantMessage(
+        content=[TextBlock(text=text)], model=model, session_id=session_id, parent_tool_use_id=parent_tool_use_id
+    )
 
 
 def result_message(session_id: str) -> ResultMessage:

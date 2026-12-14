@@ -335,6 +335,59 @@ def test_a_status_frame_is_sent_only_when_the_model_changes(factory, tmp_path):
     asyncio.run(scenario())
 
 
+def test_a_subagent_reply_does_not_change_the_model_or_send_a_frame(factory, tmp_path):
+    async def scenario():
+        manager = make_manager(factory, tmp_path)
+        record = await manager.start(TARGET, "local")
+        session = manager.get(record["id"])
+        viewer = manager.attach(record["id"])
+        factory.clients[0].feed(text_message("top", CLAUDE_ID, model="claude-opus-4-5"))
+        await settle()
+        drain(viewer)
+
+        factory.clients[0].feed(text_message("sub", CLAUDE_ID, model="claude-haiku-4-5", parent_tool_use_id="toolu_1"))
+        await settle()
+        assert session.model == "claude-opus-4-5"
+        assert "status" not in frame_types(drain(viewer))
+
+    asyncio.run(scenario())
+
+
+def test_a_synthetic_message_does_not_change_the_model_or_send_a_frame(factory, tmp_path):
+    async def scenario():
+        manager = make_manager(factory, tmp_path)
+        record = await manager.start(TARGET, "local")
+        session = manager.get(record["id"])
+        viewer = manager.attach(record["id"])
+        factory.clients[0].feed(text_message("top", CLAUDE_ID, model="claude-opus-4-5"))
+        await settle()
+        drain(viewer)
+
+        factory.clients[0].feed(text_message("note", CLAUDE_ID, model="<synthetic>"))
+        await settle()
+        assert session.model == "claude-opus-4-5"
+        assert "status" not in frame_types(drain(viewer))
+
+    asyncio.run(scenario())
+
+
+def test_a_top_level_reply_still_updates_the_model_after_ignored_ones(factory, tmp_path):
+    async def scenario():
+        manager = make_manager(factory, tmp_path)
+        record = await manager.start(TARGET, "local")
+        session = manager.get(record["id"])
+        factory.clients[0].feed(text_message("sub", CLAUDE_ID, model="claude-haiku-4-5", parent_tool_use_id="toolu_1"))
+        factory.clients[0].feed(text_message("note", CLAUDE_ID, model="<synthetic>"))
+        await settle()
+        assert session.model is None
+
+        factory.clients[0].feed(text_message("top", CLAUDE_ID, model="claude-sonnet-4-5"))
+        await settle()
+        assert session.model == "claude-sonnet-4-5"
+
+    asyncio.run(scenario())
+
+
 def test_status_has_the_slash_commands_and_default_mode_before_the_first_turn(factory, tmp_path):
     async def scenario():
         factory.server_info = {"commands": [{"name": "compact", "description": "x"}, {"name": "/review"}]}

@@ -35,5 +35,5 @@
 
 ## 6. Tests
 
-- [ ] 6.1 Run `cd api; pytest` (the full suite, default temp folder, not `--basetemp`)
-- [ ] 6.2 Run `cd web; npm test`, then `cd web; npm run build`, one at a time after the API suite has finished
+- [x] 6.1 Run `cd api; pytest` (the full suite, default temp folder, not `--basetemp`)
+- [x] 6.2 Run `cd web; npm test`, then `cd web; npm run build`, one at a time after the API suite has finished

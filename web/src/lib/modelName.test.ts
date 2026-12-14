@@ -12,6 +12,10 @@ describe("modelName", () => {
     expect(modelName("claude-sonnet-4-5-20250929")).toBe("Sonnet 4.5");
   });
 
+  it("drops a trailing context suffix", () => {
+    expect(modelName("claude-opus-4-5[1m]")).toBe("Opus 4.5");
+  });
+
   it("names a version-first id", () => {
     expect(modelName("claude-3-5-sonnet-20241022")).toBe("Sonnet 3.5");
     expect(modelName("claude-3-opus-20240229")).toBe("Opus 3");
