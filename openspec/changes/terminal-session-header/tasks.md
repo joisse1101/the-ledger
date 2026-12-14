@@ -14,10 +14,10 @@
 
 ## 3. Frontend contract
 
-- [ ] 3.1 Add `model: string | null` and `worktree: string | null` to `TerminalSession` and `PortalTerminalRow` in `web/src/api/types.ts` and to the `status` variant of `TerminalFrame`; read them in `parseTerminalFrame` (`terminalSocket.ts`, missing means null)
-- [ ] 3.2 Add `model` and `worktree` to `SessionInfo` and `NO_SESSION` in `web/src/hooks/useTerminalSession.ts` and set them from the status frame
-- [ ] 3.3 Add `web/src/lib/modelName.ts` (readable name from an id by family and version pattern, id unchanged otherwise) with `modelName.test.ts`
-- [ ] 3.4 Add tests for the new frame fields in the socket parsing test and the hook test (status with fields, status without them)
+- [x] 3.1 Add `model: string | null` and `worktree: string | null` to `TerminalSession` and `PortalTerminalRow` in `web/src/api/types.ts` and to the `status` variant of `TerminalFrame`; read them in `parseTerminalFrame` (`terminalSocket.ts`, missing means null)
+- [x] 3.2 Add `model` and `worktree` to `SessionInfo` and `NO_SESSION` in `web/src/hooks/useTerminalSession.ts` and set them from the status frame
+- [x] 3.3 Add `web/src/lib/modelName.ts` (readable name from an id by family and version pattern, id unchanged otherwise) with `modelName.test.ts`
+- [x] 3.4 Add tests for the new frame fields in the socket parsing test and the hook test (status with fields, status without them)
 
 ## 4. Header, details sheet and strip
 

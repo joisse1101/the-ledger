@@ -47,6 +47,8 @@ export function parseTerminalFrame(text: string): TerminalFrame | null {
         claude_session_id: textOrNull(frame.claude_session_id),
         permission_mode: textOrNull(frame.permission_mode),
         slash_commands: Array.isArray(commands) ? commands.filter((c): c is string => typeof c === "string") : [],
+        model: textOrNull(frame.model),
+        worktree: textOrNull(frame.worktree),
       };
     }
     case "cleared":

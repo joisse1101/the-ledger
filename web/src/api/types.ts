@@ -635,6 +635,10 @@ export interface TerminalSession {
   status: TerminalStatus;
   exit_code: number | null;
   ended_at: string | null;
+  /** The model id the session reports (such as `claude-opus-4-5`); null until known. */
+  model: string | null;
+  /** The worktree's name when the session runs in one; null otherwise. */
+  worktree: string | null;
 }
 
 /** A folder's uncommitted changes (`git diff HEAD`): files changed, lines added and removed. */
@@ -652,6 +656,8 @@ export interface PortalTerminalRow extends TerminalSession {
   folder_exists: boolean;
   /** The session's permission mode as the host reports it; null until known. */
   permission_mode: string | null;
+  model: string | null;
+  worktree: string | null;
   changes: TerminalChanges | null;
 }
 
@@ -733,6 +739,8 @@ export type TerminalFrame =
       claude_session_id: string | null;
       permission_mode: string | null;
       slash_commands: string[];
+      model: string | null;
+      worktree: string | null;
     }
   | { type: "cleared"; claude_session_id: string | null }
   | { type: "error"; message: string }
