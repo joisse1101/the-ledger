@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any, Callable, Mapping, MutableMapping, Optional
 
 from claude_agent_sdk import (
+    AssistantMessage,
     CanUseTool,
     ClaudeAgentOptions,
     ClaudeSDKClient,
@@ -187,6 +188,7 @@ class Session:
         self.status = STATUS_RUNNING
         self.state = STATE_IDLE
         self.permission_mode: Optional[str] = None
+        self.model: Optional[str] = None
         self.slash_commands: list[str] = []
         self.exit_code: Optional[int] = None
         self.ended_at: Optional[str] = None
@@ -226,6 +228,7 @@ class Session:
             "state": self.state,
             "claude_session_id": self.claude_session_id,
             "permission_mode": self.permission_mode,
+            "model": self.model,
             "slash_commands": list(self.slash_commands),
         }
 
@@ -258,6 +261,8 @@ class Session:
         self._emit_event(message)
         if isinstance(message, SystemMessage) and message.subtype == INIT_SUBTYPE:
             self._on_init(message.data)
+        if isinstance(message, AssistantMessage):
+            self._on_model(message.model)
         self._observe_session_id(getattr(message, "session_id", None))
         if isinstance(message, ResultMessage):
             self._turn_events = []  # replay holds only the events since the last result
@@ -289,7 +294,23 @@ class Session:
         mode = data.get("permissionMode")
         if isinstance(mode, str):
             self.permission_mode = mode
+        self._on_model(data.get("model"))
         self._observe_session_id(data.get("session_id"))
+        self._broadcast(self.status_frame())
+
+    def _on_model(self, model: object) -> None:
+        """Take the model name from the init data or a reply, and send a status frame only when it changed.
+
+        Checked against claude-agent-sdk 0.2.190 in `api/.venv` (no real session run): the model is in
+        `SystemInitData.model` (the init message, which the CLI sends at the start of each turn, so only
+        after the first query) and in `AssistantMessage.model` (every reply). The `get_server_info()`
+        answer is an untyped dict that the SDK documents as commands, output styles and capabilities,
+        with no model, and `apply_server_info` reads none. So no source names the model before the
+        first reply, and `model` stays None until then, which the spec allows.
+        """
+        if not isinstance(model, str) or not model or model == self.model:
+            return
+        self.model = model
         self._broadcast(self.status_frame())
 
     def _observe_session_id(self, claude_session_id: object) -> None:

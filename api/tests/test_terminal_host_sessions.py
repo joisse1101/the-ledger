@@ -259,8 +259,50 @@ def test_the_claude_session_id_comes_from_the_init_message(factory, tmp_path):
         status = [f for f in drain(viewer) if f["type"] == "status"][-1]
         assert status == {
             "type": "status", "state": "idle", "claude_session_id": CLAUDE_ID,
-            "permission_mode": "plan", "slash_commands": ["compact", "review"],
+            "permission_mode": "plan", "model": None, "slash_commands": ["compact", "review"],
         }
+
+    asyncio.run(scenario())
+
+
+def test_the_model_comes_from_the_event_dicts_and_the_session_before_any_reply_is_null(factory, tmp_path):
+    async def scenario():
+        manager = make_manager(factory, tmp_path)
+        record = await manager.start(TARGET, "local")
+        viewer = manager.attach(record["id"])
+        session = manager.get(record["id"])
+        assert session.model is None and viewer.initial[0]["model"] is None
+
+        factory.clients[0].feed(init_message(CLAUDE_ID, model="claude-opus-4-5"))
+        await settle()
+        assert session.model == "claude-opus-4-5"
+        events_seen = [f["message"] for f in drain(viewer) if f["type"] == "event"]
+        assert events_seen[0]["kind"] == "SystemMessage" and events_seen[0]["data"]["model"] == "claude-opus-4-5"
+
+        factory.clients[0].feed(text_message("hi", CLAUDE_ID, model="claude-sonnet-4-5"))
+        await settle()
+        assert session.model == "claude-sonnet-4-5"
+        frames = drain(viewer)
+        reply = [f["message"] for f in frames if f["type"] == "event"][0]
+        assert reply["kind"] == "AssistantMessage" and reply["model"] == "claude-sonnet-4-5"
+        assert [f["model"] for f in frames if f["type"] == "status"] == ["claude-sonnet-4-5"]
+
+    asyncio.run(scenario())
+
+
+def test_a_status_frame_is_sent_only_when_the_model_changes(factory, tmp_path):
+    async def scenario():
+        manager = make_manager(factory, tmp_path)
+        record = await manager.start(TARGET, "local")
+        viewer = manager.attach(record["id"])
+        drain(viewer)
+
+        factory.clients[0].feed(text_message("one", CLAUDE_ID, model="claude-opus-4-5"))
+        await settle()
+        assert frame_types(drain(viewer)).count("status") == 2  # the new model, then the session id
+        factory.clients[0].feed(text_message("two", CLAUDE_ID, model="claude-opus-4-5"))
+        await settle()
+        assert "status" not in frame_types(drain(viewer))
 
     asyncio.run(scenario())
 
