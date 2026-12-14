@@ -169,6 +169,14 @@ The list is recomputed on every call, so a deleted project drops out at once. A 
 
 Each target carries a guard root: the project folder, or for a worktree, the project that holds it. A worktree session can therefore reach the main checkout and its sibling worktrees.
 
+### Model and worktree on a session
+
+A session's record (`GET /api/terminals` rows and the host's session record) and its `status` socket frame carry two more fields, `model` and `worktree`.
+
+`model` is the model id Claude Code reports, read in the session host from the SDK's init data and from each `AssistantMessage`. It is `null` until the first reply, because the init message arrives only when the first turn starts. The host sends a status frame for it only when the id changes.
+
+`worktree` is the worktree's name, decided by the backend when the session starts, by `worktree_name` in `api/app/domain/start_targets.py`. It uses the name found in the target's path, else the path's last part for a worktree target, and is `null` for a project's own folder. It is stored on the `SessionTarget`, so it never changes during the session.
+
 ### Linking a terminal to its Live entry
 
 The Live list adds `terminal_id` (the portal session's id) to an item a portal terminal runs. `terminal_service.link_terminals` decides this once for both the Live router and the terminals list, by id equality: a Live item belongs to a running portal session whose `claude_session_id` equals the item's `session_id`. A new, resumed or continued session is linked the same way, because the host knows the Claude session id. There is no process matching.

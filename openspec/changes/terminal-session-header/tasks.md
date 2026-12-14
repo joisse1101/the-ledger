@@ -30,7 +30,7 @@
 
 ## 5. Docs and design review
 
-- [ ] 5.1 Update `wiki/Frontend/Terminals-Page.md` (header, details sheet, strip, quick replies, new status fields), `wiki/Backend/Live-Sessions-And-Prompts.md` (record and status frame fields) and `wiki/User-Guide/Terminals.md`; run `python scripts/check_docs.py` from the repo root and fix what it reports
+- [x] 5.1 Update `wiki/Frontend/Terminals-Page.md` (header, details sheet, strip, quick replies, new status fields), `wiki/Backend/Live-Sessions-And-Prompts.md` (record and status frame fields) and `wiki/User-Guide/Terminals.md`; run `python scripts/check_docs.py` from the repo root and fix what it reports
 - [ ] 5.2 Run the `ui-reviewer` agent against the files in `.scratch/terminals-session-design/` at the widths this change touches (390 px phone, tablet, 1440 px desktop), fix the differences it reports and record any kept deviation in design.md
 
 ## 6. Tests

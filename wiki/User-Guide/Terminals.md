@@ -34,6 +34,8 @@ Type as you would in any terminal. Slash commands, menus and control keys work.
 - If the page shows "Disconnected" with a reason, click **Reconnect**. The recent output comes back.
 - If Claude exits, the page shows the exit code and the terminal stops taking keystrokes.
 
+The session page's header shows the session's name, branch and worktree, and the model Claude is using. The model appears after Claude's first reply. On a phone the header shows the worktree and model under the name. Tap the info button to open **Session details**: the folder, worktree, branch, model, permission mode and start time. A strip under the header shows two of your terminals, with the open one always included, and a "…" chip that opens the full list when more run. While Claude is idle, a row of quick replies (Continue, Summarize, Run the tests and "/ Commands") sits above the message box. A chip fills the box and never sends; tap **Send** yourself.
+
 You can open the same session on two devices. Both show the same screen and either can type.
 
 ## Open or resume a session from the Live list
