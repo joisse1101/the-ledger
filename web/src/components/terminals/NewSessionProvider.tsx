@@ -2,6 +2,7 @@ import { createContext, type ReactNode, useCallback, useContext, useMemo, useRef
 import { useNavigate } from "react-router-dom";
 import { useEndTerminal, useStartTerminal } from "../../api/queries";
 import { ApiError } from "../../api/client";
+import { useViewportClass } from "../../hooks/useViewportClass";
 import { NewSessionSheet } from "./NewSessionSheet";
 import { LIMIT_SENTENCE } from "./useSessionLimit";
 import { messageOf, type StartAttempt, type StartDraft, useStartForm } from "./useStartForm";
@@ -41,7 +42,7 @@ interface DialogState {
   notice: string | null;
 }
 
-/** The sheet with the start form; mounted only while open, so the targets are asked for then. */
+/** The sheet (phone) or centred dialog (medium and wide) with the start form; mounted only while open, so the targets are asked for then. */
 function NewSessionDialog({
   state,
   onStart,
@@ -51,6 +52,7 @@ function NewSessionDialog({
   onStart: (attempt: StartAttempt) => void;
   onClose: () => void;
 }) {
+  const isNarrow = useViewportClass() === "narrow";
   const form = useStartForm({
     labeled: true,
     enabled: true,
@@ -65,7 +67,7 @@ function NewSessionDialog({
   }
   return (
     <>
-      <NewSessionSheet onClose={close} startButton={form.startButton}>
+      <NewSessionSheet variant={isNarrow ? "sheet" : "dialog"} onClose={close} startButton={form.startButton}>
         {form.fields}
         {form.messages}
       </NewSessionSheet>

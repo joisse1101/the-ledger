@@ -1,5 +1,5 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createQueryClient } from "../../api/queryClient";
@@ -32,6 +32,8 @@ interface Call {
 }
 
 let calls: Call[];
+/** The window width the matchMedia stub reports. */
+let windowWidth: number;
 /** Settles the answer of the next start request, so a test decides when and how it arrives. */
 let answerStart: (response: Response) => void;
 
@@ -45,6 +47,14 @@ function Where() {
 
 beforeEach(() => {
   calls = [];
+  windowWidth = 1280;
+  // jsdom has no matchMedia: answer min-width and max-width queries from `windowWidth`.
+  vi.stubGlobal("matchMedia", (query: string) => {
+    const min = /min-width: ([\d.]+)px/.exec(query);
+    const max = /max-width: ([\d.]+)px/.exec(query);
+    const matches = min ? windowWidth >= Number(min[1]) : max ? windowWidth <= Number(max[1]) : false;
+    return { matches, addEventListener: () => {}, removeEventListener: () => {} };
+  });
   vi.stubGlobal(
     "fetch",
     vi.fn((url: string, init?: RequestInit) => {
@@ -92,6 +102,37 @@ async function respond(response: Response, nth = 1) {
 
 const startCalls = () => calls.filter((call) => call.method === "POST" && call.url === "/api/terminals");
 const endCalls = () => calls.filter((call) => call.method === "DELETE");
+
+/** The one "New session" surface, found by its variant mark among the page's other dialogs. */
+function newSessionSurface(): HTMLElement {
+  const surface = document.querySelector<HTMLElement>("dialog[data-variant]");
+  if (!surface) throw new Error("The New session surface is not mounted.");
+  return surface;
+}
+
+describe("the form's surface", () => {
+  it.each([
+    [1440, "dialog"],
+    [768, "dialog"],
+    [390, "sheet"],
+  ])("is a %i px window's %s", async (width, variant) => {
+    windowWidth = width;
+    await openDialog();
+
+    const surface = newSessionSurface();
+    expect(surface).toHaveAttribute("data-variant", variant);
+    expect(within(surface).getByRole("heading", { name: "New session", hidden: true })).toBeInTheDocument();
+    expect(within(surface).getByRole("button", { name: "Cancel", hidden: true })).toBeInTheDocument();
+    expect(within(surface).getByRole("button", { name: "Start", hidden: true })).toBeInTheDocument();
+  });
+
+  it("closes the dialog on Esc", async () => {
+    await openDialog();
+    fireEvent(newSessionSurface(), new Event("cancel", { cancelable: true }));
+
+    expect(screen.queryByRole("option", { name: "mock-shop" })).toBeNull();
+  });
+});
 
 describe("a pending start", () => {
   it("closes the dialog, shows a Starting row, and opens the conversation on success", async () => {

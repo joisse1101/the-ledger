@@ -55,6 +55,8 @@ function setWorld(sessions: TerminalRow[], live: LiveSession[]) {
 }
 
 beforeEach(() => {
+  // jsdom has no matchMedia: a wide window, where the New session form is a centred dialog.
+  vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} }));
   server.loaded = true;
   server.running = 2;
   server.max = 4;

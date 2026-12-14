@@ -30,7 +30,7 @@
 - [x] 5.1 Rebuild the start form in `TerminalsPage.tsx` and `NewSessionSheet.tsx` as the dialog of the design: Project, Worktree (Project folder, existing, "+ new..."), "Ask before" with four modes, Cancel and Start; remove the New/Continue selector; hide Auto-approve off the PC. Tests for the fields, defaults and the request body (`mode` new plus `permission_mode`).
 - [x] 5.2 Add the pending row: on Start, close the dialog and show a "Starting..." row with a spinner and Cancel; on success replace it and open the conversation; Cancel aborts and, if the answer arrives later, ends that session. Tests with a delayed mock answer for success, cancel before the answer, cancel after.
 - [x] 5.3 Add the failed-start state: remove the row, reopen the dialog with the same choices, one sentence ("That folder no longer exists", "Couldn't make the worktree. That name is taken.", the limit sentence, or the server's message), and "Try again". Tests for each reason and a retry with a changed project.
-- [ ] 5.4 Run the `ui-reviewer` agent against the designs in `.scratch/terminals-session-design/` at 390, 768 and 1280 px for the dialog, the sheet, the limit line and the starting row; fix what it reports.
+- [x] 5.4 Run the `ui-reviewer` agent against the designs in `.scratch/terminals-session-design/` at 390, 768 and 1280 px for the dialog, the sheet, the limit line and the starting row; fix what it reports.
 
 ## 6. Docs
 

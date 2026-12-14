@@ -205,6 +205,7 @@ export function useStartForm({
       )}
       <ButtonSelector
         label="Ask before"
+        className={labeled ? styles.mode : undefined}
         options={modeChoices.map((option) => ({ value: option.mode, label: option.label }))}
         value={permissionMode}
         onChange={setPickedMode}

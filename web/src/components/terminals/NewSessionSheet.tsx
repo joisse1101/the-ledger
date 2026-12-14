@@ -9,12 +9,16 @@ interface Props {
   children: ReactNode;
   /** The Start button, which sits beside the sheet's Cancel. */
   startButton: ReactNode;
+  /** "sheet" pins it to the bottom edge with a grab handle (a phone); "dialog" centres it over the
+   *  scrim (medium and wide screens). */
+  variant?: "sheet" | "dialog";
 }
 
-/** The "New session" bottom sheet of the phone Terminals list. It is the same sheet shell as
- *  `SessionSheet` (a native modal `<dialog>` pinned to the bottom edge) around the page's start form,
- *  mounted when it opens and closed through `onClose`. */
-export function NewSessionSheet({ onClose, children, startButton }: Props) {
+/** The "New session" surface: on a phone the same sheet shell as `SessionSheet` (a native modal
+ *  `<dialog>` pinned to the bottom edge), on wider screens a centred dialog. Both wrap the page's start
+ *  form, are mounted when they open and close through `onClose`. */
+export function NewSessionSheet({ onClose, children, startButton, variant = "sheet" }: Props) {
+  const isSheet = variant === "sheet";
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
 
@@ -26,9 +30,10 @@ export function NewSessionSheet({ onClose, children, startButton }: Props) {
   return (
     <dialog
       ref={dialogRef}
-      className={sheetStyles.sheet}
+      className={isSheet ? sheetStyles.sheet : styles.dialog}
       aria-labelledby={titleId}
       aria-modal="true"
+      data-variant={variant}
       onCancel={(event) => {
         // The page owns whether the sheet is mounted, so the browser must not close it itself.
         event.preventDefault();
@@ -39,13 +44,13 @@ export function NewSessionSheet({ onClose, children, startButton }: Props) {
         if (event.target === event.currentTarget) onClose();
       }}
     >
-      <div className={`${sheetStyles.body} ${styles.form}`}>
-        <span className={sheetStyles.grab} aria-hidden="true" />
-        <h2 id={titleId} className={sheetStyles.title}>
+      <div className={`${isSheet ? sheetStyles.body : styles.dialogBody} ${styles.form}`}>
+        {isSheet && <span className={sheetStyles.grab} aria-hidden="true" />}
+        <h2 id={titleId} className={isSheet ? sheetStyles.title : styles.dialogTitle}>
           New session
         </h2>
         {children}
-        <div className={styles.actions}>
+        <div className={isSheet ? styles.actions : styles.dialogActions}>
           <button type="button" className="button" onClick={onClose}>
             Cancel
           </button>

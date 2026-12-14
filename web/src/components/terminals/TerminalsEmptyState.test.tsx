@@ -29,6 +29,8 @@ function renderEmpty() {
 
 describe("TerminalsEmptyState", () => {
   beforeEach(() => {
+    // jsdom has no matchMedia: a wide window, where the New session form is a centred dialog.
+    vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} }));
     limit.running = 0;
   });
 
