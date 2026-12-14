@@ -10,6 +10,7 @@ const tool = (overrides: Partial<Tool> = {}): Tool => ({
   key: "k",
   time: "13:05",
   name: "Edit",
+  toolId: null,
   summary: "src/total.ts",
   input: '{\n  "file_path": "src/total.ts"\n}',
   result: { text: "edited", isError: false, truncated: false },

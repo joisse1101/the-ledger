@@ -47,6 +47,8 @@ let historyPages: Record<string, { entries: TerminalHistoryEntry[]; next_before:
 let historyRequests: string[] = [];
 // The DELETE requests the page sent to end a session.
 let endRequests: string[] = [];
+// The session ids the page asked to resume.
+let resumeRequests: string[] = [];
 
 const liveRow = (): Partial<LiveSession> => ({
   session_id: "claude-1",
@@ -83,6 +85,10 @@ function stubEnvironment(narrow: boolean) {
         endRequests.push(input);
         return json({ id: "s1" });
       }
+      if (input === "/api/terminals/resume" && init?.method === "POST") {
+        resumeRequests.push(JSON.parse(init.body as string).session_id);
+        return json({ id: "s2" });
+      }
       if (input.endsWith("/pending-decision")) return json({ pending_decision: null });
       if (input === "/api/sessions/claude-1/auto-approve") return json({ detail: "Remote mode is not ready" }, 403);
       if (input === "/api/terminals/s1/ticket") {
@@ -106,6 +112,7 @@ function renderView(narrow = false) {
         <Routes>
           <Route path="/terminals/:id" element={<TerminalViewPage />} />
           <Route path="/" element={<div>home page</div>} />
+          <Route path="/terminals/s2" element={<div>resumed page</div>} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -142,6 +149,7 @@ beforeEach(() => {
   historyPages = {};
   historyRequests = [];
   endRequests = [];
+  resumeRequests = [];
   FakeSocket.all = [];
 });
 
@@ -168,24 +176,26 @@ describe("TerminalViewPage connection", () => {
     expect(screen.queryByRole("group", { name: "Extra keys" })).not.toBeInTheDocument();
   });
 
-  it("shows the exit code, announces it, and disables the message box after an exit frame", async () => {
+  it("replaces the message box with the Resume bar after an exit frame", async () => {
     renderView();
     const socket = await openSocket();
 
-    act(() => socket.receive({ type: "exit", code: 3, ended_at: "2026-11-23T10:30:00" }));
+    act(() => socket.receive({ type: "exit", code: 0, ended_at: "2026-11-23T10:30:00", ended_by: null, crash_tool: null }));
 
-    expect(await screen.findByText(/The session ended \(exit code 3\)/)).toBeInTheDocument();
-    expect(screen.getByRole("textbox", { name: "Message Claude" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Send message" })).toBeDisabled();
+    expect(await screen.findByText("This session has ended.")).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Message Claude" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Send message" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/The session ended/)).not.toBeInTheDocument();
   });
 
-  it("disables the message box when the status frame says the session exited", async () => {
+  it("replaces the message box when the status frame says the session exited", async () => {
     renderView();
     const socket = await openSocket();
 
     act(() => socket.receive(status("exited")));
 
-    expect(screen.getByRole("textbox", { name: "Message Claude" })).toBeDisabled();
+    expect(screen.queryByRole("textbox", { name: "Message Claude" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Resume" })).toBeInTheDocument();
   });
 
   it("shows the server's reason on a closed frame and reconnects with a new ticket and fresh history", async () => {
@@ -666,5 +676,133 @@ describe("the auto-approve switch", () => {
     fireEvent.click(await screen.findByRole("switch", { name: /Auto-approve/ }));
 
     expect(await screen.findByText("Remote mode is not ready")).toBeInTheDocument();
+  });
+});
+
+describe("TerminalViewPage after the session ends", () => {
+  const ENDED_AT = "2026-11-23T14:32:00";
+  const exit = (extra: object = {}) => ({
+    type: "exit",
+    code: 0,
+    ended_at: ENDED_AT,
+    ended_by: null,
+    crash_tool: null,
+    ...extra,
+  });
+
+  it("shows Ended HH:MM and the exit code after the branch, with the read-only line", async () => {
+    liveSessions = [{ ...liveRow(), git_branch: "main" }];
+    claudeSessionId = "claude-1";
+    renderView();
+    const socket = await openSocket();
+
+    act(() => socket.receive(exit()));
+
+    expect(await screen.findByText("Ended at 14:32.")).toBeInTheDocument();
+    expect(screen.getByText("The conversation is read-only.")).toBeInTheDocument();
+    expect(screen.getByText(/Ended 14:32, exit code 0/)).toBeInTheDocument();
+  });
+
+  it("says You ended it at HH:MM when the user ended the session", async () => {
+    renderView();
+    const socket = await openSocket();
+
+    act(() => socket.receive(exit({ ended_by: "user" })));
+
+    expect(await screen.findByText("You ended it at 14:32.")).toBeInTheDocument();
+    expect(screen.queryByText("Ended at 14:32.")).not.toBeInTheDocument();
+  });
+
+  it("shows the crashed screen with the tool, the exit code and Show the last error", async () => {
+    renderView();
+    const socket = await openSocket();
+
+    act(() => socket.receive(exit({ code: 1, ended_by: "crash", crash_tool: { tool_use_id: "b", name: "Bash", summary: "npm test" } })));
+
+    expect(await screen.findByText("This session crashed")).toBeInTheDocument();
+    expect(screen.getByText(/It exited with code 1 while running npm test\. Your files are as Claude left them\./)).toBeInTheDocument();
+    expect(screen.getByText(/Crashed 14:32, exit code 1/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Show the last error" })).toBeInTheDocument();
+    expect(screen.queryByText("The conversation is read-only.")).not.toBeInTheDocument();
+  });
+
+  it("leaves the tool out of the crash text and hides the link when no tool ran", async () => {
+    renderView();
+    const socket = await openSocket();
+
+    act(() => socket.receive(exit({ code: 1, ended_by: "crash" })));
+
+    expect(await screen.findByText(/It exited with code 1\. Your files are as Claude left them\./)).toBeInTheDocument();
+    expect(screen.queryByText(/while running/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Show the last error" })).not.toBeInTheDocument();
+  });
+
+  it("opens the crashed tool's card when Show the last error is pressed", async () => {
+    renderView();
+    const socket = await openSocket();
+    act(() => socket.receive(status("busy")));
+    act(() =>
+      socket.receive(event(1, { kind: "AssistantMessage", content: [{ id: "e", name: "Edit", input: { file_path: "a.ts" } }, { id: "b", name: "Read", input: { file_path: "b.ts" } }] })),
+    );
+    act(() => socket.receive(event(2, { kind: "UserMessage", content: [{ tool_use_id: "e", content: "edit done" }] })));
+    act(() => socket.receive(event(3, { kind: "UserMessage", content: [{ tool_use_id: "b", content: "partial output" }] })));
+    act(() => socket.receive(exit({ code: 1, ended_by: "crash", crash_tool: { tool_use_id: "b", name: "Read", summary: "b.ts" } })));
+    expect(screen.queryByText("partial output")).not.toBeInTheDocument();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Show the last error" }));
+
+    expect(screen.getByText("partial output")).toBeInTheDocument();
+    expect(screen.queryByText("edit done")).not.toBeInTheDocument();
+  });
+
+  it("says Crashed in the status row of a crashed session", async () => {
+    renderView(true);
+    const socket = await openSocket();
+
+    act(() => socket.receive(exit({ code: 1, ended_by: "crash" })));
+
+    await waitFor(() => expect(screen.getAllByRole("status").some((n) => n.textContent === "Crashed")).toBe(true));
+  });
+
+  it("resumes the Claude session from the Resume bar and opens the new page", async () => {
+    claudeSessionId = "claude-1";
+    renderView();
+    const socket = await openSocket();
+    act(() => socket.receive(status()));
+    act(() => socket.receive(exit()));
+
+    fireEvent.click(await screen.findByRole("button", { name: "Resume" }));
+
+    await waitFor(() => expect(resumeRequests).toEqual(["claude-1"]));
+    expect(await screen.findByText("resumed page")).toBeInTheDocument();
+  });
+
+  it("links to Manage Sessions on a wide screen", async () => {
+    renderView(false);
+    const socket = await openSocket();
+
+    act(() => socket.receive(exit()));
+
+    expect(await screen.findByRole("link", { name: "Open in Manage Sessions" })).toHaveAttribute("href", "/sessions");
+  });
+
+  it("offers Resume alone, with no Open in Manage Sessions link, on a phone", async () => {
+    renderView(true);
+    const socket = await openSocket();
+
+    act(() => socket.receive(exit()));
+
+    expect(await screen.findByRole("button", { name: "Resume" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Open in Manage Sessions" })).not.toBeInTheDocument();
+  });
+
+  it("has no Stop button anywhere after the end either", async () => {
+    renderView();
+    const socket = await openSocket();
+
+    act(() => socket.receive(exit()));
+
+    await screen.findByText("This session has ended.");
+    expect(screen.queryByRole("button", { name: /Stop/ })).not.toBeInTheDocument();
   });
 });

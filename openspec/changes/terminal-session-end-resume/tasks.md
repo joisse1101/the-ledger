@@ -27,11 +27,11 @@
 - [x] 5.1 Build from the design files in `.scratch/terminals-session-design/` (`FlowTerminal`, `TerminalStates` frames 2 and 3, the "End this session?" dialogs in `Terminals`, `SessionTablet` and `TerminalPhone`): reuse the markup where it fits, else translate it into the existing components.
 - [x] 5.2 In `web/src/components/terminals/SessionDock.tsx` remove the Stop button, its `onInterrupt` prop and `StopIcon` if unused, and add the quiet "End session" button in the status row. Remove the Stop tests there and in `TerminalViewPage.test.tsx` (line 364).
 - [x] 5.3 In `web/src/pages/TerminalViewPage.tsx` wire "End this session?" through `ConfirmDialog` with the design text and `useEndTerminal`; check whether `ConfirmDialog` can render as a bottom sheet on a phone and add that variant if not.
-- [ ] 5.4 Add the Resume bar (a new component under `web/src/components/terminals/`) that replaces `MessageBox` when the session exited: "This session has ended.", Resume through `useResumeFlow`, and "Open in Manage Sessions" only on wide screens.
-- [ ] 5.5 Show the ended lines in the page: "Ended HH:MM, exit code N", "You ended it at HH:MM." for `user`, otherwise "Ended at HH:MM.", and "The conversation is read-only."; replace the old "The session ended" notice.
-- [ ] 5.6 Show the crashed screen: warning triangle, "This session crashed", "It exited with code N while running <tool>. Your files are as Claude left them." (without the tool part when none), and "Show the last error" which scrolls to and opens the tool card by id in `ConversationView`/`ToolCard`; hide the link when `crash_tool` is empty.
-- [ ] 5.7 Show a quiet Resume on ended rows in the rail rows and the phone list rows, reusing `useResumeFlow`.
-- [ ] 5.8 Tests in `TerminalViewPage.test.tsx`, `SessionDock.test.tsx` and the list tests: no Stop anywhere, End dialog confirm and cancel, Ended and Crashed screens, Resume bar replaces the message box, no "Open in Manage Sessions" on a phone.
+- [x] 5.4 Add the Resume bar (a new component under `web/src/components/terminals/`) that replaces `MessageBox` when the session exited: "This session has ended.", Resume through `useResumeFlow`, and "Open in Manage Sessions" only on wide screens.
+- [x] 5.5 Show the ended lines in the page: "Ended HH:MM, exit code N", "You ended it at HH:MM." for `user`, otherwise "Ended at HH:MM.", and "The conversation is read-only."; replace the old "The session ended" notice.
+- [x] 5.6 Show the crashed screen: warning triangle, "This session crashed", "It exited with code N while running <tool>. Your files are as Claude left them." (without the tool part when none), and "Show the last error" which scrolls to and opens the tool card by id in `ConversationView`/`ToolCard`; hide the link when `crash_tool` is empty.
+- [x] 5.7 Show a quiet Resume on ended rows in the rail rows and the phone list rows, reusing `useResumeFlow`.
+- [x] 5.8 Tests in `TerminalViewPage.test.tsx`, `SessionDock.test.tsx` and the list tests: no Stop anywhere, End dialog confirm and cancel, Ended and Crashed screens, Resume bar replaces the message box, no "Open in Manage Sessions" on a phone.
 
 ## 6. Spec text and docs
 

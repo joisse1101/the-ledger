@@ -113,6 +113,17 @@ describe("SessionsRail", () => {
     expect(screen.getByRole("button", { name: "Resume" })).toBeEnabled();
   });
 
+  it("offers a quiet Resume beside a crashed row, outside the row's own click target", () => {
+    setWorld([portalRow("p4", "acme-billing", { status: "exited", exit_code: 1, ended_by: "crash" })], []);
+    renderRail();
+
+    const resume = screen.getByRole("button", { name: "Resume" });
+    expect(resume).toBeEnabled();
+    expect(resume).not.toHaveClass("button-primary");
+    expect(resume.closest("a, button:not(:scope)")).toBeNull();
+    expect(screen.getByRole("region", { name: "Idle and ended" }).querySelector('[data-status="crashed"]')).not.toBeNull();
+  });
+
   it("says No sessions yet when the list is empty", () => {
     setWorld([], []);
     renderRail();

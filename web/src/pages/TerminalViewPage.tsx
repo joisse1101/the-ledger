@@ -6,7 +6,9 @@ import { AutoApproveControl } from "../components/sessions/AutoApproveControl";
 import { ConversationView } from "../components/terminals/ConversationView";
 import { modeLabel } from "../components/terminals/ModePicker";
 import { PromptDock } from "../components/terminals/PromptDock";
-import { SessionHeader } from "../components/terminals/SessionHeader";
+import { SessionHeader, clockTime } from "../components/terminals/SessionHeader";
+import { ResumeBar } from "../components/terminals/ResumeBar";
+import { SessionEnded } from "../components/terminals/SessionEnded";
 import { SessionDock } from "../components/terminals/SessionDock";
 import { SessionSheet } from "../components/terminals/SessionSheet";
 import { SessionStrip } from "../components/terminals/SessionStrip";
@@ -90,6 +92,19 @@ export function TerminalViewPage() {
     end.reset();
   }
 
+  const exited = connection.kind === "exited" ? connection : null;
+  const crashed = exited?.endedBy === "crash";
+  const endedTime = exited === null ? null : clockTime(exited.endedAt);
+  const endedText =
+    exited === null
+      ? null
+      : `${crashed ? "Crashed" : "Ended"}${endedTime === null ? "" : ` ${endedTime}`}${exited.code === null ? "" : `, exit code ${exited.code}`}`;
+  const [reveal, setReveal] = useState<{ toolId: string; count: number } | null>(null);
+  function showLastError() {
+    const toolId = exited?.crashTool?.tool_use_id;
+    if (toolId) setReveal((previous) => ({ toolId, count: (previous?.count ?? 0) + 1 }));
+  }
+
   const [sheetOpen, setSheetOpen] = useState(false);
   const sessionRows = useMemo(
     () => buildSessionRows(sessions.data?.sessions ?? [], live.data?.sessions ?? [], Date.now()),
@@ -116,6 +131,7 @@ export function TerminalViewPage() {
         folder={portalRow?.cwd ?? null}
         startedAt={portalRow?.started_at ?? null}
         askBefore={mode === null ? null : modeLabel(mode)}
+        endedText={endedText}
         stateText={`${connectionText(connection)}${mode === null ? "" : ` · ${modeLabel(mode)}`}`}
         waiting={waiting}
         onSwitch={() => setSheetOpen(true)}
@@ -132,12 +148,6 @@ export function TerminalViewPage() {
       {narrow && sessionRows.length > 1 && <SessionStrip rows={sessionRows} currentId={id} />}
       {narrow && <SessionSheet open={sheetOpen} rows={sessionRows} currentId={id} onClose={() => setSheetOpen(false)} />}
 
-      {connection.kind === "exited" && (
-        <p className={styles.notice} role="status">
-          The session ended{connection.code === null ? "" : ` (exit code ${connection.code})`}. It no longer accepts
-          messages.
-        </p>
-      )}
       {connection.kind === "closed" && (
         <p className={styles.notice} role="alert">
           <span>Disconnected: {connection.reason}</span>
@@ -162,7 +172,18 @@ export function TerminalViewPage() {
         hasEarlier={history.hasEarlier}
         loadingEarlier={history.loading}
         onLoadEarlier={history.loadEarlier}
+        reveal={reveal}
       />
+
+      {exited !== null && (
+        <SessionEnded
+          endedBy={exited.endedBy}
+          endedTime={endedTime}
+          code={exited.code}
+          crashTool={exited.crashTool}
+          onShowLastError={showLastError}
+        />
+      )}
 
       {usable && <PromptDock sessionId={claudeSessionId} />}
 
@@ -176,6 +197,8 @@ export function TerminalViewPage() {
         onEnd={() => setEndOpen(true)}
         onSetMode={terminal.setMode}
         onPc={onPc}
+        crashed={crashed}
+        endedBar={<ResumeBar claudeSessionId={claudeSessionId} title={label} narrow={narrow} />}
       />
 
       <ConfirmDialog

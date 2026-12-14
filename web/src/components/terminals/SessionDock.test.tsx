@@ -15,6 +15,7 @@ function renderDock(overrides: Partial<Parameters<typeof SessionDock>[0]> = {}) 
     onSend: vi.fn(() => true),
     onEnd: vi.fn(),
     onSetMode: vi.fn(),
+    endedBar: <div data-testid="ended-bar">Resume bar</div>,
     ...overrides,
   };
   render(<SessionDock {...props} />);
@@ -84,11 +85,31 @@ describe("the message box", () => {
     expect(onSend).toHaveBeenCalledTimes(1);
   });
 
-  it("is disabled, with Send, when the session has ended", () => {
+  it("is replaced by the ended bar, not disabled, when the session has ended", () => {
     renderDock({ state: "exited", usable: false });
 
-    expect(box()).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Send message" })).toBeDisabled();
+    expect(screen.getByTestId("ended-bar")).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Message Claude" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Send message" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Permissions:/ })).not.toBeInTheDocument();
+  });
+
+  it("shows no ended bar while the session lives", () => {
+    renderDock({ state: "idle" });
+
+    expect(screen.queryByTestId("ended-bar")).not.toBeInTheDocument();
+  });
+
+  it("says Ended for an exited session", () => {
+    renderDock({ state: "exited", usable: false });
+    expect(screen.getByRole("status")).toHaveTextContent("Ended");
+  });
+
+  it("says Crashed, with the warning triangle on a phone, when the session crashed", () => {
+    renderDock({ state: "exited", usable: false, crashed: true, narrow: true });
+
+    expect(screen.getByRole("status")).toHaveTextContent("Crashed");
+    expect(screen.getByRole("status").querySelector('[data-shape="triangle"]')).not.toBeNull();
   });
 
   it("keeps Send disabled while the box is empty", () => {
