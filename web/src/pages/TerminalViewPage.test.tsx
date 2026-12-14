@@ -198,6 +198,17 @@ describe("TerminalViewPage connection", () => {
     expect(screen.getByRole("button", { name: "Resume" })).toBeInTheDocument();
   });
 
+  it("explains the disabled Resume button when the session id is not known yet", async () => {
+    renderView();
+    const socket = await openSocket();
+
+    act(() => socket.receive(status("exited", { claude_session_id: null })));
+
+    const resume = screen.getByRole("button", { name: "Resume" });
+    expect(resume).toBeDisabled();
+    expect(resume).toHaveAttribute("title", "This session's id isn't known yet.");
+  });
+
   it("shows the server's reason on a closed frame and reconnects with a new ticket and fresh history", async () => {
     renderView();
     const socket = await openSocket();

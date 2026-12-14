@@ -24,6 +24,7 @@ export function ResumeBar({ claudeSessionId, title, narrow }: Props) {
           type="button"
           className="button button-primary"
           disabled={claudeSessionId === null || resumeFlow.pending}
+          title={claudeSessionId === null ? "This session's id isn't known yet." : undefined}
           onClick={() => claudeSessionId !== null && resumeFlow.resume({ sessionId: claudeSessionId, title })}
         >
           Resume

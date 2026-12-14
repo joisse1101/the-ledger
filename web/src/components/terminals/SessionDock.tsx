@@ -37,7 +37,7 @@ export function SessionDock({ state, permissionMode, slashCommands, usable, onPc
   return (
     <section className={styles.dock} aria-label="Session controls">
       <div className={styles.status} role="status">
-        {status !== null &&<StatusDot status={status} />}
+        {status !== null && <StatusDot status={status} />}
         <b>{word}</b>
         {state !== "exited" && usable && (
           <button type="button" className={`button ${styles.end}`} onClick={onEnd}>
