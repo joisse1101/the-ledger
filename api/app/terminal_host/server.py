@@ -78,7 +78,7 @@ class InboundError(Exception):
 
 @dataclass(frozen=True)
 class Inbound:
-    """A checked viewer frame: `send` carries `text`, `set_mode` carries `mode`, `interrupt` nothing."""
+    """A checked viewer frame: `send` carries `text`, `set_mode` carries `mode`."""
 
     type: str
     value: Optional[str] = None
@@ -102,8 +102,6 @@ def parse_inbound(message: str | bytes) -> Inbound:
         if len(text.encode("utf-8")) > MAX_MESSAGE_BYTES:
             raise InboundError(f"the message is larger than {MAX_MESSAGE_BYTES // 1024} KB")
         return Inbound("send", text)
-    if kind == "interrupt":
-        return Inbound("interrupt")
     if kind == "set_mode":
         mode = frame.get("mode")
         if mode not in PERMISSION_MODES:
@@ -329,7 +327,17 @@ class HostServer:
         while True:
             item = await viewer.queue.get()
             if isinstance(item, ExitEvent):
-                await connection.send(json.dumps({"type": "exit", "code": item.code, "ended_at": item.ended_at}))
+                await connection.send(
+                    json.dumps(
+                        {
+                            "type": "exit",
+                            "code": item.code,
+                            "ended_at": item.ended_at,
+                            "ended_by": item.ended_by,
+                            "crash_tool": item.crash_tool,
+                        }
+                    )
+                )
                 return
             await connection.send(json.dumps(item))
 
@@ -350,8 +358,6 @@ class HostServer:
     async def _apply(session, inbound: Inbound) -> None:
         if inbound.type == "send":
             await session.send(inbound.value)
-        elif inbound.type == "interrupt":
-            await session.interrupt()
         else:
             await session.set_mode(inbound.value)
 

@@ -24,7 +24,7 @@ async def _wait_for_disconnect(request: Request) -> None:
 
 async def _register_portal(session_id: str, body: DecisionRequest, request: Request) -> dict:
     """A portal prompt has no timeout, so the held request would outlive a host that stopped
-    waiting (Stop, end, process death). Watch for the disconnect and cancel the wait, which
+    waiting (end, process death). Watch for the disconnect and cancel the wait, which
     removes the prompt."""
     wait = asyncio.ensure_future(prompt_service.register(session_id, body.tool_name, body.tool_input, True))
     gone = asyncio.ensure_future(_wait_for_disconnect(request))

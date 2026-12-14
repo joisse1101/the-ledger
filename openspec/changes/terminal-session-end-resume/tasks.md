@@ -5,11 +5,11 @@
 
 ## 2. Host: ended_by and the crashed tool
 
-- [ ] 2.1 In `api/app/terminal_host/sessions.py` add `ended_by` and `crash_tool` to `Session`, set in `mark_exited` from `ending` and the exit code, and include them in `record()` and `status_frame()`.
-- [ ] 2.2 Record the crashed tool: scan `_turn_events` for the last `tool_use` without a `tool_result` and store `{tool_use_id, name, summary}`; add the named constant `CRASH_SUMMARY_MAX` (80). Never log the summary.
-- [ ] 2.3 In `api/app/terminal_host/server.py` add `ended_by` and `crash_tool` to the `exit` frame, and delete the `interrupt` inbound frame from `parse_inbound` and `_apply`.
-- [ ] 2.4 Delete `Session.interrupt` and its `terminal.input` log op `interrupt`; keep `client.interrupt` inside `_shut_down`. Update the relay note in `api/app/routers/terminals.py` if it names the frame.
-- [ ] 2.5 Tests in `api/tests/test_terminal_host_sessions.py` and `test_terminal_host_server.py`: `ended_by` is `user` after `end`, `crash` for a nonzero code, empty for code 0; the crashed tool is recorded or empty; a late viewer's first status frame carries them; the `interrupt` frame now gets an error frame; replace the test at line 214 that sends `interrupt`. Add a relay test in `test_terminal_websocket.py`.
+- [x] 2.1 In `api/app/terminal_host/sessions.py` add `ended_by` and `crash_tool` to `Session`, set in `mark_exited` from `ending` and the exit code, and include them in `record()` and `status_frame()`.
+- [x] 2.2 Record the crashed tool: scan `_turn_events` for the last `tool_use` without a `tool_result` and store `{tool_use_id, name, summary}`; add the named constant `CRASH_SUMMARY_MAX` (80). Never log the summary.
+- [x] 2.3 In `api/app/terminal_host/server.py` add `ended_by` and `crash_tool` to the `exit` frame, and delete the `interrupt` inbound frame from `parse_inbound` and `_apply`.
+- [x] 2.4 Delete `Session.interrupt` and its `terminal.input` log op `interrupt`; keep `client.interrupt` inside `_shut_down`. Update the relay note in `api/app/routers/terminals.py` if it names the frame.
+- [x] 2.5 Tests in `api/tests/test_terminal_host_sessions.py` and `test_terminal_host_server.py`: `ended_by` is `user` after `end`, `crash` for a nonzero code, empty for code 0; the crashed tool is recorded or empty; a late viewer's first status frame carries them; the `interrupt` frame now gets an error frame; replace the test at line 214 that sends `interrupt`. Add a relay test in `test_terminal_websocket.py`.
 
 ## 3. Frontend: contract and hook
 

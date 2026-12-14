@@ -12,6 +12,7 @@ import pytest
 from claude_agent_sdk import CLIConnectionError, ProcessError
 
 from app.terminal_host.sessions import (
+    CRASH_SUMMARY_MAX,
     GUARD_ROOT_ENV,
     PORTAL_SESSION_ENV,
     BadStartError,
@@ -34,6 +35,8 @@ from terminal_host_fakes import (
     reset_message,
     result_message,
     text_message,
+    tool_result_message,
+    tool_use_message,
 )
 
 from claude_agent_sdk import ClaudeSDKError  # noqa: E402
@@ -260,6 +263,7 @@ def test_the_claude_session_id_comes_from_the_init_message(factory, tmp_path):
         assert status == {
             "type": "status", "state": "idle", "claude_session_id": CLAUDE_ID,
             "permission_mode": "plan", "model": None, "worktree": None, "slash_commands": ["compact", "review"],
+            "ended_by": None, "crash_tool": None,
         }
 
     asyncio.run(scenario())
@@ -560,18 +564,17 @@ def test_two_viewers_both_see_live_events_and_are_counted(factory, tmp_path):
     asyncio.run(scenario())
 
 
-def test_interrupt_and_set_mode_reach_the_client_and_the_mode_is_broadcast(factory, tmp_path):
+def test_set_mode_reaches_the_client_and_the_mode_is_broadcast(factory, tmp_path):
     async def scenario():
         manager = make_manager(factory, tmp_path)
         record = await manager.start(TARGET, "local")
         session = manager.get(record["id"])
         viewer = manager.attach(record["id"])
 
-        await session.interrupt()
         await session.set_mode("acceptEdits")
 
         client = factory.clients[0]
-        assert client.interrupts == 1 and client.modes == ["acceptEdits"]
+        assert client.interrupts == 0 and client.modes == ["acceptEdits"]
         assert drain(viewer)[-1]["permission_mode"] == "acceptEdits"
 
     asyncio.run(scenario())
@@ -778,7 +781,7 @@ def test_death_cancels_the_held_permission_requests(factory, tmp_path):
     asyncio.run(scenario())
 
 
-def test_interrupt_cancels_the_held_permission_requests(factory, tmp_path):
+def test_ending_the_session_cancels_the_held_permission_requests(factory, tmp_path):
     async def scenario():
         manager = make_manager(factory, tmp_path)
         record = await manager.start(TARGET, "local")
@@ -786,11 +789,173 @@ def test_interrupt_cancels_the_held_permission_requests(factory, tmp_path):
         cancelled = []
         session.cancel_decisions = lambda: cancelled.append(session.id)
 
-        await session.interrupt()
+        await manager.end(record["id"])
 
         assert cancelled == [session.id]
 
     asyncio.run(scenario())
+
+
+def test_session_has_no_interrupt_method(factory, tmp_path):
+    async def scenario():
+        manager = make_manager(factory, tmp_path)
+        record = await manager.start(TARGET, "local")
+
+        assert not hasattr(manager.get(record["id"]), "interrupt")
+
+    asyncio.run(scenario())
+
+
+# ------------------------------------------------------------------ how a session ended
+
+
+def test_ended_by_is_user_after_end_and_empty_before_exit(factory, tmp_path):
+    async def scenario():
+        manager = make_manager(factory, tmp_path)
+        record = await manager.start(TARGET, "local")
+        assert record["ended_by"] is None and record["crash_tool"] is None
+
+        ended = await manager.end(record["id"])
+
+        assert ended["ended_by"] == "user" and ended["crash_tool"] is None
+
+    asyncio.run(scenario())
+
+
+def test_ended_by_is_crash_for_a_nonzero_exit_code(factory, tmp_path):
+    async def scenario():
+        manager = make_manager(factory, tmp_path)
+        record = await manager.start(TARGET, "local")
+
+        factory.clients[0].crash(ProcessError("died", exit_code=3))
+        await settle()
+
+        assert manager.list_sessions()[0]["ended_by"] == "crash"
+
+    asyncio.run(scenario())
+
+
+def test_a_missing_exit_code_counts_as_a_crash(factory, tmp_path):
+    async def scenario():
+        manager = make_manager(factory, tmp_path)
+        await manager.start(TARGET, "local")
+
+        factory.clients[0].crash(CLIConnectionError("pipe closed"))  # no exit_code on the error
+        await settle()
+
+        listed = manager.list_sessions()[0]
+        assert listed["exit_code"] == 1 and listed["ended_by"] == "crash"
+
+    asyncio.run(scenario())
+
+
+def test_ended_by_is_empty_when_the_process_closes_on_its_own_with_code_0(factory, tmp_path):
+    async def scenario():
+        manager = make_manager(factory, tmp_path)
+        await manager.start(TARGET, "local")
+
+        factory.clients[0].finish()
+        await settle()
+
+        listed = manager.list_sessions()[0]
+        assert listed["status"] == "exited" and listed["exit_code"] == 0
+        assert listed["ended_by"] is None and listed["crash_tool"] is None
+
+    asyncio.run(scenario())
+
+
+def test_the_user_end_wins_when_the_process_dies_during_it(factory, tmp_path):
+    async def scenario():
+        manager = make_manager(factory, tmp_path)
+        record = await manager.start(TARGET, "local")
+        manager.get(record["id"]).ending = True
+
+        factory.clients[0].crash(ProcessError("died", exit_code=3))
+        await settle()
+
+        assert manager.list_sessions()[0]["ended_by"] == "user"
+
+    asyncio.run(scenario())
+
+
+def test_a_crash_records_the_last_tool_without_a_result_with_its_bash_command_cut(factory, tmp_path):
+    async def scenario():
+        manager = make_manager(factory, tmp_path)
+        await manager.start(TARGET, "local")
+        client = factory.clients[0]
+        client.feed(tool_use_message("tu-1", "Read", {"file_path": "a.py"}, CLAUDE_ID))
+        client.feed(tool_result_message("tu-1"))
+        client.feed(tool_use_message("tu-2", "Bash", {"command": "x" * (CRASH_SUMMARY_MAX + 20)}, CLAUDE_ID))
+
+        client.crash(ProcessError("died", exit_code=1))
+        await settle()
+
+        crash_tool = manager.list_sessions()[0]["crash_tool"]
+        assert crash_tool == {"tool_use_id": "tu-2", "name": "Bash", "summary": "x" * CRASH_SUMMARY_MAX}
+
+    asyncio.run(scenario())
+
+
+def test_the_summary_of_a_tool_other_than_bash_is_its_name(factory, tmp_path):
+    async def scenario():
+        manager = make_manager(factory, tmp_path)
+        await manager.start(TARGET, "local")
+        factory.clients[0].feed(tool_use_message("tu-1", "Edit", {"file_path": "secret.py"}, CLAUDE_ID))
+
+        factory.clients[0].crash(ProcessError("died", exit_code=1))
+        await settle()
+
+        assert manager.list_sessions()[0]["crash_tool"] == {"tool_use_id": "tu-1", "name": "Edit", "summary": "Edit"}
+
+    asyncio.run(scenario())
+
+
+def test_a_crash_with_every_tool_answered_or_none_run_records_no_tool(factory, tmp_path):
+    async def scenario():
+        manager = make_manager(factory, tmp_path)
+        await manager.start(TARGET, "local")
+        client = factory.clients[0]
+        client.feed(tool_use_message("tu-1", "Bash", {"command": "ls"}, CLAUDE_ID))
+        client.feed(tool_result_message("tu-1"))
+
+        client.crash(ProcessError("died", exit_code=1))
+        await settle()
+
+        assert manager.list_sessions()[0]["crash_tool"] is None
+
+    asyncio.run(scenario())
+
+
+def test_a_late_viewers_first_status_frame_and_exit_event_carry_how_it_ended(factory, tmp_path):
+    async def scenario():
+        manager = make_manager(factory, tmp_path)
+        record = await manager.start(TARGET, "local")
+        factory.clients[0].feed(tool_use_message("tu-1", "Bash", {"command": "make"}, CLAUDE_ID))
+        factory.clients[0].crash(ProcessError("died", exit_code=2))
+        await settle()
+
+        viewer = manager.attach(record["id"])
+        wanted = {"tool_use_id": "tu-1", "name": "Bash", "summary": "make"}
+
+        assert viewer.initial[0]["ended_by"] == "crash" and viewer.initial[0]["crash_tool"] == wanted
+        exit_event = drain(viewer)[-1]
+        assert isinstance(exit_event, ExitEvent)
+        assert exit_event.ended_by == "crash" and exit_event.crash_tool == wanted
+
+    asyncio.run(scenario())
+
+
+def test_the_crashed_tool_is_never_logged(factory, tmp_path, logged):
+    async def scenario():
+        manager = make_manager(factory, tmp_path)
+        await manager.start(TARGET, "local")
+        factory.clients[0].feed(tool_use_message("tu-1", "Bash", {"command": "distinctive-command"}, CLAUDE_ID))
+        factory.clients[0].crash(ProcessError("died", exit_code=2))
+        await settle()
+
+    asyncio.run(scenario())
+
+    assert "distinctive-command" not in json.dumps(logged)
 
 
 def test_a_process_that_dies_on_its_own_is_marked_exited_with_its_exit_code(factory, tmp_path):
