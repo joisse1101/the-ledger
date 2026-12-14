@@ -313,7 +313,7 @@ Returns `{targets: [{id, label, kind, path, project_path, has_live_session}]}`: 
 
 #### `GET /api/terminals`
 
-Returns `{sessions: [...]}`, one list for every Claude Code session worth showing. This starts the session host if it is not running. Each row has an `origin`:
+Returns `{sessions: [...], running, max_running}`, one list for every Claude Code session worth showing. This starts the session host if it is not running. `running` is the number of portal sessions whose status is `running`, counted from the same host answer as the rows (`terminal_service.list_with_counts`). `max_running` is the saved limit (`terminal_max_sessions`). The Terminals page uses them to show "N of M sessions running on this PC" and to disable New session and Resume at the limit. Each row has an `origin`:
 
 - `portal`: a session the host runs. It keeps its host fields (`id`, `target_id`, `label`, `cwd`, `started_at`, `started_by`, `viewers`, `status`, `exit_code`, `ended_at`, `ended_by`, `crash_tool`) and gains `session_id` (the Claude session it runs, its `claude_session_id`, or `null` while that is not known yet), `folder_exists` and `changes`. Its host fields also include `permission_mode` (the session's current permission mode, for example `default` or `acceptEdits`). `ended_by` says how an exited session ended: `user` (End session was used), `crash` (Claude exited with a non-zero code on its own) or `null` (a clean exit, or still running). `crash_tool` is set only for a crash: the tool call that had no result yet, as `{tool_use_id, name, summary}`, else `null`. The summary is the Bash command cut to 80 characters, or the tool's name.
 - `terminal`: a session that runs, or ran, in the user's own console. It has `id` (equal to `session_id`), `session_id`, `label`, `status`, `started_at`, `ended_at`, `folder_exists` and `changes`, and no `exit_code`, because nothing watches that process. It has no `permission_mode`, because the portal does not know the mode of a console session.
@@ -326,7 +326,9 @@ A Live item is linked to its portal terminal by Claude session id alone (`termin
 
 #### `POST /api/terminals`
 
-Body `{target_id, mode?, new_worktree?, cols?, rows?}` and nothing else: a `path` or `cwd` field is 422. Returns the new session.
+Body `{target_id, mode?, permission_mode?, new_worktree?, cols?, rows?}` and nothing else: a `path` or `cwd` field is 422. Returns the new session.
+
+`permission_mode` is the permission mode the session begins in: `default`, `acceptEdits`, `plan` or `bypassPermissions` (shown in the page as Auto-approve). Omitted, the host's default applies. Any other value is 422. `bypassPermissions` skips every question, so it is refused with 403 ("Only the PC running the Ledger can start a session in Auto-approve mode.") for any caller but the PC, before a worktree or a process exists. The mode reaches the host as the `permission_mode` of its start request, and a start that resumes (Continue) carries it through too.
 
 `mode` is `new` (the default) or `continue`; `resume` is not a start mode (use `POST /api/terminals/resume`), so it is 422. `new` starts a fresh session. `continue` finds the folder's most recent session id (its newest transcript, else a live session in that folder) and then takes exactly the path of a resume by id, described below. A folder with no previous session is 404 ("no previous session"). The host only ever receives `new` or `resume`.
 
@@ -336,13 +338,22 @@ The session host publishes a protocol number in its info file. A host older than
 
 Statuses for a start:
 
+- 403: `permission_mode` is `bypassPermissions` and the caller is not the PC.
 - 404: unknown target id.
 - 409: the limit is reached (`"<n> of <limit> portal sessions are running. The limit is set in Settings, under Terminals."`), the host is older and busy, the worktree folder or branch already exists, or the session runs outside the portal (see Resume).
-- 422: a bad name, type or mode, or `.trees` is not a recognized worktree folder.
+- 422: a bad name, type, mode or `permission_mode`, `.trees` is not a recognized worktree folder, or the target's folder is gone ("That folder no longer exists."). The folder is checked before the host is called, because the host's own answer for a missing folder is a generic spawn failure.
 - 500: git failed (its message is returned) or `claude` failed to start.
 - 503: the host cannot be reached. When it did not start in time, the message points to `terminal-host.log` in the `.ledger` folder (no absolute path), which holds the host's output (see [Setup and run](../Contributing/Setup-And-Run.md)).
 
 If the start fails after the worktree was created (for example at the limit), the worktree is kept and the message names its path.
+
+A failed start's JSON body is `{detail, ...}`, and these refusals add a stable `reason` key so a page need not match the message text (`api/app/services/errors.py`, `with_reason`):
+
+- `folder_missing`: the 422 above.
+- `worktree_exists`: the 409 for a worktree folder or branch that already exists.
+- `limit`: the 409 for the session limit.
+
+The `reason` survives the "worktree was kept" rewrite of the message. Other refusals have no `reason`. A 409 `running_elsewhere` body carries `state` and `session_id` instead.
 
 #### `POST /api/terminals/resume`
 

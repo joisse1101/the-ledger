@@ -169,6 +169,19 @@ The list is recomputed on every call, so a deleted project drops out at once. A 
 
 Each target carries a guard root: the project folder, or for a worktree, the project that holds it. A worktree session can therefore reach the main checkout and its sibling worktrees.
 
+### Permission modes
+
+A portal session has one permission mode, which says when Claude Code asks before it acts. `PERMISSION_MODES` in `api/app/core/terminal_host.py` lists the four values, and the page names them like this:
+
+- `default`: "Ask each time". Claude asks before it edits a file or runs a command.
+- `acceptEdits`: "Accept edits". File edits go through and commands still ask.
+- `plan`: "Plan only". Claude says what it would do and changes nothing.
+- `bypassPermissions`: "Auto-approve" (it was called "Ask nothing" before). Nothing asks first.
+
+`bypassPermissions` is in `PC_ONLY_PERMISSION_MODES`. Only the PC may start a session in it (`POST /api/terminals` with `permission_mode`, see [API routes](API-Routes.md#post-apiterminals)) or switch a running session to it (a `set_mode` frame from another device is refused). The mode a session starts in is passed to the host as `permission_mode`, and the host refuses a value outside the list.
+
+This mode is not the per-session [auto-approve](#auto-approve) switch above. The switch lives in `PendingDecisions`, lasts 8 hours and answers `allow` to prompts that Claude Code does ask (never `AskUserQuestion` or `ExitPlanMode`). The Auto-approve mode changes Claude Code itself so those prompts are never asked, so nothing reaches the dashboard to answer. The two can be on together, and the names are the same only by history.
+
 ### Model and worktree on a session
 
 A session's record (`GET /api/terminals` rows and the host's session record) and its `status` socket frame carry two more fields, `model` and `worktree`.

@@ -48,6 +48,8 @@ The page's main part, after that card, is two folder-list cards, Worktree folder
 
 The Settings page also has a "Session status" card with one number, "Quiet after (1 to 240 minutes)", saved on its own by `useSaveQuietMinutes` as `session_status.quiet_minutes` (default 30). It sets when a working session shows the amber Quiet warning.
 
+The Terminals card has the id `terminals`. `SettingsPage` scrolls it into view when the address ends in `#terminals` (the link the Terminals page shows at the session limit), once the saved settings have loaded, because the cards above change height until then.
+
 Every add or remove sends the whole list to `PUT /api/settings` at once: `useSaveSettings` sends `worktree_folders`, `useSaveScratchFolders` sends `scratch_folders`. The controls are disabled and "Saving..." shows while the server re-files sessions. If a folder is refused, its reason shows inline (for a folder already in the other list, the server says so) and the input and list stay as they were. On success the transcripts, session, overview, projects and live queries reload.
 
 ### Desktop widget section

@@ -34,7 +34,7 @@
 
 ## 6. Docs
 
-- [ ] 6.1 Update the wiki pages for the Terminals page (`wiki/Frontend/Terminals-Page.md`), the routes (`wiki/Backend/API-Routes.md`: list counts, `permission_mode`) and `wiki/Backend/Live-Sessions-And-Prompts.md` (the mode names, and how Auto-approve differs from the relayed-prompt switch); run `python scripts/check_docs.py` and fix what it flags.
+- [x] 6.1 Update the wiki pages for the Terminals page (`wiki/Frontend/Terminals-Page.md`), the routes (`wiki/Backend/API-Routes.md`: list counts, `permission_mode`) and `wiki/Backend/Live-Sessions-And-Prompts.md` (the mode names, and how Auto-approve differs from the relayed-prompt switch); run `python scripts/check_docs.py` and fix what it flags.
 
 ## 7. Tests
 

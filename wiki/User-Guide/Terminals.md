@@ -8,20 +8,24 @@ The Terminals entry is always there on the PC. On another device it appears only
 1. Open **Terminals** in the navigation.
 2. Choose the **Project**.
 3. Choose the **Worktree**. A worktree is a separate working copy of the project, so a task does not disturb your main copy. Pick **Project folder** to work in the project itself. Pick one of its worktrees to work there.
-4. Choose the **Mode**: **New** starts a fresh conversation, **Continue** carries on the most recent conversation in that folder, and Resume is done per session from the list (see below). If that conversation is still open in a Claude of your own, a window guides you to exit it first, then resumes it here.
-5. Click **Start**. The terminal opens.
-6. If as many sessions run as the limit allows, the page says so. The limit is set in Settings, under Terminals. End one first, or raise it.
+4. Choose **Ask before**, which says when Claude asks first: **Ask each time**, **Accept edits** or **Plan only**. On the PC there is also **Auto-approve**, where Claude asks nothing. It is not offered on other devices.
+5. Click **Start**. A "Starting…" row shows with the project's name while the session starts, and the terminal opens when it is ready. Click **Cancel** on the row to stop waiting.
+6. If the start fails, the **New session** window opens again with your choices kept, a sentence saying why (the folder is gone, the worktree name is taken, or the limit is reached) and **Try again**.
+
+**New session** opens as a window on a wide or medium screen and as a sheet from the bottom edge on a phone. It starts a new conversation. To carry on an earlier one, use **Resume** on its row (see below). If that conversation is still open in a Claude of your own, a window guides you to exit it first, then resumes it here.
+
+The list shows "N of M sessions running on this PC" under **New session**. When as many sessions run as the limit allows, **New session** and every **Resume** are greyed out and the page says "You have reached the limit of running sessions. End one to start another." On the PC it adds a link to the Terminals section of Settings, where you can raise the limit. Other devices do not see the link, because only the PC can change the limit.
 
 A session is plain `claude` in that folder, with your own settings, skills and memories. It refuses tool calls that name a path outside the project, its worktrees and subfolders. This is a guard against mistakes, not a security boundary.
 
-If Continue says the session host is out of date, restart the app (run Stop-Ledger, then Start-Ledger). Until then only New works.
+If a start or a resume says the session host is out of date, restart the app (run Stop-Ledger, then Start-Ledger).
 
 ## Start in a new worktree
 
 1. Choose the **Project**, then choose **+ new…** in the **Worktree** list. A **Name** and a **Type** box appear.
 2. Type a name, such as `login-fix`. Use letters, digits, `-` or `_`, up to 60 characters.
 3. Keep the type (`feat` by default) or type another, such as `fix`. Use up to 20 letters, digits, `-` or `_`, and do not start with `-`.
-4. Choose a **Mode** and click **Start**.
+4. Choose **Ask before** and click **Start**.
 
 The app creates the folder `.trees/<name>` inside the project, on a new branch called `<type>/<name>`, then starts Claude there. The page tells you if the folder or branch already exists, or if git refuses. If Claude fails to start after the worktree was made, the worktree stays and the message gives its folder.
 
