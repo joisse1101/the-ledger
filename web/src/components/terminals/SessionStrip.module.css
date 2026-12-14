@@ -2,6 +2,7 @@
 .strip {
   display: flex;
   flex-wrap: nowrap;
+  flex: none; /* in the page's flex column the strip must not shrink below its chips */
   gap: 6px;
   overflow: hidden;
 }
