@@ -72,7 +72,7 @@ A portal session is one the Ledger's own session host runs through the Claude Ag
 
 A portal prompt skips both the transcript sweep and the 30-minute maximum age, because nothing else could have answered it and a timeout would silently decide for the person. It waits until a person or auto-approve answers it. If the held request is cancelled, the prompt is withdrawn so no surface shows it. A relayed prompt keeps the behaviour above unchanged.
 
-The route watches the host's connection (`request.is_disconnected()`, polled every half second) and cancels the wait when it drops, which happens on Stop, end or process death. The session host sets `LEDGER_PORTAL_SESSION=1` on its Claude processes, and the relay hook exits silently when it is set (see [Hooks](../Services/Hooks.md)), so a prompt is never registered twice. Auto-approve and the Remote mode gate apply to portal prompts exactly as to relayed ones.
+The route watches the host's connection (`request.is_disconnected()`, polled every half second) and cancels the wait when it drops, which happens on End session or process death. The session host sets `LEDGER_PORTAL_SESSION=1` on its Claude processes, and the relay hook exits silently when it is set (see [Hooks](../Services/Hooks.md)), so a prompt is never registered twice. Auto-approve and the Remote mode gate apply to portal prompts exactly as to relayed ones.
 
 ### When `sweep()` runs
 

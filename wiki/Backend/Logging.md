@@ -341,14 +341,14 @@ Starting and ending a session log from `api/app/services/terminal_service.py`, c
 | `terminal.session_ended` | INFO | `session`, `claude_session`, `result` (the final status), `duration_ms` | In `terminal-host.jsonl`. A session was ended. |
 | `terminal.start_refused` | INFO | `result` `limit`, `running`, `limit` | In `terminal-host.jsonl`. A start was refused because the limit of running sessions was reached. |
 | `terminal.cleared` | INFO | `session`, `claude_session` | In `terminal-host.jsonl`. The conversation was cleared with `/clear` and the session now has a new Claude session ID. |
-| `terminal.input` | INFO or WARNING | `op` (`send`, `interrupt` or `set_mode`), `session`, `claude_session`, `result` (`ok` or `failed`), `duration_ms` | In `terminal-host.jsonl`. The host passed a message, an interrupt or a permission-mode switch to Claude. A failed one is a WARNING. What was typed is not logged. |
+| `terminal.input` | INFO or WARNING | `op` (`send` or `set_mode`), `session`, `claude_session`, `result` (`ok` or `failed`), `duration_ms` | In `terminal-host.jsonl`. The host passed a message or a permission-mode switch to Claude. A failed one is a WARNING. What was typed is not logged. |
 | `terminal.decision` | INFO or WARNING | `session`, `claude_session`, `tool`, `result`, `duration_ms` | In `terminal-host.jsonl`. A permission question was decided. `result` is `allow`, `deny`, `answer` or `withdrawn`, or `no_backend` or `backend_error` (a WARNING) when the question never reached the user. The tool's name is logged, never its input or the answer. |
 | `terminal.decision_post_failed` | WARNING | `session`, `error_type` | In `terminal-host.jsonl`. Asking the backend for a permission decision failed. |
 | `terminal.spawn_failed` | WARNING | `session`, `error_type` | In `terminal-host.jsonl`. Claude could not be started. The error's text is not logged. |
 | `terminal.server_info_failed` | WARNING | `session`, `error_type` | In `terminal-host.jsonl`. The session's server information could not be read. The session still starts. |
 | `terminal.process_error` | WARNING | `session`, `claude_session`, `exit_code` | In `terminal-host.jsonl`. Claude's process ended with an error. |
-| `terminal.end_step_failed` | WARNING | `session`, `step`, `error_type` | In `terminal-host.jsonl`. A step of ending a session (interrupt or disconnect) failed or timed out. |
-| `terminal.exit_timeout` | WARNING | `session`, `action` `kill_tree` | In `terminal-host.jsonl`. Claude did not stop within the grace time after the interrupt and disconnect, so its process tree is killed. |
+| `terminal.end_step_failed` | WARNING | `session`, `step`, `error_type` | In `terminal-host.jsonl`. A step of ending a session (the SDK client's interrupt or disconnect, which only End session runs) failed or timed out. |
+| `terminal.exit_timeout` | WARNING | `session`, `action` `kill_tree` | In `terminal-host.jsonl`. After End session, Claude did not stop within the grace time after those two steps, so its process tree is killed. |
 | `terminal.kill_failed` | WARNING | `session`, `pid`, `error_type` | In `terminal-host.jsonl`. Killing the process tree failed. The end carries on. |
 | `terminal.tree_kill_failed` | WARNING | `pid`, `exit_code` | In `terminal-host.jsonl`. `taskkill` exited with an error. |
 | `terminal.registry_cleanup` | INFO or WARNING | `session`, `result` (`removed`, `other_pid`, `pid_alive`, `unreadable` or `remove_failed`), and `error_type` for the last two | In `terminal-host.jsonl`. The host checked the registry file Claude leaves for the session. The two failures are WARNINGs. |
@@ -399,7 +399,7 @@ The host trusts the value only in the shape the request middleware accepts: exac
 
 ### The control line
 
-For a `start` or `end` operation the host logs one INFO line with event `terminal_host.control` and the single attribute `op` (`start` or `end`). It never logs the command, the folder, the environment or a ticket. `list` is polled and `shutdown` already has its own line, so neither adds one. The host's other events (`terminal_host.idle_exit`, `terminal_host.shutdown_requested`, `terminal.write_failed`, `terminal.resize_failed` and `terminal.exit_timeout`) are listed in the [Terminals catalog](#terminals); each carries the session ID where there is one and no terminal output or input.
+For a `start` or `end` operation the host logs one INFO line with event `terminal_host.control` and the single attribute `op` (`start` or `end`). It never logs the command, the folder, the environment or a ticket. `list` is polled and `shutdown` already has its own line, so neither adds one. The host's other events (`terminal_host.idle_exit`, `terminal_host.shutdown_requested`, `terminal.write_failed`, `terminal.resize_failed` and `terminal.exit_timeout`) are listed in the [Terminals catalog](#terminals); each carries the session ID where there is one and no terminal output or input. When Claude crashes, the host records the running tool's `crash_tool` summary (a Bash command, cut) on the session and sends it to viewers, but it never logs it; the `terminal.process_error` line carries only the exit code.
 
 ### Checked
 
