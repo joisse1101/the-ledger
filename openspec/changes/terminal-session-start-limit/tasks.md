@@ -16,8 +16,8 @@
 
 ## 3. Settings anchor and mode names
 
-- [ ] 3.1 `web/src/pages/SettingsPage.tsx`: make the Terminals section the target of `#terminals` (id on the section, scroll on load when the fragment is present). Test in `SettingsPage.test.tsx`.
-- [ ] 3.2 Rename "Ask nothing" to "Auto-approve" in `ModePicker.tsx`, `ModeIcon.tsx` and tests, keeping the PC-only rule and the description "Nothing asks first. Available on this PC only." Test that a phone is not offered it and the picker button reads "Auto-approve".
+- [x] 3.1 `web/src/pages/SettingsPage.tsx`: make the Terminals section the target of `#terminals` (id on the section, scroll on load when the fragment is present). Test in `SettingsPage.test.tsx`.
+- [x] 3.2 Rename "Ask nothing" to "Auto-approve" in `ModePicker.tsx`, `ModeIcon.tsx` and tests, keeping the PC-only rule and the description "Nothing asks first. Available on this PC only." Test that a phone is not offered it and the picker button reads "Auto-approve".
 
 ## 4. The limit in the page
 

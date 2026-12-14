@@ -743,7 +743,7 @@ export interface TerminalTicket {
 
 export type SessionState = "idle" | "busy" | "exited";
 
-/** The permission modes the view offers. `bypassPermissions` ("Ask nothing") is offered on the PC only. */
+/** The permission modes the view offers. `bypassPermissions` ("Auto-approve") is offered on the PC only. */
 export type PermissionMode = "default" | "acceptEdits" | "plan" | "bypassPermissions";
 
 /** An Agent SDK message as the session host sends it: the message's fields as a plain object, plus

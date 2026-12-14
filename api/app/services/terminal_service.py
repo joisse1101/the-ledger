@@ -532,7 +532,7 @@ async def attach(session_id: str) -> ClientConnection:
         return await deps.terminal_host.attach(session_id)
 
 
-PC_ONLY_MODE_MESSAGE = "Only the PC running the Ledger can switch a session to Ask nothing."
+PC_ONLY_MODE_MESSAGE = "Only the PC running the Ledger can switch a session to Auto-approve."
 
 
 def refused_frame(frame: str | bytes, connection_is_local: bool) -> Optional[str]:

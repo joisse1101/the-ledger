@@ -752,11 +752,11 @@ describe("TerminalsPage", () => {
         "Ask each time",
         "Accept edits",
         "Plan only",
-        "Ask nothing",
         "Auto-approve",
         "Runs on the PC",
       ]) {
-        expect(legend.getByText(meaning)).toBeInTheDocument();
+        // The permission mode and the relayed-prompts bolt both read "Auto-approve" until change 12 renames the bolt.
+        expect(legend.getAllByText(meaning).length).toBeGreaterThan(0);
       }
 
       fireEvent.click(toggle);

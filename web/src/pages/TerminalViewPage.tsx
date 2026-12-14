@@ -60,7 +60,7 @@ export function TerminalViewPage() {
   const access = useTerminalAccess();
   const ready = access === "ready";
   const narrow = useViewportClass() === "narrow";
-  // "Ask nothing" is offered only on the PC running the Ledger; the relay refuses it from elsewhere too.
+  // "Auto-approve" is offered only on the PC running the Ledger; the relay refuses it from elsewhere too.
   const onPc = useMeta().data?.is_local === true;
   const sessions = useTerminals(ready);
   const row = sessions.data?.sessions.find((session) => session.id === id);
