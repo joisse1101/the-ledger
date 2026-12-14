@@ -404,10 +404,12 @@ class Session:
         return ExitEvent(self.exit_code, self.ended_at or "", self.ended_by, self.crash_tool)
 
     def _running_tool(self) -> Optional[dict[str, str]]:
-        """The last tool call of the current turn that has no result yet, or None. The summary is the Bash
+        """The last main-conversation tool call of the current turn that has no result yet, or None. The summary is the Bash
         command cut to `CRASH_SUMMARY_MAX` characters, else the tool name; it is never logged."""
         pending: dict[str, dict[str, Any]] = {}  # tool call id -> its block, in call order
         for frame in self._turn_events:
+            if frame["message"].get("parent_tool_use_id"):
+                continue  # a sub-agent's inner call: the banner names the main conversation's tool
             content = frame["message"].get("content")
             for block in content if isinstance(content, list) else []:
                 if not isinstance(block, dict):

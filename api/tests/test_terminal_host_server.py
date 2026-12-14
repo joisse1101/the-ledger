@@ -383,6 +383,21 @@ def test_a_late_viewer_gets_how_it_ended_in_the_status_frame_and_the_exit_frame(
     asyncio.run(with_host(tmp_path, body))
 
 
+def test_a_crash_names_the_main_conversations_running_tool_not_a_subagents(tmp_path):
+    async def body(host):
+        await started_session(host)
+        client = host.factory.clients[0]
+        client.feed(tool_use_message("tu-main", "Bash", {"command": "make all"}, "cid-1"))
+        client.feed(tool_use_message("tu-sub", "Grep", {"pattern": "x"}, "cid-1", parent_tool_use_id="tu-agent"))
+        client.crash(ProcessError("died", exit_code=2))
+        await asyncio.sleep(0.1)
+
+        listed = (await control(host, {"op": "list"}))["sessions"][0]
+        assert listed["crash_tool"] == {"tool_use_id": "tu-main", "name": "Bash", "summary": "make all"}
+
+    asyncio.run(with_host(tmp_path, body))
+
+
 def test_the_exit_frame_of_an_ended_session_says_user_and_has_no_tool(tmp_path):
     async def body(host):
         session_id = await started_session(host)

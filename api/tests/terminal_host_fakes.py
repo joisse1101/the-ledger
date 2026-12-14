@@ -170,9 +170,12 @@ def text_message(
     )
 
 
-def tool_use_message(tool_id: str, name: str, tool_input: dict, session_id: str) -> AssistantMessage:
+def tool_use_message(
+    tool_id: str, name: str, tool_input: dict, session_id: str, parent_tool_use_id: str | None = None
+) -> AssistantMessage:
     return AssistantMessage(
-        content=[ToolUseBlock(id=tool_id, name=name, input=tool_input)], model="m", session_id=session_id
+        content=[ToolUseBlock(id=tool_id, name=name, input=tool_input)], model="m", session_id=session_id,
+        parent_tool_use_id=parent_tool_use_id,
     )
 
 
