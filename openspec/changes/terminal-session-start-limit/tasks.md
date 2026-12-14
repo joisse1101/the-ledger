@@ -38,5 +38,5 @@
 
 ## 7. Tests
 
-- [ ] 7.1 `cd api; pytest` (the full run, default temp folder). Done when it passes.
-- [ ] 7.2 `cd web; npm test`, then `cd web; npm run build`, one after the other. Done when both pass.
+- [x] 7.1 `cd api; pytest` (the full run, default temp folder). Done when it passes.
+- [x] 7.2 `cd web; npm test`, then `cd web; npm run build`, one after the other. Done when both pass.
