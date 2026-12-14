@@ -164,7 +164,7 @@ export function TerminalViewPage() {
         usable={usable}
         narrow={narrow}
         onSend={terminal.send}
-        onInterrupt={terminal.interrupt}
+        onInterrupt={() => undefined}
         onSetMode={terminal.setMode}
         onPc={onPc}
       />

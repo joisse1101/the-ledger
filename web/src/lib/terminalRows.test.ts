@@ -19,6 +19,8 @@ function portalRow(overrides: Partial<PortalTerminalRow> = {}): PortalTerminalRo
     status: "running",
     exit_code: null,
     ended_at: null,
+    ended_by: null,
+    crash_tool: null,
     session_id: "s1",
     folder_exists: true,
     permission_mode: "acceptEdits",

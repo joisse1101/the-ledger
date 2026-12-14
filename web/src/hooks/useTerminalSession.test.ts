@@ -61,4 +61,41 @@ describe("useTerminalSession status frames", () => {
     expect(hook.result.current.session.model).toBeNull();
     expect(hook.result.current.session.worktree).toBeNull();
   });
+
+  it("carries how the session ended, when, and the crashed tool in the exited state", async () => {
+    const { hook, socket } = await connect();
+    const crashTool = { tool_use_id: "toolu_1", name: "Bash", summary: "npm test" };
+
+    act(() =>
+      socket.receive({ type: "exit", code: 1, ended_at: "2026-11-23T10:30:00", ended_by: "crash", crash_tool: crashTool }),
+    );
+
+    expect(hook.result.current.connection).toEqual({
+      kind: "exited",
+      code: 1,
+      endedBy: "crash",
+      endedAt: "2026-11-23T10:30:00",
+      crashTool,
+    });
+  });
+
+  it("leaves endedBy and crashTool null when the session ended on its own", async () => {
+    const { hook, socket } = await connect();
+
+    act(() => socket.receive({ type: "exit", code: 0, ended_at: "t" }));
+
+    expect(hook.result.current.connection).toEqual({
+      kind: "exited",
+      code: 0,
+      endedBy: null,
+      endedAt: "t",
+      crashTool: null,
+    });
+  });
+
+  it("has no interrupt function", async () => {
+    const { hook } = await connect();
+
+    expect("interrupt" in hook.result.current).toBe(false);
+  });
 });

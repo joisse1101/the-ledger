@@ -13,9 +13,9 @@
 
 ## 3. Frontend: contract and hook
 
-- [ ] 3.1 In `web/src/api/types.ts` add `ended_by` and `crash_tool` to `TerminalSession`/`TerminalRow` and to the `status` and `exit` socket frames; remove `{ type: "interrupt" }` from the outgoing frames.
-- [ ] 3.2 In `web/src/api/terminalSocket.ts` parse the new fields (unknown values become null); extend `terminalSocket.test.ts`.
-- [ ] 3.3 In `web/src/hooks/useTerminalSession.ts` carry `endedBy`, `endedAt` and `crashTool` in the exited connection state and remove `interrupt`; update the hook's tests.
+- [x] 3.1 In `web/src/api/types.ts` add `ended_by` and `crash_tool` to `TerminalSession`/`TerminalRow` and to the `status` and `exit` socket frames; remove `{ type: "interrupt" }` from the outgoing frames.
+- [x] 3.2 In `web/src/api/terminalSocket.ts` parse the new fields (unknown values become null); extend `terminalSocket.test.ts`.
+- [x] 3.3 In `web/src/hooks/useTerminalSession.ts` carry `endedBy`, `endedAt` and `crashTool` in the exited connection state and remove `interrupt`; update the hook's tests.
 
 ## 4. Frontend: status words and shapes
 

@@ -1,7 +1,7 @@
 // The terminal WebSocket's address and its frames. Every frame is JSON text: events carry Agent SDK
 // messages, and the other frames say what state the session is in.
 
-import type { SessionState, TerminalFrame } from "./types";
+import type { CrashTool, EndedBy, SessionState, TerminalFrame } from "./types";
 
 /** Same origin as the page (so through the gateway when the page came that way), `wss:` on https. */
 export function terminalSocketUrl(
@@ -19,6 +19,19 @@ const textOrNull = (value: unknown): string | null => (typeof value === "string"
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** "user" or "crash"; any other value (or none) is null. */
+function endedByOrNull(value: unknown): EndedBy | null {
+  return value === "user" || value === "crash" ? value : null;
+}
+
+/** The tool running at a crash, or null unless all three of its fields are text. */
+function crashToolOrNull(value: unknown): CrashTool | null {
+  if (!isRecord(value)) return null;
+  const { tool_use_id: toolUseId, name, summary } = value;
+  if (typeof toolUseId !== "string" || typeof name !== "string" || typeof summary !== "string") return null;
+  return { tool_use_id: toolUseId, name, summary };
 }
 
 /** Narrows a text frame to a known frame, or null for anything else (a frame this version doesn't
@@ -49,6 +62,8 @@ export function parseTerminalFrame(text: string): TerminalFrame | null {
         slash_commands: Array.isArray(commands) ? commands.filter((c): c is string => typeof c === "string") : [],
         model: textOrNull(frame.model),
         worktree: textOrNull(frame.worktree),
+        ended_by: endedByOrNull(frame.ended_by),
+        crash_tool: crashToolOrNull(frame.crash_tool),
       };
     }
     case "cleared":
@@ -60,6 +75,8 @@ export function parseTerminalFrame(text: string): TerminalFrame | null {
         type: "exit",
         code: typeof frame.code === "number" ? frame.code : null,
         ended_at: textOrNull(frame.ended_at) ?? "",
+        ended_by: endedByOrNull(frame.ended_by),
+        crash_tool: crashToolOrNull(frame.crash_tool),
       };
     case "closed":
       return { type: "closed", reason: textOrNull(frame.reason) ?? "" };

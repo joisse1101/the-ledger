@@ -148,6 +148,8 @@ const running: PortalTerminalRow = {
   status: "running",
   exit_code: null,
   ended_at: null,
+  ended_by: null,
+  crash_tool: null,
   permission_mode: null,
   model: null,
   worktree: null,

@@ -50,6 +50,8 @@ describe("parseTerminalFrame", () => {
       slash_commands: ["compact", "cost"],
       model: null,
       worktree: null,
+      ended_by: null,
+      crash_tool: null,
     });
   });
 
@@ -76,8 +78,42 @@ describe("parseTerminalFrame", () => {
       slash_commands: [],
       model: null,
       worktree: null,
+      ended_by: null,
+      crash_tool: null,
     });
     expect(frame({ type: "status", state: "sleeping" })).toBeNull();
+  });
+
+  it("parses how a session ended and the tool running at a crash on status and exit frames", () => {
+    const crashTool = { tool_use_id: "toolu_1", name: "Bash", summary: "npm test" };
+
+    expect(frame({ type: "status", state: "exited", ended_by: "crash", crash_tool: crashTool })).toMatchObject({
+      ended_by: "crash",
+      crash_tool: crashTool,
+    });
+    expect(frame({ type: "exit", code: 1, ended_at: "t", ended_by: "user", crash_tool: null })).toEqual({
+      type: "exit",
+      code: 1,
+      ended_at: "t",
+      ended_by: "user",
+      crash_tool: null,
+    });
+  });
+
+  it("reads an unknown ended_by or a malformed crash_tool as null", () => {
+    const parsed = frame({
+      type: "exit",
+      code: 1,
+      ended_at: "t",
+      ended_by: "alien",
+      crash_tool: { tool_use_id: "toolu_1", name: "Bash" },
+    });
+
+    expect(parsed).toMatchObject({ ended_by: null, crash_tool: null });
+    expect(frame({ type: "status", state: "idle", ended_by: 3, crash_tool: "x" })).toMatchObject({
+      ended_by: null,
+      crash_tool: null,
+    });
   });
 
   it("parses cleared, error, exit and closed frames", () => {
@@ -90,8 +126,16 @@ describe("parseTerminalFrame", () => {
       type: "exit",
       code: 3,
       ended_at: "2026-11-23T10:30:00",
+      ended_by: null,
+      crash_tool: null,
     });
-    expect(frame({ type: "exit", code: null })).toEqual({ type: "exit", code: null, ended_at: "" });
+    expect(frame({ type: "exit", code: null })).toEqual({
+      type: "exit",
+      code: null,
+      ended_at: "",
+      ended_by: null,
+      crash_tool: null,
+    });
     expect(frame({ type: "closed", reason: "Remote mode turned off" })).toEqual({
       type: "closed",
       reason: "Remote mode turned off",
