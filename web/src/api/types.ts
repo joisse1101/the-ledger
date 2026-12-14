@@ -780,6 +780,8 @@ export interface TerminalHistoryEntry {
   input?: string;
   truncated?: boolean;
   is_error?: boolean;
+  /** On a tool call and its result: the call's id. Left out when the saved file has none. */
+  tool_use_id?: string;
   uuid?: string;
 }
 

@@ -112,12 +112,12 @@ describe("buildSessionRows", () => {
 
   it("marks an exited row that crashed as crashed, not on the PC", () => {
     const [row] = buildSessionRows([portalRow({ status: "exited", exit_code: 1, ended_by: "crash" })], [], NOW);
-    expect(row).toMatchObject({ status: "crashed", onPc: false, activity: "Ended, exit code 1" });
+    expect(row).toMatchObject({ status: "crashed", onPc: false, activity: "Crashed, exit code 1" });
   });
 
-  it("marks an exited row stopped by the user as ended", () => {
+  it("marks an exited row stopped by the user as ended and says You ended it", () => {
     const [row] = buildSessionRows([portalRow({ status: "exited", exit_code: 0, ended_by: "user" })], [], NOW);
-    expect(row.status).toBe("ended");
+    expect(row).toMatchObject({ status: "ended", activity: "You ended it" });
   });
 
   it("joins the live item's name, branch, message and age", () => {

@@ -16,7 +16,6 @@ interface Props {
   slashCommands: string[];
   /** The connection is open and the session has not exited. */
   usable: boolean;
-  narrow: boolean;
   /** The page runs on the PC, which may pick the PC-only permission mode. */
   onPc?: boolean;
   onSend: (text: string) => boolean;
@@ -32,13 +31,13 @@ interface Props {
 /** What sits under the conversation: the session's state with a quiet End session button while it
  *  has not exited, then the mode picker and the message box. An exited session shows `endedBar` in
  *  their place (replaced, not disabled). */
-export function SessionDock({ state, permissionMode, slashCommands, usable, narrow, onPc = false, onSend, onEnd, onSetMode, crashed = false, endedBar }: Props) {
+export function SessionDock({ state, permissionMode, slashCommands, usable, onPc = false, onSend, onEnd, onSetMode, crashed = false, endedBar }: Props) {
   const status = crashed && state === "exited" ? "crashed" : state === null ? null : STATE_STATUS[state];
   const word = crashed && state === "exited" ? "Crashed" : state === null ? "Connecting…" : STATE_TEXT[state];
   return (
     <section className={styles.dock} aria-label="Session controls">
       <div className={styles.status} role="status">
-        {narrow && status !== null && <StatusDot status={status} />}
+        {status !== null &&<StatusDot status={status} />}
         <b>{word}</b>
         {state !== "exited" && usable && (
           <button type="button" className={`button ${styles.end}`} onClick={onEnd}>

@@ -755,6 +755,25 @@ describe("TerminalViewPage after the session ends", () => {
     expect(screen.queryByText("edit done")).not.toBeInTheDocument();
   });
 
+  it("opens the crashed tool's card from saved history, and marks it Failed", async () => {
+    historyPages.newest = {
+      entries: [
+        { role: "assistant", kind: "tool_use", name: "Read", input: '{"file_path":"b.ts"}', tool_use_id: "b", timestamp: "2026-11-23T14:00:00", uuid: "h1" },
+      ],
+      next_before: null,
+    };
+    renderView();
+    const socket = await openSocket();
+    await screen.findByRole("button", { name: /Read/ });
+    act(() => socket.receive(exit({ code: 1, ended_by: "crash", crash_tool: { tool_use_id: "b", name: "Read", summary: "b.ts" } })));
+    expect(screen.getByRole("button", { name: /Read/ })).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByText("Failed")).toBeInTheDocument();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Show the last error" }));
+
+    expect(screen.getByRole("button", { name: /Read/ })).toHaveAttribute("aria-expanded", "true");
+  });
+
   it("says Crashed in the status row of a crashed session", async () => {
     renderView(true);
     const socket = await openSocket();
@@ -762,6 +781,17 @@ describe("TerminalViewPage after the session ends", () => {
     act(() => socket.receive(exit({ code: 1, ended_by: "crash" })));
 
     await waitFor(() => expect(screen.getAllByRole("status").some((n) => n.textContent === "Crashed")).toBe(true));
+  });
+
+  it("says Ended, not Exited, in the header state text of an ended session", async () => {
+    renderView();
+    const socket = await openSocket();
+
+    act(() => socket.receive(exit({ ended_by: "user" })));
+
+    await screen.findByText("You ended it at 14:32.");
+    expect(screen.queryByText(/Exited/)).not.toBeInTheDocument();
+    expect(screen.getAllByRole("status").some((n) => /^Ended · /.test(n.textContent ?? "") || n.textContent === "Ended")).toBe(true);
   });
 
   it("resumes the Claude session from the Resume bar and opens the new page", async () => {

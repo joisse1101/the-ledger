@@ -10,17 +10,20 @@ interface Props {
   /** Raised each time the page asks to show this card (such as "Show the last error"): the card
    *  opens and scrolls into view. Leave it at 0 for a card nobody asked for. */
   revealCount?: number;
+  /** The session crashed while this call ran: with no result it reads Failed, not Running. */
+  interrupted?: boolean;
 }
 
 /** One tool call: its name and main argument on a button, the full input and result below once
  *  opened. Collapsed unless the call is a shell command that failed. */
-export function ToolCard({ tool, revealCount = 0 }: Props) {
+export function ToolCard({ tool, revealCount = 0, interrupted = false }: Props) {
   // The user's own choice wins; until then a failed shell command stays open.
   const [chosen, setChosen] = useState<boolean | null>(null);
   const card = useRef<HTMLDivElement>(null);
   const open = chosen ?? tool.defaultOpen;
-  const status = tool.result === null ? "Running" : tool.result.isError ? "Failed" : "";
-  const failed = tool.result?.isError === true;
+  const cutShort = tool.result === null && interrupted;
+  const failed = tool.result?.isError === true || cutShort;
+  const status = tool.result === null ? (interrupted ? "Failed" : "Running") : failed ? "Failed" : "";
 
   useEffect(() => {
     if (revealCount === 0) return;
@@ -55,7 +58,9 @@ export function ToolCard({ tool, revealCount = 0 }: Props) {
               </pre>
             </>
           )}
-          {tool.result === null && <span className={styles.label}>Waiting for the result…</span>}
+          {tool.result === null && (
+            <span className={styles.label}>{interrupted ? "No result: the session crashed" : "Waiting for the result…"}</span>
+          )}
         </div>
       )}
     </div>

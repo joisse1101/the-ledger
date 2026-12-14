@@ -124,6 +124,7 @@ export function entriesFromHistory(entries: TerminalHistoryEntry[], pageId: stri
     text: entry.text ?? "",
     name: entry.name ?? "",
     input: entry.input ?? "",
+    toolId: entry.tool_use_id ?? null,
     truncated: entry.truncated === true,
     isError: entry.is_error === true,
   }));

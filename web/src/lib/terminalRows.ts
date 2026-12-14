@@ -79,8 +79,10 @@ function activityOf(row: TerminalRow, live: LiveSession | null, status: SessionS
   if (status === "needs-you" && live?.pending_decision) return `Wants to use ${live.pending_decision.tool_name}`;
   if (live?.last_message.trim()) return live.last_message;
   if (!isOver(status)) return "";
+  if (row.ended_by === "user") return "You ended it";
   const exitCode = row.origin === "portal" ? row.exit_code : null;
-  return exitCode === null ? "Ended" : `Ended, exit code ${exitCode}`;
+  const word = status === "crashed" ? "Crashed" : "Ended";
+  return exitCode === null ? word : `${word}, exit code ${exitCode}`;
 }
 
 function findLive(row: TerminalRow, live: LiveSession[]): LiveSession | null {

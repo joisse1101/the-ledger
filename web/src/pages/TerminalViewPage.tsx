@@ -27,7 +27,7 @@ function connectionText(connection: Connection): string {
     case "open":
       return "Connected";
     case "exited":
-      return "Exited";
+      return connection.endedBy === "crash" ? "Crashed" : "Ended";
     case "closed":
       return "Disconnected";
   }
@@ -173,6 +173,7 @@ export function TerminalViewPage() {
         loadingEarlier={history.loading}
         onLoadEarlier={history.loadEarlier}
         reveal={reveal}
+        crashToolId={exited?.crashTool?.tool_use_id ?? null}
       />
 
       {exited !== null && (
@@ -192,7 +193,6 @@ export function TerminalViewPage() {
         permissionMode={session.permissionMode}
         slashCommands={session.slashCommands}
         usable={usable}
-        narrow={narrow}
         onSend={terminal.send}
         onEnd={() => setEndOpen(true)}
         onSetMode={terminal.setMode}

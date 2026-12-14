@@ -13,7 +13,16 @@ function Author({ name, time, claude }: { name: string; time: string; claude: bo
 
 /** One entry of the conversation: a message with its author and time, Claude's reasoning, a tool
  *  card, or an entry this version cannot show. */
-export function ConversationEntry({ entry, revealCount = 0 }: { entry: DisplayEntry; revealCount?: number }) {
+export function ConversationEntry({
+  entry,
+  revealCount = 0,
+  interrupted = false,
+}: {
+  entry: DisplayEntry;
+  revealCount?: number;
+  /** A tool card only: the session crashed while this call ran. */
+  interrupted?: boolean;
+}) {
   switch (entry.type) {
     case "text":
       return entry.role === "user" ? (
@@ -35,7 +44,7 @@ export function ConversationEntry({ entry, revealCount = 0 }: { entry: DisplayEn
         </div>
       );
     case "tool":
-      return <ToolCard tool={entry} revealCount={revealCount} />;
+      return <ToolCard tool={entry} revealCount={revealCount} interrupted={interrupted} />;
     case "cleared":
       return (
         <div className={styles.sep}>

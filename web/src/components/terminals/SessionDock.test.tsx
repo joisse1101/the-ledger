@@ -11,7 +11,6 @@ function renderDock(overrides: Partial<Parameters<typeof SessionDock>[0]> = {}) 
     permissionMode: "default",
     slashCommands: COMMANDS,
     usable: true,
-    narrow: false,
     onSend: vi.fn(() => true),
     onEnd: vi.fn(),
     onSetMode: vi.fn(),
@@ -105,8 +104,8 @@ describe("the message box", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Ended");
   });
 
-  it("says Crashed, with the warning triangle on a phone, when the session crashed", () => {
-    renderDock({ state: "exited", usable: false, crashed: true, narrow: true });
+  it("says Crashed, with the warning triangle, when the session crashed", () => {
+    renderDock({ state: "exited", usable: false, crashed: true });
 
     expect(screen.getByRole("status")).toHaveTextContent("Crashed");
     expect(screen.getByRole("status").querySelector('[data-shape="triangle"]')).not.toBeNull();
@@ -174,7 +173,7 @@ describe("the slash list", () => {
   });
 
   it("has a / Commands chip on a narrow screen that types the slash", () => {
-    renderDock({ narrow: true });
+    renderDock();
 
     fireEvent.click(screen.getByRole("button", { name: "/ Commands" }));
 
@@ -183,7 +182,7 @@ describe("the slash list", () => {
   });
 
   it("fills the box from a quick reply chip and does not send", () => {
-    const { onSend } = renderDock({ narrow: true });
+    const { onSend } = renderDock();
 
     expect(screen.getByRole("group", { name: "Quick replies" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Summarize" }));
@@ -193,7 +192,7 @@ describe("the slash list", () => {
   });
 
   it("offers Continue, Summarize, Run the tests and / Commands in order", () => {
-    renderDock({ narrow: true });
+    renderDock();
 
     const chips = within(screen.getByRole("group", { name: "Quick replies" })).getAllByRole("button");
 
@@ -201,25 +200,25 @@ describe("the slash list", () => {
   });
 
   it("hides the quick replies when the session has ended", () => {
-    renderDock({ narrow: true, state: "exited", usable: false });
+    renderDock({ state: "exited", usable: false });
 
     expect(screen.queryByRole("group", { name: "Quick replies" })).not.toBeInTheDocument();
   });
 
-  it("shows a status dot beside the state on a narrow screen", () => {
-    renderDock({ narrow: true, state: "busy" });
+  it("shows a status dot beside the state at every width", () => {
+    renderDock({ state: "busy" });
 
     expect(screen.getByRole("status").querySelector('[data-shape="spinner"]')).not.toBeNull();
   });
 
-  it("shows no status dot beside the state on a wide screen", () => {
-    renderDock({ narrow: false, state: "busy" });
+  it("shows no status dot before the first status frame", () => {
+    renderDock({ state: null });
 
     expect(screen.getByRole("status").querySelector("[data-shape]")).toBeNull();
   });
 
   it("shows the quick replies on a wide screen while the session is idle", () => {
-    renderDock({ narrow: false, state: "idle" });
+    renderDock({ state: "idle" });
 
     expect(screen.getByRole("group", { name: "Quick replies" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "/ Commands" })).toBeInTheDocument();

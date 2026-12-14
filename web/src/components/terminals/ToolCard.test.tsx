@@ -66,4 +66,11 @@ describe("ToolCard", () => {
 
     expect(screen.getByText("Running")).toBeInTheDocument();
   });
+
+  it("says Failed, not Running, when the session crashed during this call", () => {
+    render(<ToolCard tool={tool({ result: null })} interrupted />);
+
+    expect(screen.getByText("Failed")).toBeInTheDocument();
+    expect(screen.queryByText("Running")).not.toBeInTheDocument();
+  });
 });

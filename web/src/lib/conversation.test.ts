@@ -114,6 +114,19 @@ describe("buildTimeline", () => {
     expect(tool).toMatchObject({ type: "tool", name: "Bash", summary: "ls", result: { text: "a.ts" } });
   });
 
+  it("carries the saved tool_use_id into the card and pairs results by it", () => {
+    const saved: TerminalHistoryEntry[] = [
+      { role: "assistant", kind: "tool_use", name: "Bash", input: '{"command":"a"}', tool_use_id: "t1", timestamp: AT },
+      { role: "assistant", kind: "tool_use", name: "Bash", input: '{"command":"b"}', tool_use_id: "t2", timestamp: AT },
+      { role: "user", kind: "tool_result", text: "B", tool_use_id: "t2", timestamp: AT },
+    ];
+
+    const [first, second] = entries(buildTimeline(entriesFromHistory(saved, "newest"), NOW));
+
+    expect(first).toMatchObject({ toolId: "t1", result: null });
+    expect(second).toMatchObject({ toolId: "t2", result: { text: "B" } });
+  });
+
   it("opens a failed shell command by default and leaves other cards closed", () => {
     const raw = [
       ...live(1, assistant([{ id: "f", name: "Bash", input: { command: "false" } }, { id: "g", name: "Read", input: { file_path: "x" } }, { id: "h", name: "Bash", input: { command: "true" } }])),
