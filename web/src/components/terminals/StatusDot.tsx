@@ -7,18 +7,20 @@ export const STATUS_WORD: Record<SessionStatus, string> = {
   working: "Working",
   idle: "Idle",
   ended: "Ended",
+  crashed: "Crashed",
 };
 
 /** Each status has its own shape, so none depends on colour alone. */
-const STATUS_SHAPE: Record<SessionStatus, "filled" | "spinner" | "ring" | "square"> = {
+const STATUS_SHAPE: Record<SessionStatus, "filled" | "spinner" | "ring" | "square" | "triangle"> = {
   "needs-you": "filled",
   working: "spinner",
   idle: "ring",
   ended: "square",
+  crashed: "triangle",
 };
 
 /** A session's status as a small shape: a filled dot (needs you), a spinning ring (working), an
- *  empty ring (idle) or a square (ended). Decorative: the status word sits beside it. */
+ *  empty ring (idle), a square (ended) or a warning triangle (crashed). Decorative: the status word sits beside it. */
 export function StatusDot({ status }: { status: SessionStatus }) {
   return <span className={styles.dot} data-status={status} data-shape={STATUS_SHAPE[status]} aria-hidden="true" />;
 }

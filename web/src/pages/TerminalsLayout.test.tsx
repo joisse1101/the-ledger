@@ -166,6 +166,16 @@ describe("TerminalsLayout, medium", () => {
     expect(within(strip).getByRole("link", { name: "docs-site, Idle" })).toBeInTheDocument();
   });
 
+  it("labels the dot of a crashed session Crashed with the triangle shape", () => {
+    world.sessions = [portalRow("p3", "bad-run", { status: "exited", exit_code: 1, ended_by: "crash" })];
+    world.live = [];
+    renderShell();
+
+    const strip = screen.getByRole("navigation", { name: "Terminals" });
+    const crashed = within(strip).getByRole("img", { name: "bad-run, Crashed" });
+    expect(crashed.querySelector('[data-shape="triangle"]')).not.toBeNull();
+  });
+
   it("opens the new-session dialog from the strip's plus button", () => {
     renderShell();
 

@@ -19,8 +19,8 @@
 
 ## 4. Frontend: status words and shapes
 
-- [ ] 4.1 Add `crashed` to `SessionStatus` in `web/src/lib/terminalRows.ts` (`statusOf` returns it for an exited row with `ended_by` `crash`) and extend `terminalRows.test.ts`.
-- [ ] 4.2 In `web/src/components/terminals/StatusDot.tsx` and its CSS add the warning-triangle shape and the word "Crashed"; check the rail, strip, sheet and phone list rows show it.
+- [x] 4.1 Add `crashed` to `SessionStatus` in `web/src/lib/terminalRows.ts` (`statusOf` returns it for an exited row with `ended_by` `crash`) and extend `terminalRows.test.ts`.
+- [x] 4.2 In `web/src/components/terminals/StatusDot.tsx` and its CSS add the warning-triangle shape and the word "Crashed"; check the rail, strip, sheet and phone list rows show it.
 
 ## 5. Frontend: end, ended and crashed screens
 

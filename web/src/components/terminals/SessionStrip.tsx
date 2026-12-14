@@ -7,7 +7,7 @@ import styles from "./SessionStrip.module.css";
 /** The strip shows this many session chips; a "…" chip stands for the rest. */
 const STRIP_SLOTS = 2;
 
-const STATUS_ORDER: SessionStatus[] = ["needs-you", "working", "idle", "ended"];
+const STATUS_ORDER: SessionStatus[] = ["needs-you", "working", "idle", "ended", "crashed"];
 
 /** The sessions that need the user first, then working, idle and ended; the list's order within each. */
 function orderByStatus(rows: SessionRow[]): SessionRow[] {

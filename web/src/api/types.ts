@@ -683,6 +683,8 @@ export interface ExternalTerminalRow {
   status: TerminalStatus;
   started_at: string | null;
   ended_at: string | null;
+  /** Terminal rows carry no end reason. */
+  ended_by?: undefined;
   folder_exists: boolean;
   /** Terminal rows have no mode. */
   permission_mode?: undefined;
