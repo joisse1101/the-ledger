@@ -207,6 +207,23 @@ describe("a failed start", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("could not start Claude Code: it broke");
   });
 
+  it("keeps a dialog the user opened meanwhile, without the failure notice", async () => {
+    await openDialog();
+    fireEvent.change(screen.getByLabelText("Project"), { target: { value: "C:\\mock-blog" } });
+    fireEvent.click(screen.getByRole("button", { name: "Start" }));
+    await waitFor(() => expect(startCalls()).toHaveLength(1));
+
+    fireEvent.click(screen.getByRole("button", { name: "New session" }));
+    await waitFor(() => expect(screen.getByRole("option", { name: "mock-shop" })).toBeInTheDocument());
+    await act(async () => answerStart(json({ detail: "boom", reason: "limit" }, 409)));
+
+    await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("button", { name: "Start" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(screen.getByLabelText("Project")).not.toHaveDisplayValue("mock-blog");
+  });
+
   it("keeps the project, the new worktree and the mode, and a retry with another project sends it", async () => {
     await openDialog();
     fireEvent.change(screen.getByLabelText("Project"), { target: { value: "C:\\mock-blog" } });
