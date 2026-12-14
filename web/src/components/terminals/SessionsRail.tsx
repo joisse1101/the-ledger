@@ -46,8 +46,22 @@ interface RowProps {
 
 function Row({ entry, open, resuming, onResume }: RowProps) {
   const { row, openable, canResume, resumeReason } = entry;
+  const resumeAction = canResume && (
+    <>
+      <button
+        type="button"
+        className={`button ${styles.resume}`}
+        disabled={resumeReason !== null || resuming}
+        title={resumeReason ?? undefined}
+        onClick={() => onResume(entry)}
+      >
+        Resume
+      </button>
+      {resumeReason && <span className={styles.reason}>{resumeReason}</span>}
+    </>
+  );
   if (openable) {
-    return (
+    const link = (
       <Link
         className={styles.row}
         to={`/terminals/${encodeURIComponent(row.id)}`}
@@ -56,24 +70,19 @@ function Row({ entry, open, resuming, onResume }: RowProps) {
         <RowBody entry={entry} />
       </Link>
     );
+    if (!canResume) return link;
+    // A button cannot sit inside a link, so an ended session's Resume goes beside it.
+    return (
+      <div className={styles.withAction}>
+        {link}
+        {resumeAction}
+      </div>
+    );
   }
   return (
     <div className={`${styles.row} ${styles.static}`}>
       <RowBody entry={entry} />
-      {canResume && (
-        <>
-          <button
-            type="button"
-            className={`button ${styles.resume}`}
-            disabled={resumeReason !== null || resuming}
-            title={resumeReason ?? undefined}
-            onClick={() => onResume(entry)}
-          >
-            Resume
-          </button>
-          {resumeReason && <span className={styles.reason}>{resumeReason}</span>}
-        </>
-      )}
+      {resumeAction}
     </div>
   );
 }

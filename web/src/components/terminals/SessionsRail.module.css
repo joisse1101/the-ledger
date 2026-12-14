@@ -77,6 +77,22 @@
   background: var(--brand-border-muted);
 }
 
+.withAction {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.withAction .resume,
+.withAction .reason {
+  margin-left: 2.125rem;
+}
+
+.withAction .reason {
+  margin-left: 0;
+  padding-left: 2.125rem;
+}
+
 .static,
 .static:hover {
   background: none;

@@ -17,9 +17,11 @@ export function resumeReasonOf(row: TerminalRow): string | null {
 export interface SessionEntry {
   row: SessionRow;
   terminal: TerminalRow;
-  /** A running portal session has a page; a terminal Claude Code runs itself has none to open. */
+  /** A portal session has a page, running or ended (the page shows the Ended or Crashed screen with
+   *  its Resume bar); a terminal Claude Code runs itself has none to open. */
   openable: boolean;
-  /** An ended session, or one running in a terminal, is resumed instead of opened. */
+  /** An ended session, or one running in a terminal, can be resumed. An ended portal session keeps
+   *  its quiet Resume action in the rail beside its link. */
   canResume: boolean;
   resumeReason: string | null;
 }
@@ -38,7 +40,7 @@ export function useSessionEntries(ready: boolean): { entries: SessionEntry[]; lo
       return {
         row,
         terminal,
-        openable: terminal.origin === "portal" && terminal.status === "running",
+        openable: terminal.origin === "portal",
         canResume,
         resumeReason: canResume ? resumeReasonOf(terminal) : null,
       };

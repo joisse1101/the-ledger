@@ -12,8 +12,9 @@ interface Props {
 }
 
 /** The tablet's slim column beside the session: a menu button that opens the sessions drawer, then one
- *  status dot per listed session, in the rail's dot shapes. A dot of a session with a page opens it; the
- *  others (ended, or running in a terminal) are only shown, and are resumed from the drawer. */
+ *  status dot per listed session, in the rail's dot shapes. A dot of a portal session (running or ended)
+ *  opens its page; one running in a terminal has no page and is only shown. Ended sessions are
+ *  resumed from the drawer or from their page. */
 export function SessionStripRail({ onOpenMenu }: Props) {
   const { entries } = useSessionEntries(true);
   const openId = useOpenSessionId();

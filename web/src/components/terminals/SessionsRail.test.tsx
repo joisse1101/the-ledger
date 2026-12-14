@@ -3,7 +3,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createQueryClient } from "../../api/queryClient";
-import type { LiveSession, TerminalRow } from "../../api/types";
+import type { ExternalTerminalRow, LiveSession, TerminalRow } from "../../api/types";
 import { NewSessionProvider } from "./NewSessionProvider";
 import { SessionsRail } from "./SessionsRail";
 import { liveItem, portalRow, WAITING } from "./sessionFixtures";
@@ -106,10 +106,37 @@ describe("SessionsRail", () => {
     expect(screen.getByTestId("where")).toHaveTextContent("/terminals/p2");
   });
 
-  it("offers Resume, not a link, on an ended session", () => {
+  it("links an ended session to its page and keeps a Resume button beside it", () => {
     renderRail();
 
-    expect(screen.queryByRole("link", { name: /site-tools/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /site-tools/ })).toHaveAttribute("href", "/terminals/p3");
+    expect(screen.getByRole("button", { name: "Resume" })).toBeEnabled();
+  });
+
+  it("opens an ended session's page when its row is picked", () => {
+    renderRail();
+
+    fireEvent.click(screen.getByRole("link", { name: /site-tools/ }));
+
+    expect(screen.getByTestId("where")).toHaveTextContent("/terminals/p3");
+  });
+
+  it("does not link a session running in a terminal, which has no page", () => {
+    const outside: ExternalTerminalRow = {
+      id: "ext1",
+      origin: "terminal",
+      session_id: "session-ext1",
+      label: "scratch",
+      status: "running",
+      started_at: "2026-11-23T11:00:00",
+      ended_at: null,
+      folder_exists: true,
+      changes: null,
+    };
+    setWorld([outside], []);
+    renderRail();
+
+    expect(screen.queryByRole("link", { name: /scratch/ })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Resume" })).toBeEnabled();
   });
 
