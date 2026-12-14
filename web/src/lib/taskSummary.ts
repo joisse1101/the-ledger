@@ -13,6 +13,10 @@ export interface TaskSummary {
   counts: TaskCounts;
   /** The bar text, such as "3 background tasks: 1 failed · 1 running · 1 done"; "" when there are no tasks. */
   text: string;
+  /** The first part of the bar text, such as "3 background tasks"; "" when there are no tasks. */
+  head: string;
+  /** The counts part of the bar text, such as "1 failed, 1 running, 1 done" joined by dots; "" when there are no tasks. */
+  detail: string;
 }
 
 /** Counts the tasks by state. Once the session has ended, a task that was still running or waiting
@@ -33,7 +37,7 @@ export function countTasks(tasks: BackgroundTask[], ended: boolean): TaskCounts 
 export function summarizeTasks(tasks: BackgroundTask[], ended: boolean): TaskSummary {
   const counts = countTasks(tasks, ended);
   const total = tasks.length;
-  if (total === 0) return { total, counts, text: "" };
+  if (total === 0) return { total, counts, text: "", head: "", detail: "" };
   const parts = [
     ["failed", counts.failed],
     ["running", counts.running],
@@ -44,5 +48,6 @@ export function summarizeTasks(tasks: BackgroundTask[], ended: boolean): TaskSum
   const listed = parts.filter(([, count]) => count > 0).map(([label, count]) => `${count} ${label}`);
   const noun = total === 1 ? "background task" : "background tasks";
   const head = `${total} ${noun}`;
-  return { total, counts, text: listed.length > 0 ? `${head}: ${listed.join(" · ")}` : head };
+  const detail = listed.join(" · ");
+  return { total, counts, text: detail === "" ? head : `${head}: ${detail}`, head, detail };
 }

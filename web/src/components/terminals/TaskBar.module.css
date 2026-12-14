@@ -1,0 +1,130 @@
+.taskbar {
+  flex: none;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  min-height: var(--tap);
+  padding: 0 1rem;
+  border: 0;
+  background: transparent;
+  color: var(--text-main);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.bar b {
+  font-size: 1rem;
+}
+
+.counts {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--font-sm);
+  color: var(--text-muted);
+}
+
+.chevron {
+  flex: none;
+  color: var(--text-muted);
+}
+
+.bar[aria-expanded="true"] .chevron {
+  transform: rotate(180deg);
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0.5rem 1rem 1rem;
+  list-style: none;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 0.125rem 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--radius-md);
+}
+
+.row > .mark,
+.row > .dot {
+  align-self: center;
+  grid-row: 1 / span 2;
+}
+
+.row b {
+  font-size: 1rem;
+}
+
+.row em {
+  font-style: normal;
+  font-size: var(--font-sm);
+  color: var(--text-muted);
+}
+
+.detail {
+  grid-column: 2 / span 2;
+  font-size: var(--font-sm);
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.omitted {
+  padding: 0.25rem 0.75rem;
+  font-size: var(--font-sm);
+  color: var(--text-muted);
+}
+
+.mark[data-state="failed"] {
+  color: var(--color-danger);
+}
+
+.mark[data-state="done"] {
+  color: var(--color-success);
+}
+
+.dot {
+  flex: none;
+  box-sizing: border-box;
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: 50%;
+}
+
+.dot[data-state="running"] {
+  border: 2px solid var(--color-info);
+  border-right-color: transparent;
+  animation: spin 1s linear infinite;
+}
+
+.dot[data-state="waiting"] {
+  background: var(--color-warning);
+}
+
+.dot[data-state="unfinished"],
+.dot[data-state="main"] {
+  border: 2px solid var(--text-dim);
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dot[data-state="running"] {
+    animation: none;
+  }
+}

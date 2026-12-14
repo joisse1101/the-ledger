@@ -321,6 +321,24 @@ describe("TerminalViewPage conversation", () => {
     expect(text.indexOf("first live")).toBeLessThan(text.indexOf("second live"));
   });
 
+  it("shows the task bar when a tasks frame arrives, and none for an empty list", async () => {
+    renderView();
+    const socket = await openSocket();
+    act(() => socket.receive(status()));
+    expect(screen.queryByRole("button", { name: /background task/ })).not.toBeInTheDocument();
+
+    act(() => socket.receive({ type: "tasks", tasks: [], omitted: 0 }));
+    expect(screen.queryByRole("button", { name: /background task/ })).not.toBeInTheDocument();
+
+    const running = {
+      id: "t1", name: "test-runner", description: "Run the suite", state: "running", end_status: null,
+      started_at: 1_700_000_000, ended_at: null, last_tool: null, summary: null, output_file: null, unfinished: false,
+    };
+    act(() => socket.receive({ type: "tasks", tasks: [running], omitted: 0 }));
+
+    expect(screen.getByRole("button", { name: /1 background task/ })).toBeInTheDocument();
+  });
+
   it("shows an entry once when it is in the history and arrives live with the same uuid", async () => {
     historyPages.newest = { entries: [{ role: "assistant", kind: "text", text: "same reply", timestamp: TODAY, uuid: "a1" }], next_before: null };
     renderView();

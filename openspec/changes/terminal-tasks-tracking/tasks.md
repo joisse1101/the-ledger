@@ -26,9 +26,9 @@
 
 ## 5. Web: the bar and the list
 
-- [ ] 5.1 Build `web/src/components/terminals/TaskBar.tsx` and its stylesheet from `.scratch/terminals-session-design/` (`Terminals.dc.html`, `SessionTablet.dc.html`, `TerminalPhone.dc.html` task bar; `TerminalStates.dc.html` frame 8 rows), reusing the markup where it fits and the codebase's tokens and `StatusDot` shapes where it does not. The bar is a button with `aria-expanded` that opens an inline list: Main first, then tasks in start order, each row with name, time, state word and description; a failed task shows a cross and "Failed"; an unfinished one shows "Unfinished"; a line for omitted tasks. Rows are not interactive.
-- [ ] 5.2 Place `TaskBar` above `ConversationView` in `web/src/pages/TerminalViewPage.tsx`, shown only when there is a task.
-- [ ] 5.3 Add `web/src/components/terminals/TaskBar.test.tsx` for the scenarios of the bar and list requirements (counts, singular, no bar without tasks, ended session, order, omitted line, open and close) and a case in `TerminalViewPage.test.tsx` that a `tasks` frame shows the bar.
+- [x] 5.1 Build `web/src/components/terminals/TaskBar.tsx` and its stylesheet from `.scratch/terminals-session-design/` (`Terminals.dc.html`, `SessionTablet.dc.html`, `TerminalPhone.dc.html` task bar; `TerminalStates.dc.html` frame 8 rows), reusing the markup where it fits and the codebase's tokens and `StatusDot` shapes where it does not. The bar is a button with `aria-expanded` that opens an inline list: Main first, then tasks in start order, each row with name, time, state word and description; a failed task shows a cross and "Failed"; an unfinished one shows "Unfinished"; a line for omitted tasks. Rows are not interactive.
+- [x] 5.2 Place `TaskBar` above `ConversationView` in `web/src/pages/TerminalViewPage.tsx`, shown only when there is a task.
+- [x] 5.3 Add `web/src/components/terminals/TaskBar.test.tsx` for the scenarios of the bar and list requirements (counts, singular, no bar without tasks, ended session, order, omitted line, open and close) and a case in `TerminalViewPage.test.tsx` that a `tasks` frame shows the bar.
 
 ## 6. Docs and review
 

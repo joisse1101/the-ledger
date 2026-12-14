@@ -40,6 +40,13 @@ describe("summarizeTasks", () => {
     expect(summary.counts).toEqual({ failed: 0, running: 0, waiting: 0, done: 1, unfinished: 2 });
   });
 
+  it("splits the text into the head and the counts for the bar", () => {
+    const summary = summarizeTasks([task("a", "failed"), task("b", "done")], false);
+
+    expect(summary.head).toBe("2 background tasks");
+    expect(summary.detail).toBe("1 failed · 1 done");
+  });
+
   it("keeps failed ahead of unfinished after the end", () => {
     const tasks = [task("a", "running", true), task("b", "failed")];
 
