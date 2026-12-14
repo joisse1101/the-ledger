@@ -39,6 +39,12 @@ Like Sessions, the selection lives in the URL (`?project=<path>`, via `useSearch
 
 Source is a new-tab link to the repo's web page. Its click stops propagation so it does not toggle the row. On a narrow card, where the card is itself a button, it is plain text via the column's `renderCard`.
 
+### OpenSpec and Docs columns
+
+`ProjectsList` joins `useProjectInitStatus()` (`GET /api/projects/init-status`) by path to fill the OpenSpec and Docs columns after PRs. Like repo info it is its own query with the same 300 s stale time (`PROJECT_REPOS_STALE_MS`), so the table never waits on the toolkit's check. Both columns are low priority, so narrow layouts drop them first.
+
+One map, `INIT_STATUS_LABELS`, turns each status into text: Up to date, Outdated, Not set up, Unknown, and for `not-applicable` "No OpenSpec" (OpenSpec column) or "No wiki" (Docs column). A project with no entry, a query still loading and a failed request all show `--`, with the rest of the table intact. The refresh mutation (`useRefresh`) invalidates the init-status key together with the repos key, and stays pending until both refetches settle.
+
 ## The detail panel
 
 The page renders `ProjectDetailPanel` under the list with `key={project.path}`. That resets its time range (`TimeRangeSelector`, default "All time") for every newly selected project, so a fresh query never shows the previous project's charts. Selecting a project scrolls the panel into view.
@@ -52,6 +58,10 @@ When the most expensive or cheapest session has an estimated cost, a short note 
 The panel title is an h2, so the panel passes `headingLevel={3}` to `GroupBarChart` and `ActivityLineChart`. Their titles are h3 headings under it.
 
 The panel's "Open project" link uses the same URL as Source. It sits left of Delete, with clear space between them, and, unlike Delete, shows on every device.
+
+### Init status section
+
+The panel reads the same `useProjectInitStatus()` query. When any block of the project is `stale` or `missing`, it shows an "Init status" section (h3) with an "OpenSpec" and a "Docs" sub-list (h4). Each line is the file, the section in parentheses when it has one, and the state. A command with no stale or missing block gets no sub-list, and the whole section is hidden when neither has one. It is not gated on `is_local`, because it only reads.
 
 ## Delete
 

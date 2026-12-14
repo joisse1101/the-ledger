@@ -436,6 +436,31 @@ export interface ProjectReposResponse {
   repos: ProjectRepo[];
 }
 
+/** One block of a project's init files, as the toolkit's check reports it. `section` is null for a
+ *  whole-file block. */
+export interface InitBlock {
+  file: string;
+  section: string | null;
+  state: "current" | "stale" | "missing";
+}
+
+/** One command's result. `unknown` (check missing, failed or unreadable) always has no blocks. */
+export interface InitCheck {
+  status: "up-to-date" | "outdated" | "not-set-up" | "not-applicable" | "unknown";
+  blocks: InitBlock[];
+}
+
+/** How current a project's OpenSpec and docs setups are against the toolkit's templates. */
+export interface ProjectInitStatus {
+  path: string;
+  opsx: InitCheck;
+  docs: InitCheck;
+}
+
+export interface ProjectInitStatusResponse {
+  statuses: ProjectInitStatus[];
+}
+
 export const TIME_RANGES = [
   "All time",
   "Today",

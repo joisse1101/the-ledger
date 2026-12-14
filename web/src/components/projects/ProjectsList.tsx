@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, type ReactNode } from "react";
-import { useProjectRepos, useProjects } from "../../api/queries";
-import type { Project, ProjectRepo } from "../../api/types";
+import { useProjectInitStatus, useProjectRepos, useProjects } from "../../api/queries";
+import type { InitCheck, Project, ProjectInitStatus, ProjectRepo } from "../../api/types";
 import { formatCost, formatCount, formatDateTime, formatText } from "../../lib/format";
 import { ResponsiveList } from "../list/ResponsiveList";
 import type { ListColumn } from "../list/types";
@@ -31,7 +31,23 @@ function sourceLink(repo: ProjectRepo | undefined): ReactNode {
   );
 }
 
-function buildColumns(repoByPath: RepoByPath): ListColumn<Project>[] {
+type InitByPath = ReadonlyMap<string, ProjectInitStatus>;
+type InitCommand = "opsx" | "docs";
+
+const INIT_STATUS_LABELS: Record<InitCheck["status"], Record<InitCommand, string>> = {
+  "up-to-date": { opsx: "Up to date", docs: "Up to date" },
+  outdated: { opsx: "Outdated", docs: "Outdated" },
+  "not-set-up": { opsx: "Not set up", docs: "Not set up" },
+  "not-applicable": { opsx: "No OpenSpec", docs: "No wiki" },
+  unknown: { opsx: "Unknown", docs: "Unknown" },
+};
+
+/** One command's status as text, or `--` while the query loads or failed, or for a project it lacks. */
+function initLabel(status: ProjectInitStatus | undefined, command: InitCommand): string {
+  return status ? INIT_STATUS_LABELS[status[command].status][command] : "--";
+}
+
+function buildColumns(repoByPath: RepoByPath, initByPath: InitByPath): ListColumn<Project>[] {
   return [
     { key: "name", header: "Name", priority: "high", weight: 1.3, render: (p) => formatText(p.name) },
     { key: "path", header: "Path", priority: "high", weight: 2.2, cardPriority: "secondary", render: (p) => <code>{p.path}</code> },
@@ -59,6 +75,21 @@ function buildColumns(repoByPath: RepoByPath): ListColumn<Project>[] {
       weight: 0.55,
       align: "end",
       render: (p) => repoCount(repoByPath.get(p.path)?.prs),
+    },
+    {
+      key: "opsx",
+      header: "OpenSpec",
+      priority: "low",
+      // Wide enough for "No OpenSpec", its longest label.
+      weight: 1.1,
+      render: (p) => initLabel(initByPath.get(p.path), "opsx"),
+    },
+    {
+      key: "docs",
+      header: "Docs",
+      priority: "low",
+      weight: 0.9,
+      render: (p) => initLabel(initByPath.get(p.path), "docs"),
     },
     ...otherColumns,
   ];
@@ -135,7 +166,15 @@ export function ProjectsList({ expandedPaths, onToggle, renderExpanded }: Projec
   const projects = useProjects();
   const rows = projects.data?.projects ?? [];
   const repos = useProjectRepos().data?.repos;
-  const columns = useMemo(() => buildColumns(new Map((repos ?? []).map((repo) => [repo.path, repo]))), [repos]);
+  const statuses = useProjectInitStatus().data?.statuses;
+  const columns = useMemo(
+    () =>
+      buildColumns(
+        new Map((repos ?? []).map((repo) => [repo.path, repo])),
+        new Map((statuses ?? []).map((status) => [status.path, status])),
+      ),
+    [repos, statuses],
+  );
   const sectionRef = useRef<HTMLElement>(null);
   // The path a click just opened, so the effect below knows which row to scroll to once its panel
   // has actually rendered - closing a row, or a re-render for any other reason, scrolls nothing.

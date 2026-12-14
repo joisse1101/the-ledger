@@ -5,10 +5,23 @@ Browse every project you have used Claude Code in, open a project's charts, jump
 ## Browse the list
 
 1. Open **Manage Projects** in the top bar (it is labelled Projects on a phone).
-2. Read one row per project. The columns include Name, Path, Source, Issues, PRs, Trusted, Last Session, Version, Last Cost, Last Started, Lines +/- and MCP Servers.
+2. Read one row per project. The columns include Name, Path, Source, Issues, PRs, OpenSpec, Docs, Trusted, Last Session, Version, Last Cost, Last Started, Lines +/- and MCP Servers.
 3. Read a `--` as "not known". Issues, PRs and Source need `git` and the GitHub CLI signed in on the PC. Without them they stay `--`.
 4. Click the host name in the Source column to open the repository's web page in a new tab.
 5. If the list is empty it says "No Claude projects found."
+
+## Read the OpenSpec and Docs status
+
+The OpenSpec and Docs columns say how current a project's OpenSpec and documentation files are against the templates of the Claude Code toolkit's `/jois-init:*` commands.
+
+- **Up to date**: every block matches the current template.
+- **Outdated**: some blocks are stale or missing. Open the project's panel to see which ones, under **Init status**, then rerun the matching `/jois-init:*` command in that project.
+- **Not set up**: the project has not been through that command yet.
+- **No OpenSpec** or **No wiki**: the project has no OpenSpec folder, or no wiki, so the check does not apply.
+- **Unknown**: the check could not run or its answer could not be read.
+- `--`: the status has not loaded yet, or the request failed.
+
+The check is a script the toolkit installs. Without the toolkit (or with a version that has no check), every project reads **Unknown**. The Ledger only reads: it never changes a project. The **Refresh** button reruns the check, and the answer is otherwise kept for five minutes (one minute while any project reads Unknown, so a fresh toolkit install shows up quickly). The **Init status** section shows on every device.
 
 ## Open a project's charts
 

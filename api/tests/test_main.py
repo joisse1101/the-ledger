@@ -68,6 +68,18 @@ def test_refresh_endpoint_drops_the_cached_repo_lookups(client, monkeypatch):
     assert cleared == [True]
 
 
+def test_refresh_endpoint_drops_the_cached_init_statuses_next_to_the_repo_lookups(client, monkeypatch):
+    from app.services import project_init_service, project_repo_service
+
+    cleared = []
+    monkeypatch.setattr(project_repo_service, "clear_cache", lambda: cleared.append("repo"))
+    monkeypatch.setattr(project_init_service, "clear_cache", lambda: cleared.append("init"))
+
+    client.post("/api/refresh")
+
+    assert cleared == ["repo", "init"]
+
+
 def test_concurrent_refreshes_run_one_after_the_other(monkeypatch):
     import threading
     import time
