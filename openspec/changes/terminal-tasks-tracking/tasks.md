@@ -6,9 +6,9 @@
 
 ## 2. Host: the task book
 
-- [ ] 2.1 Add `MAX_BACKGROUND_TASKS = 20` (and the Agent tool names constant if kept here) to `api/app/core/terminal_host.py`.
-- [ ] 2.2 Add `api/app/terminal_host/tasks.py` with a `TaskBook`: start, progress, ended and update handlers, state mapping (paused and pending to waiting, completed, stopped and killed to done, failed to failed), name lookup from remembered Agent tool-use blocks, the 20-task rule (oldest done, then oldest failed, else omitted), `mark_unfinished()` and `snapshot()`. No I/O.
-- [ ] 2.3 Add tests in `api/tests/test_terminal_host_tasks.py`: each scenario of the "host keeps a list", "named after the sub-agent", "at most 20" and "unfinished" requirements, including an end by update only, an unknown id and the omitted count falling when an unlisted task ends.
+- [x] 2.1 Add `MAX_BACKGROUND_TASKS = 20` (and the Agent tool names constant if kept here) to `api/app/core/terminal_host.py`.
+- [x] 2.2 Add `api/app/terminal_host/tasks.py` with a `TaskBook`: start, progress, ended and update handlers, state mapping (paused and pending to waiting, completed, stopped and killed to done, failed to failed), name lookup from remembered Agent tool-use blocks, the 20-task rule (oldest done, then oldest failed, else omitted), `mark_unfinished()` and `snapshot()`. No I/O.
+- [x] 2.3 Add tests in `api/tests/test_terminal_host_tasks.py`: each scenario of the "host keeps a list", "named after the sub-agent", "at most 20" and "unfinished" requirements, including an end by update only, an unknown id and the omitted count falling when an unlisted task ends.
 
 ## 3. Host: wire it into the session and the frame
 
