@@ -42,6 +42,12 @@ The session page's header shows the session's name, branch and worktree, and the
 
 You can open the same session on two devices. Both show the same screen and either can type.
 
+## Background tasks
+
+When Claude starts work in the background, such as a long command or a helper agent, a bar above the conversation says "N background tasks" and counts them, for example "1 failed · 1 running · 1 done". Click the bar to open the list. The first row is Main, your own conversation. The tasks follow in the order they started, each with its name, start time, state and description. A failed task shows a cross and the word Failed.
+
+The list holds up to 20 tasks, and finished ones stay until the session ends. If more than 20 run at once, the extra ones are not listed and the list ends with a line saying how many. When the session ends or crashes, tasks still running show as Unfinished, because they stopped with it. The list is for reading only.
+
 ## Open or resume a session from the Live list
 
 When a live session was started from the dashboard, its control panel under **Sessions** has an **Open terminal** button. A session started in your own terminal has a **Resume** button instead. Because that Claude is still running, Resume opens a window that guides you to exit it first (type `/exit`, or press `Ctrl+C` twice). Once it has ended, **Resume in Ledger** continues the same conversation in the dashboard.

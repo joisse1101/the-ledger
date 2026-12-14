@@ -190,6 +190,15 @@ A session's record (`GET /api/terminals` rows and the host's session record) and
 
 `worktree` is the worktree's name, decided by the backend when the session starts, by `worktree_name` in `api/app/domain/start_targets.py`. It uses the name found in the target's path, else the path's last part for a worktree target, and is `null` for a project's own folder. It is stored on the `SessionTarget`, so it never changes during the session.
 
+### Background tasks on a session
+
+The host keeps each portal session's background tasks (shell commands, sub-agents and workflows Claude Code runs on its own) in `api/app/terminal_host/tasks.py`. `TaskBook` is pure, with no I/O, and `Session` feeds it the SDK's four task messages. A viewer that reconnects gets only the current turn replayed, so the host owns the list and sends it whole as a `tasks` frame (see [API routes](API-Routes.md#terminals-portal-sessions)) after `status` on connect and on every change. A progress message that changes nothing the item shows (same last tool) sends no frame.
+
+- A task starts as running when its started message arrives. Either a notification or an update with a terminal status (completed, failed, stopped, killed) ends it. Stopped and killed show as done, and `end_status` keeps the SDK's word.
+- The name is the sub-agent type, read from the started message's `subagent_type`, else from the Agent tool call that started it, else the task type, else the description.
+- The list holds at most 20 (`MAX_BACKGROUND_TASKS`). Finished tasks stay until the session ends. When a 21st starts, the oldest done task goes, else the oldest failed one. If all 20 are still running or waiting, the new task is not listed and is counted in `omitted`.
+- `Session.mark_exited()` marks running and waiting tasks `unfinished: true` and sends the frame before the exit. End session and a crash both go through it.
+
 ### Linking a terminal to its Live entry
 
 The Live list adds `terminal_id` (the portal session's id) to an item a portal terminal runs. `terminal_service.link_terminals` decides this once for both the Live router and the terminals list, by id equality: a Live item belongs to a running portal session whose `claude_session_id` equals the item's `session_id`. A new, resumed or continued session is linked the same way, because the host knows the Claude session id. There is no process matching.

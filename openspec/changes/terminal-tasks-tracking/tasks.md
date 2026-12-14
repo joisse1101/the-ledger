@@ -32,7 +32,7 @@
 
 ## 6. Docs and review
 
-- [ ] 6.1 Update `wiki/Frontend/Terminals-Page.md` (the frame list and the bar), `wiki/Backend/API-Routes.md` (the outbound `tasks` frame in the socket paragraph) and `wiki/User-Guide/Terminals.md` (the bar), then run `python scripts/check_docs.py` from the repo root.
+- [x] 6.1 Update `wiki/Frontend/Terminals-Page.md` (the frame list and the bar), `wiki/Backend/API-Routes.md` (the outbound `tasks` frame in the socket paragraph) and `wiki/User-Guide/Terminals.md` (the bar), then run `python scripts/check_docs.py` from the repo root.
 - [ ] 6.2 Run the `ui-reviewer` agent against the files in `.scratch/terminals-session-design/` at 1440 px, tablet width and 390 px, and fix what it reports for the bar and list.
 
 ## 7. Tests
