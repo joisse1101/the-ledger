@@ -30,5 +30,5 @@
 
 ## 5. Checks
 
-- [ ] 5.1 Run `cd web; npm test` (whole suite, on its own).
-- [ ] 5.2 Run `cd web; npm run build` and resize a real browser across the three widths.
+- [x] 5.1 Run `cd web; npm test` (whole suite, on its own).
+- [x] 5.2 Run `cd web; npm run build` and resize a real browser across the three widths.

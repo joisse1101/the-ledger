@@ -1,11 +1,11 @@
-/* A drawer pinned to the left edge, full height, over a dimmed page. */
+/* A drawer pinned to the left edge, under the top bar, over a dimmed page. */
 .drawer {
   position: fixed;
-  inset: 0 auto 0 0;
+  inset: calc(var(--header-h) + 1px + env(safe-area-inset-top)) auto 0 0;
   box-sizing: border-box;
   width: 22rem;
   max-width: 88vw;
-  height: 100dvh;
+  height: auto;
   max-height: none;
   margin: 0;
   padding: 0;

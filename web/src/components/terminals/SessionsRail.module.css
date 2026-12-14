@@ -67,6 +67,11 @@
   background: var(--bg-surface-hover);
 }
 
+.row:hover,
+.row:hover * {
+  text-decoration: none;
+}
+
 .row[aria-current="page"] {
   border-color: var(--brand-border-strong);
   background: var(--brand-border-muted);

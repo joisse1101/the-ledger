@@ -27,6 +27,7 @@ const memory = vi.hoisted(() => {
   };
 });
 vi.mock("../api/deviceStorage", () => ({ indexedDbDeviceStorage: memory.storage }));
+vi.mock("../hooks/useViewportClass", () => ({ useViewportClass: () => "narrow" }));
 
 const REMOTE_ON = { enabled: true, expires_at: null, state: "ready", step: null, reason: null };
 const RAW_KEY = new Uint8Array([4, ...Array.from({ length: 64 }, (_, i) => i + 1)]).buffer;

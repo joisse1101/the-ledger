@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
-import { SidebarIcon } from "../icons";
+import { PlusIcon, SidebarIcon } from "../icons";
+import { useNewSession } from "./NewSessionProvider";
 import { useOpenSessionId } from "./SessionsRail";
 import { STATUS_WORD, StatusDot } from "./StatusDot";
 import { useSessionEntries } from "./useSessionEntries";
@@ -16,12 +17,16 @@ interface Props {
 export function SessionStripRail({ onOpenMenu }: Props) {
   const { entries } = useSessionEntries(true);
   const openId = useOpenSessionId();
+  const { openNewSession } = useNewSession();
   return (
     <nav className={styles.strip} aria-label="Terminals">
       <button type="button" className={styles.button} aria-label="Show terminals list" onClick={onOpenMenu}>
         <SidebarIcon />
       </button>
-      {entries.length > 0 && <span className={styles.separator} aria-hidden="true" />}
+      <button type="button" className={styles.button} aria-label="New session" title="New session" onClick={openNewSession}>
+        <PlusIcon />
+      </button>
+      <span className={styles.separator} aria-hidden="true" />
       {entries.map(({ row, openable }) => {
         const label = `${row.name}, ${STATUS_WORD[row.status]}`;
         if (!openable) {

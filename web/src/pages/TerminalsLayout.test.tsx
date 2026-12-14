@@ -113,6 +113,27 @@ describe("TerminalsLayout, medium", () => {
     expect(screen.getByRole("heading", { name: "Pick a session" })).toBeInTheDocument();
   });
 
+  it("labels the dot of an ended session and keeps it out of the tab order", () => {
+    world.sessions = [portalRow("p1", "docs-site"), portalRow("p3", "old-run", { status: "exited", exit_code: 0 })];
+    world.live = [liveItem("p1")];
+    renderShell();
+
+    const strip = screen.getByRole("navigation", { name: "Terminals" });
+    const ended = within(strip).getByRole("img", { name: "old-run, Ended" });
+    expect(ended.tagName).not.toBe("A");
+    expect(ended).not.toHaveAttribute("tabindex");
+    expect(within(strip).getByRole("link", { name: "docs-site, Idle" })).toBeInTheDocument();
+  });
+
+  it("opens the new-session dialog from the strip's plus button", () => {
+    renderShell();
+
+    const strip = screen.getByRole("navigation", { name: "Terminals" });
+    fireEvent.click(within(strip).getByRole("button", { name: "New session" }));
+
+    expect(screen.getByRole("dialog", { name: /new session/i })).toBeInTheDocument();
+  });
+
   it("opens a session from its dot without opening the drawer", () => {
     renderShell();
 

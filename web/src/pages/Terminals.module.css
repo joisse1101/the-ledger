@@ -2,8 +2,10 @@
    the window under the top bar, so the rail keeps its place while the right column changes. */
 .shell {
   display: flex;
-  height: calc(100dvh - var(--header-h) - env(safe-area-inset-top) - 2 * var(--gutter));
+  /* The 1px is the top bar's bottom border, which comes on top of --header-h. */
+  height: calc(100dvh - var(--header-h) - 1px - env(safe-area-inset-top) - 2 * var(--gutter));
   min-height: 16rem;
+  gap: var(--gutter);
 }
 
 /* The right column: the session, a message or a page fills it. */
