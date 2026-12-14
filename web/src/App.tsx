@@ -38,8 +38,8 @@ export function App() {
         <Route path="terminals" element={<TerminalsLayout />}>
           <Route index element={<TerminalsPage />} />
           <Route path="devices" element={<DevicesPage />} />
+          <Route path=":id" element={<TerminalViewPage />} />
         </Route>
-        <Route path="terminals/:id" element={<TerminalViewPage />} />
         <Route path="settings" element={<SettingsPage />} />
         {/* `vite preview` serves this app for any unknown path, so send those home. */}
         <Route path="*" element={<Navigate to="/" replace />} />

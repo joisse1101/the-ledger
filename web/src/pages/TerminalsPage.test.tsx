@@ -91,7 +91,7 @@ function stubServer(world: World) {
   );
 }
 
-function renderPage(world: World) {
+function renderPage(world: World, path = "/terminals") {
   stubServer(world);
   // jsdom has no matchMedia: every width query matches on a wide window, none on a phone.
   vi.stubGlobal("matchMedia", (query: string) => ({
@@ -102,13 +102,13 @@ function renderPage(world: World) {
   }));
   return render(
     <QueryClientProvider client={createQueryClient()}>
-      <MemoryRouter initialEntries={["/terminals"]}>
+      <MemoryRouter initialEntries={[path]}>
         <Routes>
           <Route path="/terminals" element={<TerminalsLayout />}>
             <Route index element={<TerminalsPage />} />
             <Route path="devices" element={<div>devices tab</div>} />
+            <Route path=":id" element={<div>terminal view</div>} />
           </Route>
-          <Route path="/terminals/:id" element={<div>terminal view</div>} />
           <Route path="/" element={<div>home page</div>} />
         </Routes>
       </MemoryRouter>
@@ -585,15 +585,38 @@ describe("TerminalsPage", () => {
     world.remote = REMOTE_ON;
     renderPage(world);
 
-    expect(await screen.findByRole("link", { name: "Pair it" })).toHaveAttribute("href", "/terminals/devices");
+    expect(await screen.findByText("This device isn't paired yet")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Pair this device" })).toHaveAttribute("href", "/terminals/devices");
     expect(world.calls.some((call) => call.url === "/api/terminals")).toBe(false);
   });
 
-  it("sends another device home while Remote mode is off", async () => {
+  it("shows the unpaired screen in place of an open session too", async () => {
+    world.isLocal = false;
+    world.remote = REMOTE_ON;
+    renderPage(world, "/terminals/s1");
+
+    expect(await screen.findByText("This device isn't paired yet")).toBeInTheDocument();
+    expect(screen.queryByText("terminal view")).not.toBeInTheDocument();
+  });
+
+  it("keeps the Devices page reachable for an unpaired device, so it can pair", async () => {
+    world.isLocal = false;
+    world.remote = REMOTE_ON;
+    renderPage(world, "/terminals/devices");
+
+    expect(await screen.findByText("devices tab")).toBeInTheDocument();
+    expect(screen.queryByText("This device isn't paired yet")).not.toBeInTheDocument();
+  });
+
+  it("shows the Remote-off screen to another device instead of redirecting", async () => {
     world.isLocal = false;
     renderPage(world);
 
-    expect(await screen.findByText("home page")).toBeInTheDocument();
+    expect(await screen.findByText("Remote access is off")).toBeInTheDocument();
+    expect(screen.queryByText("home page")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Back to Live" })).toHaveAttribute("href", "/");
+    expect(screen.getByRole("link", { name: "Turn on in Settings" })).toHaveAttribute("href", "/settings");
+    expect(world.calls.some((call) => call.url === "/api/terminals")).toBe(false);
   });
 
   it("is available on the PC with Remote mode off", async () => {
@@ -601,6 +624,7 @@ describe("TerminalsPage", () => {
 
     expect(await screen.findByRole("link", { name: "Devices" })).toHaveAttribute("href", "/terminals/devices");
     expect(screen.queryByText("home page")).not.toBeInTheDocument();
+    expect(screen.queryByText("Remote access is off")).not.toBeInTheDocument();
   });
 
   describe("on a phone", () => {

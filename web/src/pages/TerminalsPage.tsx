@@ -95,14 +95,6 @@ export function TerminalsPage() {
     if (unpaired) void client.invalidateQueries({ queryKey: keys.deviceId });
   }, [unpaired, client]);
 
-  if (access === "needs-pairing") {
-    return (
-      <p>
-        This device isn't paired yet. <Link to="/terminals/devices">Pair it</Link> to use terminals.
-      </p>
-    );
-  }
-
   const projects = groupByProject(targets.data?.targets ?? []);
   const project = projects.find((p) => p.path === pickedProject) ?? projects[0];
   const worktreeChoices = project ? [...(project.main ? [project.main] : []), ...project.worktrees] : [];

@@ -15,6 +15,7 @@ export function AppShell() {
   const { theme, toggle } = useTheme();
   const { problem, retry } = useServerProblem();
   // A conversation fills the phone screen: the tab bar is hidden and the view has a back arrow.
+  // `useMatch` reads the address, so it works whether `:id` is a top-level route or a child of `terminals`.
   const sessionRoute = useMatch("/terminals/:id");
   const inSession = sessionRoute !== null && sessionRoute.params.id !== "devices";
 
