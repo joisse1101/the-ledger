@@ -1235,6 +1235,7 @@ def test_history_marks_a_failed_tool_result_with_is_error(tmp_path, monkeypatch,
     entries = local().get("/api/terminals/portal-h/history").json()["entries"]
 
     assert [entry.get("is_error") for entry in entries] == [True, None]
+    assert [entry.get("tool_use_id") for entry in entries] == ["t1", "t2"]
 
 
 def test_history_before_the_cursor_returns_the_earlier_entries_and_ends_with_null(transcript_of_250):

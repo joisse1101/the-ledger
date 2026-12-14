@@ -28,6 +28,7 @@ class Message:
     input: Optional[str] = None  # kind "tool_use": the input as JSON text
     truncated: bool = False
     is_error: Optional[bool] = None  # kind "tool_result": True when the tool reported a failure, else left out
+    tool_use_id: Optional[str] = None  # kinds "tool_use" and "tool_result": the call's id, which pairs a result with its call
     uuid: Optional[str] = None  # the transcript entry it came from; the browser merges history with live events by it
 
 
@@ -54,6 +55,11 @@ def _result_text(content: Any) -> str:
     return ""
 
 
+def _id_of(block: dict, field: str) -> Optional[str]:
+    value = block.get(field)
+    return value if isinstance(value, str) and value else None
+
+
 def _text_message(role: str, timestamp: Optional[str], text: Any) -> Optional[Message]:
     if not isinstance(text, str) or not text.strip():
         return None
@@ -75,11 +81,14 @@ def _block_message(
         raw = json.dumps(block.get("input", {}), ensure_ascii=False)
         capped, truncated = _cap(raw)
         name = block.get("name") if isinstance(block.get("name"), str) else ""
-        return Message(role, "tool_use", timestamp, name=name, input=capped, truncated=truncated)
+        return Message(role, "tool_use", timestamp, name=name, input=capped, truncated=truncated, tool_use_id=_id_of(block, "id"))
     if kind == "tool_result":
         capped, truncated = _cap(_result_text(block.get("content")))
         failed = True if block.get("is_error") is True else None
-        return Message(role, "tool_result", timestamp, text=capped, truncated=truncated, is_error=failed)
+        return Message(
+            role, "tool_result", timestamp, text=capped, truncated=truncated, is_error=failed,
+            tool_use_id=_id_of(block, "tool_use_id"),
+        )
     return None  # thinking and any block type not known
 
 
