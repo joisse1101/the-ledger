@@ -14,7 +14,7 @@ import { ConfirmDialog } from "../components/ConfirmDialog";
 import { InfoIcon, PlusIcon } from "../components/icons";
 import { useResumeFlow } from "../components/sessions/ResumeDialog";
 import { IconLegend, LEGEND_ID } from "../components/terminals/IconLegend";
-import { NewSessionProvider, useNewSession } from "../components/terminals/NewSessionProvider";
+import { useNewSession } from "../components/terminals/NewSessionProvider";
 import { PhoneSessionList, type PhoneCard } from "../components/terminals/PhoneSessionList";
 import { resumeReasonOf } from "../components/terminals/useSessionEntries";
 import { messageOf, useStartForm } from "../components/terminals/useStartForm";
@@ -37,18 +37,6 @@ function statusText(session: TerminalRow): string {
   return `Exited (code ${session.exit_code})`;
 }
 
-/** The sessions Claude Code runs: start one in a listed project or worktree (new or continued), open
- *  or end a portal one, or resume one that ended or runs in a terminal. A resume or continue of a
- *  session running outside the portal goes through the transfer dialog. Another device needs to be
- *  paired first. */
-export function TerminalsPage() {
-  return (
-    <NewSessionProvider>
-      <SessionsList />
-    </NewSessionProvider>
-  );
-}
-
 /** The wide page's start row: project, worktree and mode pickers with a Start button. */
 function InlineStarter() {
   const form = useStartForm({ labeled: false, enabled: true });
@@ -64,7 +52,11 @@ function InlineStarter() {
   );
 }
 
-function SessionsList() {
+/** The sessions Claude Code runs: start one in a listed project or worktree (new or continued), open
+ *  or end a portal one, or resume one that ended or runs in a terminal. A resume or continue of a
+ *  session running outside the portal goes through the transfer dialog. Another device needs to be
+ *  paired first. Rendered inside the layout's `NewSessionProvider`; the layout shows this page on a phone only. */
+export function TerminalsPage() {
   const client = useQueryClient();
   const { openNewSession } = useNewSession();
   const access = useTerminalAccess();

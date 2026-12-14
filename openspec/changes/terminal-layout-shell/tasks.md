@@ -17,11 +17,11 @@
 
 ## 3. Shell by width
 
-- [ ] 3.1 Rewrite `TerminalsLayout.tsx` as the shell: wide renders rail plus outlet; medium renders the strip plus outlet; narrow keeps the heading, tabs and outlet.
-- [ ] 3.2 Add `SessionStripRail` (a slim column of status dots and a menu button) and `SessionsDrawer` (the rail in a modal dialog, closed by a row, the scrim or Esc), following the pattern of `SessionSheet.tsx`.
-- [ ] 3.3 Make the index child show the empty state, "Pick a session" or, on narrow, the existing phone list; make `devices` render in the right column.
-- [ ] 3.4 Change `TerminalView.module.css` and `Terminals.module.css` so the session fills its column instead of the window.
-- [ ] 3.5 Tests: at wide, medium and narrow widths (mock `useViewportClass`), the right layout shows; opening a row changes the address and keeps the rail; the drawer opens and closes.
+- [x] 3.1 Rewrite `TerminalsLayout.tsx` as the shell: wide renders rail plus outlet; medium renders the strip plus outlet; narrow keeps the heading, tabs and outlet.
+- [x] 3.2 Add `SessionStripRail` (a slim column of status dots and a menu button) and `SessionsDrawer` (the rail in a modal dialog, closed by a row, the scrim or Esc), following the pattern of `SessionSheet.tsx`.
+- [x] 3.3 Make the index child show the empty state, "Pick a session" or, on narrow, the existing phone list; make `devices` render in the right column.
+- [x] 3.4 Change `TerminalView.module.css` and `Terminals.module.css` so the session fills its column instead of the window.
+- [x] 3.5 Tests: at wide, medium and narrow widths (mock `useViewportClass`), the right layout shows; opening a row changes the address and keeps the rail; the drawer opens and closes.
 
 ## 4. Review and docs
 

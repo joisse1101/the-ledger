@@ -1,19 +1,23 @@
-/* Fills the window under the top bar: the conversation takes whatever the header and notes leave.
-   --keyboard-inset (set by the page) keeps the bottom rows above a phone keyboard that covers the page. */
+/* Fills its column: on a tablet or desktop the Terminals shell gives the column its height (the window
+   under the top bar), so the conversation takes whatever the header and notes leave.
+   --keyboard-inset (set by the page) keeps the bottom rows above a tablet keyboard that covers the page. */
 .view {
   display: flex;
+  flex: 1;
   flex-direction: column;
   gap: 0.5rem;
-  height: calc(100dvh - var(--header-h) - env(safe-area-inset-top) - 2 * var(--gutter) - var(--keyboard-inset, 0px));
   min-height: 12rem;
+  max-height: calc(100% - var(--keyboard-inset, 0px));
 }
 
+/* The phone has no column around the page, so it sizes itself to the window under the top bar. */
 @media (--narrow) {
   .view {
     height: calc(
       100dvh - var(--header-h) - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 2 *
         var(--gutter) - var(--keyboard-inset, 0px)
     );
+    max-height: none;
   }
 }
 

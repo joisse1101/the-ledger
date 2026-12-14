@@ -10,7 +10,7 @@ import styles from "./SessionsRail.module.css";
 const DEVICES_SEGMENT = "devices";
 
 /** The id of the session open in the right column, or null (nothing open, or the devices page). */
-function useOpenId(): string | null {
+export function useOpenSessionId(): string | null {
   const match = useMatch("/terminals/:id");
   const id = match?.params.id ?? null;
   return id === null || id === DEVICES_SEGMENT ? null : decodeURIComponent(id);
@@ -85,7 +85,7 @@ export function SessionsRail() {
   const { openNewSession } = useNewSession();
   const { entries, loaded, error } = useSessionEntries(true);
   const resumeFlow = useResumeFlow();
-  const openId = useOpenId();
+  const openId = useOpenSessionId();
 
   function resume(entry: SessionEntry) {
     if (entry.terminal.session_id === null) return;

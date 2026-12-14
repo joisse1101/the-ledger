@@ -622,7 +622,8 @@ describe("TerminalsPage", () => {
   it("is available on the PC with Remote mode off", async () => {
     renderPage(world);
 
-    expect(await screen.findByRole("link", { name: "Devices" })).toHaveAttribute("href", "/terminals/devices");
+    // On a wide window the shell's rail ends with the Devices link, in place of the phone's tab.
+    expect(await screen.findByRole("link", { name: "Paired devices" })).toHaveAttribute("href", "/terminals/devices");
     expect(screen.queryByText("home page")).not.toBeInTheDocument();
     expect(screen.queryByText("Remote access is off")).not.toBeInTheDocument();
   });

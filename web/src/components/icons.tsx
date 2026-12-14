@@ -258,3 +258,13 @@ export function PlusIcon() {
     </svg>
   );
 }
+
+/** A window with a side column: opens the list of terminals. */
+export function SidebarIcon() {
+  return (
+    <svg {...common}>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M9 4v16" />
+    </svg>
+  );
+}

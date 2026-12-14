@@ -9,7 +9,7 @@ import { SessionsPage } from "./pages/SessionsPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { TerminalViewPage } from "./pages/TerminalViewPage";
 import { TerminalsLayout } from "./pages/TerminalsLayout";
-import { TerminalsPage } from "./pages/TerminalsPage";
+import { TerminalsIndex } from "./pages/TerminalsIndex";
 import { LiveSessionsPage } from "./pages/LiveSessionsPage";
 
 export function App() {
@@ -36,7 +36,7 @@ export function App() {
         />
         <Route path="files" element={<FilesPage />} />
         <Route path="terminals" element={<TerminalsLayout />}>
-          <Route index element={<TerminalsPage />} />
+          <Route index element={<TerminalsIndex />} />
           <Route path="devices" element={<DevicesPage />} />
           <Route path=":id" element={<TerminalViewPage />} />
         </Route>
