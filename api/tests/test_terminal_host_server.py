@@ -195,7 +195,8 @@ def test_attach_sends_status_then_the_current_turn_then_live_events_to_every_vie
                     status = await recv_json(ws)
                     assert status == {
                         "type": "status", "state": "idle", "claude_session_id": "cid-1",
-                        "permission_mode": "default", "slash_commands": ["compact", "review"],
+                        "permission_mode": "default", "model": "m", "worktree": None,
+                        "slash_commands": ["compact", "review"],
                     }
                     replay = await recv_json(ws)
                     assert replay["type"] == "event" and replay["message"]["content"][0]["text"] == "replayed"
@@ -207,6 +208,33 @@ def test_attach_sends_status_then_the_current_turn_then_live_events_to_every_vie
                 assert (await control(host, {"op": "list"}))["sessions"][0]["viewers"] == 2
         await asyncio.sleep(0.1)
         assert (await control(host, {"op": "list"}))["sessions"][0]["viewers"] == 0
+
+    asyncio.run(with_host(tmp_path, body))
+
+
+def test_a_worktree_in_the_start_target_reaches_the_record_and_a_late_viewers_first_status_frame(tmp_path):
+    async def body(host):
+        request = {**start_request(), "target": {**TARGET, "worktree": "feature-x"}}
+        started = (await control(host, request))["session"]
+        assert started["worktree"] == "feature-x" and started["model"] is None
+        host.factory.clients[0].feed(init_message("cid-1", model="claude-opus-4-5"))
+        await asyncio.sleep(0.1)
+
+        async with connect(attach_url(host, started["id"]), additional_headers=host.headers()) as ws:
+            status = await recv_json(ws)
+        assert status["model"] == "claude-opus-4-5" and status["worktree"] == "feature-x"
+        listed = (await control(host, {"op": "list"}))["sessions"][0]
+        assert listed["model"] == "claude-opus-4-5" and listed["worktree"] == "feature-x"
+
+    asyncio.run(with_host(tmp_path, body))
+
+
+def test_a_start_target_without_worktree_from_an_older_backend_still_parses(tmp_path):
+    async def body(host):
+        started = (await control(host, start_request()))["session"]
+        assert started["worktree"] is None
+        bad = await control(host, {**start_request(), "target": {**TARGET, "worktree": 5}})
+        assert (bad["ok"], bad["error"]) == (False, "bad_request")
 
     asyncio.run(with_host(tmp_path, body))
 

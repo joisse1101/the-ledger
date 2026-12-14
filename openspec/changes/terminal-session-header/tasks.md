@@ -5,12 +5,12 @@
 
 ## 2. Host: model and worktree
 
-- [ ] 2.1 Add `model: Optional[str]` to `Session` in `api/app/terminal_host/sessions.py`; set it from the init data and from `AssistantMessage.model`; broadcast a status frame only when the value changes
-- [ ] 2.2 Add an optional `worktree` field to `SessionTarget` and parse it in `server._parse_target`; add `model` and `worktree` to `Session.record()` and `Session.status_frame()`
-- [ ] 2.3 In `terminal_service._start_in`, add `worktree` to the start mapping using a new helper `worktree_name(target, folders)` in `api/app/domain/start_targets.py` (`parse_worktree` on the path, falling back to the path's last part when `target.kind == "worktree"`, None for a project); make sure resume passes the containing target's kind
-- [ ] 2.4 Add `model` and `worktree` to the session JSON shape in `api/app/schemas/terminals.py` if the row shape lists fields; check `session_row_json` and `terminal_host_client.py` pass them through
-- [ ] 2.5 Add tests in `api/tests/test_terminal_host_sessions.py`, `test_terminal_host_server.py` and `test_terminal_routes.py` (using `terminal_host_fakes.py`): model null at start, set from init, updated from a reply, no frame when unchanged; worktree name for a worktree target and null for a project; a late viewer's first status frame carries both; the list route row carries both; a start mapping without `worktree` (old backend) still parses
-- [ ] 2.6 Add a unit test for `worktree_name` in the domain tests (configured folder, built-in `.claude/worktrees`, project, subfolder of a worktree)
+- [x] 2.1 Add `model: Optional[str]` to `Session` in `api/app/terminal_host/sessions.py`; set it from the init data and from `AssistantMessage.model`; broadcast a status frame only when the value changes
+- [x] 2.2 Add an optional `worktree` field to `SessionTarget` and parse it in `server._parse_target`; add `model` and `worktree` to `Session.record()` and `Session.status_frame()`
+- [x] 2.3 In `terminal_service._start_in`, add `worktree` to the start mapping using a new helper `worktree_name(target, folders)` in `api/app/domain/start_targets.py` (`parse_worktree` on the path, falling back to the path's last part when `target.kind == "worktree"`, None for a project); make sure resume passes the containing target's kind
+- [x] 2.4 Add `model` and `worktree` to the session JSON shape in `api/app/schemas/terminals.py` if the row shape lists fields; check `session_row_json` and `terminal_host_client.py` pass them through
+- [x] 2.5 Add tests in `api/tests/test_terminal_host_sessions.py`, `test_terminal_host_server.py` and `test_terminal_routes.py` (using `terminal_host_fakes.py`): model null at start, set from init, updated from a reply, no frame when unchanged; worktree name for a worktree target and null for a project; a late viewer's first status frame carries both; the list route row carries both; a start mapping without `worktree` (old backend) still parses
+- [x] 2.6 Add a unit test for `worktree_name` in the domain tests (configured folder, built-in `.claude/worktrees`, project, subfolder of a worktree)
 
 ## 3. Frontend contract
 

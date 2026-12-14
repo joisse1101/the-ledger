@@ -484,6 +484,30 @@ def test_continue_in_a_folder_with_no_session_is_404_and_starts_nothing(monkeypa
     assert host.started == []
 
 
+def test_a_start_in_a_project_sends_a_null_worktree(host):
+    assert local().post("/api/terminals", json={"target_id": TARGET.id}).status_code == 200
+
+    assert host.started[0]["target"]["worktree"] is None
+
+
+def test_a_start_in_a_new_worktree_sends_its_name(host, repo_target):
+    project, _git = repo_target
+
+    assert local().post("/api/terminals", json=_new_worktree_body(project)).status_code == 200
+
+    assert host.started[0]["target"]["worktree"] == "stop-print"
+
+
+def test_a_list_row_carries_the_model_and_the_worktree_of_a_portal_session(host, diff):
+    host.add_session("s1")
+    host.sessions["s1"]["model"] = "claude-opus-4-5"
+    host.sessions["s1"]["worktree"] = "feat"
+
+    row = _rows()["s1"]
+
+    assert row["model"] == "claude-opus-4-5" and row["worktree"] == "feat"
+
+
 def test_a_resumed_portal_session_shows_terminal_id_in_the_live_list(monkeypatch, host):
     # The portal id differs from Claude's id (resume keeps the original one): they are linked by it.
     host.add_session("portal-9", claude_session_id="claude-original")
@@ -939,6 +963,22 @@ def test_an_ended_session_resumes_in_its_worktree_with_the_projects_guard(host, 
     assert started["mode"] == "resume" and started["resume_id"] == SESSION_ID
     assert started["target"]["path"] == str(resume_world.worktree)
     assert started["target"]["guard_root"] == str(resume_world.project)
+
+
+def test_a_resume_in_a_worktree_keeps_its_name(host, resume_world):
+    _end_session_in(resume_world.worktree)
+
+    assert _resume().status_code == 200
+
+    assert host.started[0]["target"]["worktree"] == "feat"
+
+
+def test_a_resume_in_a_project_subfolder_sends_no_worktree(host, resume_world, monkeypatch):
+    _transcript_in(monkeypatch, resume_world.sub)
+
+    assert _resume().status_code == 200
+
+    assert host.started[0]["target"]["worktree"] is None
 
 
 def test_a_session_in_a_subfolder_resumes_in_that_exact_subfolder(host, resume_world, monkeypatch):

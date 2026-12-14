@@ -1,11 +1,13 @@
 from app.domain.start_targets import (
     RepoFacts,
     RepoGroup,
+    StartTarget,
     build_targets,
     find_target,
     group_projects,
     path_key,
     target_id,
+    worktree_name,
 )
 
 FOLDERS = [".claude/worktrees", "trees"]
@@ -70,3 +72,27 @@ def test_a_worktree_path_project_with_an_unlisted_parent_offers_only_itself():
 
 def test_duplicate_spellings_of_a_project_make_one_group():
     assert len(group_projects(["C:/Work/App", "c:\\work\\app"], FOLDERS)) == 1
+
+
+def _start_target(path, kind):
+    return StartTarget(id="x" * 16, path=path, label="l", kind=kind, project_path=APP, guard_root=APP)
+
+
+def test_worktree_name_is_the_folder_under_a_configured_worktree_folder():
+    assert worktree_name(_start_target(FIX, "worktree"), FOLDERS) == "fix"
+
+
+def test_worktree_name_is_the_folder_under_the_built_in_worktree_folder():
+    assert worktree_name(_start_target(APP + "\\.claude\\worktrees\\bug", "worktree"), []) == "bug"
+
+
+def test_worktree_name_is_none_for_a_project():
+    assert worktree_name(_start_target(APP, "project"), FOLDERS) is None
+
+
+def test_worktree_name_is_the_worktree_folder_for_a_subfolder_of_a_worktree():
+    assert worktree_name(_start_target(FIX + "\\api\\src", "project"), FOLDERS) == "fix"
+
+
+def test_worktree_name_falls_back_to_the_last_part_for_a_worktree_target_outside_the_folders():
+    assert worktree_name(_start_target("C:\\Elsewhere\\feat", "worktree"), FOLDERS) == "feat"

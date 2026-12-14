@@ -112,6 +112,8 @@ class SessionTarget:
     path: str
     guard_root: str
     label: str
+    # The worktree's name, decided by the backend at start; None for a project or an older backend.
+    worktree: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -218,6 +220,8 @@ class Session:
             "status": self.status,
             "state": self.state,
             "permission_mode": self.permission_mode,
+            "model": self.model,
+            "worktree": self.target.worktree,
             "exit_code": self.exit_code,
             "ended_at": self.ended_at,
         }
@@ -229,6 +233,7 @@ class Session:
             "claude_session_id": self.claude_session_id,
             "permission_mode": self.permission_mode,
             "model": self.model,
+            "worktree": self.target.worktree,
             "slash_commands": list(self.slash_commands),
         }
 

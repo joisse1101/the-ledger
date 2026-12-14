@@ -370,7 +370,11 @@ def _recorded_folder(session_id: str) -> Optional[str]:
 async def _start_in(
     target: StartTarget, caller: str, cols: int, rows: int, mode: str, resume_id: Optional[str] = None
 ) -> dict[str, Any]:
-    mapping = {"target_id": target.id, "path": target.path, "guard_root": target.guard_root, "label": target.label}
+    folders = [folder.path for folder in settings_service.get_worktree_folders()]
+    mapping = {
+        "target_id": target.id, "path": target.path, "guard_root": target.guard_root, "label": target.label,
+        "worktree": start_targets.worktree_name(target, folders),
+    }
     max_running = settings_service.get_terminal_max_sessions()
     with _host_errors():
         try:

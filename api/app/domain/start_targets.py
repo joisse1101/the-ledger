@@ -59,6 +59,17 @@ def path_key(path: str) -> str:
     return ntpath.normcase(normalize_path(path))
 
 
+def worktree_name(target: StartTarget, folders: Sequence[str]) -> Optional[str]:
+    """The worktree a session started in `target` runs in: the name `parse_worktree` finds in its path,
+    else the path's last part for a worktree target, else None (a project)."""
+    found = parse_worktree(target.path, folders)
+    if found is not None:
+        return found.name
+    if target.kind == "worktree":
+        return ntpath.basename(normalize_path(target.path)) or None
+    return None
+
+
 def target_id(path: str) -> str:
     return hashlib.sha256(path_key(path).encode("utf-8")).hexdigest()[:TARGET_ID_LENGTH]
 
