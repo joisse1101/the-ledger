@@ -50,21 +50,25 @@
 
 .row {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: 1rem minmax(0, 1fr) auto;
   align-items: baseline;
   gap: 0.125rem 0.75rem;
   padding: 0.5rem 0.75rem;
   border-radius: var(--radius-md);
 }
 
+/* The first column is one fixed width and every mark is centred in it, so the names line up. */
 .row > .mark,
 .row > .dot {
   align-self: center;
+  justify-self: center;
   grid-row: 1 / span 2;
 }
 
 .row b {
+  min-width: 0;
   font-size: 1rem;
+  overflow-wrap: anywhere;
 }
 
 .row em {
