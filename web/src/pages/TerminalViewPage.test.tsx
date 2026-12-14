@@ -45,6 +45,8 @@ let ownRowFields: object = {};
 // The history pages the server holds, newest page first, keyed by the `before` cursor it is asked for.
 let historyPages: Record<string, { entries: TerminalHistoryEntry[]; next_before: number | null }> = {};
 let historyRequests: string[] = [];
+// The DELETE requests the page sent to end a session.
+let endRequests: string[] = [];
 
 const liveRow = (): Partial<LiveSession> => ({
   session_id: "claude-1",
@@ -69,7 +71,7 @@ function stubEnvironment(narrow: boolean) {
   }));
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (input: string) => {
+    vi.fn(async (input: string, init?: RequestInit) => {
       if (input === "/api/meta") {
         return json({ refreshed_at: null, is_local: true, remote_mode: REMOTE_OFF, relay_hook_seen: true });
       }
@@ -77,6 +79,10 @@ function stubEnvironment(narrow: boolean) {
         return json({ sessions: [{ id: "s1", label: "ledger", session_id: claudeSessionId, ...ownRowFields }, ...otherTerminalRows] });
       }
       if (input === "/api/live") return json({ sessions: liveSessions });
+      if (input === "/api/terminals/s1" && init?.method === "DELETE") {
+        endRequests.push(input);
+        return json({ id: "s1" });
+      }
       if (input.endsWith("/pending-decision")) return json({ pending_decision: null });
       if (input === "/api/sessions/claude-1/auto-approve") return json({ detail: "Remote mode is not ready" }, 403);
       if (input === "/api/terminals/s1/ticket") {
@@ -135,6 +141,7 @@ beforeEach(() => {
   ownRowFields = {};
   historyPages = {};
   historyRequests = [];
+  endRequests = [];
   FakeSocket.all = [];
 });
 
@@ -364,14 +371,72 @@ describe("TerminalViewPage conversation", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("larger than 100 KB");
   });
 
-  it("shows Stop while the session works and sends an interrupt frame", async () => {
+  it("has no Stop button while the session works", async () => {
     renderView();
     const socket = await openSocket();
     act(() => socket.receive(status("busy")));
 
-    fireEvent.click(await screen.findByRole("button", { name: "Stop" }));
+    await screen.findByRole("button", { name: "End session" });
+    expect(screen.queryByRole("button", { name: "Stop" })).not.toBeInTheDocument();
+  });
 
-    expect(sentFrames(socket)).toEqual([{ type: "interrupt" }]);
+  describe("End session", () => {
+    const ends = () => endRequests;
+    const openEndDialog = async () => {
+      const socket = await openSocket();
+      act(() => socket.receive(status("busy")));
+      fireEvent.click(await screen.findByRole("button", { name: "End session" }));
+      return socket;
+    };
+
+    it("asks first and calls the end route only after the user confirms", async () => {
+      renderView();
+      await openEndDialog();
+
+      const dialog = screen.getByRole("dialog", { name: "End this session?", hidden: true });
+      expect(dialog).toHaveTextContent("The session closes and Claude does nothing more. You can resume it later.");
+      expect(ends()).toEqual([]);
+
+      fireEvent.click(within(dialog).getByRole("button", { name: "End session", hidden: true }));
+
+      await waitFor(() => expect(ends()).toEqual(["/api/terminals/s1"]));
+    });
+
+    it("calls nothing when the user cancels", async () => {
+      renderView();
+      await openEndDialog();
+
+      const dialog = screen.getByRole("dialog", { name: "End this session?", hidden: true });
+      fireEvent.click(within(dialog).getByRole("button", { name: "Cancel", hidden: true }));
+
+      expect(ends()).toEqual([]);
+      expect(dialog).not.toHaveAttribute("open");
+    });
+
+    it("keeps the page open and shows Ended after the host's exit frame", async () => {
+      renderView();
+      const socket = await openEndDialog();
+      const dialog = screen.getByRole("dialog", { name: "End this session?", hidden: true });
+      fireEvent.click(within(dialog).getByRole("button", { name: "End session", hidden: true }));
+      await waitFor(() => expect(dialog).not.toHaveAttribute("open"));
+
+      act(() => socket.receive({ type: "exit", code: 0 }));
+
+      await waitFor(() => expect(screen.getAllByRole("status").some((n) => n.textContent === "Ended")).toBe(true));
+      expect(screen.queryByRole("button", { name: "End session" })).not.toBeInTheDocument();
+    });
+
+    it("shows as a bottom sheet on a phone and as a centred card elsewhere", async () => {
+      renderView(true);
+      await openEndDialog();
+      expect(screen.getByRole("dialog", { name: "End this session?", hidden: true }).className).toMatch(/sheet/);
+    });
+
+    it("is not a bottom sheet on a wide screen", async () => {
+      renderView(false);
+      await openEndDialog();
+      expect(screen.getByRole("dialog", { name: "End this session?", hidden: true }).className).not.toMatch(/sheet/);
+    });
   });
 
   it("lists the commands from the status frame and shows the mode, and sends a set_mode frame", async () => {

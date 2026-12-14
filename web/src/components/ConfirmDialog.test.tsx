@@ -23,6 +23,15 @@ function setup(props: Partial<ConfirmDialogProps> = {}) {
 }
 
 describe("ConfirmDialog", () => {
+  it("is a centred card by default and a bottom sheet with `sheet`", () => {
+    const card = setup();
+    expect(card.dialog.className).not.toMatch(/sheet/);
+    card.unmount();
+
+    const sheet = setup({ sheet: true });
+    expect(sheet.dialog.className).toMatch(/sheet/);
+  });
+
   it("opens and closes with `open`, staying mounted", () => {
     const { dialog, rerender, onConfirm, onCancel } = setup({ open: false });
     expect(dialog.open).toBe(false);

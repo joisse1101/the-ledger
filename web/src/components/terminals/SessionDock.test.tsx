@@ -13,7 +13,7 @@ function renderDock(overrides: Partial<Parameters<typeof SessionDock>[0]> = {}) 
     usable: true,
     narrow: false,
     onSend: vi.fn(() => true),
-    onInterrupt: vi.fn(),
+    onEnd: vi.fn(),
     onSetMode: vi.fn(),
     ...overrides,
   };
@@ -217,18 +217,23 @@ describe("the slash list", () => {
   });
 });
 
-describe("Stop", () => {
-  it("shows while a turn runs and sends an interrupt", () => {
-    const { onInterrupt } = renderDock({ state: "busy" });
+describe("End session", () => {
+  it.each(["idle", "busy"] as const)("shows while the session is %s and asks to end it", (state) => {
+    const { onEnd } = renderDock({ state });
 
-    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    fireEvent.click(screen.getByRole("button", { name: "End session" }));
 
-    expect(onInterrupt).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole("status")).toHaveTextContent("Working");
+    expect(onEnd).toHaveBeenCalledTimes(1);
   });
 
-  it("is absent while the session is idle", () => {
-    renderDock({ state: "idle" });
+  it("is absent once the session has exited", () => {
+    renderDock({ state: "exited", usable: false });
+
+    expect(screen.queryByRole("button", { name: "End session" })).not.toBeInTheDocument();
+  });
+
+  it("has no Stop button, even while Claude works", () => {
+    renderDock({ state: "busy" });
 
     expect(screen.queryByRole("button", { name: "Stop" })).not.toBeInTheDocument();
   });

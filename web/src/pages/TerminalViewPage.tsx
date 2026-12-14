@@ -1,6 +1,7 @@
 import { type CSSProperties, useEffect, useMemo, useState } from "react";
 import { useParams } from "react-router-dom";
-import { useLive, useMeta, useTerminals } from "../api/queries";
+import { useEndTerminal, useLive, useMeta, useTerminals } from "../api/queries";
+import { ConfirmDialog } from "../components/ConfirmDialog";
 import { AutoApproveControl } from "../components/sessions/AutoApproveControl";
 import { ConversationView } from "../components/terminals/ConversationView";
 import { modeLabel } from "../components/terminals/ModePicker";
@@ -51,7 +52,7 @@ function useKeyboardInset(): number {
 }
 
 /** One portal session as a conversation: its saved history (newest first, earlier on scroll) and
- *  its live events in one log, with a message box, Stop and a permission-mode picker below. */
+ *  its live events in one log, with a message box, End session and a permission-mode picker below. */
 export function TerminalViewPage() {
   const { id = "" } = useParams();
   const access = useTerminalAccess();
@@ -80,6 +81,14 @@ export function TerminalViewPage() {
     () => buildTimeline(mergeEntries(history.entries, terminal.live)),
     [history.entries, terminal.live],
   );
+
+  const end = useEndTerminal();
+  const [endOpen, setEndOpen] = useState(false);
+  const endError = end.error instanceof Error ? end.error.message : "Couldn't end the session.";
+  function closeEnd() {
+    setEndOpen(false);
+    end.reset();
+  }
 
   const [sheetOpen, setSheetOpen] = useState(false);
   const sessionRows = useMemo(
@@ -164,10 +173,24 @@ export function TerminalViewPage() {
         usable={usable}
         narrow={narrow}
         onSend={terminal.send}
-        onInterrupt={() => undefined}
+        onEnd={() => setEndOpen(true)}
         onSetMode={terminal.setMode}
         onPc={onPc}
       />
+
+      <ConfirmDialog
+        open={endOpen}
+        title="End this session?"
+        confirmLabel="End session"
+        confirmTone="primary"
+        sheet={narrow}
+        pending={end.isPending}
+        error={end.isError ? endError : null}
+        onConfirm={() => end.mutate(id, { onSuccess: closeEnd })}
+        onCancel={closeEnd}
+      >
+        The session closes and Claude does nothing more. You can resume it later.
+      </ConfirmDialog>
     </section>
   );
 }

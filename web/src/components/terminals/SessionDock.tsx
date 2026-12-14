@@ -1,6 +1,5 @@
 import type { SessionStatus } from "../../lib/terminalRows";
 import type { PermissionMode, SessionState } from "../../api/types";
-import { StopIcon } from "../icons";
 import { MessageBox } from "./MessageBox";
 import { ModePicker } from "./ModePicker";
 import { StatusDot } from "./StatusDot";
@@ -20,22 +19,22 @@ interface Props {
   /** The page runs on the PC, which may pick the PC-only permission mode. */
   onPc?: boolean;
   onSend: (text: string) => boolean;
-  onInterrupt: () => void;
+  /** Asks to end the session (the page confirms first). */
+  onEnd: () => void;
   onSetMode: (mode: PermissionMode) => void;
 }
 
-/** What sits under the conversation: the session's state with Stop while it works on a turn, then
- *  the mode picker and the message box. */
-export function SessionDock({ state, permissionMode, slashCommands, usable, narrow, onPc = false, onSend, onInterrupt, onSetMode }: Props) {
+/** What sits under the conversation: the session's state with a quiet End session button while it
+ *  has not exited, then the mode picker and the message box. */
+export function SessionDock({ state, permissionMode, slashCommands, usable, narrow, onPc = false, onSend, onEnd, onSetMode }: Props) {
   return (
     <section className={styles.dock} aria-label="Session controls">
       <div className={styles.status} role="status">
         {narrow && state !== null && <StatusDot status={STATE_STATUS[state]} />}
         <b>{state === null ? "Connecting…" : STATE_TEXT[state]}</b>
-        {state === "busy" && usable && (
-          <button type="button" className={`button ${styles.stop}`} onClick={onInterrupt}>
-            <StopIcon />
-            Stop
+        {state !== "exited" && usable && (
+          <button type="button" className={`button ${styles.end}`} onClick={onEnd}>
+            End session
           </button>
         )}
       </div>
