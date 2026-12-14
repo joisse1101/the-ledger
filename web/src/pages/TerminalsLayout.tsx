@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { NavLink, Outlet, useMatch } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { NavLink, Outlet, useLocation, useMatch } from "react-router-dom";
 import { RemoteOffScreen, UnpairedScreen } from "../components/terminals/AccessScreen";
 import { NewSessionProvider } from "../components/terminals/NewSessionProvider";
 import { SessionsDrawer } from "../components/terminals/SessionsDrawer";
@@ -19,6 +19,11 @@ export function TerminalsLayout() {
   const access = useTerminalAccess();
   const viewport = useViewportClass();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const { pathname } = useLocation();
+  // Any navigation (a picked row, or a session just started from the drawer) leaves the drawer closed.
+  useEffect(() => {
+    setDrawerOpen(false);
+  }, [pathname]);
   const sessionRoute = useMatch("/terminals/:id");
   const devicesRoute = useMatch("/terminals/devices");
   const inSession = sessionRoute !== null && devicesRoute === null;

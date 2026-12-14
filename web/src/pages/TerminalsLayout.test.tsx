@@ -1,5 +1,5 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createQueryClient } from "../api/queryClient";
@@ -12,7 +12,17 @@ const world = vi.hoisted(() => ({
   viewport: "wide" as ViewportClass,
   sessions: [] as unknown[],
   live: [] as unknown[],
+  terminalFetch: vi.fn(),
 }));
+
+const TARGET = {
+  id: "t1",
+  label: "docs-site",
+  kind: "project",
+  path: "/work/docs-site",
+  project_path: "/work/docs-site",
+  has_live_session: false,
+};
 
 vi.mock("../hooks/useViewportClass", () => ({ useViewportClass: () => world.viewport }));
 vi.mock("../hooks/useTerminalAccess", () => ({ useTerminalAccess: () => "ready" }));
@@ -20,7 +30,11 @@ vi.mock("../api/queries", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api/queries")>()),
   useTerminals: () => ({ data: { sessions: world.sessions }, isSuccess: true, error: null }),
   useLive: () => ({ data: { sessions: world.live } }),
-  useTerminalTargets: () => ({ data: { targets: [] }, isSuccess: true }),
+  useTerminalTargets: () => ({ data: { targets: [TARGET] }, isSuccess: true }),
+}));
+vi.mock("../api/deviceAuth", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../api/deviceAuth")>()),
+  deviceAuth: { terminalFetch: world.terminalFetch },
 }));
 // The phone list and the session page have their own tests; here they only mark where they render.
 vi.mock("./TerminalsPage", () => ({ TerminalsPage: () => <p>phone list</p> }));
@@ -50,6 +64,7 @@ beforeEach(() => {
   world.viewport = "wide";
   world.sessions = [portalRow("p1", "docs-site"), portalRow("p2", "acme-billing")];
   world.live = [liveItem("p1"), liveItem("p2", { pending_decision: WAITING })];
+  world.terminalFetch.mockResolvedValue({ id: "new1" });
 });
 
 afterEach(() => {
@@ -87,6 +102,16 @@ describe("TerminalsLayout, wide", () => {
     expect(within(rail).getByRole("link", { name: /docs-site/ })).toHaveAttribute("aria-current", "page");
   });
 
+  it("marks the open row for an id holding a percent sign, without decoding the address twice", () => {
+    world.sessions = [portalRow("a%b", "odd-id")];
+    world.live = [];
+
+    renderShell("/terminals/a%25b");
+
+    const rail = screen.getByRole("complementary", { name: "Terminals" });
+    expect(within(rail).getByRole("link", { name: /odd-id/ })).toHaveAttribute("aria-current", "page");
+  });
+
   it("shows the devices page in the right column from the rail's link, with no row open", () => {
     renderShell();
 
@@ -95,6 +120,22 @@ describe("TerminalsLayout, wide", () => {
     expect(screen.getByText("devices page")).toBeInTheDocument();
     const rail = screen.getByRole("complementary", { name: "Terminals" });
     expect(within(rail).queryByRole("link", { current: "page" })).not.toBeInTheDocument();
+  });
+});
+
+describe("TerminalsLayout, new session dialog", () => {
+  it("closes after a session starts and opens that session's address", async () => {
+    world.sessions = [];
+    world.live = [];
+    renderShell();
+
+    fireEvent.click(screen.getAllByRole("button", { name: "New session" })[0]);
+    const dialog = screen.getByRole("dialog", { name: /new session/i });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Start" }));
+
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/terminals/new1"));
+    expect(screen.queryByRole("dialog", { name: /new session/i })).not.toBeInTheDocument();
+    expect(world.terminalFetch).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -162,6 +203,20 @@ describe("TerminalsLayout, medium", () => {
 
     expect(screen.getByTestId("where")).toHaveTextContent("/terminals/p2");
     expect(document.querySelector("dialog")).not.toHaveAttribute("open");
+  });
+
+  it("closes the drawer when a session is started from it", async () => {
+    renderShell("/terminals/p1");
+    fireEvent.click(screen.getByRole("button", { name: "Show terminals list" }));
+    const dialog = document.querySelector("dialog") as HTMLDialogElement;
+    expect(dialog.open).toBe(true);
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "New session" }));
+    const sheet = screen.getByRole("dialog", { name: /new session/i });
+    fireEvent.click(within(sheet).getByRole("button", { name: "Start" }));
+
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/terminals/new1"));
+    await waitFor(() => expect(dialog.open).toBe(false));
   });
 
   it("closes the drawer on Escape and on a click on the scrim", () => {

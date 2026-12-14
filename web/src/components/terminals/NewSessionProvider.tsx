@@ -11,7 +11,7 @@ const NewSessionContext = createContext<NewSession | null>(null);
 
 /** The sheet with the start form; mounted only while open, so the targets are asked for then. */
 function NewSessionDialog({ onClose }: { onClose: () => void }) {
-  const form = useStartForm({ labeled: true, enabled: true });
+  const form = useStartForm({ labeled: true, enabled: true, onStarted: onClose });
   function close() {
     form.reset();
     onClose();

@@ -12,8 +12,9 @@ const DEVICES_SEGMENT = "devices";
 /** The id of the session open in the right column, or null (nothing open, or the devices page). */
 export function useOpenSessionId(): string | null {
   const match = useMatch("/terminals/:id");
+  // useMatch has already decoded the param; decoding again would throw on an id with a lone "%".
   const id = match?.params.id ?? null;
-  return id === null || id === DEVICES_SEGMENT ? null : decodeURIComponent(id);
+  return id === DEVICES_SEGMENT ? null : id;
 }
 
 function RowBody({ entry }: { entry: SessionEntry }) {

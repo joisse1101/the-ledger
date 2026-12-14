@@ -34,7 +34,16 @@ export interface StartForm {
  *  session's page. `labeled` puts a visible label over each picker (the phone sheet); the selects
  *  keep their own accessible names either way. `enabled` holds the targets request back until the
  *  form is wanted. */
-export function useStartForm({ labeled, enabled }: { labeled: boolean; enabled: boolean }): StartForm {
+export function useStartForm({
+  labeled,
+  enabled,
+  onStarted,
+}: {
+  labeled: boolean;
+  enabled: boolean;
+  /** Called once the session started and its page is opening, so a dialog can close. */
+  onStarted?: () => void;
+}): StartForm {
   const navigate = useNavigate();
   const targets = useTerminalTargets(enabled);
   const start = useStartTerminal();
@@ -63,7 +72,10 @@ export function useStartForm({ labeled, enabled }: { labeled: boolean; enabled: 
       : { target_id: targetId, mode };
     const label = worktreeChoices.find((t) => t.id === targetId)?.label ?? project?.label ?? "this folder";
     start.mutate(request, {
-      onSuccess: (session) => navigate(`/terminals/${encodeURIComponent(session.id)}`),
+      onSuccess: (session) => {
+        navigate(`/terminals/${encodeURIComponent(session.id)}`);
+        onStarted?.();
+      },
       onError: (error) => {
         // Continue named a session that runs outside the portal: the dialog guides the user out of it.
         const elsewhere = runningElsewhereId(error);
