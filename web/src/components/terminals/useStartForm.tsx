@@ -1,19 +1,17 @@
 import { type ReactNode, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { useStartTerminal, useTerminalTargets } from "../../api/queries";
-import type { StartMode } from "../../api/types";
+import { useMeta, useStartTerminal, useTerminalTargets } from "../../api/queries";
+import type { PermissionMode } from "../../api/types";
 import { ButtonSelector } from "../ButtonSelector";
 import { runningElsewhereId, useResumeFlow } from "../sessions/ResumeDialog";
+import { MODE_OPTIONS } from "./ModePicker";
 import { folderName, groupByProject } from "../../lib/startTargets";
 import styles from "./StartForm.module.css";
 
 const NEW_WORKTREE = "+ new…";
 const DEFAULT_WORKTREE_TYPE = "feat";
 
-const MODE_OPTIONS: { value: StartMode; label: string }[] = [
-  { value: "new", label: "New" },
-  { value: "continue", label: "Continue" },
-];
+const DEFAULT_PERMISSION_MODE: PermissionMode = "default";
 
 export function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : "Something went wrong.";
@@ -50,7 +48,8 @@ export function useStartForm({
   const resumeFlow = useResumeFlow();
   const [pickedProject, setPickedProject] = useState("");
   const [pickedWorktree, setPickedWorktree] = useState("");
-  const [mode, setMode] = useState<StartMode>("new");
+  const onPc = useMeta().data?.is_local === true;
+  const [pickedMode, setPickedMode] = useState<PermissionMode>(DEFAULT_PERMISSION_MODE);
   const [worktreeName, setWorktreeName] = useState("");
   const [worktreeType, setWorktreeType] = useState(DEFAULT_WORKTREE_TYPE);
 
@@ -63,13 +62,17 @@ export function useStartForm({
     (pickedWorktree === NEW_WORKTREE && canCreate) || worktreeChoices.some((t) => t.id === pickedWorktree)
       ? pickedWorktree
       : (worktreeChoices[0]?.id ?? "");
+  const modeChoices = MODE_OPTIONS.filter((option) => onPc || !option.pcOnly);
+  // Auto-approve is for the PC only; a pick made while the page thought it was on the PC does not carry over.
+  const permissionMode = modeChoices.some((option) => option.mode === pickedMode) ? pickedMode : DEFAULT_PERMISSION_MODE;
   const creating = worktreeId === NEW_WORKTREE;
   const targetId = creating ? (project?.main?.id ?? "") : worktreeId;
 
   function startSession() {
+    const base = { target_id: targetId, mode: "new" as const, permission_mode: permissionMode };
     const request = creating
-      ? { target_id: targetId, mode, new_worktree: { name: worktreeName.trim(), type: worktreeType.trim() } }
-      : { target_id: targetId, mode };
+      ? { ...base, new_worktree: { name: worktreeName.trim(), type: worktreeType.trim() } }
+      : base;
     const label = worktreeChoices.find((t) => t.id === targetId)?.label ?? project?.label ?? "this folder";
     start.mutate(request, {
       onSuccess: (session) => {
@@ -160,7 +163,12 @@ export function useStartForm({
           />
         </>
       )}
-      <ButtonSelector label={labeled ? "Start" : "Mode"} options={MODE_OPTIONS} value={mode} onChange={setMode} />
+      <ButtonSelector
+        label="Ask before"
+        options={modeChoices.map((option) => ({ value: option.mode, label: option.label }))}
+        value={permissionMode}
+        onChange={setPickedMode}
+      />
     </>
   );
   const startButton = (

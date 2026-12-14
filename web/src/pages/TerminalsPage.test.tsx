@@ -271,7 +271,7 @@ describe("TerminalsPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Start" }));
 
     await screen.findByText("terminal view");
-    expect(startBody()).toEqual({ target_id: "t1", mode: "new" });
+    expect(startBody()).toEqual({ target_id: "t1", mode: "new", permission_mode: "default" });
   });
 
   it("keeps Start as the primary button, also while Starting…", async () => {
@@ -297,67 +297,47 @@ describe("TerminalsPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Start" }));
 
     await screen.findByText("terminal view");
-    expect(startBody()).toEqual({ target_id: "w1", mode: "new" });
+    expect(startBody()).toEqual({ target_id: "w1", mode: "new", permission_mode: "default" });
   });
 
-  it("sends mode Continue as continue, and offers no Resume mode", async () => {
+  it("has Project, Worktree and Ask before, defaulting to Ask each time and Project folder", async () => {
     await ready();
 
+    expect(screen.getByLabelText("Project")).toBeInTheDocument();
+    expect(screen.getByLabelText("Worktree")).toHaveDisplayValue("Project folder");
+    const askBefore = screen.getByRole("radiogroup", { name: "Ask before" });
+    await within(askBefore).findByRole("radio", { name: "Auto-approve" });
+    const names = within(askBefore).getAllByRole("radio").map((radio) => radio.textContent);
+    expect(names).toEqual(["Ask each time", "Accept edits", "Plan only", "Auto-approve"]);
+    expect(within(askBefore).getByRole("radio", { name: "Ask each time" })).toHaveAttribute("aria-checked", "true");
+  });
+
+  it("has no New or Continue selector", async () => {
+    await ready();
+
+    expect(screen.queryByRole("radio", { name: "New" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("radio", { name: "Continue" })).not.toBeInTheDocument();
     expect(screen.queryByRole("radio", { name: "Resume" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("radio", { name: "Continue" }));
+  });
+
+  it("sends the chosen mode for an existing worktree", async () => {
+    await ready();
+
+    fireEvent.change(screen.getByLabelText("Worktree"), { target: { value: "w1" } });
+    fireEvent.click(screen.getByRole("radio", { name: "Plan only" }));
     fireEvent.click(screen.getByRole("button", { name: "Start" }));
 
     await screen.findByText("terminal view");
-    expect(startBody()).toEqual({ target_id: "t1", mode: "continue" });
+    expect(startBody()).toEqual({ target_id: "w1", mode: "new", permission_mode: "plan" });
   });
 
-  describe("Continue", () => {
-    const ELSEWHERE = {
-      status: 409,
-      detail: "this session runs in a terminal outside the portal: exit it there first",
-      extra: { state: "running_elsewhere", session_id: outside.session_id },
-    };
+  it("shows the server's limit message", async () => {
+    const detail = "4 of 4 portal sessions are running. The limit is set in Settings, under Terminals.";
+    world.startError = { status: 409, detail };
+    await ready();
+    fireEvent.click(screen.getByRole("button", { name: "Start" }));
 
-    async function startContinue() {
-      await ready();
-      fireEvent.click(screen.getByRole("radio", { name: "Continue" }));
-      fireEvent.click(screen.getByRole("button", { name: "Start" }));
-    }
-
-    it("opens the transfer dialog for the session the server names, without the old warning", async () => {
-      world.startError = ELSEWHERE;
-      await startContinue();
-
-      const dialog = await screen.findByRole("dialog", { name: "Move this session to the Ledger", hidden: true });
-      expect(dialog).toHaveTextContent("Running in your terminal");
-      expect(screen.queryByRole("dialog", { name: "Continue a running session?", hidden: true })).toBeNull();
-      const resume = within(dialog).getByRole("button", { name: "Resume in Ledger", hidden: true });
-      expect(resume).toBeDisabled();
-      // The reason sits beside the buttons and describes the disabled one; the steps are numbered.
-      expect(resume).toHaveAccessibleDescription("Available once the session has ended in your terminal.");
-      expect(within(dialog).getByText("1")).toBeInTheDocument();
-      expect(within(dialog).getByText("3")).toBeInTheDocument();
-      // The folder is the path the server recorded, not the project name.
-      expect(await within(dialog).findByText(MOCK_FOLDER)).toBeInTheDocument();
-      await waitFor(() =>
-        expect(world.calls.some((c) => c.url === `/api/terminals/sessions/${outside.session_id}/state`)).toBe(true),
-      );
-    });
-
-    it("shows the 404 message when the folder has no previous session", async () => {
-      world.startError = { status: 404, detail: "this folder has no previous session to continue: start a new one" };
-      await startContinue();
-
-      expect(await screen.findByRole("alert")).toHaveTextContent("no previous session to continue");
-    });
-
-    it("shows the server's limit message", async () => {
-      const detail = "4 of 4 portal sessions are running. The limit is set in Settings, under Terminals.";
-      world.startError = { status: 409, detail };
-      await startContinue();
-
-      expect(await screen.findByRole("alert")).toHaveTextContent(detail);
-    });
+    expect(await screen.findByRole("alert")).toHaveTextContent(detail);
   });
 
   it("shows the name and type fields only for + new…, and sends them with the project", async () => {
@@ -372,7 +352,12 @@ describe("TerminalsPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Start" }));
 
     await screen.findByText("terminal view");
-    expect(startBody()).toEqual({ target_id: "t2", mode: "new", new_worktree: { name: "login-page", type: "fix" } });
+    expect(startBody()).toEqual({
+      target_id: "t2",
+      mode: "new",
+      permission_mode: "default",
+      new_worktree: { name: "login-page", type: "fix" },
+    });
   });
 
   it("hides the name and type fields again when an existing folder is picked", async () => {
@@ -862,11 +847,14 @@ describe("TerminalsPage", () => {
       const sheet = await screen.findByRole("dialog", { name: "New session" });
       expect(within(sheet).getByLabelText("Project")).toBeInTheDocument();
       expect(within(sheet).getByLabelText("Worktree")).toBeInTheDocument();
-      expect(within(sheet).getByRole("radio", { name: "New" })).toBeInTheDocument();
-      // Visible labels over the pickers, and the choice group is named "Start".
+      // Visible labels over the pickers, and the choice group is named "Ask before".
       expect(within(sheet).getByText("Project")).toBeVisible();
       expect(within(sheet).getByText("Worktree")).toBeVisible();
-      expect(within(sheet).getByRole("radiogroup", { name: "Start" })).toBeInTheDocument();
+      const askBefore = within(sheet).getByRole("radiogroup", { name: "Ask before" });
+      expect(within(askBefore).getByRole("radio", { name: "Ask each time" })).toHaveAttribute("aria-checked", "true");
+      expect(within(sheet).queryByRole("radio", { name: "New" })).toBeNull();
+      expect(within(sheet).queryByRole("radio", { name: "Continue" })).toBeNull();
+      await within(askBefore).findByRole("radio", { name: "Auto-approve" });
 
       fireEvent.click(within(sheet).getByRole("button", { name: "Cancel" }));
 
