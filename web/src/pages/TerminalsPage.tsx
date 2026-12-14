@@ -17,6 +17,7 @@ import { IconLegend, LEGEND_ID } from "../components/terminals/IconLegend";
 import { useNewSession } from "../components/terminals/NewSessionProvider";
 import { PhoneSessionList, type PhoneCard } from "../components/terminals/PhoneSessionList";
 import { resumeReasonOf } from "../components/terminals/useSessionEntries";
+import { LIMIT_NOTE_ID, LimitNote, useSessionLimit } from "../components/terminals/useSessionLimit";
 import { messageOf, useStartForm } from "../components/terminals/useStartForm";
 import { useTerminalAccess } from "../hooks/useTerminalAccess";
 import { useViewportClass } from "../hooks/useViewportClass";
@@ -64,6 +65,7 @@ export function TerminalsPage() {
   const sessions = useTerminals(ready);
   const devices = useDevices(ready);
   const resumeFlow = useResumeFlow();
+  const limit = useSessionLimit();
   const end = useEndTerminal();
   const [toEnd, setToEnd] = useState<TerminalRow | null>(null);
   const [legendOpen, setLegendOpen] = useState(false);
@@ -105,7 +107,7 @@ export function TerminalsPage() {
   const cards: PhoneCard[] = sessionRows.map((sessionRow, index) => {
     const row = rows[index];
     const canResume = row.status === "exited" || row.origin === "terminal";
-    const reason = canResume ? resumeReasonOf(row) : null;
+    const reason = canResume ? resumeReasonOf(row, limit.atLimit) : null;
     return {
       row: sessionRow,
       openable: row.origin === "portal" && row.status === "running",
@@ -146,11 +148,19 @@ export function TerminalsPage() {
           >
             <InfoIcon />
           </button>
-          <button type="button" className="button button-primary" onClick={openNewSession}>
+          <button
+            type="button"
+            className="button button-primary"
+            disabled={limit.atLimit}
+            title={limit.reason ?? undefined}
+            aria-describedby={limit.atLimit ? LIMIT_NOTE_ID : undefined}
+            onClick={openNewSession}
+          >
             <PlusIcon />
             New session
           </button>
         </div>
+        <LimitNote className={styles.limitNote} />
         {legendOpen && <IconLegend />}
         {sessionsError}
         {noSessions}
@@ -176,7 +186,7 @@ export function TerminalsPage() {
         <ul className={styles.list} aria-label="Sessions">
           {rows.map((row) => {
             const canResume = row.status === "exited" || row.origin === "terminal";
-            const reason = canResume ? resumeReasonOf(row) : null;
+            const reason = canResume ? resumeReasonOf(row, limit.atLimit) : null;
             return (
               <li key={row.id} className={styles.row}>
                 <div className={styles.meta}>

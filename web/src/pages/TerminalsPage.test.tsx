@@ -49,6 +49,9 @@ interface World {
   /** When set, a start request waits for it before answering. */
   holdStart: Promise<void> | null;
   calls: { method: string; url: string; body: unknown }[];
+  /** The counts the list answers with; ending a session lowers `running`. */
+  running: number;
+  maxRunning: number;
 }
 
 function json(body: unknown, status = 200): Response {
@@ -68,7 +71,7 @@ function stubServer(world: World) {
       if (input === "/api/live") return json({ sessions: world.live });
       if (input === "/api/terminals/targets") return json({ targets: world.targets });
       if (input === "/api/devices") return json({ devices: [{ id: "dev1", name: "Pixel", paired_at: 1, last_seen: 2, sessions: [] }], pending: [] });
-      if (input === "/api/terminals" && method === "GET") return json({ sessions: world.sessions });
+      if (input === "/api/terminals" && method === "GET") return json({ sessions: world.sessions, running: world.running, max_running: world.maxRunning });
       if (input === "/api/terminals" && method === "POST") {
         await world.holdStart;
         if (world.startError) {
@@ -85,7 +88,10 @@ function stubServer(world: World) {
       if (input.startsWith("/api/terminals/sessions/") && input.endsWith("/state")) {
         return json(world.states.length > 1 ? world.states.shift() : world.states[0]);
       }
-      if (method === "DELETE") return json({ ...world.sessions[0], status: "exited" });
+      if (method === "DELETE") {
+        world.running -= 1;
+        return json({ ...world.sessions[0], status: "exited" });
+      }
       return json({ detail: "unexpected" }, 500);
     }),
   );
@@ -201,6 +207,8 @@ beforeEach(() => {
     states: [RUNNING_STATE],
     holdStart: null,
     calls: [],
+    running: 1,
+    maxRunning: 4,
   };
 });
 
@@ -630,6 +638,85 @@ describe("TerminalsPage", () => {
     expect(await screen.findByRole("link", { name: "Paired devices" })).toHaveAttribute("href", "/terminals/devices");
     expect(screen.queryByText("home page")).not.toBeInTheDocument();
     expect(screen.queryByText("Remote access is off")).not.toBeInTheDocument();
+  });
+
+  describe("session limit", () => {
+    const LIMIT = "You have reached the limit of running sessions. End one to start another.";
+    const rail = async () => within(await screen.findByRole("complementary", { name: "Terminals" }));
+
+    it("shows N of M and keeps New session enabled below the limit", async () => {
+      renderPage(world);
+
+      const scope = await rail();
+      expect(await scope.findByText("1 of 4 sessions running on this PC")).toBeInTheDocument();
+      expect(scope.getByRole("button", { name: "New session" })).toBeEnabled();
+    });
+
+    it("shows the sentence, a Settings link and a disabled New session at the limit on the PC", async () => {
+      world.running = 4;
+      renderPage(world);
+
+      const scope = await rail();
+      expect(await scope.findByRole("link", { name: "Change the limit in Settings" })).toHaveAttribute(
+        "href",
+        "/settings#terminals",
+      );
+      expect(document.getElementById("terminals-limit-note")).toHaveTextContent(LIMIT);
+      expect(scope.getByRole("button", { name: "New session" })).toBeDisabled();
+    });
+
+    it("counts again after a session is ended, and enables New session", async () => {
+      world.running = 4;
+      renderPage(world);
+      const scope = await rail();
+      await waitFor(() => expect(scope.getByRole("button", { name: "New session" })).toBeDisabled());
+      const list = await screen.findByRole("list", { name: "Sessions" });
+
+      fireEvent.click(within(list).getByRole("button", { name: "End" }));
+      fireEvent.click(await screen.findByRole("button", { name: "End session", hidden: true }));
+
+      expect(await scope.findByText("3 of 4 sessions running on this PC")).toBeInTheDocument();
+      expect(scope.getByRole("button", { name: "New session" })).toBeEnabled();
+    });
+
+    it("disables Resume with the limit sentence and sends no request when it is clicked", async () => {
+      world.running = 4;
+      world.sessions = [exited];
+      renderPage(world);
+
+      const list = await screen.findByRole("list", { name: "Sessions" });
+      const resume = within(list).getByRole("button", { name: "Resume" });
+      await waitFor(() => expect(resume).toBeDisabled());
+      expect(resume).toHaveAttribute("title", LIMIT);
+      fireEvent.click(resume);
+
+      expect(resumeCall()).toBeUndefined();
+    });
+
+    it("keeps the folder-gone reason when the limit applies too", async () => {
+      world.running = 4;
+      world.sessions = [{ ...exited, folder_exists: false }];
+      renderPage(world);
+
+      const list = await screen.findByRole("list", { name: "Sessions" });
+      const resume = within(list).getByRole("button", { name: "Resume" });
+      await waitFor(() => expect(document.getElementById("terminals-limit-note")).not.toBeNull());
+      expect(resume).toBeDisabled();
+      expect(resume).toHaveAttribute("title", "The session's folder no longer exists.");
+    });
+
+    it("disables the phone toolbar's New session and a card's Resume at the limit", async () => {
+      world.narrow = true;
+      world.running = 4;
+      world.sessions = [exited];
+      renderPage(world);
+
+      const resume = await screen.findByRole("button", { name: "Resume" });
+      await waitFor(() => expect(screen.getByRole("button", { name: "New session" })).toBeDisabled());
+      expect(screen.getByRole("button", { name: "New session" })).toHaveAttribute("title", LIMIT);
+      expect(resume).toBeDisabled();
+      expect(resume).toHaveAttribute("title", LIMIT);
+    });
   });
 
   describe("on a phone", () => {

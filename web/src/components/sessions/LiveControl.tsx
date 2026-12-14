@@ -5,6 +5,7 @@ import { useAnswerDecision, useMeta, useOpenRepo, usePendingDecision } from "../
 import type { DecisionAnswer, LiveSession } from "../../api/types";
 import { formatDateTime, formatText } from "../../lib/format";
 import { DecisionPrompt } from "./DecisionPrompt";
+import { useSessionLimit } from "../terminals/useSessionLimit";
 import { useResumeFlow } from "./ResumeDialog";
 
 export interface LiveControlProps {
@@ -28,6 +29,7 @@ export function LiveControl({ sessionId, session, liveLoaded, onAnswered }: Live
   const openRepo = useOpenRepo(sessionId);
   const meta = useMeta();
   const resumeFlow = useResumeFlow();
+  const limit = useSessionLimit();
 
   const decision = pending.data?.pending_decision ?? null;
   const decisionId = decision?.id ?? null;
@@ -134,7 +136,8 @@ export function LiveControl({ sessionId, session, liveLoaded, onAnswered }: Live
           <button
             type="button"
             className="button"
-            disabled={resumeFlow.pending}
+            disabled={limit.atLimit || resumeFlow.pending}
+            title={limit.reason ?? undefined}
             onClick={() => resumeFlow.resume({ sessionId, title: formatText(session.title), folder: session.project })}
           >
             Resume

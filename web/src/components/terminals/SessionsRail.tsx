@@ -4,6 +4,7 @@ import { SESSION_GROUPS } from "../../lib/terminalRows";
 import { PlusIcon, WarningIcon } from "../icons";
 import { useNewSession } from "./NewSessionProvider";
 import { StatusDot } from "./StatusDot";
+import { LIMIT_NOTE_ID, LimitNote, useSessionLimit } from "./useSessionLimit";
 import { type SessionEntry, useSessionEntries } from "./useSessionEntries";
 import styles from "./SessionsRail.module.css";
 
@@ -96,6 +97,7 @@ export function SessionsRail() {
   const { entries, loaded, error } = useSessionEntries(true);
   const resumeFlow = useResumeFlow();
   const openId = useOpenSessionId();
+  const limit = useSessionLimit();
 
   function resume(entry: SessionEntry) {
     if (entry.terminal.session_id === null) return;
@@ -106,11 +108,19 @@ export function SessionsRail() {
     <aside className={styles.rail} aria-label="Terminals">
       <div className={styles.head}>
         <h2>Terminals</h2>
-        <button type="button" className="button" onClick={openNewSession}>
+        <button
+          type="button"
+          className="button"
+          disabled={limit.atLimit}
+          title={limit.reason ?? undefined}
+          aria-describedby={limit.atLimit ? LIMIT_NOTE_ID : undefined}
+          onClick={openNewSession}
+        >
           <PlusIcon />
           New session
         </button>
       </div>
+      <LimitNote className={styles.limitNote} />
       <div className={styles.list}>
         {SESSION_GROUPS.map((group) => {
           const inGroup = entries.filter((entry) => group.statuses.includes(entry.row.status));

@@ -12,11 +12,20 @@ const server = vi.hoisted(() => ({
   sessions: [] as unknown[],
   live: [] as unknown[],
   loaded: true,
+  running: 2,
+  max: 4,
+  isLocal: true,
 }));
 
 vi.mock("../../api/queries", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../api/queries")>()),
-  useTerminals: () => ({ data: { sessions: server.sessions }, isSuccess: server.loaded, error: null }),
+  useTerminals: () => ({
+    data: { sessions: server.sessions, running: server.running, max_running: server.max },
+    isSuccess: server.loaded,
+    error: null,
+  }),
+  useMeta: () => ({ data: { is_local: server.isLocal, remote_mode: { enabled: true } } }),
+  useDeviceId: () => ({ isPending: false, data: "device-1" }),
   useLive: () => ({ data: { sessions: server.live } }),
   useTerminalTargets: () => ({ data: { targets: [] }, isSuccess: true }),
 }));
@@ -47,6 +56,9 @@ function setWorld(sessions: TerminalRow[], live: LiveSession[]) {
 
 beforeEach(() => {
   server.loaded = true;
+  server.running = 2;
+  server.max = 4;
+  server.isLocal = true;
   setWorld(
     [
       portalRow("p1", "docs-site"),
@@ -172,5 +184,79 @@ describe("SessionsRail", () => {
     fireEvent.click(screen.getByRole("button", { name: "New session" }));
 
     expect(screen.getByRole("dialog", { name: "New session" })).toBeInTheDocument();
+  });
+
+  describe("session limit", () => {
+    const note = () => document.getElementById("terminals-limit-note");
+    const LIMIT = "You have reached the limit of running sessions. End one to start another.";
+
+    it("shows how many sessions run and keeps New session enabled below the limit", () => {
+      renderRail();
+
+      expect(screen.getByText("2 of 4 sessions running on this PC")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "New session" })).toBeEnabled();
+      expect(screen.queryByRole("link", { name: "Change the limit in Settings" })).not.toBeInTheDocument();
+    });
+
+    it("shows the limit sentence, a Settings link and a disabled New session at the limit on the PC", () => {
+      server.running = 4;
+      renderRail();
+
+      expect(note()).toHaveTextContent(LIMIT);
+      expect(screen.queryByText(/sessions running on this PC/)).not.toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "Change the limit in Settings" })).toHaveAttribute(
+        "href",
+        "/settings#terminals",
+      );
+      const newSession = screen.getByRole("button", { name: "New session" });
+      expect(newSession).toBeDisabled();
+      expect(newSession).toHaveAttribute("title", LIMIT);
+      fireEvent.click(newSession);
+      expect(screen.queryByRole("dialog", { name: "New session" })).not.toBeInTheDocument();
+    });
+
+    it("shows the sentence without the Settings link at the limit on a paired device", () => {
+      server.running = 4;
+      server.isLocal = false;
+      renderRail();
+
+      expect(note()).toHaveTextContent(LIMIT);
+      expect(screen.queryByRole("link", { name: "Change the limit in Settings" })).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "New session" })).toBeDisabled();
+    });
+
+    it("enables New session again once the counts drop below the limit", () => {
+      server.running = 4;
+      const view = renderRail();
+      expect(screen.getByRole("button", { name: "New session" })).toBeDisabled();
+      view.unmount();
+
+      server.running = 3;
+      renderRail();
+
+      expect(screen.getByText("3 of 4 sessions running on this PC")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "New session" })).toBeEnabled();
+    });
+
+    it("disables an ended row's Resume with the limit sentence as its reason, but not the row's link", () => {
+      server.running = 4;
+      renderRail();
+
+      const resume = screen.getByRole("button", { name: "Resume" });
+      expect(resume).toBeDisabled();
+      expect(resume).toHaveAttribute("title", LIMIT);
+      expect(screen.getByRole("link", { name: /site-tools/ })).toHaveAttribute("href", "/terminals/p3");
+    });
+
+    it("keeps the folder-gone reason first when both reasons apply", () => {
+      server.running = 4;
+      setWorld([portalRow("p3", "site-tools", { status: "exited", exit_code: 0, folder_exists: false })], []);
+      renderRail();
+
+      expect(screen.getByRole("button", { name: "Resume" })).toHaveAttribute(
+        "title",
+        "The session's folder no longer exists.",
+      );
+    });
   });
 });

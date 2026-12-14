@@ -4,6 +4,7 @@ import { useNewSession } from "./NewSessionProvider";
 import { useOpenSessionId } from "./SessionsRail";
 import { STATUS_WORD, StatusDot } from "./StatusDot";
 import { useSessionEntries } from "./useSessionEntries";
+import { useSessionLimit } from "./useSessionLimit";
 import styles from "./SessionStripRail.module.css";
 
 interface Props {
@@ -19,12 +20,20 @@ export function SessionStripRail({ onOpenMenu }: Props) {
   const { entries } = useSessionEntries(true);
   const openId = useOpenSessionId();
   const { openNewSession } = useNewSession();
+  const limit = useSessionLimit();
   return (
     <nav className={styles.strip} aria-label="Terminals">
       <button type="button" className={styles.button} aria-label="Show terminals list" onClick={onOpenMenu}>
         <SidebarIcon />
       </button>
-      <button type="button" className={styles.button} aria-label="New session" title="New session" onClick={openNewSession}>
+      <button
+        type="button"
+        className={styles.button}
+        aria-label="New session"
+        title={limit.reason ?? "New session"}
+        disabled={limit.atLimit}
+        onClick={openNewSession}
+      >
         <PlusIcon />
       </button>
       <span className={styles.separator} aria-hidden="true" />

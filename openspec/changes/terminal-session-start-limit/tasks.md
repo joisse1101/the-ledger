@@ -21,9 +21,9 @@
 
 ## 4. The limit in the page
 
-- [ ] 4.1 Build from the design files in `.scratch/terminals-session-design/` (`TerminalStates.dc.html` frame 6, `Terminals.dc.html`, `TerminalsPhone.dc.html`), reusing markup where it fits and translating it into the page's components and CSS modules. Done when the limit line sits where the designs put it.
-- [ ] 4.2 `TerminalsPage.tsx`: show "N of M sessions running on this PC", or at the limit the limit sentence, with "Change the limit in Settings" (link to `/settings#terminals`) on the PC only; disable "New session". Tests for below, at limit on PC, at limit on a paired device, and ending a session.
-- [ ] 4.3 Disable Resume with the limit sentence as its reason in the Terminals list rows and in the Manage Sessions Resume icon (`web/src/components/sessions/AllList.tsx`, `ResumeDialog` flow); folder-gone keeps its reason first; a disabled control sends nothing. Tests on both pages.
+- [x] 4.1 Build from the design files in `.scratch/terminals-session-design/` (`TerminalStates.dc.html` frame 6, `Terminals.dc.html`, `TerminalsPhone.dc.html`), reusing markup where it fits and translating it into the page's components and CSS modules. Done when the limit line sits where the designs put it.
+- [x] 4.2 `TerminalsPage.tsx`: show "N of M sessions running on this PC", or at the limit the limit sentence, with "Change the limit in Settings" (link to `/settings#terminals`) on the PC only; disable "New session". Tests for below, at limit on PC, at limit on a paired device, and ending a session.
+- [x] 4.3 Disable Resume with the limit sentence as its reason in the Terminals list rows and in the Manage Sessions Resume icon (`web/src/components/sessions/AllList.tsx`, `ResumeDialog` flow); folder-gone keeps its reason first; a disabled control sends nothing. Tests on both pages.
 
 ## 5. New session dialog, pending row, failed start
 

@@ -95,6 +95,11 @@
   gap: 0.375rem;
 }
 
+/* The phone's limit line, under the toolbar. */
+.limitNote {
+  margin: 0 0 1rem;
+}
+
 .hint {
   color: var(--text-muted);
   font-size: 0.9rem;
