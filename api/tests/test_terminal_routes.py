@@ -883,14 +883,16 @@ def test_a_git_failure_shows_gits_message_and_nothing_starts(host, repo_target):
 
 def test_a_failed_start_keeps_the_worktree_and_names_its_path(host, repo_target):
     project, git = repo_target
-    for _ in range(4):
-        host.add_session(f"busy-{_}")
+
+    async def failing_start(*args, **kwargs):
+        raise TerminalHostOutdatedError("host is older and still runs sessions")
+
+    host.start = failing_start  # the host answers the limit check, then refuses the start itself
 
     response = local().post("/api/terminals", json=_new_worktree_body(project))
 
     worktree = Path(project.path) / ".trees" / "stop-print"
     assert response.status_code == 409
-    assert "limit" in response.json()["detail"]
     assert str(worktree) in response.json()["detail"]
     assert worktree.is_dir()
 
@@ -1419,14 +1421,20 @@ def test_the_limit_refusal_has_the_limit_reason_and_the_same_text(host):
     }
 
 
-def test_a_kept_worktree_note_does_not_lose_the_limit_reason(host, repo_target):
+def test_a_new_worktree_start_at_the_limit_creates_no_worktree_and_has_the_limit_reason(host, repo_target):
     project, git = repo_target
     for index in range(4):
         host.add_session(f"busy-{index}")
 
-    body = local().post("/api/terminals", json=_new_worktree_body(project)).json()
+    response = local().post("/api/terminals", json=_new_worktree_body(project))
 
-    assert body["reason"] == "limit" and "The new worktree was kept at" in body["detail"]
+    assert response.status_code == 409
+    assert response.json() == {
+        "detail": "4 of 4 portal sessions are running. The limit is set in Settings, under Terminals.",
+        "reason": "limit",
+    }
+    assert git.added == [] and not (Path(project.path) / ".trees" / "stop-print").exists()
+    assert host.started == []
 
 
 def test_other_failures_carry_no_reason(host):

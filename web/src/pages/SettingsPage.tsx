@@ -75,11 +75,15 @@ export function SettingsPage() {
   const terminalsSection = useRef<HTMLElement>(null);
   const wantsTerminals = useLocation().hash === TERMINALS_FRAGMENT;
   const settingsLoaded = settings.data !== undefined;
+  // The page renders nothing until meta is in, so the section only exists from then on.
+  const sectionMounted = isLocal;
 
   // Scroll once the saved settings are in: the cards above settle their height by then.
   useEffect(() => {
-    if (wantsTerminals && settingsLoaded) terminalsSection.current?.scrollIntoView({ block: "start" });
-  }, [wantsTerminals, settingsLoaded]);
+    if (wantsTerminals && settingsLoaded && sectionMounted) {
+      terminalsSection.current?.scrollIntoView({ block: "start" });
+    }
+  }, [wantsTerminals, settingsLoaded, sectionMounted]);
 
   if (meta.data && !isLocal) return <Navigate to="/" replace />;
   if (!meta.data) return null;

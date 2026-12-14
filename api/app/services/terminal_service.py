@@ -227,6 +227,7 @@ async def start_session(
         if target is None:
             raise NotFound("no such start target")
         return await _begin(target, caller, cols, rows, mode, permission_mode)
+    await _refuse_at_limit()  # before the worktree exists: a limit refusal must leave no folder behind
     target = await asyncio.to_thread(terminal_target_service.create_worktree, target_id, new_worktree)
     try:
         return await _begin(target, caller, cols, rows, mode, permission_mode)
@@ -250,17 +251,35 @@ def _folder_missing(folder: str) -> bool:
     return not Path(folder).is_dir()
 
 
-def _require_folder(target: StartTarget) -> None:
+async def _running_count() -> int:
+    """Running portal sessions, counted the way the list counts."""
+    return sum(1 for s in await list_sessions() if s.get("status") == STATUS_RUNNING)
+
+
+async def _limit_error(max_running: int) -> Conflict:
+    """The 409 for a start at the limit."""
+    running = await _running_count()
+    return with_reason(Conflict(_limit_message(max_running, max(running, max_running))), REASON_LIMIT)
+
+
+async def _refuse_at_limit() -> None:
+    """Raise the limit error when the portal already runs as many sessions as the setting allows."""
+    max_running = settings_service.get_terminal_max_sessions()
+    if await _running_count() >= max_running:
+        raise await _limit_error(max_running)
+
+
+async def _require_folder(target: StartTarget) -> None:
     """Refuse a start in a folder that is gone, before the host is called: the host's own answer for it is
     a generic spawn failure, which a page cannot tell from any other."""
-    if _folder_missing(target.path):
+    if await asyncio.to_thread(_folder_missing, target.path):
         raise with_reason(InvalidInput(FOLDER_MISSING_MESSAGE), REASON_FOLDER_MISSING)
 
 
 async def _begin(
     target: StartTarget, caller: str, cols: int, rows: int, mode: str, permission_mode: Optional[str] = None
 ) -> dict[str, Any]:
-    _require_folder(target)
+    await _require_folder(target)
     if mode != MODE_CONTINUE:
         return await _start_in(target, caller, cols, rows, MODE_NEW, permission_mode=permission_mode)
     session_id = await asyncio.to_thread(_latest_session_in, target.path)
@@ -433,10 +452,7 @@ async def _start_in(
                 mapping, caller, cols, rows, mode, resume_id, max_running, permission_mode
             )
         except TerminalSessionLimitError as err:
-            running = sum(1 for s in await list_sessions() if s.get("status") == STATUS_RUNNING)
-            raise with_reason(
-                Conflict(_limit_message(max_running, max(running, max_running))), REASON_LIMIT
-            ) from err
+            raise await _limit_error(max_running) from err
     log_event(
         logger, logging.INFO, "terminal.start", "A terminal session was started",
         session=session.get("id"), target=target.id, mode=mode, caller=caller,

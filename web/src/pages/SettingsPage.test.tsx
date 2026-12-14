@@ -2,6 +2,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { keys } from "../api/queries";
 import { createQueryClient } from "../api/queryClient";
 import { SettingsPage } from "./SettingsPage";
 
@@ -159,10 +160,10 @@ function stubServer(world: World) {
   );
 }
 
-function renderPage(world: World, entry = "/settings") {
+function renderPage(world: World, entry = "/settings", client = createQueryClient()) {
   stubServer(world);
   return render(
-    <QueryClientProvider client={createQueryClient()}>
+    <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[entry]}>
         <Routes>
           <Route path="/settings" element={<SettingsPage />} />
@@ -637,6 +638,24 @@ describe("SettingsPage", () => {
     };
     try {
       renderPage(world, "/settings#terminals");
+
+      expect(await screen.findByLabelText("Sessions running at once (1 to 10)")).toBeInTheDocument();
+      await waitFor(() => expect(scrolled).toEqual(["terminals"]));
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+  });
+
+  it("scrolls to Terminals when the settings are cached and the meta answer arrives later", async () => {
+    const scrolled: (string | null)[] = [];
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this.getAttribute("id"));
+    };
+    try {
+      const client = createQueryClient();
+      client.setQueryData(keys.settings, settingsBody(world));
+      renderPage(world, "/settings#terminals", client);
 
       expect(await screen.findByLabelText("Sessions running at once (1 to 10)")).toBeInTheDocument();
       await waitFor(() => expect(scrolled).toEqual(["terminals"]));
