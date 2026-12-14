@@ -40,6 +40,8 @@ let claudeSessionId: string | null = null;
 let liveSessions: Partial<LiveSession>[] = [];
 // Terminals rows besides s1 (the page's own), as the list route returns them.
 let otherTerminalRows: object[] = [];
+// Extra fields of the page's own row s1 (origin, model, worktree, cwd ...).
+let ownRowFields: object = {};
 // The history pages the server holds, newest page first, keyed by the `before` cursor it is asked for.
 let historyPages: Record<string, { entries: TerminalHistoryEntry[]; next_before: number | null }> = {};
 let historyRequests: string[] = [];
@@ -72,7 +74,7 @@ function stubEnvironment(narrow: boolean) {
         return json({ refreshed_at: null, is_local: true, remote_mode: REMOTE_OFF, relay_hook_seen: true });
       }
       if (input === "/api/terminals") {
-        return json({ sessions: [{ id: "s1", label: "ledger", session_id: claudeSessionId }, ...otherTerminalRows] });
+        return json({ sessions: [{ id: "s1", label: "ledger", session_id: claudeSessionId, ...ownRowFields }, ...otherTerminalRows] });
       }
       if (input === "/api/live") return json({ sessions: liveSessions });
       if (input.endsWith("/pending-decision")) return json({ pending_decision: null });
@@ -130,6 +132,7 @@ beforeEach(() => {
   claudeSessionId = null;
   liveSessions = [];
   otherTerminalRows = [];
+  ownRowFields = {};
   historyPages = {};
   historyRequests = [];
   FakeSocket.all = [];
@@ -388,7 +391,8 @@ describe("TerminalViewPage conversation", () => {
 
   it("has a / Commands chip on a phone", async () => {
     renderView(true);
-    await openSocket();
+    const socket = await openSocket();
+    act(() => socket.receive(status()));
 
     expect(screen.getByRole("button", { name: "/ Commands" })).toBeInTheDocument();
   });
@@ -468,24 +472,54 @@ describe("the phone header", () => {
     expect(button.textContent).toBe("");
   });
 
-  it("shows the branch and the mode on the second line", async () => {
+  it("shows the worktree and the model on the second line and the branch in the details", async () => {
     claudeSessionId = "claude-1";
     liveSessions = [{ ...liveRow(), git_branch: "fix-tax-rounding" }];
     renderView(true);
     const socket = await openSocket();
-    act(() => socket.receive(status("idle", { permission_mode: "acceptEdits" })));
+    act(() =>
+      socket.receive(status("idle", { permission_mode: "acceptEdits", model: "claude-opus-4-5", worktree: "fix-tax-rounding" })),
+    );
 
-    expect(await screen.findByText("fix-tax-rounding · Accept edits")).toBeInTheDocument();
+    expect(await screen.findByText("fix-tax-rounding · Opus 4.5")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Session details: folder, worktree, model" }));
+    const details = screen.getByRole("dialog", { name: "Session details" });
+    await waitFor(() => expect(details).toHaveTextContent("Branch"));
+    expect(details).toHaveTextContent("Accept edits");
   });
 
-  it("shows only the mode when the branch is unknown", async () => {
+  it("shows Project folder alone when the model and worktree are unknown", async () => {
     claudeSessionId = null;
     renderView(true);
-    const socket = await openSocket();
-    act(() => socket.receive(status("idle", { permission_mode: "acceptEdits" })));
+    await openSocket();
 
-    expect(await screen.findByText("Accept edits")).toBeInTheDocument();
-    expect(screen.queryByText(/ · /)).not.toBeInTheDocument();
+    expect(await screen.findByText("Project folder", { selector: "span" })).toBeInTheDocument();
+  });
+
+  it("fills the header from the list row before the socket reports, then from the status frame", async () => {
+    ownRowFields = {
+      origin: "portal",
+      cwd: "C:\\Users\\alice\\mock-billing",
+      started_at: TODAY,
+      model: "claude-sonnet-4-5",
+      worktree: "from-the-row",
+    };
+    renderView(true);
+
+    expect(await screen.findByText("from-the-row · Sonnet 4.5")).toBeInTheDocument();
+    const socket = await openSocket();
+    act(() => socket.receive(status("idle", { model: "claude-opus-4-5", worktree: "from-the-frame" })));
+
+    expect(await screen.findByText("from-the-frame · Opus 4.5")).toBeInTheDocument();
+  });
+
+  it("shows the Model and Worktree chips and the folder on a wide screen", async () => {
+    ownRowFields = { origin: "portal", cwd: "C:\\Users\\alice\\mock-billing", started_at: TODAY, model: "claude-opus-4-5", worktree: null };
+    renderView(false);
+
+    expect(await screen.findByText("Opus 4.5")).toBeInTheDocument();
+    expect(screen.getByText("Project folder")).toBeInTheDocument();
+    expect(screen.getByText(/mock-billing/)).toBeInTheDocument();
   });
 
   it("shows no switch button or strip on a wide screen", async () => {

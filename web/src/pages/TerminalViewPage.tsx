@@ -1,11 +1,11 @@
 import { type CSSProperties, useEffect, useMemo, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { useParams } from "react-router-dom";
 import { useLive, useMeta, useTerminals } from "../api/queries";
 import { AutoApproveControl } from "../components/sessions/AutoApproveControl";
 import { ConversationView } from "../components/terminals/ConversationView";
 import { modeLabel } from "../components/terminals/ModePicker";
-import { ChevronLeftIcon, SwitchTerminalIcon } from "../components/icons";
 import { PromptDock } from "../components/terminals/PromptDock";
+import { SessionHeader } from "../components/terminals/SessionHeader";
 import { SessionDock } from "../components/terminals/SessionDock";
 import { SessionSheet } from "../components/terminals/SessionSheet";
 import { SessionStrip } from "../components/terminals/SessionStrip";
@@ -61,6 +61,7 @@ export function TerminalViewPage() {
   const onPc = useMeta().data?.is_local === true;
   const sessions = useTerminals(ready);
   const row = sessions.data?.sessions.find((session) => session.id === id);
+  const portalRow = row?.origin === "portal" ? row : undefined;
   const label = row?.label ?? id;
   const live = useLive({ auto: true, enabled: ready });
   const [attempt, setAttempt] = useState(0);
@@ -90,8 +91,6 @@ export function TerminalViewPage() {
   const waiting = countWaiting(sessionRows.filter((sessionRow) => sessionRow.id !== id));
   const branch = liveSession?.git_branch || current?.branch || "";
   const mode = session.permissionMode ?? current?.mode ?? null;
-  // The phone's second line: `branch · mode`, each left out when unknown.
-  const subtitle = [branch, mode === null ? "" : modeLabel(mode)].filter((part) => part !== "").join(" · ");
 
   return (
     <section
@@ -99,48 +98,20 @@ export function TerminalViewPage() {
       aria-label="Terminal"
       style={{ "--keyboard-inset": `${keyboardInset}px` } as CSSProperties}
     >
-      <header className={styles.header}>
-        {narrow ? (
-          <Link to="/terminals" className={`icon-button ${styles.backIcon}`} aria-label="Back to Terminals">
-            <ChevronLeftIcon />
-          </Link>
-        ) : (
-          <Link to="/terminals" className={styles.back}>
-            ← Terminals
-          </Link>
-        )}
-        {narrow ? (
-          <div className={styles.heading}>
-            <h1 className={styles.title}>{label}</h1>
-            {subtitle !== "" && <span className={styles.subtitle}>{subtitle}</span>}
-          </div>
-        ) : (
-          <>
-            <h1 className={styles.title}>{label}</h1>
-            <span className={styles.state} role="status">
-              {connectionText(connection)}
-              {session.permissionMode === null ? "" : ` · ${modeLabel(session.permissionMode)}`}
-            </span>
-          </>
-        )}
-        {!narrow && <AutoApproveControl session={liveSession} />}
-        {narrow && (
-          <button
-            type="button"
-            className={styles.switch}
-            aria-label={waiting === 0 ? "Switch terminal" : `Switch terminal, ${waiting} waiting for you`}
-            aria-haspopup="dialog"
-            onClick={() => setSheetOpen(true)}
-          >
-            <SwitchTerminalIcon />
-            {waiting > 0 && (
-              <span className={styles.badge} aria-hidden="true">
-                {waiting}
-              </span>
-            )}
-          </button>
-        )}
-      </header>
+      <SessionHeader
+        narrow={narrow}
+        name={label}
+        branch={branch}
+        model={session.model ?? portalRow?.model ?? null}
+        worktree={session.worktree ?? portalRow?.worktree ?? null}
+        folder={portalRow?.cwd ?? null}
+        startedAt={portalRow?.started_at ?? null}
+        askBefore={mode === null ? null : modeLabel(mode)}
+        stateText={`${connectionText(connection)}${mode === null ? "" : ` · ${modeLabel(mode)}`}`}
+        waiting={waiting}
+        onSwitch={() => setSheetOpen(true)}
+        aside={<AutoApproveControl session={liveSession} />}
+      />
 
       {narrow && (
         // Under the header, not in it, so the toggle cannot squeeze the title column; empty (hidden) when

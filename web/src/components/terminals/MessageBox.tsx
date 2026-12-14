@@ -8,14 +8,14 @@ const TOO_LARGE = "This message is larger than 100 KB, so it was not sent. Short
 /** A draft that is only a slash and the start of a command name. */
 const COMMAND_DRAFT = /^\/(\S*)$/;
 
-/** The text chips of the narrow "Quick replies" row; each fills the box. */
+/** The text chips of the "Quick replies" row; each fills the box. */
 const QUICK_REPLIES = ["Continue", "Summarize", "Run the tests"];
 
 interface Props {
   /** The session is not running (or not connected): nothing can be typed or sent. */
   disabled: boolean;
-  /** Narrow screens get a "/ Commands" chip that types the slash. */
-  narrow: boolean;
+  /** Show the "Quick replies" row (with the "/ Commands" chip) above the box: while the session is idle. */
+  showQuickReplies: boolean;
   /** The slash commands the session reports, with or without the leading slash. */
   commands: string[];
   /** Sends the text; false when it could not be sent, which keeps the draft. */
@@ -26,7 +26,7 @@ interface Props {
 
 /** The message box: a multi-line field, Send, and the list of the session's slash commands that
  *  opens when the draft starts with `/` and narrows as the user types. */
-export function MessageBox({ disabled, narrow, commands, onSend, leading }: Props) {
+export function MessageBox({ disabled, showQuickReplies, commands, onSend, leading }: Props) {
   const [draft, setDraft] = useState("");
   const [refusal, setRefusal] = useState<string | null>(null);
   const field = useRef<HTMLTextAreaElement>(null);
@@ -80,7 +80,7 @@ export function MessageBox({ disabled, narrow, commands, onSend, leading }: Prop
           {matches.length === 0 && <p className={styles.none}>No command starts with that.</p>}
         </div>
       )}
-      {narrow && (
+      {showQuickReplies && (
         <div className={styles.quick} role="group" aria-labelledby="quick-replies-label">
           <span id="quick-replies-label" className={styles.quickLabel}>
             Quick replies
