@@ -3,6 +3,7 @@ import { useResumeFlow } from "../sessions/ResumeDialog";
 import { SESSION_GROUPS } from "../../lib/terminalRows";
 import { PlusIcon, WarningIcon } from "../icons";
 import { useNewSession } from "./NewSessionProvider";
+import { PendingStartRow } from "./PendingStartRow";
 import { StatusDot } from "./StatusDot";
 import { LIMIT_NOTE_ID, LimitNote, useSessionLimit } from "./useSessionLimit";
 import { type SessionEntry, useSessionEntries } from "./useSessionEntries";
@@ -93,7 +94,7 @@ function Row({ entry, open, resuming, onResume }: RowProps) {
  *  "Paired devices" link. The session open in the right column is marked with `aria-current`. Render
  *  it only for a device that may use terminals, inside a `NewSessionProvider`. */
 export function SessionsRail() {
-  const { openNewSession } = useNewSession();
+  const { openNewSession, pending } = useNewSession();
   const { entries, loaded, error } = useSessionEntries(true);
   const resumeFlow = useResumeFlow();
   const openId = useOpenSessionId();
@@ -122,6 +123,7 @@ export function SessionsRail() {
       </div>
       <LimitNote className={styles.limitNote} />
       <div className={styles.list}>
+        {pending && <PendingStartRow pending={pending} />}
         {SESSION_GROUPS.map((group) => {
           const inGroup = entries.filter((entry) => group.statuses.includes(entry.row.status));
           if (inGroup.length === 0) return null;
@@ -140,7 +142,7 @@ export function SessionsRail() {
             </section>
           );
         })}
-        {loaded && entries.length === 0 && <p className={styles.hint}>No sessions yet.</p>}
+        {loaded && entries.length === 0 && !pending &&<p className={styles.hint}>No sessions yet.</p>}
         {error !== null && error !== undefined && (
           <p role="alert" className={styles.error}>
             Couldn't load the sessions.

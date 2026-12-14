@@ -274,7 +274,7 @@ describe("TerminalsPage", () => {
     expect(startBody()).toEqual({ target_id: "t1", mode: "new", permission_mode: "default" });
   });
 
-  it("keeps Start as the primary button, also while Starting…", async () => {
+  it(narrow ? "closes the sheet and shows a Starting… row with Cancel after Start" : "keeps Start as the primary button, also while Starting…", async () => {
     let release = () => {};
     world.holdStart = new Promise<void>((resolve) => {
       release = resolve;
@@ -284,7 +284,14 @@ describe("TerminalsPage", () => {
     expect(screen.getByRole("button", { name: "Start" })).toHaveClass("button-primary");
     fireEvent.click(screen.getByRole("button", { name: "Start" }));
 
-    expect(await screen.findByRole("button", { name: "Starting…" })).toHaveClass("button-primary");
+    if (narrow) {
+      const row = await screen.findByRole("status");
+      expect(row).toHaveTextContent("Starting…");
+      expect(within(row).getByRole("button", { name: "Cancel" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Start" })).not.toBeInTheDocument();
+    } else {
+      expect(await screen.findByRole("button", { name: "Starting…" })).toHaveClass("button-primary");
+    }
     release();
     await screen.findByText("terminal view");
   });
@@ -379,9 +386,14 @@ describe("TerminalsPage", () => {
     fireEvent.change(screen.getByLabelText("Worktree name"), { target: { value: "login" } });
     fireEvent.click(screen.getByRole("button", { name: "Start" }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Couldn't start: fatal: a branch named 'feat/login' already exists",
-    );
+    const message = "fatal: a branch named 'feat/login' already exists";
+    if (narrow) {
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent(message);
+      expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+    } else {
+      expect(await screen.findByRole("alert")).toHaveTextContent(`Couldn't start: ${message}`);
+    }
   });
   });
 

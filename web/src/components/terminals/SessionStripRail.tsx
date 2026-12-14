@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import { PlusIcon, SidebarIcon } from "../icons";
 import { useNewSession } from "./NewSessionProvider";
+import { StartingRing } from "./PendingStartRow";
 import { useOpenSessionId } from "./SessionsRail";
 import { STATUS_WORD, StatusDot } from "./StatusDot";
 import { useSessionEntries } from "./useSessionEntries";
@@ -19,7 +20,7 @@ interface Props {
 export function SessionStripRail({ onOpenMenu }: Props) {
   const { entries } = useSessionEntries(true);
   const openId = useOpenSessionId();
-  const { openNewSession } = useNewSession();
+  const { openNewSession, pending } = useNewSession();
   const limit = useSessionLimit();
   return (
     <nav className={styles.strip} aria-label="Terminals">
@@ -37,6 +38,11 @@ export function SessionStripRail({ onOpenMenu }: Props) {
         <PlusIcon />
       </button>
       <span className={styles.separator} aria-hidden="true" />
+      {pending && (
+        <span className={styles.button} role="status" aria-label={`${pending.label}, starting`} title="Starting…">
+          <StartingRing />
+        </span>
+      )}
       {entries.map(({ row, openable }) => {
         const label = `${row.name}, ${STATUS_WORD[row.status]}`;
         if (!openable) {

@@ -1,7 +1,7 @@
 import { type ReactNode, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useMeta, useStartTerminal, useTerminalTargets } from "../../api/queries";
-import type { PermissionMode } from "../../api/types";
+import type { PermissionMode, StartTerminalRequest } from "../../api/types";
 import { ButtonSelector } from "../ButtonSelector";
 import { runningElsewhereId, useResumeFlow } from "../sessions/ResumeDialog";
 import { MODE_OPTIONS } from "./ModePicker";
@@ -28,6 +28,23 @@ export interface StartForm {
   reset: () => void;
 }
 
+/** The choices of the form, kept so a failed start can reopen it as it was. */
+export interface StartDraft {
+  projectPath: string;
+  /** A target id, or the "+ new…" choice. */
+  worktree: string;
+  worktreeName: string;
+  worktreeType: string;
+  permissionMode: PermissionMode;
+}
+
+/** What pressing Start hands to `onStart`: the request, the choices behind it and the project's name. */
+export interface StartAttempt {
+  request: StartTerminalRequest;
+  draft: StartDraft;
+  label: string;
+}
+
 /** The start form's state: project, worktree, mode and the start request. Starting opens the new
  *  session's page. `labeled` puts a visible label over each picker (the phone sheet); the selects
  *  keep their own accessible names either way. `enabled` holds the targets request back until the
@@ -36,22 +53,34 @@ export function useStartForm({
   labeled,
   enabled,
   onStarted,
+  onStart,
+  initial,
+  notice,
+  startLabel = "Start",
 }: {
   labeled: boolean;
   enabled: boolean;
   /** Called once the session started and its page is opening, so a dialog can close. */
   onStarted?: () => void;
+  /** Takes over the start: Start hands the attempt here and sends nothing itself. */
+  onStart?: (attempt: StartAttempt) => void;
+  /** The choices to open with, after a failed start. */
+  initial?: StartDraft;
+  /** One sentence shown above the buttons, as an alert (why the last start failed). */
+  notice?: string | null;
+  /** The Start button's text ("Try again" after a failed start). */
+  startLabel?: string;
 }): StartForm {
   const navigate = useNavigate();
   const targets = useTerminalTargets(enabled);
   const start = useStartTerminal();
   const resumeFlow = useResumeFlow();
-  const [pickedProject, setPickedProject] = useState("");
-  const [pickedWorktree, setPickedWorktree] = useState("");
+  const [pickedProject, setPickedProject] = useState(initial?.projectPath ?? "");
+  const [pickedWorktree, setPickedWorktree] = useState(initial?.worktree ?? "");
   const onPc = useMeta().data?.is_local === true;
-  const [pickedMode, setPickedMode] = useState<PermissionMode>(DEFAULT_PERMISSION_MODE);
-  const [worktreeName, setWorktreeName] = useState("");
-  const [worktreeType, setWorktreeType] = useState(DEFAULT_WORKTREE_TYPE);
+  const [pickedMode, setPickedMode] = useState<PermissionMode>(initial?.permissionMode ?? DEFAULT_PERMISSION_MODE);
+  const [worktreeName, setWorktreeName] = useState(initial?.worktreeName ?? "");
+  const [worktreeType, setWorktreeType] = useState(initial?.worktreeType ?? DEFAULT_WORKTREE_TYPE);
 
   const projects = groupByProject(targets.data?.targets ?? []);
   const project = projects.find((p) => p.path === pickedProject) ?? projects[0];
@@ -74,6 +103,17 @@ export function useStartForm({
       ? { ...base, new_worktree: { name: worktreeName.trim(), type: worktreeType.trim() } }
       : base;
     const label = worktreeChoices.find((t) => t.id === targetId)?.label ?? project?.label ?? "this folder";
+    if (onStart) {
+      const draft: StartDraft = {
+        projectPath: project?.path ?? "",
+        worktree: worktreeId,
+        worktreeName,
+        worktreeType,
+        permissionMode,
+      };
+      onStart({ request, draft, label: project?.label ?? label });
+      return;
+    }
     start.mutate(request, {
       onSuccess: (session) => {
         navigate(`/terminals/${encodeURIComponent(session.id)}`);
@@ -173,7 +213,7 @@ export function useStartForm({
   );
   const startButton = (
     <button type="button" className="button button-primary" disabled={startDisabled} onClick={startSession}>
-      {start.isPending ? "Starting…" : "Start"}
+      {start.isPending ? "Starting…" : startLabel}
     </button>
   );
   const messages = (
@@ -181,9 +221,9 @@ export function useStartForm({
       {targets.isSuccess && projects.length === 0 && (
         <p className={styles.empty}>No listed project has a folder to start in.</p>
       )}
-      {startError && (
+      {(notice ?? startError) && (
         <p role="alert" className={styles.error}>
-          {startError}
+          {notice ?? startError}
         </p>
       )}
     </>

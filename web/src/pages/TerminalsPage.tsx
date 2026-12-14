@@ -15,6 +15,7 @@ import { InfoIcon, PlusIcon } from "../components/icons";
 import { useResumeFlow } from "../components/sessions/ResumeDialog";
 import { IconLegend, LEGEND_ID } from "../components/terminals/IconLegend";
 import { useNewSession } from "../components/terminals/NewSessionProvider";
+import { PendingStartRow } from "../components/terminals/PendingStartRow";
 import { PhoneSessionList, type PhoneCard } from "../components/terminals/PhoneSessionList";
 import { resumeReasonOf } from "../components/terminals/useSessionEntries";
 import { LIMIT_NOTE_ID, LimitNote, useSessionLimit } from "../components/terminals/useSessionLimit";
@@ -59,7 +60,7 @@ function InlineStarter() {
  *  paired first. Rendered inside the layout's `NewSessionProvider`; the layout shows this page on a phone only. */
 export function TerminalsPage() {
   const client = useQueryClient();
-  const { openNewSession } = useNewSession();
+  const { openNewSession, pending } = useNewSession();
   const access = useTerminalAccess();
   const ready = access === "ready";
   const sessions = useTerminals(ready);
@@ -164,6 +165,7 @@ export function TerminalsPage() {
         {legendOpen && <IconLegend />}
         {sessionsError}
         {noSessions}
+        {pending && <PendingStartRow pending={pending} />}
         {cards.length > 0 && <PhoneSessionList cards={cards} />}
         {confirmEndDialog}
         {resumeFlow.dialog}
