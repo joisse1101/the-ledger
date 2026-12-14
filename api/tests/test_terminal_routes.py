@@ -27,7 +27,7 @@ from app.repositories import claude_transcripts, settings_store
 from app.repositories import claude_sessions
 from app.repositories.claude_sessions import ClaudeSession
 from app.repositories.device_store import Device
-from app.services import device_service, session_service, settings_service, terminal_target_service
+from app.services import device_service, session_service, settings_service, terminal_service, terminal_target_service
 from log_events import events, named
 from tests.test_device_pairing import Clock
 
@@ -68,6 +68,8 @@ def state(monkeypatch, tmp_path, clock):
     monkeypatch.setattr(device_service, "_stores", {})
     monkeypatch.setenv("LEDGER_DEVICES_PATH", str(tmp_path / "devices.json"))
     monkeypatch.setattr(terminal_target_service, "list_targets", lambda: [TARGET])
+    # TARGET's folder is not on disk; the folder-gone tests put the real check back.
+    monkeypatch.setattr(terminal_service, "_folder_missing", lambda folder: False)
     # Never the real registry or a memory left over from another test.
     monkeypatch.setattr(deps, "session_memory", SessionMemory(clock=lambda: datetime(2026, 1, 1, 12, tzinfo=timezone.utc)))
     monkeypatch.setattr(deps, "live", LiveSnapshot(load_sessions=lambda: [], live_context=lambda sid, cwd: None,
@@ -1273,3 +1275,161 @@ def test_history_is_empty_when_the_transcript_is_not_written_yet(monkeypatch, ho
 def test_history_follows_the_other_terminal_routes_access_rules(remote_ready, paired_credential, transcript_of_250):
     assert phone().get("/api/terminals/portal-h/history").status_code == 403
     assert phone(paired_credential[1]).get("/api/terminals/portal-h/history").status_code == 200
+
+
+# --- the list's counts, the start permission mode and the failure reasons ---------------------------------
+
+
+def test_the_list_reports_running_portal_sessions_and_the_limit_without_the_ended_one(host):
+    settings_store.save_terminal_max_sessions(4)
+    host.add_session("run-1")
+    host.add_session("run-2")
+    host.add_session("done", status="exited")
+
+    body = local().get("/api/terminals").json()
+
+    assert (body["running"], body["max_running"]) == (2, 4)
+    assert {s["id"] for s in body["sessions"]} == {"run-1", "run-2", "done"}
+
+
+def test_sessions_outside_the_portal_do_not_count_as_running(monkeypatch, host):
+    live = [_live_session(f"own-{n}", pid=n) for n in range(3)]
+    _use_live(monkeypatch, live)
+
+    body = local().get("/api/terminals").json()
+
+    assert len(body["sessions"]) == 3 and all(r["origin"] == "terminal" for r in body["sessions"])
+    assert body["running"] == 0
+
+
+def test_the_lists_running_count_is_the_one_the_refusal_uses(host):
+    settings_store.save_terminal_max_sessions(2)
+    host.add_session("run-1")
+    host.add_session("run-2")
+
+    body = local().get("/api/terminals").json()
+    refusal = local().post("/api/terminals", json={"target_id": TARGET.id})
+
+    assert (body["running"], body["max_running"]) == (2, 2)
+    assert refusal.status_code == 409 and refusal.json()["detail"].startswith("2 of 2 portal sessions")
+
+
+@pytest.mark.parametrize("value", ["default", "acceptEdits", "plan", "bypassPermissions"])
+def test_a_start_carries_its_permission_mode_to_the_host_and_the_pc_may_use_every_one(host, value):
+    response = local().post("/api/terminals", json={"target_id": TARGET.id, "permission_mode": value})
+
+    assert response.status_code == 200
+    assert host.started[0]["permission_mode"] == value
+    assert response.json()["permission_mode"] == value
+
+
+def test_a_start_without_a_permission_mode_sends_none_and_the_session_is_in_default(host):
+    response = local().post("/api/terminals", json={"target_id": TARGET.id})
+
+    assert host.started[0]["permission_mode"] is None
+    assert response.json()["permission_mode"] == "default"
+
+
+def test_an_unknown_permission_mode_is_422_and_starts_nothing(host):
+    response = local().post("/api/terminals", json={"target_id": TARGET.id, "permission_mode": "everything"})
+
+    assert response.status_code == 422
+    assert host.started == []
+
+
+def test_a_paired_device_is_refused_auto_approve_and_nothing_starts(remote_ready, paired_credential, host):
+    response = phone(paired_credential[1]).post(
+        "/api/terminals", json={"target_id": TARGET.id, "permission_mode": "bypassPermissions"}
+    )
+
+    assert response.status_code == 403
+    assert host.started == [] and host.sessions == {}
+
+
+def test_a_paired_device_may_start_in_the_other_modes(remote_ready, paired_credential, host):
+    response = phone(paired_credential[1]).post(
+        "/api/terminals", json={"target_id": TARGET.id, "permission_mode": "plan"}
+    )
+
+    assert response.status_code == 200
+    assert host.started[0]["permission_mode"] == "plan"
+
+
+def test_a_refused_auto_approve_creates_no_worktree(remote_ready, paired_credential, host, repo_target):
+    project, git = repo_target
+
+    response = phone(paired_credential[1]).post(
+        "/api/terminals", json=_new_worktree_body(project, permission_mode="bypassPermissions")
+    )
+
+    assert response.status_code == 403
+    assert git.added == [] and not (Path(project.path) / ".trees").exists()
+    assert host.started == []
+
+
+def test_continue_with_a_permission_mode_resumes_the_latest_session_in_that_mode(host, continue_world):
+    response = local().post(
+        "/api/terminals", json={"target_id": continue_world.id, "mode": "continue", "permission_mode": "acceptEdits"}
+    )
+
+    assert response.status_code == 200
+    assert (host.started[0]["mode"], host.started[0]["resume_id"]) == ("resume", NEWEST)
+    assert host.started[0]["permission_mode"] == "acceptEdits"
+
+
+def test_a_vanished_folder_is_refused_with_its_reason_before_the_host_is_called(monkeypatch, host):
+    monkeypatch.setattr(terminal_service, "_folder_missing", lambda folder: not Path(folder).is_dir())
+
+    response = local().post("/api/terminals", json={"target_id": TARGET.id})
+
+    assert response.status_code == 422
+    assert response.json() == {"detail": "That folder no longer exists.", "reason": "folder_missing"}
+    assert host.started == [] and host.ensure_host_calls == 0
+
+
+def test_an_existing_worktree_folder_has_the_worktree_exists_reason_and_the_same_text(host, repo_target):
+    project, git = repo_target
+    (Path(project.path) / ".trees" / "stop-print").mkdir(parents=True)
+
+    body = local().post("/api/terminals", json=_new_worktree_body(project)).json()
+
+    assert body["reason"] == "worktree_exists"
+    assert body["detail"].startswith("the folder ") and body["detail"].endswith(" already exists")
+
+
+def test_an_existing_branch_has_the_worktree_exists_reason(host, repo_target):
+    project, git = repo_target
+    git.branches.add("fix/stop-print")
+
+    body = local().post("/api/terminals", json=_new_worktree_body(project)).json()
+
+    assert body == {"detail": "the branch fix/stop-print already exists", "reason": "worktree_exists"}
+
+
+def test_the_limit_refusal_has_the_limit_reason_and_the_same_text(host):
+    for index in range(4):
+        host.add_session(f"busy-{index}")
+
+    response = local().post("/api/terminals", json={"target_id": TARGET.id})
+
+    assert response.status_code == 409
+    assert response.json() == {
+        "detail": "4 of 4 portal sessions are running. The limit is set in Settings, under Terminals.",
+        "reason": "limit",
+    }
+
+
+def test_a_kept_worktree_note_does_not_lose_the_limit_reason(host, repo_target):
+    project, git = repo_target
+    for index in range(4):
+        host.add_session(f"busy-{index}")
+
+    body = local().post("/api/terminals", json=_new_worktree_body(project)).json()
+
+    assert body["reason"] == "limit" and "The new worktree was kept at" in body["detail"]
+
+
+def test_other_failures_carry_no_reason(host):
+    host.fail_with = TerminalSpawnFailedError("claude not found")
+
+    assert "reason" not in local().post("/api/terminals", json={"target_id": TARGET.id}).json()

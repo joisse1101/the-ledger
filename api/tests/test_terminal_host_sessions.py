@@ -86,6 +86,29 @@ def frame_types(frames) -> list[str]:
 # ------------------------------------------------------------------ start and resume
 
 
+@pytest.mark.parametrize("mode", ["default", "acceptEdits", "plan", "bypassPermissions"])
+def test_start_sets_the_permission_mode_on_the_sdk_options_and_the_session(factory, tmp_path, mode):
+    async def scenario():
+        manager = make_manager(factory, tmp_path)
+        record = await manager.start(TARGET, "local", permission_mode=mode)
+
+        assert factory.clients[0].options.permission_mode == mode
+        assert factory.clients[0].options.extra_args == {"allow-dangerously-skip-permissions": None}
+        assert record["permission_mode"] == mode
+
+    asyncio.run(scenario())
+
+
+def test_start_without_a_permission_mode_begins_in_default(factory, tmp_path):
+    async def scenario():
+        record = await make_manager(factory, tmp_path).start(TARGET, "local")
+
+        assert factory.clients[0].options.permission_mode == "default"
+        assert record["permission_mode"] == "default"
+
+    asyncio.run(scenario())
+
+
 def test_start_new_builds_the_sdk_options_from_the_design(factory, tmp_path):
     async def scenario():
         manager = make_manager(factory, tmp_path)

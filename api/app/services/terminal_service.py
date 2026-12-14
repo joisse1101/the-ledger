@@ -19,7 +19,14 @@ from websockets.asyncio.client import ClientConnection
 
 from app import deps
 from app.core.log_context import log_event
-from app.core.terminal_host import DEFAULT_COLS, DEFAULT_ROWS, MODE_NEW, MODE_RESUME, PC_ONLY_PERMISSION_MODES
+from app.core.terminal_host import (
+    DEFAULT_COLS,
+    DEFAULT_ROWS,
+    MODE_NEW,
+    MODE_RESUME,
+    PC_ONLY_PERMISSION_MODES,
+    PERMISSION_MODES,
+)
 from app.domain import start_targets
 from app.domain.new_worktree import NewWorktree
 from app.domain.start_targets import MODE_CONTINUE, StartTarget
@@ -37,6 +44,8 @@ from app.infra.terminal_host_client import (
 from app.repositories import claude_transcripts, session_log_store as store
 from app.services import device_service, message_service, settings_service, terminal_target_service
 from app.services.errors import (
+    REASON_FOLDER_MISSING,
+    REASON_LIMIT,
     Conflict,
     Forbidden,
     InvalidInput,
@@ -45,6 +54,7 @@ from app.services.errors import (
     RunningElsewhere,
     ServiceError,
     Unavailable,
+    with_reason,
 )
 
 logger = logging.getLogger(__name__)
@@ -75,6 +85,10 @@ def authorize(local: bool, device_credential: Optional[str]) -> str:
     if device_id is None:
         raise Forbidden("this device is not paired or has not proven its key")
     return device_id
+
+
+FOLDER_MISSING_MESSAGE = "That folder no longer exists."
+PC_ONLY_START_MESSAGE = "Only the PC running the Ledger can start a session in Auto-approve mode."
 
 
 def _limit_message(max_running: int, running: int) -> str:
@@ -114,7 +128,16 @@ async def list_sessions() -> list[dict[str, Any]]:
         return await deps.terminal_host.list_sessions()
 
 
-async def list_all_sessions() -> list[dict[str, Any]]:
+async def list_with_counts() -> dict[str, Any]:
+    """The Terminals list with how many portal sessions run and the limit. `running` is counted the way the
+    refusal counts: portal sessions whose status is running, from the same host answer the rows use."""
+    portal = await list_sessions()
+    running = sum(1 for s in portal if s.get("status") == STATUS_RUNNING)
+    return {"sessions": await list_all_sessions(portal), "running": running,
+            "max_running": settings_service.get_terminal_max_sessions()}
+
+
+async def list_all_sessions(portal: Optional[list[dict[str, Any]]] = None) -> list[dict[str, Any]]:
     """Every row of the Terminals list: portal sessions, then live sessions no portal terminal runs
     (started in the user's own console), then recently ended ones from the session memory.
 
@@ -124,7 +147,8 @@ async def list_all_sessions() -> list[dict[str, Any]]:
     Terminal rows carry no exit code. Every row gains `changes`: `{files, added, removed}` of the folder's
     uncommitted changes, or None when they are unknown (see `_changes_for`).
     """
-    portal = await list_sessions()
+    if portal is None:
+        portal = await list_sessions()
     live_items = await asyncio.to_thread(deps.live.get)
     links = await link_terminals(live_items, portal)
     rows = [
@@ -186,20 +210,30 @@ async def start_session(
     rows: int = DEFAULT_ROWS,
     mode: str = MODE_NEW,
     new_worktree: Optional[NewWorktree] = None,
+    permission_mode: Optional[str] = None,
 ) -> dict[str, Any]:
     """Start a session in the offered target: a new one, or (`mode` continue) the folder's most recent
     session, resumed by its id. With `new_worktree`, the target is a project: the worktree is created
-    first and the session starts in it. A failed start keeps the worktree and names its path."""
+    first and the session starts in it. A failed start keeps the worktree and names its path.
+
+    `permission_mode` is the mode the session begins in (omitted means the host's default). A mode that
+    skips every question is refused for any caller but the PC, before a worktree or a process exists."""
+    if permission_mode is not None and permission_mode not in PERMISSION_MODES:
+        raise InvalidInput("permission_mode must be one of: " + ", ".join(PERMISSION_MODES))
+    if permission_mode in PC_ONLY_PERMISSION_MODES and caller != LOCAL_BOUND:
+        raise Forbidden(PC_ONLY_START_MESSAGE)
     if new_worktree is None:
         target = terminal_target_service.resolve_target(target_id)
         if target is None:
             raise NotFound("no such start target")
-        return await _begin(target, caller, cols, rows, mode)
+        return await _begin(target, caller, cols, rows, mode, permission_mode)
     target = await asyncio.to_thread(terminal_target_service.create_worktree, target_id, new_worktree)
     try:
-        return await _begin(target, caller, cols, rows, mode)
+        return await _begin(target, caller, cols, rows, mode, permission_mode)
     except ServiceError as err:
-        raise type(err)(f"{err} The new worktree was kept at {target.path}.") from err
+        kept = type(err)(f"{err} The new worktree was kept at {target.path}.")
+        kept.fields = err.fields
+        raise kept from err
 
 
 async def start_seeded(
@@ -212,13 +246,27 @@ async def start_seeded(
     return {**session, "seeded": await _seed(session["id"], text)}
 
 
-async def _begin(target: StartTarget, caller: str, cols: int, rows: int, mode: str) -> dict[str, Any]:
+def _folder_missing(folder: str) -> bool:
+    return not Path(folder).is_dir()
+
+
+def _require_folder(target: StartTarget) -> None:
+    """Refuse a start in a folder that is gone, before the host is called: the host's own answer for it is
+    a generic spawn failure, which a page cannot tell from any other."""
+    if _folder_missing(target.path):
+        raise with_reason(InvalidInput(FOLDER_MISSING_MESSAGE), REASON_FOLDER_MISSING)
+
+
+async def _begin(
+    target: StartTarget, caller: str, cols: int, rows: int, mode: str, permission_mode: Optional[str] = None
+) -> dict[str, Any]:
+    _require_folder(target)
     if mode != MODE_CONTINUE:
-        return await _start_in(target, caller, cols, rows, MODE_NEW)
+        return await _start_in(target, caller, cols, rows, MODE_NEW, permission_mode=permission_mode)
     session_id = await asyncio.to_thread(_latest_session_in, target.path)
     if session_id is None:
         raise NotFound("this folder has no previous session to continue: start a new one")
-    return await _resume_target(target, session_id, caller, cols, rows)
+    return await _resume_target(target, session_id, caller, cols, rows, permission_mode)
 
 
 def _latest_session_in(folder: str) -> Optional[str]:
@@ -317,7 +365,7 @@ async def _seed(portal_id: str, text: str) -> bool:
 
 
 async def _resume_target(
-    target: StartTarget, session_id: str, caller: str, cols: int, rows: int
+    target: StartTarget, session_id: str, caller: str, cols: int, rows: int, permission_mode: Optional[str] = None
 ) -> dict[str, Any]:
     """The one path every resume and continue takes: the portal's own session if it runs this one,
     refuse while another process runs it, else start it by id under the limit."""
@@ -326,7 +374,9 @@ async def _resume_target(
         return existing
     if await asyncio.to_thread(deps.live.is_live_now, session_id):
         raise RunningElsewhere("this session runs in a terminal outside the portal: exit it there first", session_id)
-    return await _start_in(target, caller, cols, rows, MODE_RESUME, resume_id=session_id)
+    return await _start_in(
+        target, caller, cols, rows, MODE_RESUME, resume_id=session_id, permission_mode=permission_mode
+    )
 
 
 async def _portal_session_for(session_id: str) -> Optional[dict[str, Any]]:
@@ -368,7 +418,8 @@ def _recorded_folder(session_id: str) -> Optional[str]:
 
 
 async def _start_in(
-    target: StartTarget, caller: str, cols: int, rows: int, mode: str, resume_id: Optional[str] = None
+    target: StartTarget, caller: str, cols: int, rows: int, mode: str, resume_id: Optional[str] = None,
+    permission_mode: Optional[str] = None,
 ) -> dict[str, Any]:
     folders = [folder.path for folder in settings_service.get_worktree_folders()]
     mapping = {
@@ -378,10 +429,14 @@ async def _start_in(
     max_running = settings_service.get_terminal_max_sessions()
     with _host_errors():
         try:
-            session = await deps.terminal_host.start(mapping, caller, cols, rows, mode, resume_id, max_running)
+            session = await deps.terminal_host.start(
+                mapping, caller, cols, rows, mode, resume_id, max_running, permission_mode
+            )
         except TerminalSessionLimitError as err:
             running = sum(1 for s in await list_sessions() if s.get("status") == STATUS_RUNNING)
-            raise Conflict(_limit_message(max_running, max(running, max_running))) from err
+            raise with_reason(
+                Conflict(_limit_message(max_running, max(running, max_running))), REASON_LIMIT
+            ) from err
     log_event(
         logger, logging.INFO, "terminal.start", "A terminal session was started",
         session=session.get("id"), target=target.id, mode=mode, caller=caller,

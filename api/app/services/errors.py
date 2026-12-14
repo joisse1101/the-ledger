@@ -4,7 +4,21 @@ from __future__ import annotations
 
 
 class ServiceError(Exception):
-    """Base class; the message is what the client sees."""
+    """Base class; the message is what the client sees. `fields` are extra keys for the error body."""
+
+    fields: dict = {}
+
+
+# The stable `reason` keys of a failed start, so a page need not match message text.
+REASON_FOLDER_MISSING = "folder_missing"
+REASON_WORKTREE_EXISTS = "worktree_exists"
+REASON_LIMIT = "limit"
+
+
+def with_reason(error: "ServiceError", reason: str) -> "ServiceError":
+    """Give an error a stable `reason` key in its response body, next to the unchanged message."""
+    error.fields = {**error.fields, "reason": reason}
+    return error
 
 
 class InvalidInput(ServiceError):

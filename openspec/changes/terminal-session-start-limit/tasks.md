@@ -7,12 +7,12 @@
 
 ## 2. Backend: counts, permission mode, failure reasons
 
-- [ ] 2.1 `api/app/routers/terminals.py` and `terminal_service.py`: return `{sessions, running, max_running}` from `GET /api/terminals`, counting running portal sessions with the definition the refusal uses. Test in `api/tests` for counts, an ended session, and a session outside the portal.
-- [ ] 2.2 `api/app/schemas/terminals.py`: add optional `permission_mode` to `StartBody`, validated against `PERMISSION_MODES`; unknown value gives 422. Test accepted values and the refusal.
-- [ ] 2.3 `terminal_service.start_session`: refuse `bypassPermissions` for any caller but `local` before anything starts; pass `permission_mode` through `_begin` and `_start_in` to the host. Test local accepted, paired device refused (no session, no worktree created), continue plus mode.
-- [ ] 2.4 `api/app/terminal_host/server.py` (`_dispatch`, a `_permission_mode` parser) and `sessions.py` (`SessionManager.start`, `_launch`): accept `permission_mode`, validate, set it on `ClaudeAgentOptions` and on `Session.permission_mode` from the start. Test with the fake SDK client that the option reaches it, and that an unknown value is a bad request.
-- [ ] 2.5 Add a stable `reason` key (`folder_missing`, `worktree_exists`, `limit`) to the error body of those three start failures, text unchanged, and add an explicit folder-exists check before the host is called if task 1.1 found none. Test each reason.
-- [ ] 2.6 Frontend contract in `web/src/api/types.ts` and `queries.ts`: list response type with `running`, `max_running`; `StartTerminalRequest.permission_mode`; the error `reason`. Vitest for the query parsing.
+- [x] 2.1 `api/app/routers/terminals.py` and `terminal_service.py`: return `{sessions, running, max_running}` from `GET /api/terminals`, counting running portal sessions with the definition the refusal uses. Test in `api/tests` for counts, an ended session, and a session outside the portal.
+- [x] 2.2 `api/app/schemas/terminals.py`: add optional `permission_mode` to `StartBody`, validated against `PERMISSION_MODES`; unknown value gives 422. Test accepted values and the refusal.
+- [x] 2.3 `terminal_service.start_session`: refuse `bypassPermissions` for any caller but `local` before anything starts; pass `permission_mode` through `_begin` and `_start_in` to the host. Test local accepted, paired device refused (no session, no worktree created), continue plus mode.
+- [x] 2.4 `api/app/terminal_host/server.py` (`_dispatch`, a `_permission_mode` parser) and `sessions.py` (`SessionManager.start`, `_launch`): accept `permission_mode`, validate, set it on `ClaudeAgentOptions` and on `Session.permission_mode` from the start. Test with the fake SDK client that the option reaches it, and that an unknown value is a bad request.
+- [x] 2.5 Add a stable `reason` key (`folder_missing`, `worktree_exists`, `limit`) to the error body of those three start failures, text unchanged, and add an explicit folder-exists check before the host is called if task 1.1 found none. Test each reason.
+- [x] 2.6 Frontend contract in `web/src/api/types.ts` and `queries.ts`: list response type with `running`, `max_running`; `StartTerminalRequest.permission_mode`; the error `reason`. Vitest for the query parsing.
 
 ## 3. Settings anchor and mode names
 

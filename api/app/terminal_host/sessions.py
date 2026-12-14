@@ -304,7 +304,7 @@ class Session:
                 names.append(name.removeprefix("/"))
         self.slash_commands = names
         mode = info.get("current_permission_mode") if info else None
-        self.permission_mode = mode if isinstance(mode, str) else DEFAULT_PERMISSION_MODE
+        self.permission_mode = mode if isinstance(mode, str) else (self.permission_mode or DEFAULT_PERMISSION_MODE)
         self._broadcast(self.status_frame())
 
     def _on_init(self, data: Mapping[str, Any]) -> None:
@@ -525,8 +525,10 @@ class SessionManager:
         mode: str = MODE_NEW,
         resume_id: Optional[str] = None,
         max_running: Optional[int] = None,
+        permission_mode: Optional[str] = None,
     ) -> dict:
-        """Start a session: a new one, or `resume_id` resumed (same id, same transcript, no fork).
+        """Start a session: a new one, or `resume_id` resumed (same id, same transcript, no fork), in
+        `permission_mode` (omitted means the default mode).
 
         The limit check and the insert happen under one lock, so two starts cannot both pass the check.
         """
@@ -542,7 +544,7 @@ class SessionManager:
                     result="limit", running=running, limit=limit,
                 )
                 raise SessionLimitError(f"{limit} portal sessions already run")
-            session = await self._launch(target, started_by, resume_id)
+            session = await self._launch(target, started_by, resume_id, permission_mode or DEFAULT_PERMISSION_MODE)
             self._sessions[session.id] = session
             self._empty_since = None
         log_event(
@@ -552,10 +554,14 @@ class SessionManager:
         )
         return session.record()
 
-    async def _launch(self, target: SessionTarget, started_by: str, resume_id: Optional[str]) -> Session:
+    async def _launch(
+        self, target: SessionTarget, started_by: str, resume_id: Optional[str],
+        permission_mode: str = DEFAULT_PERMISSION_MODE,
+    ) -> Session:
         portal_id = str(uuid.uuid4())
         settings_file = self._write_settings(portal_id)
         session = Session(portal_id, target, started_by, self._clock().isoformat(), settings_file, resume_id)
+        session.permission_mode = permission_mode
         if self._can_use_tool_factory is not None:
             session.can_use_tool = self._can_use_tool_factory(session)
         options = ClaudeAgentOptions(
@@ -566,6 +572,7 @@ class SessionManager:
             fork_session=False,
             env={PORTAL_SESSION_ENV: "1", GUARD_ROOT_ENV: target.guard_root},
             can_use_tool=session.can_use_tool,
+            permission_mode=permission_mode,  # type: ignore[arg-type]
             extra_args={ALLOW_BYPASS_FLAG: None},
         )
         try:

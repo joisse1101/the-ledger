@@ -85,6 +85,7 @@ class FakeHostClient:
         mode: str = "new",
         resume_id: Optional[str] = None,
         max_running: Optional[int] = None,
+        permission_mode: Optional[str] = None,
     ):
         self._maybe_fail()
         limit = LIMIT if max_running is None else max_running
@@ -92,9 +93,11 @@ class FakeHostClient:
             raise TerminalSessionLimitError(f"{limit} portal sessions already run")
         session_id = f"session-{len(self.started) + 1}"
         self.started.append({"target": dict(target), "started_by": started_by, "cols": cols, "rows": rows,
-                             "mode": mode, "resume_id": resume_id, "max_running": max_running})
+                             "mode": mode, "resume_id": resume_id, "max_running": max_running,
+                             "permission_mode": permission_mode})
         self.add_session(session_id, claude_session_id=resume_id)
-        self.sessions[session_id].update(target_id=target["target_id"], started_by=started_by)
+        self.sessions[session_id].update(target_id=target["target_id"], started_by=started_by,
+                                         permission_mode=permission_mode or "default")
         return self.sessions[session_id]
 
     async def end(self, session_id: str):

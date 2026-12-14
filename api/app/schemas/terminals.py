@@ -8,7 +8,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from app.core.terminal_host import DEFAULT_COLS, DEFAULT_ROWS
+from app.core.terminal_host import DEFAULT_COLS, DEFAULT_ROWS, PERMISSION_MODES
 from app.domain.new_worktree import NewWorktree
 from app.domain.transcript_messages import Message
 from app.domain.start_targets import MODE_NEW, REQUEST_MODES, StartTarget
@@ -36,6 +36,7 @@ class StartBody(BaseModel):
 
     target_id: str
     mode: str = MODE_NEW
+    permission_mode: Optional[str] = None
     new_worktree: Optional[NewWorktreeBody] = None
     cols: int = Field(DEFAULT_COLS, ge=1, le=MAX_DIMENSION)
     rows: int = Field(DEFAULT_ROWS, ge=1, le=MAX_DIMENSION)
@@ -46,6 +47,13 @@ class StartBody(BaseModel):
         if mode not in REQUEST_MODES:
             raise ValueError(f"mode must be one of {', '.join(REQUEST_MODES)}")
         return mode
+
+    @field_validator("permission_mode")
+    @classmethod
+    def _known_permission_mode(cls, value: Optional[str]) -> Optional[str]:
+        if value is not None and value not in PERMISSION_MODES:
+            raise ValueError(f"permission_mode must be one of {', '.join(PERMISSION_MODES)}")
+        return value
 
 
 class ResumeBody(BaseModel):
