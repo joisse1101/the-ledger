@@ -25,8 +25,8 @@
 
 ## 4. Review and docs
 
-- [ ] 4.1 Run the `ui-reviewer` agent against the files in `.scratch/terminals-session-design/` at 1440, 768 and 390 px.
-- [ ] 4.2 Update `wiki/Frontend/Terminals-Page.md` (routes, shell, drawer, device screens) and `wiki/Frontend/Shell-And-Theme.md` if its shell notes change; run `python scripts/check_docs.py` from the repo root.
+- [x] 4.1 Run the `ui-reviewer` agent against the files in `.scratch/terminals-session-design/` at 1440, 768 and 390 px.
+- [x] 4.2 Update `wiki/Frontend/Terminals-Page.md` (routes, shell, drawer, device screens) and `wiki/Frontend/Shell-And-Theme.md` if its shell notes change; run `python scripts/check_docs.py` from the repo root.
 
 ## 5. Checks
 

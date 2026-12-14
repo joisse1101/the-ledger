@@ -6,8 +6,9 @@ This page explains how the Terminals pages are built: the session list, the term
 
 ## Where the code is
 
-- `web/src/pages/TerminalsLayout.tsx` is the heading and the Sessions / Devices tabs.
-- `web/src/pages/TerminalsPage.tsx` is the session list (`/terminals`).
+- `web/src/pages/TerminalsLayout.tsx` is the shell, chosen by width (see [Shell by width](#shell-by-width)); on a phone it also holds the heading and the Sessions / Devices tabs.
+- `web/src/pages/TerminalsIndex.tsx` is what `/terminals` shows with no session open.
+- `web/src/pages/TerminalsPage.tsx` is the phone's session list (the index child on a narrow screen).
 - `web/src/pages/TerminalViewPage.tsx` is the terminal (`/terminals/:id`).
 - `web/src/pages/DevicesPage.tsx` is the devices tab (`/terminals/devices`).
 - `web/src/components/terminals/PairingFlow.tsx` is the pairing form and waiting screen.
@@ -15,7 +16,7 @@ This page explains how the Terminals pages are built: the session list, the term
 - `web/src/api/terminalSocket.ts` builds the WebSocket address and parses status frames.
 - `web/src/hooks/useTerminalAccess.ts` says whether this browser may use terminals.
 - `web/src/api/terminalSocket.ts`, `web/src/hooks/useTerminalSession.ts`, `web/src/hooks/useSessionHistory.ts` and `web/src/lib/conversation.ts` are the socket, the history and the conversation list.
-- `web/src/components/terminals/` holds `ConversationView`, `ConversationEntry`, `ToolCard`, `SessionDock`, `MessageBox`, `ModePicker`, `PromptDock`, `SessionStrip`, `SessionSheet`, `StatusDot`, `PhoneSessionList`, `IconLegend`, `ModeIcon` and `NewSessionSheet`.
+- `web/src/components/terminals/` holds `ConversationView`, `ConversationEntry`, `ToolCard`, `SessionDock`, `MessageBox`, `ModePicker`, `PromptDock`, `SessionStrip`, `SessionSheet`, `StatusDot`, `PhoneSessionList`, `IconLegend`, `ModeIcon`, `NewSessionSheet`, and the shell pieces `SessionsRail`, `SessionStripRail`, `SessionsDrawer`, `TerminalsEmptyState`, `PickSession`, `AccessScreen` and `NewSessionProvider`.
 
 ## Who may see what
 
@@ -23,10 +24,47 @@ This page explains how the Terminals pages are built: the session list, the term
 
 - `ready`: the PC's own browser (always, Remote mode or not), or another device that is paired while Remote mode is on.
 - `needs-pairing`: another device, Remote mode on, nothing paired in this browser.
-- `unavailable`: another device while Remote mode is off. The layout and the terminal view send it to `/`.
+- `unavailable`: a browser the server does not treat as the PC while Remote mode is off. The layout shows the Remote-off screen (see [Device screens](#device-screens)); it no longer redirects.
 - `loading`: not known yet. Nothing is rendered and nothing is requested.
 
 `Nav` shows the Terminals link to the PC always and to another device only while Remote mode is on (`remoteOrLocal`). This is only UX: the server refuses terminal requests regardless, and a paired device's request also needs its credential.
+
+## Shell by width
+
+The routes keep their URLs but are nested: `/terminals` is one layout route (`TerminalsLayout`) with three children, the index, `devices` and `:id`. The static `devices` path wins over `:id`, so links from Live and Manage Sessions keep working. `TerminalsLayout` reads `useViewportClass()` once and picks the shell:
+
+- **Wide (1024 px and up):** `SessionsRail` beside the outlet, so the rail stays mounted while sessions are switched.
+- **Medium (640 to 1023 px):** `SessionStripRail`, a slim column with a menu button ("Show terminals list") and one status dot per session, beside the outlet. A dot of a running portal session opens it; an ended session or one running in a terminal is only shown and is resumed from the drawer. The menu button opens `SessionsDrawer`, the rail in a modal `<dialog>` from the left edge. It is kept mounted like `SessionSheet`, but the rail inside is mounted only while it is open. Esc, the scrim and a picked row close it.
+- **Narrow (under 640 px):** unchanged. The heading and the two tabs stay, the index child is `TerminalsPage` (the phone list), and `:id` renders the full-screen session without them.
+
+On wide and medium the tabs are gone: the rail's foot has a "Paired devices" link to `/terminals/devices`, and the "Terminals" heading sits at the top of the rail.
+
+### The rail
+
+`SessionsRail` and the strip read the same `useSessionEntries` (`useTerminals`, `useLive` and `buildSessionRows`), so the rail, the empty state and Pick a session cannot disagree and nothing new is polled. The rail lists the sessions in the phone's groups (`SESSION_GROUPS`: Needs you, Working, Idle and ended; an empty group is left out). A row shows the status dot, name, age and last line. The open session's row carries `aria-current="page"`. A row that is not openable (ended, or running in a terminal) is not a link: when it can be resumed it has a Resume button that goes through `useResumeFlow`, disabled with its reason written under it, as on the phone card. Tags, the legend and the header come in later changes.
+
+### New session dialog
+
+`NewSessionProvider` owns the one "New session" dialog (`NewSessionSheet` around `useStartForm`, mounted only while open). The rail, the empty state and the phone's toolbar open it through `useNewSession()`, which throws without the provider. The layout renders the provider above all three.
+
+### No session open
+
+`TerminalsIndex` shows, by width:
+
+- **Narrow:** the phone list.
+- **Wide and medium, nothing listed:** `TerminalsEmptyState`, titled "No terminals yet", with a primary "New session" button and a link to Manage Sessions for resuming a past session.
+- **Wide and medium, sessions listed:** `PickSession`, titled "Pick a session". When one waits for the user it adds "Open <name>", which points at the first waiting session in the rail's order that has a page; a terminal Claude Code runs itself has none and is skipped.
+
+Nothing renders until the list has loaded.
+
+### Device screens
+
+`AccessScreen.tsx` holds the two screens `TerminalsLayout` shows in place of the rail and every page except Devices, where the device pairs:
+
+- `UnpairedScreen` (needs pairing): "This device isn't paired yet" and a "Pair this device" button to `/terminals/devices`.
+- `RemoteOffScreen` (unavailable): "Remote access is off", a "Back to Live" button, and a quiet "Turn on in Settings" link to `/settings`.
+
+The link exists because the PC's own browser is always `ready` (loopback with no forwarding headers), so it never reaches this screen. The only browser that can is one the server does not recognise as the PC, such as the PC opened through the gateway's address. The page cannot tell that apart from another device, so the screen words itself for another device and the link gives a PC user a way forward. The access rule is not changed; the server refuses terminal requests either way.
 
 ## Device proofs (`deviceAuth.ts`)
 
@@ -61,7 +99,7 @@ Each row shows the label, start time, and its status. A portal row adds who star
 
 ### Phone list and New session sheet
 
-On a narrow screen (`useViewportClass() === "narrow"`) the page swaps the wide list and inline start form for a phone layout. The wide layouts are unchanged, and the wide page does not request the Live list at all.
+On a narrow screen (`useViewportClass() === "narrow"`) the page swaps the wide list and inline start form for a phone layout. The layout now shows this page on a phone only (a wider screen gets the rail, see [Shell by width](#shell-by-width)); the wide list code is still in the file.
 
 The list groups sessions into cards (`PhoneSessionList`) under "Needs you", "Working" and "Idle and ended" (idle and ended share the last group). A group with no sessions is left out. The cards render from the same `SessionRow` as the strip and the switch sheet (see [Session strip and switch sheet](#session-strip-and-switch-sheet)), so the page also runs `useLive` here, enabled on a narrow screen only. A card shows a `StatusDot`, the name, the age of the last activity, one line of what the session is doing or last said (with a warning icon when it needs the user) and a row of tags. The card of a running portal session is a link to its conversation. Any other card has no link: an ended session, or one running in a terminal, shows a Resume button that goes through `useResumeFlow` as the wide list does, disabled with its reason (folder gone, id unknown) written under it. The phone card follows the board and has no End button; End stays on the wide list.
 
@@ -151,6 +189,7 @@ The short code shows under a visible "Pairing code" caption, large and bold, bot
 ## Tests
 
 - `deviceAuth.test.ts`: key, short code, polling, proofs, refresh, retry, refused proof. Uses a fake `crypto.subtle`, storage and request function.
+- `TerminalsLayout.test.tsx`, `SessionsRail.test.tsx`, `TerminalsEmptyState.test.tsx` and `PickSession.test.tsx`: the shell by width, the rail's groups and Resume rows, the empty state, Pick a session and the access screens.
 - `TerminalsPage.test.tsx`: list, the start form (each mode's body, new-worktree fields, Continue's 409 and 404 answers, git messages; run on a wide window and again on a phone, where the form is in the New session sheet), the phone cards (groups, dot shapes, tags and their names, no +/- tag without changes, Resume), the icon legend toggle and the sheet's Cancel, terminal and ended rows, Resume and the transfer dialog (a mocked running-then-ended state sequence, Check again, Cancel, folder gone, limit), end, access states.
 - `TerminalViewPage.test.tsx`: fake WebSocket. Connection states, history paging, live replies and dedupe, tool cards, the message box, Stop, the mode picker, the back arrow on a phone, the `/clear` marker and session id, and the header's auto-approve switch.
 - `SessionStrip.test.tsx` and `SessionSheet.test.tsx`: chip order, current chip, switching, the measured fit and the "…" chip (a mocked `ResizeObserver`), shape per status, the sheet's rows, row pick, list link, Esc and scrim, and the fallback time. The phone header cases (badge and name, second line) are in `TerminalViewPage.test.tsx`.
