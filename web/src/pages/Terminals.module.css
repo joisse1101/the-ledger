@@ -83,28 +83,6 @@
   margin: 1rem 0;
 }
 
-/* A phone-sheet field: its visible label over the control. */
-.labeled {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-}
-
-.labelText {
-  font-size: var(--font-sm);
-  font-weight: 600;
-}
-
-.picker {
-  flex: 1 1 14rem;
-  min-width: 0;
-  min-height: var(--tap);
-  padding: 0 0.5rem;
-  border: 1px solid var(--input-border);
-  border-radius: var(--radius);
-  background: var(--input-bg);
-}
-
 .list {
   margin: 1rem 0 0;
   padding: 0;

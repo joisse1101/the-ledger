@@ -8,12 +8,12 @@
 
 ## 2. Shared pieces and rail
 
-- [ ] 2.1 Build from the design files in `.scratch/terminals-session-design/` (`Terminals.dc.html`, `SessionTablet.dc.html`, `TerminalStates.dc.html` frames 1, 6, 9): reuse markup where it fits, else translate it into the codebase's components and `tokens.css` variables.
-- [ ] 2.2 Move the new-session dialog state out of `TerminalsPage.tsx` into a shared hook or component so the rail, the empty state and the phone toolbar open one dialog.
-- [ ] 2.3 Add `SessionsRail` in `web/src/components/terminals/` using `useTerminals`, `useLive` and `buildSessionRows`: "Terminals" heading, quiet "New session" button, rows, "Paired devices" link; mark the open row with `aria-current`.
-- [ ] 2.4 Add the empty state ("No terminals yet", sentence, primary "New session", "Resume a past session in Manage Sessions" link) and the rail's "No sessions yet."
-- [ ] 2.5 Add the "Pick a session" screen with the "One of your sessions is waiting for you. Open <name>" line.
-- [ ] 2.6 Tests for the rail, the empty state and the pick-a-session screen.
+- [x] 2.1 Build from the design files in `.scratch/terminals-session-design/` (`Terminals.dc.html`, `SessionTablet.dc.html`, `TerminalStates.dc.html` frames 1, 6, 9): reuse markup where it fits, else translate it into the codebase's components and `tokens.css` variables.
+- [x] 2.2 Move the new-session dialog state out of `TerminalsPage.tsx` into a shared hook or component so the rail, the empty state and the phone toolbar open one dialog.
+- [x] 2.3 Add `SessionsRail` in `web/src/components/terminals/` using `useTerminals`, `useLive` and `buildSessionRows`: "Terminals" heading, quiet "New session" button, rows, "Paired devices" link; mark the open row with `aria-current`.
+- [x] 2.4 Add the empty state ("No terminals yet", sentence, primary "New session", "Resume a past session in Manage Sessions" link) and the rail's "No sessions yet."
+- [x] 2.5 Add the "Pick a session" screen with the "One of your sessions is waiting for you. Open <name>" line.
+- [x] 2.6 Tests for the rail, the empty state and the pick-a-session screen.
 
 ## 3. Shell by width
 
