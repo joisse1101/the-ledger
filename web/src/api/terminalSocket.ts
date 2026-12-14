@@ -1,7 +1,7 @@
 // The terminal WebSocket's address and its frames. Every frame is JSON text: events carry Agent SDK
 // messages, and the other frames say what state the session is in.
 
-import type { CrashTool, EndedBy, SessionState, TerminalFrame } from "./types";
+import type { BackgroundTask, CrashTool, EndedBy, SessionState, TaskState, TerminalFrame } from "./types";
 
 /** Same origin as the page (so through the gateway when the page came that way), `wss:` on https. */
 export function terminalSocketUrl(
@@ -14,6 +14,8 @@ export function terminalSocketUrl(
 }
 
 const SESSION_STATES: readonly string[] = ["idle", "busy", "exited"];
+
+const TASK_STATES: readonly string[] = ["running", "waiting", "done", "failed"];
 
 const textOrNull = (value: unknown): string | null => (typeof value === "string" ? value : null);
 
@@ -32,6 +34,32 @@ function crashToolOrNull(value: unknown): CrashTool | null {
   const { tool_use_id: toolUseId, name, summary } = value;
   if (typeof toolUseId !== "string" || typeof name !== "string" || typeof summary !== "string") return null;
   return { tool_use_id: toolUseId, name, summary };
+}
+
+const numberOrNull = (value: unknown): number | null => (typeof value === "number" ? value : null);
+
+function isTaskState(value: unknown): value is TaskState {
+  return typeof value === "string" && TASK_STATES.includes(value);
+}
+
+/** One task of a `tasks` frame, or null when it has no id or an unknown state. */
+function taskOrNull(value: unknown): BackgroundTask | null {
+  if (!isRecord(value)) return null;
+  const { id, state } = value;
+  if (typeof id !== "string" || id === "" || !isTaskState(state)) return null;
+  return {
+    id,
+    name: textOrNull(value.name) ?? "",
+    description: textOrNull(value.description) ?? "",
+    state,
+    end_status: textOrNull(value.end_status),
+    started_at: numberOrNull(value.started_at),
+    ended_at: numberOrNull(value.ended_at),
+    last_tool: textOrNull(value.last_tool),
+    summary: textOrNull(value.summary),
+    output_file: textOrNull(value.output_file),
+    unfinished: value.unfinished === true,
+  };
 }
 
 /** Narrows a text frame to a known frame, or null for anything else (a frame this version doesn't
@@ -78,6 +106,14 @@ export function parseTerminalFrame(text: string): TerminalFrame | null {
         ended_by: endedByOrNull(frame.ended_by),
         crash_tool: crashToolOrNull(frame.crash_tool),
       };
+    case "tasks": {
+      const items = Array.isArray(frame.tasks) ? frame.tasks : [];
+      return {
+        type: "tasks",
+        tasks: items.map(taskOrNull).filter((task): task is BackgroundTask => task !== null),
+        omitted: typeof frame.omitted === "number" ? frame.omitted : 0,
+      };
+    }
     case "closed":
       return { type: "closed", reason: textOrNull(frame.reason) ?? "" };
     default:

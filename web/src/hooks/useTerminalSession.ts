@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchTerminalTicket } from "../api/queries";
 import { parseTerminalFrame, terminalSocketUrl } from "../api/terminalSocket";
-import type { CrashTool, EndedBy, PermissionMode, SessionState, TerminalClientFrame, TerminalFrame } from "../api/types";
+import type { BackgroundTask, CrashTool, EndedBy, PermissionMode, SessionState, TerminalClientFrame, TerminalFrame } from "../api/types";
 import { entriesFromEvent, type RawEntry } from "../lib/conversation";
 
 export type Connection =
@@ -29,6 +29,10 @@ export interface TerminalSession {
   session: SessionInfo;
   /** The entries live events (and the user's own sent messages) added since this connection opened. */
   live: RawEntry[];
+  /** The last `tasks` frame's list; each frame replaces it whole, and a new session or attempt empties it. */
+  tasks: BackgroundTask[];
+  /** How many tasks the host left out of the last `tasks` frame. */
+  omitted: number;
   /** The last `error` frame's message: the session host refused something the viewer sent. */
   error: string | null;
   /** False when nothing was sent because the connection is not open. */
@@ -38,6 +42,12 @@ export interface TerminalSession {
 
 const LOST_MESSAGE = "The connection was lost.";
 const NO_SESSION: SessionInfo = { state: null, permissionMode: null, slashCommands: [], claudeSessionId: null, model: null, worktree: null };
+const NO_TASKS: TaskSnapshot = { tasks: [], omitted: 0 };
+
+interface TaskSnapshot {
+  tasks: BackgroundTask[];
+  omitted: number;
+}
 
 /** One portal session's WebSocket. Fetches a single-use ticket, opens the socket, and turns its
  *  frames into connection state, session status and live conversation entries. A viewer that
@@ -47,6 +57,7 @@ export function useTerminalSession(id: string, ready: boolean, attempt: number):
   const [connection, setConnection] = useState<Connection>({ kind: "connecting" });
   const [session, setSession] = useState<SessionInfo>(NO_SESSION);
   const [live, setLive] = useState<RawEntry[]>([]);
+  const [taskSnapshot, setTaskSnapshot] = useState<TaskSnapshot>(NO_TASKS);
   const [error, setError] = useState<string | null>(null);
   const socketRef = useRef<WebSocket | null>(null);
   const sentCount = useRef(0);
@@ -58,6 +69,7 @@ export function useTerminalSession(id: string, ready: boolean, attempt: number):
     setConnection({ kind: "connecting" });
     setSession(NO_SESSION);
     setLive([]);
+    setTaskSnapshot(NO_TASKS);
     setError(null);
 
     function handle(frame: TerminalFrame) {
@@ -77,6 +89,9 @@ export function useTerminalSession(id: string, ready: boolean, attempt: number):
             model: frame.model,
             worktree: frame.worktree,
           });
+          return;
+        case "tasks":
+          setTaskSnapshot({ tasks: frame.tasks, omitted: frame.omitted });
           return;
         case "error":
           setError(frame.message);
@@ -162,5 +177,5 @@ export function useTerminalSession(id: string, ready: boolean, attempt: number):
 
   const setMode = useCallback((mode: PermissionMode) => sendFrame({ type: "set_mode", mode }), [sendFrame]);
 
-  return { connection, session, live, error, send, setMode };
+  return { connection, session, live, tasks: taskSnapshot.tasks, omitted: taskSnapshot.omitted, error, send, setMode };
 }

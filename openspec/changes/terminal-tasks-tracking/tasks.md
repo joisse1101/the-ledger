@@ -19,10 +19,10 @@
 
 ## 4. Web: parse and hold the list
 
-- [ ] 4.1 In `web/src/api/types.ts`, add `BackgroundTask`, `TaskState` and the `tasks` member of `TerminalFrame` (list, omitted count).
-- [ ] 4.2 In `web/src/api/terminalSocket.ts`, parse the `tasks` frame, dropping items without an id or with an unknown state; add cases to `web/src/api/terminalSocket.test.ts` (valid, bad item dropped, unknown frame still ignored).
-- [ ] 4.3 In `web/src/hooks/useTerminalSession.ts`, keep the last snapshot as `tasks` (and `omitted`), replace it whole on each frame, and reset it when the session id or attempt changes. Cover it in the hook's test file or `web/src/pages/TerminalViewPage.test.tsx`.
-- [ ] 4.4 Add `web/src/lib/taskSummary.ts` with a pure function that turns a list and the ended flag into the bar text and counts (zero counts left out, failed, running, waiting, done order, unfinished after the end), with `web/src/lib/taskSummary.test.ts`.
+- [x] 4.1 In `web/src/api/types.ts`, add `BackgroundTask`, `TaskState` and the `tasks` member of `TerminalFrame` (list, omitted count).
+- [x] 4.2 In `web/src/api/terminalSocket.ts`, parse the `tasks` frame, dropping items without an id or with an unknown state; add cases to `web/src/api/terminalSocket.test.ts` (valid, bad item dropped, unknown frame still ignored).
+- [x] 4.3 In `web/src/hooks/useTerminalSession.ts`, keep the last snapshot as `tasks` (and `omitted`), replace it whole on each frame, and reset it when the session id or attempt changes. Cover it in the hook's test file or `web/src/pages/TerminalViewPage.test.tsx`.
+- [x] 4.4 Add `web/src/lib/taskSummary.ts` with a pure function that turns a list and the ended flag into the bar text and counts (zero counts left out, failed, running, waiting, done order, unfinished after the end), with `web/src/lib/taskSummary.test.ts`.
 
 ## 5. Web: the bar and the list
 
