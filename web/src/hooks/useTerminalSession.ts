@@ -147,14 +147,17 @@ export function useTerminalSession(id: string, ready: boolean, attempt: number, 
   /** Moves a sent message to `to`: `failed` only from `pending`, `sent` from `pending` or `failed`
    *  (a late acknowledgement), `pending` (a retry) only from `failed`. */
   const setDelivery = useCallback(
-    (messageId: string, to: Delivery) => {
+    (messageId: string, to: Delivery, reason?: string) => {
       const message = outbox.current.get(messageId);
       if (message === undefined) return;
       const from: Delivery[] = to === "failed" ? ["pending"] : to === "sent" ? ["pending", "failed"] : ["failed"];
       if (!from.includes(message.delivery)) return;
       if (to !== "pending") clearAckTimer(messageId);
       message.delivery = to;
-      setLive((current) => current.map((entry) => (entry.messageId === messageId ? { ...entry, delivery: to } : entry)));
+      const failure = to === "failed" ? reason : undefined;
+      setLive((current) =>
+        current.map((entry) => (entry.messageId === messageId ? { ...entry, delivery: to, failure } : entry)),
+      );
     },
     [clearAckTimer],
   );
@@ -244,7 +247,7 @@ export function useTerminalSession(id: string, ready: boolean, attempt: number, 
           return;
         case "error":
           setError(frame.message);
-          if (frame.id !== null) setDelivery(frame.id, "failed");
+          if (frame.id !== null) setDelivery(frame.id, "failed", frame.message);
           // The frame does not name a task, and the host refused the request, so none is still ending.
           stopEnding([...endTimers.current.keys()]);
           return;

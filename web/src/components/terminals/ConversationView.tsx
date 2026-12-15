@@ -20,6 +20,9 @@ interface Props {
   reveal?: { toolId: string; count: number } | null;
   /** The id of the call that was running when the session crashed; its card reads Failed, not Running. */
   crashToolId?: string | null;
+  /** The connection is open, so a not-sent message can be sent again. */
+  online?: boolean;
+  onRetry?: (messageId: string) => void;
 }
 
 /** The conversation as a scrolling log: newest at the bottom, earlier entries loaded when the user
@@ -33,6 +36,8 @@ export function ConversationView({
   onLoadEarlier,
   reveal = null,
   crashToolId = null,
+  online = true,
+  onRetry,
 }: Props) {
   const feedRef = useRef<HTMLDivElement>(null);
   const followNewest = useRef(true);
@@ -85,6 +90,8 @@ export function ConversationView({
               entry={item.entry}
               revealCount={item.entry.type === "tool" && reveal !== null && item.entry.toolId === reveal.toolId ? reveal.count : 0}
               interrupted={item.entry.type === "tool" && crashToolId !== null && item.entry.toolId === crashToolId}
+              online={online}
+              onRetry={onRetry}
             />
           ),
         )}

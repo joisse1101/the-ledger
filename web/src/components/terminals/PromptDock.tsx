@@ -10,6 +10,7 @@ const PLAN_TOOL = "ExitPlanMode";
 
 interface CardProps {
   decision: PendingDecision;
+  /** Disables every control: an answer is being sent, or the PC cannot be reached. */
   busy: boolean;
   /** `outcome` is what the settled card says once this answer is sent. */
   onAnswer: (answer: DecisionAnswer, outcome: string) => void;
@@ -29,7 +30,7 @@ function commandText(input: Record<string, unknown>): string {
 const SHELL_TOOLS = new Set(["Bash", "PowerShell"]);
 
 /** A tool-permission request: the description above the command, then Deny and Allow as a pair
- *  and Always allow as a link-style button below them. */
+ *  and Always allow as a link-style button under them on a phone and beside them on wide screens. */
 function PermissionCard({ decision, busy, onAnswer }: CardProps) {
   const description = textField(decision.tool_input, "description");
   const shell = SHELL_TOOLS.has(decision.tool_name);
@@ -46,22 +47,24 @@ function PermissionCard({ decision, busy, onAnswer }: CardProps) {
         <span className={styles.label}>{shell ? "Command" : "Input"}</span>
         <pre className={styles.command}>{commandText(decision.tool_input)}</pre>
       </div>
-      <div className={styles.pair}>
-        <button type="button" className="button button-danger" disabled={busy} onClick={() => onAnswer({ decision: "deny" }, "Denied")}>
-          Deny
-        </button>
-        <button type="button" className="button button-primary" disabled={busy} onClick={() => onAnswer({ decision: "allow" }, "Allowed")}>
-          Allow
+      <div className={styles.answers}>
+        <div className={styles.pair}>
+          <button type="button" className="button button-danger" disabled={busy} onClick={() => onAnswer({ decision: "deny" }, "Denied")}>
+            Deny
+          </button>
+          <button type="button" className="button button-primary" disabled={busy} onClick={() => onAnswer({ decision: "allow" }, "Allowed")}>
+            Allow
+          </button>
+        </div>
+        <button
+          type="button"
+          className={styles.linkbtn}
+          disabled={busy}
+          onClick={() => onAnswer({ decision: "allow", always: true }, "Always allowed")}
+        >
+          Always allow
         </button>
       </div>
-      <button
-        type="button"
-        className={styles.linkbtn}
-        disabled={busy}
-        onClick={() => onAnswer({ decision: "allow", always: true }, "Always allowed")}
-      >
-        Always allow
-      </button>
     </div>
   );
 }
@@ -104,7 +107,10 @@ const OUTCOME_ELSEWHERE = "Answered elsewhere";
 /** The session's oldest pending prompt, above the message box: a permission card, a question or a
  *  plan. It reads the prompt and answers it through the same routes the Live list uses, so a prompt
  *  answered there leaves here too and is shown as settled. `sessionId` is the Claude session id. */
-export function PromptDock({ sessionId }: { sessionId: string | null }) {
+const RECONNECT_TO_ANSWER = "Reconnect to answer";
+
+/** `offline`: the view cannot reach the session, so the card stays but cannot be answered. */
+export function PromptDock({ sessionId, offline = false }: { sessionId: string | null; offline?: boolean }) {
   const pending = usePendingDecision(sessionId);
   const answer = useAnswerDecision(sessionId ?? "");
   const decision = pending.data?.pending_decision ?? null;
@@ -143,20 +149,26 @@ export function PromptDock({ sessionId }: { sessionId: string | null }) {
     );
   }
 
-  const props: CardProps = { decision, busy: answer.isPending, onAnswer: (body, outcome) => send(decision.id, body, outcome) };
+  const busy = answer.isPending || offline;
+  const props: CardProps = { decision, busy, onAnswer: (body, outcome) => send(decision.id, body, outcome) };
   return (
     <div className={styles.dock}>
       {decision.tool_name === QUESTION_TOOL ? (
         <DecisionPrompt
           key={decision.id}
           decision={decision}
-          busy={answer.isPending}
+          busy={busy}
           onAnswer={(body) => send(decision.id, body, "Answered")}
         />
       ) : decision.tool_name === PLAN_TOOL ? (
         <PlanCard key={decision.id} {...props} />
       ) : (
         <PermissionCard key={decision.id} {...props} />
+      )}
+      {offline && (
+        <p className={styles.reconnect} role="status">
+          {RECONNECT_TO_ANSWER}
+        </p>
       )}
       {tooLate && <p role="alert">That prompt was already answered somewhere else.</p>}
       {failure !== null && <p role="alert">{failure}</p>}

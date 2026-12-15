@@ -88,6 +88,10 @@ export function TerminalViewPage() {
   const statusWord =
     link === "unreachable" ? `Offline${lastSeen === null ? "" : ` · Last seen ${lastSeen}`}` : connectionText(connection);
   const usable = connection.kind === "open" && session.state !== "exited";
+  // The session is open but its link is not live: prompts stay on screen, disabled, instead of vanishing.
+  const sessionOpen = (connection.kind === "open" || connection.kind === "connecting") && session.state !== "exited";
+  const offline = link !== "live";
+  const promptShown = usable || (sessionOpen && offline);
   // The socket names the Claude session (and its new id after /clear); the row does once known.
   // The control and prompts show only for a session that is live.
   const claudeSessionId = session.claudeSessionId ?? row?.session_id ?? null;
@@ -222,6 +226,8 @@ export function TerminalViewPage() {
           onLoadEarlier={history.loadEarlier}
           reveal={reveal}
           crashToolId={exited?.crashTool?.tool_use_id ?? null}
+          online={usable && !offline}
+          onRetry={terminal.retry}
         />
       </div>
 
@@ -236,9 +242,9 @@ export function TerminalViewPage() {
       )}
 
       {/* Kept mounted (hidden) while a task is viewed, so a prompt is still answerable after Back to main. */}
-      {usable && (
+      {promptShown && (
         <div hidden={openTask !== null}>
-          <PromptDock sessionId={claudeSessionId} />
+          <PromptDock sessionId={claudeSessionId} offline={offline} />
         </div>
       )}
 

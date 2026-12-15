@@ -112,3 +112,38 @@
   color: var(--text-muted);
   overflow-wrap: anywhere;
 }
+
+.notSent {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.375rem;
+  margin-top: 0.25rem;
+}
+
+.notSentText {
+  margin: 0;
+  font-size: var(--font-sm);
+  color: var(--danger-text);
+  overflow-wrap: anywhere;
+}
+
+.notSentReason {
+  color: var(--text-muted);
+}
+
+.notSentActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+.notSentActions button {
+  min-height: var(--tap);
+}
+
+.copyField {
+  width: 100%;
+  font-size: var(--font-sm);
+}

@@ -27,6 +27,8 @@ export interface RawEntry {
   messageId?: string;
   /** Only on a message this page sent: whether the host has said it accepted it. */
   delivery?: Delivery;
+  /** Only on a failed message: the reason the host gave, when it named this message in an error. */
+  failure?: string;
 }
 
 /** `pending` until the host acknowledges; `failed` when it could not be confirmed; `sent` once acknowledged. */
@@ -39,7 +41,16 @@ export interface ToolResult {
 }
 
 export type DisplayEntry =
-  | { type: "text"; key: string; role: EntryRole; time: string; text: string }
+  | {
+      type: "text";
+      key: string;
+      role: EntryRole;
+      time: string;
+      text: string;
+      messageId?: string;
+      delivery?: Delivery;
+      failure?: string;
+    }
   | { type: "thinking"; key: string; time: string; text: string }
   | {
       type: "tool";
@@ -210,7 +221,10 @@ export function buildTimeline(entries: RawEntry[], now: Date = new Date()): Time
     const time = formatTime(entry.timestamp);
     keyDay.set(entry.key, entry.timestamp);
     if (entry.kind === "text") {
-      display.push({ type: "text", key: entry.key, role: entry.role, time, text: entry.text });
+      display.push({
+        type: "text", key: entry.key, role: entry.role, time, text: entry.text,
+        messageId: entry.messageId, delivery: entry.delivery, failure: entry.failure,
+      });
     } else if (entry.kind === "thinking") {
       display.push({ type: "thinking", key: entry.key, time, text: entry.text });
     } else if (entry.kind === "cleared") {

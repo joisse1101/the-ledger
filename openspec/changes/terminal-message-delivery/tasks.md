@@ -19,10 +19,10 @@
 
 ## 4. Frontend: the Not sent UI and the permission card
 
-- [ ] 4.1 Build from `.scratch/terminals-session-design/` (`TerminalStates.dc.html` frame 5, `FlowTerminal.dc.html` "Permission request"), reusing markup where it fits: show "Not sent. The connection dropped." with "Try again" and "Copy text" under a failed message in `ConversationEntry`; the host's error reason shows with it. Try again is disabled while offline. Copy falls back to selectable text when the clipboard is unavailable.
-- [ ] 4.2 Make sure `MessageBox` never clears or replaces the draft because of a failed send, and add a test with a failed message and a half-typed draft.
-- [ ] 4.3 In `web/src/components/terminals/PromptDock.tsx` and `PromptDock.module.css`: raised card with a warning-coloured border from the tokens, "Always allow" under the pair on a phone and beside it on wide screens; keep Deny before Allow and "Answered elsewhere".
-- [ ] 4.4 Render `PromptDock` while the session is open but offline (`TerminalViewPage.tsx`), pass `offline` (link state other than `live`, from change 7), disable Deny, Allow and "Always allow" and show "Reconnect to answer"; keep the last card when the pending read fails. Tests in `PromptDock.test.tsx`: offline disabled, back online enabled, answered meanwhile shows "Answered elsewhere", button order, quiet link not styled as a button.
+- [x] 4.1 Build from `.scratch/terminals-session-design/` (`TerminalStates.dc.html` frame 5, `FlowTerminal.dc.html` "Permission request"), reusing markup where it fits: show "Not sent. The connection dropped." with "Try again" and "Copy text" under a failed message in `ConversationEntry`; the host's error reason shows with it. Try again is disabled while offline. Copy falls back to selectable text when the clipboard is unavailable.
+- [x] 4.2 Make sure `MessageBox` never clears or replaces the draft because of a failed send, and add a test with a failed message and a half-typed draft.
+- [x] 4.3 In `web/src/components/terminals/PromptDock.tsx` and `PromptDock.module.css`: raised card with a warning-coloured border from the tokens, "Always allow" under the pair on a phone and beside it on wide screens; keep Deny before Allow and "Answered elsewhere".
+- [x] 4.4 Render `PromptDock` while the session is open but offline (`TerminalViewPage.tsx`), pass `offline` (link state other than `live`, from change 7), disable Deny, Allow and "Always allow" and show "Reconnect to answer"; keep the last card when the pending read fails. Tests in `PromptDock.test.tsx`: offline disabled, back online enabled, answered meanwhile shows "Answered elsewhere", button order, quiet link not styled as a button.
 
 ## 5. Docs and review
 
