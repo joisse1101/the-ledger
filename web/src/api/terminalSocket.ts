@@ -97,7 +97,11 @@ export function parseTerminalFrame(text: string): TerminalFrame | null {
     case "cleared":
       return { type: "cleared", claude_session_id: textOrNull(frame.claude_session_id) };
     case "error":
-      return { type: "error", message: textOrNull(frame.message) ?? "" };
+      return { type: "error", message: textOrNull(frame.message) ?? "", id: textOrNull(frame.id) };
+    case "sent": {
+      const id = textOrNull(frame.id);
+      return id === null || id === "" ? null : { type: "sent", id };
+    }
     case "exit":
       return {
         type: "exit",

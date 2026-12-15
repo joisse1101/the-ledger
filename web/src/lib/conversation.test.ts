@@ -211,6 +211,42 @@ describe("mergeEntries", () => {
     expect(merged.map((entry) => entry.text)).toEqual(["saved copy", "no uuid"]);
   });
 
+  describe("a message this page sent", () => {
+    const local = (text: string, at: string, id = "m1-x"): RawEntry => ({
+      key: `local:${id}`, uuid: null, role: "user", kind: "text", timestamp: at, text, name: "", input: "",
+      toolId: null, isError: false, truncated: false, messageId: id, delivery: "sent",
+    });
+    const saved = (text: string, timestamp: string) =>
+      entriesFromHistory([{ role: "user", kind: "text", text, timestamp, uuid: `u-${timestamp}` }], "newest");
+
+    it("is dropped once history holds the same user message saved at or after the send time", () => {
+      const merged = mergeEntries(saved("fix it", "2026-12-07T13:05:01"), [local("fix it", "2026-12-07T13:05:00")]);
+
+      expect(merged.map((entry) => entry.key)).toEqual(["history:newest:0"]);
+    });
+
+    it("stays when history only holds the same text from before it was sent", () => {
+      const merged = mergeEntries(saved("fix it", "2026-12-07T12:00:00"), [local("fix it", "2026-12-07T13:05:00")]);
+
+      expect(merged.map((entry) => entry.key)).toEqual(["history:newest:0", "local:m1-x"]);
+    });
+
+    it("stays when history holds different text", () => {
+      const merged = mergeEntries(saved("other", "2026-12-07T13:05:01"), [local("fix it", "2026-12-07T13:05:00")]);
+
+      expect(merged).toHaveLength(2);
+    });
+
+    it("lets one saved message account for one local copy only", () => {
+      const merged = mergeEntries(saved("ok", "2026-12-07T13:05:01"), [
+        local("ok", "2026-12-07T13:05:00", "m1-x"),
+        local("ok", "2026-12-07T13:05:00", "m2-x"),
+      ]);
+
+      expect(merged.map((entry) => entry.key)).toEqual(["history:newest:0", "local:m2-x"]);
+    });
+  });
+
   it("adds an older page in front without changing the keys of the newer one", () => {
     const newest = entriesFromHistory([{ role: "user", kind: "text", text: "n", uuid: "n" }], "newest");
     const older = entriesFromHistory([{ role: "user", kind: "text", text: "o", uuid: "o" }], "50");

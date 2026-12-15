@@ -3,7 +3,7 @@ import { ApiError } from "../api/client";
 import { END_TASK_TIMEOUT_MS, fetchTerminalTicket } from "../api/queries";
 import { parseTerminalFrame, terminalSocketUrl } from "../api/terminalSocket";
 import type { BackgroundTask, CrashTool, EndedBy, PermissionMode, SessionState, TerminalClientFrame, TerminalFrame } from "../api/types";
-import { entriesFromEvent, type RawEntry } from "../lib/conversation";
+import { type Delivery, entriesFromEvent, type RawEntry } from "../lib/conversation";
 
 export type Connection =
   | { kind: "connecting" }
@@ -39,6 +39,8 @@ export const RETRY_EVERY_MS = 15000;
 /** How long "Reconnected. Caught up." stays. */
 export const CAUGHT_UP_SHOW_MS = 3000;
 const LINK_CHECK_EVERY_MS = 1000;
+/** A sent message with no `sent` frame after this long is shown as not sent (a late frame still fixes it). */
+export const ACK_WAIT_MS = 10000;
 
 export interface TerminalSession {
   connection: Connection;
@@ -61,8 +63,12 @@ export interface TerminalSession {
   omitted: number;
   /** The last `error` frame's message: the session host refused something the viewer sent. */
   error: string | null;
-  /** False when nothing was sent because the connection is not open. */
+  /** False when nothing was sent because the connection is not open (the caller keeps the draft).
+   *  Otherwise the message joins `live` with a `messageId` and a `delivery` state. */
   send: (text: string) => boolean;
+  /** Sends a failed message again under its first id, so the host can tell a repeat. False when the
+   *  id is unknown, the message is not failed, or the connection is not open. */
+  retry: (messageId: string) => boolean;
   setMode: (mode: PermissionMode) => boolean;
   /** Asks the host to end a background task. The id stays in `endingTaskIds` until the task list shows
    *  the task ended, the host sends an error frame, or `END_TASK_TIMEOUT_MS` passes; the timeout moves
@@ -117,6 +123,10 @@ export function useTerminalSession(id: string, ready: boolean, attempt: number, 
   const [failedEndTaskIds, setFailedEndTaskIds] = useState<string[]>([]);
   const socketRef = useRef<WebSocket | null>(null);
   const sentCount = useRef(0);
+  // Each message sent, by id: its text (so `retry` can repeat it) and its delivery state.
+  const outbox = useRef(new Map<string, { text: string; delivery: Delivery }>());
+  // One acknowledgement timer per pending message.
+  const ackTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const clearedCount = useRef(0);
   // One reset timer per task that is being ended; its keys are the ids in `endingTaskIds`.
   const endTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
@@ -128,6 +138,31 @@ export function useTerminalSession(id: string, ready: boolean, attempt: number, 
     }
     setEndingTaskIds((current) => current.filter((taskId) => !taskIds.includes(taskId)));
   }, []);
+
+  const clearAckTimer = useCallback((messageId: string) => {
+    clearTimeout(ackTimers.current.get(messageId));
+    ackTimers.current.delete(messageId);
+  }, []);
+
+  /** Moves a sent message to `to`: `failed` only from `pending`, `sent` from `pending` or `failed`
+   *  (a late acknowledgement), `pending` (a retry) only from `failed`. */
+  const setDelivery = useCallback(
+    (messageId: string, to: Delivery) => {
+      const message = outbox.current.get(messageId);
+      if (message === undefined) return;
+      const from: Delivery[] = to === "failed" ? ["pending"] : to === "sent" ? ["pending", "failed"] : ["failed"];
+      if (!from.includes(message.delivery)) return;
+      if (to !== "pending") clearAckTimer(messageId);
+      message.delivery = to;
+      setLive((current) => current.map((entry) => (entry.messageId === messageId ? { ...entry, delivery: to } : entry)));
+    },
+    [clearAckTimer],
+  );
+
+  /** A socket that closes or is rebuilt cannot acknowledge what was written to it. */
+  const failPending = useCallback(() => {
+    for (const messageId of [...ackTimers.current.keys()]) setDelivery(messageId, "failed");
+  }, [setDelivery]);
 
   useEffect(() => {
     if (!ready) return;
@@ -161,6 +196,8 @@ export function useTerminalSession(id: string, ready: boolean, attempt: number, 
       setError(null);
       stopEnding([...endTimers.current.keys()]);
       setFailedEndTaskIds([]);
+      for (const messageId of [...ackTimers.current.keys()]) clearAckTimer(messageId);
+      outbox.current.clear();
     }
 
     function handle(frame: TerminalFrame) {
@@ -207,8 +244,12 @@ export function useTerminalSession(id: string, ready: boolean, attempt: number, 
           return;
         case "error":
           setError(frame.message);
+          if (frame.id !== null) setDelivery(frame.id, "failed");
           // The frame does not name a task, and the host refused the request, so none is still ending.
           stopEnding([...endTimers.current.keys()]);
+          return;
+        case "sent":
+          setDelivery(frame.id, "sent");
           return;
         case "exit":
           stopped.current = true;
@@ -252,7 +293,9 @@ export function useTerminalSession(id: string, ready: boolean, attempt: number, 
           if (frame !== null) handle(frame);
         };
         opened.onclose = () => {
-          if (disposed || stopped.current) return;
+          if (disposed) return;
+          failPending();
+          if (stopped.current) return;
           if (sawHeartbeat.current) {
             // A bare drop: try again at once, unless the last attempt was under a gap ago; then the timer
             // tries when that gap is up, so a host that is down is not hammered.
@@ -288,10 +331,11 @@ export function useTerminalSession(id: string, ready: boolean, attempt: number, 
 
     return () => {
       disposed = true;
+      failPending();
       socketRef.current?.close();
       socketRef.current = null;
     };
-  }, [id, ready, attempt, retry, stopEnding]);
+  }, [id, ready, attempt, retry, stopEnding, setDelivery, failPending, clearAckTimer]);
 
   // Judge the link from the time since the last frame, and retry while it is down.
   useEffect(() => {
@@ -336,9 +380,12 @@ export function useTerminalSession(id: string, ready: boolean, attempt: number, 
   // Timers must not outlive the page.
   useEffect(() => {
     const timers = endTimers.current;
+    const acks = ackTimers.current;
     return () => {
       for (const timer of timers.values()) clearTimeout(timer);
       timers.clear();
+      for (const timer of acks.values()) clearTimeout(timer);
+      acks.clear();
     };
   }, []);
 
@@ -349,20 +396,48 @@ export function useTerminalSession(id: string, ready: boolean, attempt: number, 
     return true;
   }, []);
 
+  const waitForAck = useCallback(
+    (messageId: string) => {
+      clearTimeout(ackTimers.current.get(messageId));
+      ackTimers.current.set(messageId, setTimeout(() => setDelivery(messageId, "failed"), ACK_WAIT_MS));
+    },
+    [setDelivery],
+  );
+
   const send = useCallback(
     (text: string): boolean => {
-      if (!sendFrame({ type: "send", text })) return false;
-      setError(null);
-      // The host does not echo the user's message, so it is added here; saved history shows it later.
       sentCount.current += 1;
+      // Letters, digits and "-" only, at most 64 characters: the host refuses any other id.
+      const messageId = `m${sentCount.current}-${Math.random().toString(36).slice(2, 10)}`;
+      if (!sendFrame({ type: "send", id: messageId, text })) {
+        sentCount.current -= 1;
+        return false;
+      }
+      setError(null);
+      outbox.current.set(messageId, { text, delivery: "pending" });
+      waitForAck(messageId);
+      // The host does not echo the user's message, so it is added here; saved history shows it later.
       const entry: RawEntry = {
         key: `local:${sentCount.current}`, uuid: null, role: "user", kind: "text", timestamp: new Date().toISOString(),
-        text, name: "", input: "", toolId: null, isError: false, truncated: false,
+        text, name: "", input: "", toolId: null, isError: false, truncated: false, messageId, delivery: "pending",
       };
       setLive((current) => [...current, entry]);
       return true;
     },
-    [sendFrame],
+    [sendFrame, waitForAck],
+  );
+
+  const retryMessage = useCallback(
+    (messageId: string): boolean => {
+      const message = outbox.current.get(messageId);
+      if (message === undefined || message.delivery !== "failed") return false;
+      if (!sendFrame({ type: "send", id: messageId, text: message.text })) return false;
+      setError(null);
+      setDelivery(messageId, "pending");
+      waitForAck(messageId);
+      return true;
+    },
+    [sendFrame, setDelivery, waitForAck],
   );
 
   const setMode = useCallback((mode: PermissionMode) => sendFrame({ type: "set_mode", mode }), [sendFrame]);
@@ -386,7 +461,7 @@ export function useTerminalSession(id: string, ready: boolean, attempt: number, 
   );
 
   return {
-    connection, link, lastSeenAt, caughtUp, retryNow, reconnects, session, live, tasks: taskSnapshot.tasks, omitted: taskSnapshot.omitted, error, send, setMode,
+    connection, link, lastSeenAt, caughtUp, retryNow, reconnects, session, live, tasks: taskSnapshot.tasks, omitted: taskSnapshot.omitted, error, send, retry: retryMessage, setMode,
     endTask, endingTaskIds, failedEndTaskIds,
   };
 }

@@ -116,11 +116,28 @@ describe("parseTerminalFrame", () => {
     });
   });
 
+  it("parses a sent frame with its id and an error frame that names one", () => {
+    expect(frame({ type: "sent", id: "m1-abc" })).toEqual({ type: "sent", id: "m1-abc" });
+    expect(frame({ type: "error", message: "refused", id: "m1-abc" })).toEqual({
+      type: "error",
+      message: "refused",
+      id: "m1-abc",
+    });
+    expect(frame({ type: "error", message: "refused", id: 7 })).toMatchObject({ id: null });
+  });
+
+  it("ignores a sent frame without a text id", () => {
+    expect(frame({ type: "sent" })).toBeNull();
+    expect(frame({ type: "sent", id: "" })).toBeNull();
+    expect(frame({ type: "sent", id: 4 })).toBeNull();
+  });
+
   it("parses cleared, error, exit and closed frames", () => {
     expect(frame({ type: "cleared", claude_session_id: "c2" })).toEqual({ type: "cleared", claude_session_id: "c2" });
     expect(frame({ type: "error", message: "the session has ended" })).toEqual({
       type: "error",
       message: "the session has ended",
+      id: null,
     });
     expect(frame({ type: "exit", code: 3, ended_at: "2026-11-23T10:30:00" })).toEqual({
       type: "exit",

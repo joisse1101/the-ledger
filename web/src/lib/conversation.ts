@@ -23,7 +23,14 @@ export interface RawEntry {
   toolId: string | null;
   isError: boolean;
   truncated: boolean;
+  /** Only on a message this page sent: the id it went out under (the host's acknowledgement names it). */
+  messageId?: string;
+  /** Only on a message this page sent: whether the host has said it accepted it. */
+  delivery?: Delivery;
 }
+
+/** `pending` until the host acknowledges; `failed` when it could not be confirmed; `sent` once acknowledged. */
+export type Delivery = "pending" | "sent" | "failed";
 
 export interface ToolResult {
   text: string;
@@ -130,11 +137,30 @@ export function entriesFromHistory(entries: TerminalHistoryEntry[], pageId: stri
   }));
 }
 
+/** True when `savedAt` is not before `sentAt`; a time that cannot be read counts as not before. */
+function notBefore(savedAt: string | null, sentAt: string | null): boolean {
+  if (savedAt === null || sentAt === null) return true;
+  const saved = new Date(savedAt).getTime();
+  const sent = new Date(sentAt).getTime();
+  return Number.isNaN(saved) || Number.isNaN(sent) || saved >= sent;
+}
+
 /** History first (oldest to newest), then live entries in arrival order. A live entry whose uuid
- *  history already holds is left out, so the saved copy is the one shown. */
+ *  history already holds is left out, so the saved copy is the one shown. A message this page sent
+ *  is left out too once history holds a user message with the same text saved at or after the send
+ *  time; each saved message accounts for one local copy, so a message sent twice keeps its second copy. */
 export function mergeEntries(history: RawEntry[], live: RawEntry[]): RawEntry[] {
   const saved = new Set(history.flatMap((entry) => (entry.uuid === null ? [] : [entry.uuid])));
-  return [...history, ...live.filter((entry) => entry.uuid === null || !saved.has(entry.uuid))];
+  const unclaimed = history.filter((entry) => entry.role === "user" && entry.kind === "text");
+  const keep = (entry: RawEntry): boolean => {
+    if (entry.uuid !== null && saved.has(entry.uuid)) return false;
+    if (entry.messageId === undefined) return true;
+    const match = unclaimed.findIndex((h) => h.text === entry.text && notBefore(h.timestamp, entry.timestamp));
+    if (match === -1) return true;
+    unclaimed.splice(match, 1);
+    return false;
+  };
+  return [...history, ...live.filter(keep)];
 }
 
 /** The tool's main argument: the first of the usual fields the input holds, else its first text. */

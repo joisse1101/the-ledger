@@ -438,7 +438,7 @@ describe("TerminalViewPage conversation", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Message Claude" }), { target: { value: "fix the test" } });
     fireEvent.click(screen.getByRole("button", { name: "Send message" }));
 
-    expect(sentFrames(socket)).toEqual([{ type: "send", text: "fix the test" }]);
+    expect(sentFrames(socket)).toEqual([{ type: "send", id: expect.stringMatching(/^[A-Za-z0-9_-]{1,64}$/), text: "fix the test" }]);
     expect(within(feed()).getByText("fix the test")).toBeInTheDocument();
   });
 

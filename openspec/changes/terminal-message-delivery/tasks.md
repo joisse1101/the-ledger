@@ -12,10 +12,10 @@
 
 ## 3. Frontend: delivery state
 
-- [ ] 3.1 In `web/src/api/types.ts` and `terminalSocket.ts`, add `id` to the `send` client frame, the `sent` frame and the optional `id` on the `error` frame; parse them in `parseTerminalFrame`. Add tests in the existing `terminalSocket` test file.
-- [ ] 3.2 In `web/src/hooks/useTerminalSession.ts`, give each sent message an id and a delivery state (`pending`, `sent`, `failed`); set `failed` when the socket closes or reconnects while pending, after `ACK_WAIT_MS` (10 s), or on an `error` frame naming the id; set `sent` on `sent` (also late). Add `retry(id)`. Keep returning false, and keeping the draft, when the socket is not open.
-- [ ] 3.3 Drop a local copy of a message once saved history holds the same user message (in `web/src/lib/conversation.ts` merge), so a delivered message does not show twice after a reconnect. Add a test.
-- [ ] 3.4 Tests for the hook in `web/src/pages/TerminalViewPage.test.tsx` (fake socket): ack marks sent, close marks failed, timeout marks failed, late ack recovers, retry reuses the id, the frame is sent once per press.
+- [x] 3.1 In `web/src/api/types.ts` and `terminalSocket.ts`, add `id` to the `send` client frame, the `sent` frame and the optional `id` on the `error` frame; parse them in `parseTerminalFrame`. Add tests in the existing `terminalSocket` test file.
+- [x] 3.2 In `web/src/hooks/useTerminalSession.ts`, give each sent message an id and a delivery state (`pending`, `sent`, `failed`); set `failed` when the socket closes or reconnects while pending, after `ACK_WAIT_MS` (10 s), or on an `error` frame naming the id; set `sent` on `sent` (also late). Add `retry(id)`. Keep returning false, and keeping the draft, when the socket is not open.
+- [x] 3.3 Drop a local copy of a message once saved history holds the same user message (in `web/src/lib/conversation.ts` merge), so a delivered message does not show twice after a reconnect. Add a test.
+- [x] 3.4 Tests for the hook in `web/src/pages/TerminalViewPage.test.tsx` (fake socket): ack marks sent, close marks failed, timeout marks failed, late ack recovers, retry reuses the id, the frame is sent once per press.
 
 ## 4. Frontend: the Not sent UI and the permission card
 
