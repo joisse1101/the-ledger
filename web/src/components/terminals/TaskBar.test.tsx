@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { BackgroundTask, TaskState } from "../../api/types";
 import { TaskBar } from "./TaskBar";
 
@@ -108,5 +108,40 @@ describe("TaskBar", () => {
     fireEvent.click(bar());
 
     expect(within(screen.getByRole("list")).queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("makes the rows buttons when a pick handler is given, and reports the task or Main", () => {
+    const onOpen = vi.fn();
+    render(<TaskBar tasks={[task("a", "running")]} omitted={0} ended={false} onOpen={onOpen} />);
+    fireEvent.click(bar());
+
+    fireEvent.click(within(screen.getByRole("list")).getByRole("button", { name: /^a/ }));
+
+    expect(onOpen).toHaveBeenCalledWith("a");
+    expect(screen.queryByRole("list")).not.toBeInTheDocument();
+
+    fireEvent.click(bar());
+    fireEvent.click(within(screen.getByRole("list")).getByRole("button", { name: /^Main/ }));
+    expect(onOpen).toHaveBeenLastCalledWith(null);
+  });
+
+  it("marks the open task's row as current", () => {
+    render(<TaskBar tasks={[task("a", "running")]} omitted={0} ended={false} onOpen={() => {}} openId="a" />);
+    fireEvent.click(bar());
+
+    expect(within(screen.getByRole("list")).getByRole("button", { name: /^a/ })).toHaveAttribute("aria-current", "true");
+  });
+
+  it("opens the list as a 'Tasks in this session' sheet on a phone, and picking a task closes it", () => {
+    const onOpen = vi.fn();
+    render(<TaskBar tasks={[task("a", "running")]} omitted={0} ended={false} onOpen={onOpen} sheet />);
+    expect(screen.queryByRole("heading", { name: "Tasks in this session" })).not.toBeInTheDocument();
+
+    fireEvent.click(bar());
+    expect(screen.getByRole("heading", { name: "Tasks in this session" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /^a/ }));
+
+    expect(onOpen).toHaveBeenCalledWith("a");
+    expect(screen.queryByRole("heading", { name: "Tasks in this session" })).not.toBeInTheDocument();
   });
 });

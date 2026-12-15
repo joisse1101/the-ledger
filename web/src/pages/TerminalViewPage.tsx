@@ -13,6 +13,8 @@ import { SessionDock } from "../components/terminals/SessionDock";
 import { SessionSheet } from "../components/terminals/SessionSheet";
 import { SessionStrip } from "../components/terminals/SessionStrip";
 import { TaskBar } from "../components/terminals/TaskBar";
+import { rowState } from "../components/terminals/TaskList";
+import { TaskView } from "../components/terminals/TaskView";
 import { type Connection, useTerminalSession } from "../hooks/useTerminalSession";
 import { useSessionHistory } from "../hooks/useSessionHistory";
 import { useTerminalAccess } from "../hooks/useTerminalAccess";
@@ -106,6 +108,13 @@ export function TerminalViewPage() {
     if (toolId) setReveal((previous) => ({ toolId, count: (previous?.count ?? 0) + 1 }));
   }
 
+  // The open background task is page state, not a route. Its row is read from the live list, so a state
+  // change (ended, Unfinished) shows at once; a task that left the list sends the viewer back to main.
+  const [openTaskId, setOpenTaskId] = useState<string | null>(null);
+  const openTask = terminal.tasks.find((task) => task.id === openTaskId) ?? null;
+  const sessionEnded = exited !== null || session.state === "exited";
+  const openTaskState = openTask === null ? null : rowState(openTask, sessionEnded);
+
   const [sheetOpen, setSheetOpen] = useState(false);
   const sessionRows = useMemo(
     () => buildSessionRows(sessions.data?.sessions ?? [], live.data?.sessions ?? [], Date.now()),
@@ -168,16 +177,30 @@ export function TerminalViewPage() {
         </p>
       )}
 
-      <TaskBar tasks={terminal.tasks} omitted={terminal.omitted} ended={exited !== null || session.state === "exited"} />
-
-      <ConversationView
-        items={timeline}
-        hasEarlier={history.hasEarlier}
-        loadingEarlier={history.loading}
-        onLoadEarlier={history.loadEarlier}
-        reveal={reveal}
-        crashToolId={exited?.crashTool?.tool_use_id ?? null}
+      <TaskBar
+        tasks={terminal.tasks}
+        omitted={terminal.omitted}
+        ended={sessionEnded}
+        openId={openTask?.id ?? null}
+        onOpen={setOpenTaskId}
+        sheet={narrow}
       />
+
+      {openTask !== null && (
+        <TaskView sessionId={id} task={openTask} ended={sessionEnded} onBack={() => setOpenTaskId(null)} />
+      )}
+
+      {/* Kept mounted (hidden) while a task is viewed, so going back finds the conversation as it was. */}
+      <div className={styles.main} hidden={openTask !== null}>
+        <ConversationView
+          items={timeline}
+          hasEarlier={history.hasEarlier}
+          loadingEarlier={history.loading}
+          onLoadEarlier={history.loadEarlier}
+          reveal={reveal}
+          crashToolId={exited?.crashTool?.tool_use_id ?? null}
+        />
+      </div>
 
       {exited !== null && (
         <SessionEnded
@@ -202,6 +225,19 @@ export function TerminalViewPage() {
         onPc={onPc}
         crashed={crashed}
         endedBar={<ResumeBar claudeSessionId={claudeSessionId} title={label} narrow={narrow} />}
+        task={
+          openTask === null || openTaskState === null
+            ? undefined
+            : {
+                name: openTask.name,
+                state: openTaskState,
+                canEnd: usable && (openTaskState === "running" || openTaskState === "waiting"),
+                ending: terminal.endingTaskIds.includes(openTask.id),
+                endFailed: terminal.failedEndTaskIds.includes(openTask.id),
+                onEnd: () => terminal.endTask(openTask.id),
+                onBack: () => setOpenTaskId(null),
+              }
+        }
       />
 
       <ConfirmDialog

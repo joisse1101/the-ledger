@@ -29,13 +29,13 @@
 
 ## 5. Task view UI
 
-- [ ] 5.1 Build from the design files in `.scratch/terminals-session-design/` (`Terminals.dc.html`, `SessionTablet.dc.html`, `TerminalPhone.dc.html`, `TerminalStates.dc.html` frame 8): reuse the markup where it fits, otherwise translate it into components in `web/src/components/terminals/`.
-- [ ] 5.2 Make the rows of `TaskBar` pickable and add the open-task state to the session page (`TerminalViewPage.tsx`) and a `TaskView` component: "Viewing <task>, a background task" line, output block, "No output yet", the cut note, "Output is no longer available" on 404, "Back to main".
-- [ ] 5.3 Hide the message box and quick replies in the task view and show "Tasks report back to the main conversation. Go back to main to message Claude." with Back to main; keep the message box mounted so the draft survives.
-- [ ] 5.4 Add End task to the status line for running and waiting tasks, with "Ending..." and "Couldn't end the task"; none for done, failed or Unfinished tasks.
-- [ ] 5.5 Failed task: cross, "Failed" and the summary text, no error line when there is none.
-- [ ] 5.6 Phone: the "Tasks in this session" sheet opens the task view; tablet and desktop open it from the task list.
-- [ ] 5.7 Component tests (`TerminalViewPage.test.tsx` and a new `TaskView.test.tsx`): open, back, draft kept, End task shown and hidden by state, failed task, read-only after exit.
+- [x] 5.1 Build from the design files in `.scratch/terminals-session-design/` (`Terminals.dc.html`, `SessionTablet.dc.html`, `TerminalPhone.dc.html`, `TerminalStates.dc.html` frame 8): reuse the markup where it fits, otherwise translate it into components in `web/src/components/terminals/`.
+- [x] 5.2 Make the rows of `TaskBar` pickable and add the open-task state to the session page (`TerminalViewPage.tsx`) and a `TaskView` component: "Viewing <task>, a background task" line, output block, "No output yet", the cut note, "Output is no longer available" on 404, "Back to main".
+- [x] 5.3 Hide the message box and quick replies in the task view and show "Tasks report back to the main conversation. Go back to main to message Claude." with Back to main; keep the message box mounted so the draft survives.
+- [x] 5.4 Add End task to the status line for running and waiting tasks, with "Ending..." and "Couldn't end the task"; none for done, failed or Unfinished tasks.
+- [x] 5.5 Failed task: cross, "Failed" and the summary text, no error line when there is none.
+- [x] 5.6 Phone: the "Tasks in this session" sheet opens the task view; tablet and desktop open it from the task list.
+- [x] 5.7 Component tests (`TerminalViewPage.test.tsx` and a new `TaskView.test.tsx`): open, back, draft kept, End task shown and hidden by state, failed task, read-only after exit.
 
 ## 6. Review and docs
 
