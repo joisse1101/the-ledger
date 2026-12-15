@@ -160,7 +160,8 @@ The socket frames and what the view does with them:
 - `status` sets the state, permission mode, command list, Claude session id, model and worktree name. The model is `null` until the session's first reply, and a status frame is sent for it only when it changes. The worktree name is fixed when the session starts and is `null` in the project's own folder. A terminals row carries the same two fields, so the header can show them before the socket connects.
 - `tasks` carries the host's whole task list. `parseTerminalFrame` drops items with no id or an unknown state, and `useTerminalSession` replaces its `tasks` and `omitted` whole on each frame, so a replay cannot double a task. The log still hides the SDK task messages.
 - `event` adds entries once per sequence number, because a reconnect replays the current turn.
-- `error` shows the host's refusal in a `role="alert"` notice.
+- `error` shows the host's refusal in a `role="alert"` notice. When it carries the `id` of a send, that message is marked failed too (see [Message delivery](#message-delivery)).
+- `sent` (`{id}`) is the host's acknowledgement that it handed that message to Claude; it marks the message sent.
 - `exit` carries `code`, `ended_at`, `ended_by` (`user`, `crash` or `null`) and `crash_tool` (`{tool_use_id, name, summary}` or `null`). The dock then drops the mode picker and message box and shows the Resume bar (below), and the page shows the ended or crashed screen. The `status` frame carries `ended_by` and `crash_tool` too, so a viewer that joins late gets them. `closed` shows "Disconnected: <the server's reason>" with a Reconnect button, which raises `attempt` and so starts over with a fresh ticket, a cleared screen and a history reload. A bare drop from a host that has sent no heartbeat says "The connection was lost." in the same notice.
 - `heartbeat` carries nothing. The host sends it to an idle viewer (see [Backend: live sessions and prompts](../Backend/Live-Sessions-And-Prompts.md)). Any frame, a heartbeat included, proves the link is alive, and the first heartbeat switches the link tracking on.
 - `cleared` (after `/clear`) adds a "Conversation cleared" marker and switches the Claude session id, so prompts and the auto-approve switch follow the new session.
@@ -198,11 +199,22 @@ Which task is open is state of `TerminalViewPage`, not a route, so the socket an
 
 The view sends `send` and `set_mode` frames. The user's own message is added to the log when sent, because the host does not echo it.
 
+### Message delivery
+
+Every message the user sends gets an id (`m<counter>-<random>`) in its `send` frame, and the entry in the log carries a delivery state from `useTerminalSession`: `pending` (sent, not yet acknowledged), `sent` (the host's `sent` frame arrived) or `failed`. A pending message looks like any other. Nothing extra shows once it is sent.
+
+A message becomes failed when the socket closes or reconnects before its acknowledgement, when `ACK_WAIT_MS` (10 s) passes with none, or when an `error` frame names its id. A `sent` frame that arrives late still turns a failed message back to sent, so a slow link does not leave a wrong warning.
+
+`ConversationEntry` draws a failed message with a "Not sent. The connection dropped." block, a Try again button and a Copy text button. Try again (`retry(messageId)`) sends the same text under the same id, and shows only while the connection is open. Because the host remembers the last 50 accepted ids and acknowledges a repeat without sending it to Claude again, a retry of a message that had in fact arrived does not duplicate it. Copy text puts the text on the clipboard; where the clipboard is unavailable it shows the text in a read-only field that is already selected, so it can be copied by hand.
+
+`web/src/lib/conversation.ts` drops a delivered local copy once the saved history holds the same user message, so a reload does not show it twice.
+
 ## Prompts
 
 Prompts do not travel on the socket. `PromptDock` (`web/src/components/terminals/PromptDock.tsx`) reads the session's oldest pending prompt with `usePendingDecision` (`GET /api/sessions/{claude_session_id}/pending-decision`, polled) and answers with `useAnswerDecision` (`POST .../decisions/{prompt_id}/answer`), the same hooks the Live list uses, so whichever surface answers first wins. It is shown while the session is usable and its Claude id is known.
 
 - **Permission card.** A title ("Claude wants to run a command" for Bash and PowerShell, "Claude wants to use <tool>" otherwise), then the tool's description under a Description label and its command under a Command label. Other tools show their input as JSON under an Input label. Deny and Allow sit side by side, and "Always allow" (`allow` with `always: true`) is a link-style button under them. The dock never shrinks below the card: the conversation above gives way, and a very long prompt scrolls inside the dock.
+- **Offline.** While the link to the PC is down the page passes `offline` to `PromptDock`. The card stays on screen, raised with a warning border, but its controls are disabled and the note "Reconnect to answer" shows, so an answer is never sent into a dead link and the card does not vanish.
 - **Question card.** `DecisionPrompt` from the Live list, which sends `answer` with the question text mapped to the chosen label.
 - **Plan card.** `ExitPlanMode` shows `tool_input.plan` with Approve and "Keep planning". Keep planning sends `deny` with the optional note as `reason`.
 - **Settled.** When a prompt disappears, the dock shows one line such as "Bash: Allowed". For an answer given here it names that answer. For a prompt settled elsewhere (the Live list, another device, auto-approve) it shows "Allowed", or "Answered" for a question, because the pending-decision route does not say which way it went. A 409 shows that the prompt was already answered.
