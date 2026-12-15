@@ -44,5 +44,5 @@
 
 ## 7. Tests
 
-- [ ] 7.1 Run `cd api; pytest` (full run, default temp folder).
-- [ ] 7.2 Then run `cd web; npm test`, then `cd web; npm run build`. Run one suite at a time.
+- [x] 7.1 Run `cd api; pytest` (full run, default temp folder).
+- [x] 7.2 Then run `cd web; npm test`, then `cd web; npm run build`. Run one suite at a time.
