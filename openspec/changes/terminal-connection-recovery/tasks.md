@@ -17,11 +17,11 @@ Apply one group at a time. Each group ends with its tests passing; run one test 
 
 ## 3. Frame type and link state in the page
 
-- [ ] 3.1 Add `{ type: "heartbeat" }` to `TerminalFrame` in `web/src/api/types.ts` and a `heartbeat` case in `parseTerminalFrame` in `web/src/api/terminalSocket.ts`. Add tests beside the existing parser tests.
-- [ ] 3.2 In `web/src/hooks/useTerminalSession.ts` add the constants from `design.md`, record the time of every parsed frame, and expose `link` (`live`, `reconnecting`, `unreachable`), `lastSeenAt` and `caughtUp`. Start reporting a state only after the first heartbeat has been seen from the host (`sawHeartbeat`).
-- [ ] 3.3 Add the recovery loop to the same hook: on a bare close or silence, raise `attempt` at once and every `RETRY_EVERY_MS`; stop on `closed`, `exit`, or a ticket failure that is not a `NetworkError`; expose `retryNow`. Reset `link` only when a new socket's first frame arrives, not when an attempt starts.
-- [ ] 3.4 Set `caughtUp` for `CAUGHT_UP_SHOW_MS` when the first status frame of a new socket arrives after history has reloaded.
-- [ ] 3.5 Test the hook with fake timers and a fake WebSocket: quiet for 5 s gives `reconnecting`; 60 s gives `unreachable` with the right `lastSeenAt`; a `closed` frame never retries; a revived socket gives `caughtUp` once; a user's local sent entry survives the reconnect.
+- [x] 3.1 Add `{ type: "heartbeat" }` to `TerminalFrame` in `web/src/api/types.ts` and a `heartbeat` case in `parseTerminalFrame` in `web/src/api/terminalSocket.ts`. Add tests beside the existing parser tests.
+- [x] 3.2 In `web/src/hooks/useTerminalSession.ts` add the constants from `design.md`, record the time of every parsed frame, and expose `link` (`live`, `reconnecting`, `unreachable`), `lastSeenAt` and `caughtUp`. Start reporting a state only after the first heartbeat has been seen from the host (`sawHeartbeat`).
+- [x] 3.3 Add the recovery loop to the same hook: on a bare close or silence, raise `attempt` at once and every `RETRY_EVERY_MS`; stop on `closed`, `exit`, or a ticket failure that is not a `NetworkError`; expose `retryNow`. Reset `link` only when a new socket's first frame arrives, not when an attempt starts.
+- [x] 3.4 Set `caughtUp` for `CAUGHT_UP_SHOW_MS` when the first status frame of a new socket arrives after history has reloaded.
+- [x] 3.5 Test the hook with fake timers and a fake WebSocket: quiet for 5 s gives `reconnecting`; 60 s gives `unreachable` with the right `lastSeenAt`; a `closed` frame never retries; a revived socket gives `caughtUp` once; a user's local sent entry survives the reconnect.
 
 ## 4. The states on screen
 

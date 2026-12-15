@@ -1,6 +1,13 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { useTerminalSession } from "./useTerminalSession";
+import { fetchTerminalTicket } from "../api/queries";
+import {
+  CAUGHT_UP_SHOW_MS,
+  RECONNECTING_AFTER_MS,
+  RETRY_EVERY_MS,
+  UNREACHABLE_AFTER_MS,
+  useTerminalSession,
+} from "./useTerminalSession";
 
 vi.mock("../api/queries", () => ({
   fetchTerminalTicket: vi.fn(() => Promise.resolve({ ticket: "mock-ticket", expires_at: 0 })),
@@ -225,5 +232,191 @@ describe("useTerminalSession status frames", () => {
       expect(hook.result.current.endingTaskIds).toEqual(["a"]);
       expect(hook.result.current.failedEndTaskIds).toEqual([]);
     });
+  });
+});
+
+describe("useTerminalSession connection recovery", () => {
+  const sockets: FakeSocket[] = [];
+  class RecordingSocket extends FakeSocket {
+    constructor(url: string) {
+      super(url);
+      sockets.push(this);
+    }
+  }
+  const latest = () => sockets[sockets.length - 1];
+
+  beforeEach(() => {
+    sockets.length = 0;
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-01-01T00:00:00Z"));
+    vi.stubGlobal("WebSocket", RecordingSocket);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  async function advance(ms: number) {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+  }
+
+  async function connectWithHeartbeat(historyReady = true) {
+    const hook = renderHook(({ ready }) => useTerminalSession("mock-1", true, 0, ready), {
+      initialProps: { ready: historyReady },
+    });
+    await advance(0);
+    act(() => latest().receive({ type: "heartbeat" }));
+    return hook;
+  }
+
+  it("stays live before the first heartbeat however long it is quiet", async () => {
+    const hook = renderHook(() => useTerminalSession("mock-1", true, 0));
+    await advance(0);
+
+    await advance(UNREACHABLE_AFTER_MS + 1000);
+
+    expect(hook.result.current.link).toBe("live");
+    expect(sockets).toHaveLength(1);
+  });
+
+  it("reports reconnecting after 5 seconds without a frame", async () => {
+    const hook = await connectWithHeartbeat();
+
+    await advance(RECONNECTING_AFTER_MS - 1000);
+    expect(hook.result.current.link).toBe("live");
+
+    await advance(1000);
+    expect(hook.result.current.link).toBe("reconnecting");
+  });
+
+  it("reports unreachable after 60 seconds with the time of the last frame", async () => {
+    const hook = await connectWithHeartbeat();
+    const seenAt = Date.now();
+
+    await advance(UNREACHABLE_AFTER_MS);
+
+    expect(hook.result.current.link).toBe("unreachable");
+    expect(hook.result.current.lastSeenAt).toBe(seenAt);
+  });
+
+  it("raises an attempt at once when silence starts, then every retry gap", async () => {
+    await connectWithHeartbeat();
+
+    await advance(RECONNECTING_AFTER_MS);
+    expect(sockets).toHaveLength(2);
+
+    await advance(RETRY_EVERY_MS - 1000);
+    expect(sockets).toHaveLength(2);
+
+    await advance(1000);
+    expect(sockets).toHaveLength(3);
+  });
+
+  it("retries at once on a bare close and keeps the connection and link as they were", async () => {
+    const hook = await connectWithHeartbeat();
+    act(() => latest().onopen?.());
+
+    act(() => latest().onclose?.());
+    await advance(0);
+
+    expect(sockets).toHaveLength(2);
+    expect(hook.result.current.connection).toEqual({ kind: "open" });
+    expect(hook.result.current.link).toBe("live");
+  });
+
+  it("does not retry after a closed frame", async () => {
+    const hook = await connectWithHeartbeat();
+
+    act(() => latest().receive({ type: "closed", reason: "Remote mode turned off" }));
+    act(() => latest().onclose?.());
+    await advance(UNREACHABLE_AFTER_MS);
+
+    expect(sockets).toHaveLength(1);
+    expect(hook.result.current.connection).toEqual({ kind: "closed", reason: "Remote mode turned off" });
+  });
+
+  it("does not retry after an exit frame", async () => {
+    await connectWithHeartbeat();
+
+    act(() => latest().receive({ type: "exit", code: 0, ended_at: "t" }));
+    act(() => latest().onclose?.());
+    await advance(UNREACHABLE_AFTER_MS);
+
+    expect(sockets).toHaveLength(1);
+  });
+
+  it("stops retrying when the ticket is refused for a reason other than the network", async () => {
+    const hook = await connectWithHeartbeat();
+    vi.mocked(fetchTerminalTicket).mockRejectedValueOnce(new Error("Forbidden"));
+
+    await advance(RECONNECTING_AFTER_MS);
+    await advance(UNREACHABLE_AFTER_MS);
+
+    expect(sockets).toHaveLength(1);
+    expect(hook.result.current.connection).toEqual({ kind: "closed", reason: "Forbidden" });
+  });
+
+  it("goes back to live only when the new socket's first frame arrives", async () => {
+    const hook = await connectWithHeartbeat();
+    await advance(RECONNECTING_AFTER_MS);
+    expect(sockets).toHaveLength(2);
+    expect(hook.result.current.link).toBe("reconnecting");
+
+    act(() => latest().receive({ type: "heartbeat" }));
+
+    expect(hook.result.current.link).toBe("live");
+  });
+
+  it("retryNow starts an attempt without waiting", async () => {
+    const hook = await connectWithHeartbeat();
+
+    act(() => hook.result.current.retryNow());
+    await advance(0);
+
+    expect(sockets).toHaveLength(2);
+  });
+
+  it("shows caught up once for a revived socket, then hides it", async () => {
+    const hook = await connectWithHeartbeat();
+    await advance(RECONNECTING_AFTER_MS);
+
+    act(() => latest().receive({ type: "status", state: "idle" }));
+    expect(hook.result.current.caughtUp).toBe(true);
+
+    act(() => latest().receive({ type: "status", state: "busy" }));
+    await advance(CAUGHT_UP_SHOW_MS);
+    expect(hook.result.current.caughtUp).toBe(false);
+  });
+
+  it("waits for history before showing caught up", async () => {
+    const hook = await connectWithHeartbeat(false);
+    await advance(RECONNECTING_AFTER_MS);
+
+    act(() => latest().receive({ type: "status", state: "idle" }));
+    expect(hook.result.current.caughtUp).toBe(false);
+
+    hook.rerender({ ready: true });
+    expect(hook.result.current.caughtUp).toBe(true);
+  });
+
+  it("never shows caught up on the first open", async () => {
+    const hook = await connectWithHeartbeat();
+
+    act(() => latest().receive({ type: "status", state: "idle" }));
+
+    expect(hook.result.current.caughtUp).toBe(false);
+  });
+
+  it("keeps the user's sent message across a reconnect", async () => {
+    const hook = await connectWithHeartbeat();
+    act(() => void hook.result.current.send("hello"));
+
+    await advance(RECONNECTING_AFTER_MS);
+    act(() => latest().receive({ type: "heartbeat" }));
+
+    expect(sockets).toHaveLength(2);
+    expect(hook.result.current.live.map((entry) => entry.key)).toEqual(["local:1"]);
   });
 });
