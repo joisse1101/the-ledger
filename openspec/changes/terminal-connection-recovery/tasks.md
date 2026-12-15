@@ -37,7 +37,7 @@ Apply one group at a time. Each group ends with its tests passing; run one test 
 ## 6. Docs and review
 
 - [x] 6.1 Update `wiki/Frontend/Terminals-Page.md` (socket frames, the connection states and their timings, the retry rule, how they differ from the server banner, the history window) and run `python scripts/check_docs.py` from the repo root.
-- [ ] 6.2 Run the `ui-reviewer` agent against the files in `.scratch/terminals-session-design/` at 1440 px, tablet width and 390 x 844, for the reconnecting, unreachable and window-note states. Fix what it reports or record each deviation in the pull request.
+- [x] 6.2 Run the `ui-reviewer` agent against the files in `.scratch/terminals-session-design/` at 1440 px, tablet width and 390 x 844, for the reconnecting, unreachable and window-note states. Fix what it reports or record each deviation in the pull request.
 
 ## 7. Tests
 
