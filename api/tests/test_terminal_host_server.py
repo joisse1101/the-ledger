@@ -40,7 +40,9 @@ from terminal_host_fakes import (
     reset_message,
     result_message,
     task_notification_message,
+    task_progress_message,
     task_started_message,
+    task_updated_message,
     text_message,
     tool_use_message,
 )
@@ -928,3 +930,139 @@ def test_a_trace_id_does_not_stay_bound_after_its_operation(tmp_path):
     with_id, without_id = host_control_lines()
     assert with_id["trace_id"] == REQUEST_ID
     assert "trace_id" not in without_id
+
+
+# ------------------------------------------------------------------ end_task and task_output
+
+
+async def running_task(host, task_id: str = "t1", **notification) -> str:
+    """Start a session whose task `task_id` runs, or has ended when `notification` is given; returns its id."""
+    session_id = await started_session(host)
+    client = host.factory.clients[0]
+    client.feed(task_started_message(task_id, "cid-1"))
+    if notification:
+        client.feed(task_notification_message(task_id, "cid-1", **notification))
+    await asyncio.sleep(0.1)
+    return session_id
+
+
+@pytest.mark.parametrize(
+    "frame",
+    [
+        {"type": "end_task"},
+        {"type": "end_task", "task_id": ""},
+        {"type": "end_task", "task_id": 5},
+    ],
+)
+def test_an_end_task_frame_without_a_task_id_gets_an_error_and_reaches_nobody(tmp_path, frame):
+    async def body(host):
+        session_id = await started_session(host)
+        async with connect(attach_url(host, session_id), additional_headers=host.headers()) as ws:
+            await recv_json(ws)
+            await recv_json(ws)  # the tasks list
+            await ws.send(json.dumps(frame))
+            error = await recv_json(ws)
+            assert error["type"] == "error" and "task_id" in error["message"]
+            assert host.factory.clients[0].stopped_tasks == []
+
+    asyncio.run(with_host(tmp_path, body))
+
+
+
+def test_end_task_over_the_wire_stops_the_task_and_the_list_changes_only_on_the_killed_message(tmp_path):
+    async def body(host):
+        session_id = await running_task(host)
+        client = host.factory.clients[0]
+        async with connect(attach_url(host, session_id), additional_headers=host.headers()) as ws:
+            assert [(await recv_json(ws))["type"] for _ in range(3)] == ["status", "tasks", "event"]
+            await ws.send(json.dumps({"type": "end_task", "task_id": "t1"}))
+            await asyncio.sleep(0.1)
+            assert client.stopped_tasks == ["t1"]
+            with pytest.raises(asyncio.TimeoutError):  # no frame: the task is still listed as running
+                await recv_json(ws, timeout=0.1)
+
+            client.feed(task_updated_message("t1", "cid-1", status="killed"))
+            assert (await recv_json(ws))["type"] == "event"
+            changed = await recv_json(ws)
+            assert changed["type"] == "tasks"
+            assert [(t["state"], t["end_status"]) for t in changed["tasks"]] == [("done", "killed")]
+
+    asyncio.run(with_host(tmp_path, body))
+
+
+@pytest.mark.parametrize(
+    ("task_id", "ended", "message"),
+    [("nope", False, "no such task"), ("t1", True, "the task is not running")],
+)
+def test_end_task_for_an_unknown_or_ended_task_gets_an_error_and_never_reaches_the_client(
+    tmp_path, task_id, ended, message
+):
+    async def body(host):
+        session_id = await running_task(host, **({"status": "completed"} if ended else {}))
+        async with connect(attach_url(host, session_id), additional_headers=host.headers()) as ws:
+            await recv_json(ws)
+            await recv_json(ws)  # the tasks list
+            await ws.send(json.dumps({"type": "end_task", "task_id": task_id}))
+            while (frame := await recv_json(ws))["type"] != "error":
+                pass
+            assert frame["message"] == message
+            assert host.factory.clients[0].stopped_tasks == []
+
+    asyncio.run(with_host(tmp_path, body))
+
+
+def test_end_task_the_sdk_refuses_gets_an_error_without_the_sdk_text(tmp_path):
+    async def body(host):
+        session_id = await running_task(host)
+        host.factory.clients[0].refuse_input = CLIConnectionError("pipe closed, distinctive-sdk-text")
+        async with connect(attach_url(host, session_id), additional_headers=host.headers()) as ws:
+            await recv_json(ws)
+            await recv_json(ws)  # the tasks list
+            await ws.send(json.dumps({"type": "end_task", "task_id": "t1"}))
+            while (frame := await recv_json(ws))["type"] != "error":
+                pass
+            assert frame["message"] == "claude did not accept the end_task"
+
+    asyncio.run(with_host(tmp_path, body))
+
+
+def test_the_task_output_op_reads_the_listed_tasks_file(tmp_path):
+    output = tmp_path / "t1.log"
+    output.write_text("hello from the task", encoding="utf-8")
+
+    async def body(host):
+        session_id = await running_task(host, status="completed", output_file=str(output))
+
+        answer = await control(host, {"op": "task_output", "id": session_id, "task_id": "t1"})
+
+        assert answer == {"ok": True, "text": "hello from the task", "truncated": False, "source": "file"}
+
+    asyncio.run(with_host(tmp_path, body))
+
+
+def test_the_task_output_op_answers_from_progress_lines_for_a_running_task(tmp_path):
+    async def body(host):
+        session_id = await running_task(host)
+        host.factory.clients[0].feed(task_progress_message("t1", "cid-1", description="Compiling"))
+        await asyncio.sleep(0.1)
+
+        answer = await control(host, {"op": "task_output", "id": session_id, "task_id": "t1"})
+
+        assert answer == {"ok": True, "text": "Compiling", "truncated": False, "source": "progress"}
+
+    asyncio.run(with_host(tmp_path, body))
+
+
+def test_the_task_output_op_refuses_an_unknown_task_session_or_missing_field(tmp_path):
+    async def body(host):
+        session_id = await running_task(host)
+
+        unknown_task = await control(host, {"op": "task_output", "id": session_id, "task_id": "nope"})
+        unknown_session = await control(host, {"op": "task_output", "id": "nope", "task_id": "t1"})
+        no_task = await control(host, {"op": "task_output", "id": session_id})
+
+        assert (unknown_task["ok"], unknown_task["error"]) == (False, "not_found")
+        assert (unknown_session["ok"], unknown_session["error"]) == (False, "not_found")
+        assert (no_task["ok"], no_task["error"]) == (False, "bad_request")
+
+    asyncio.run(with_host(tmp_path, body))

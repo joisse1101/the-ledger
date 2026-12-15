@@ -11,6 +11,8 @@ from datetime import timedelta
 import pytest
 from claude_agent_sdk import CLIConnectionError, ProcessError
 
+from app.core.terminal_host import TASK_OUTPUT_MAX_BYTES, TASK_PROGRESS_MAX_LINES
+from app.terminal_host import sessions
 from app.terminal_host.sessions import (
     CRASH_SUMMARY_MAX,
     GUARD_ROOT_ENV,
@@ -24,6 +26,8 @@ from app.terminal_host.sessions import (
     SessionNotFoundError,
     SessionTarget,
     SpawnFailedError,
+    TaskNotActiveError,
+    TaskNotFoundError,
     scrub_parent_session_markers,
 )
 from terminal_host_fakes import (
@@ -38,6 +42,7 @@ from terminal_host_fakes import (
     task_notification_message,
     task_progress_message,
     task_started_message,
+    task_updated_message,
     text_message,
     tool_result_message,
     tool_use_message,
@@ -1300,3 +1305,234 @@ def test_the_unfinished_tasks_frame_comes_before_the_exit_when_the_session_crash
         assert [t["unfinished"] for t in items[1]["tasks"]] == [True]
 
     asyncio.run(scenario())
+
+
+# ------------------------------------------------------------------ ending a task and reading its output
+
+
+async def session_with_task(factory, tmp_path, **notification):
+    """A running session with a running task `t1`; with `notification` the task has also ended."""
+    manager = make_manager(factory, tmp_path)
+    record = await manager.start(TARGET, "local")
+    client = factory.clients[0]
+    client.feed(task_started_message("t1", CLAUDE_ID))
+    if notification:
+        client.feed(task_notification_message("t1", CLAUDE_ID, **notification))
+    await settle()
+    return manager, manager.get(record["id"]), client
+
+
+def test_end_task_stops_a_running_task_and_leaves_it_running_until_the_sdk_says_so(factory, tmp_path):
+    async def scenario():
+        _, session, client = await session_with_task(factory, tmp_path)
+
+        await session.end_task("t1")
+        await settle()
+        assert client.stopped_tasks == ["t1"]
+        assert session.task_book.find("t1")["state"] == "running"
+
+        client.feed(task_updated_message("t1", CLAUDE_ID, status="killed"))
+        await settle()
+        ended = session.task_book.find("t1")
+        assert (ended["state"], ended["end_status"]) == ("done", "killed")
+
+    asyncio.run(scenario())
+
+
+def test_a_stopped_notification_alone_also_ends_the_task(factory, tmp_path):
+    async def scenario():
+        _, session, client = await session_with_task(factory, tmp_path)
+        await session.end_task("t1")
+
+        client.feed(task_notification_message("t1", CLAUDE_ID, status="stopped"))
+        await settle()
+
+        assert session.task_book.find("t1")["end_status"] == "stopped"
+
+    asyncio.run(scenario())
+
+
+def test_end_task_stops_a_waiting_task(factory, tmp_path):
+    async def scenario():
+        _, session, client = await session_with_task(factory, tmp_path)
+        client.feed(task_updated_message("t1", CLAUDE_ID, status="paused"))
+        await settle()
+
+        await session.end_task("t1")
+
+        assert client.stopped_tasks == ["t1"]
+
+    asyncio.run(scenario())
+
+
+def test_end_task_refuses_an_ended_task_and_an_unknown_one(factory, tmp_path):
+    async def scenario():
+        _, session, client = await session_with_task(factory, tmp_path, status="completed")
+
+        with pytest.raises(TaskNotActiveError):
+            await session.end_task("t1")
+        with pytest.raises(TaskNotFoundError):
+            await session.end_task("nope")
+        assert client.stopped_tasks == []
+
+    asyncio.run(scenario())
+
+
+def test_end_task_after_the_session_ended_is_refused(factory, tmp_path):
+    async def scenario():
+        manager, session, client = await session_with_task(factory, tmp_path)
+        await manager.end(session.id)
+
+        with pytest.raises(SessionEndedError):
+            await session.end_task("t1")
+        assert client.stopped_tasks == []
+
+    asyncio.run(scenario())
+
+
+def test_end_task_the_sdk_refuses_is_an_input_error_and_logs_ids_and_not_the_error_text(factory, tmp_path, logged):
+    async def scenario():
+        _, session, client = await session_with_task(factory, tmp_path)
+        client.refuse_input = CLIConnectionError("pipe closed, distinctive-sdk-text")
+        with pytest.raises(InputFailedError):
+            await session.end_task("t1")
+        return session.id
+
+    session_id = asyncio.run(scenario())
+
+    (failed,) = [e for e in events(logged) if e[0] == "terminal.input"]
+    assert failed[1] == "WARNING"
+    assert (failed[2]["op"], failed[2]["session"], failed[2]["task"], failed[2]["result"]) == (
+        "end_task", session_id, "t1", "failed",
+    )
+    assert "distinctive-sdk-text" not in json.dumps(logged)
+
+
+def test_task_output_reads_the_output_file_of_a_finished_task(factory, tmp_path, logged):
+    output = tmp_path / "t1.log"
+    output.write_bytes(b"line one\nsecret-output-text\n")
+
+    async def scenario():
+        _, session, _ = await session_with_task(factory, tmp_path, output_file=str(output))
+        return await session.task_output("t1")
+
+    assert asyncio.run(scenario()) == {"text": "line one\nsecret-output-text\n", "truncated": False, "source": "file"}
+    (read,) = [e for e in events(logged) if e[0] == "terminal.task_output"]
+    assert (read[2]["task"], read[2]["source"]) == ("t1", "file")
+    assert "secret-output-text" not in json.dumps(logged)
+
+
+def test_task_output_keeps_only_the_newest_bytes_of_a_long_file(factory, tmp_path):
+    output = tmp_path / "t1.log"
+    output.write_bytes(b"old-" * 10 + b"x" * TASK_OUTPUT_MAX_BYTES + b"-newest")
+
+    async def scenario():
+        _, session, _ = await session_with_task(factory, tmp_path, output_file=str(output))
+        return await session.task_output("t1")
+
+    result = asyncio.run(scenario())
+
+    assert result["truncated"] is True and result["source"] == "file"
+    assert len(result["text"]) == TASK_OUTPUT_MAX_BYTES
+    assert result["text"].endswith("x-newest") and "old-" not in result["text"]
+
+
+def test_a_cut_that_splits_a_character_drops_the_broken_half(factory, tmp_path):
+    output = tmp_path / "t1.log"
+    output.write_bytes("é".encode("utf-8") * (TASK_OUTPUT_MAX_BYTES // 2 + 1))  # the cut lands inside a character
+
+    async def scenario():
+        _, session, _ = await session_with_task(factory, tmp_path, output_file=str(output))
+        return await session.task_output("t1")
+
+    result = asyncio.run(scenario())
+
+    assert result["truncated"] is True and "�" not in result["text"]
+
+
+def test_task_output_falls_back_to_progress_lines_for_a_running_task(factory, tmp_path):
+    async def scenario():
+        _, session, client = await session_with_task(factory, tmp_path)
+        client.feed(task_progress_message("t1", CLAUDE_ID, description="Compiling", last_tool_name="Bash"))
+        client.feed(task_progress_message("t1", CLAUDE_ID, description="Linking"))
+        await settle()
+        return await session.task_output("t1")
+
+    assert asyncio.run(scenario()) == {"text": "Compiling (Bash)\nLinking", "truncated": False, "source": "progress"}
+
+
+@pytest.mark.parametrize("file_state", ["missing", "empty", "blank", "directory"])
+def test_task_output_falls_back_when_the_file_is_missing_empty_or_unreadable(factory, tmp_path, file_state):
+    output = tmp_path / "t1.log"
+    if file_state == "empty":
+        output.write_text("", encoding="utf-8")
+    elif file_state == "blank":
+        output.write_text("  \n", encoding="utf-8")
+    elif file_state == "directory":
+        output.mkdir()
+
+    async def scenario():
+        _, session, client = await session_with_task(factory, tmp_path)
+        client.feed(task_progress_message("t1", CLAUDE_ID, description="Compiling"))
+        client.feed(task_notification_message("t1", CLAUDE_ID, summary="Build failed", output_file=str(output)))
+        await settle()
+        return await session.task_output("t1")
+
+    assert asyncio.run(scenario()) == {"text": "Compiling\nBuild failed", "truncated": False, "source": "progress"}
+
+
+def test_a_task_without_an_output_path_answers_from_progress_and_opens_no_file(factory, tmp_path, monkeypatch):
+    opened = []
+    monkeypatch.setattr("app.terminal_host.sessions._read_tail", lambda path, limit: opened.append(path))
+
+    async def scenario():
+        _, session, _ = await session_with_task(factory, tmp_path, output_file="", summary="error")
+        return await session.task_output("t1")
+
+    assert asyncio.run(scenario())["source"] == "progress"
+    assert opened == []
+
+
+def test_task_output_opens_only_the_path_the_sdk_gave_for_a_listed_task(factory, tmp_path, monkeypatch):
+    listed, other = tmp_path / "listed.log", tmp_path / "other.log"
+    listed.write_text("listed", encoding="utf-8")
+    other.write_text("other", encoding="utf-8")
+    opened = []
+    real_read_tail = sessions._read_tail
+    monkeypatch.setattr(sessions, "_read_tail", lambda path, limit: opened.append(path) or real_read_tail(path, limit))
+
+    async def scenario():
+        _, session, _ = await session_with_task(factory, tmp_path, output_file=str(listed))
+        for unlisted in ("nope", str(other), "../other.log"):
+            with pytest.raises(TaskNotFoundError):
+                await session.task_output(unlisted)
+        return await session.task_output("t1")
+
+    assert asyncio.run(scenario())["text"] == "listed"
+    assert opened == [listed]
+
+
+def test_task_output_still_answers_after_the_session_ended(factory, tmp_path):
+    output = tmp_path / "t1.log"
+    output.write_text("done", encoding="utf-8")
+
+    async def scenario():
+        manager, session, _ = await session_with_task(factory, tmp_path, output_file=str(output))
+        await manager.end(session.id)
+        return await session.task_output("t1")
+
+    assert asyncio.run(scenario())["text"] == "done"
+
+
+def test_progress_lines_are_capped_per_task_keeping_the_newest(factory, tmp_path):
+    async def scenario():
+        _, session, client = await session_with_task(factory, tmp_path)
+        for number in range(TASK_PROGRESS_MAX_LINES + 5):
+            client.feed(task_progress_message("t1", CLAUDE_ID, description=f"step {number}"))
+        await settle()
+        return await session.task_output("t1")
+
+    lines = asyncio.run(scenario())["text"].split("\n")
+
+    assert len(lines) == TASK_PROGRESS_MAX_LINES
+    assert lines[0] == "step 5" and lines[-1] == f"step {TASK_PROGRESS_MAX_LINES + 4}"

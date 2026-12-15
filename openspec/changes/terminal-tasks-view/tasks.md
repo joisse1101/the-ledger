@@ -6,11 +6,11 @@
 
 ## 2. Host: end a task and read its output
 
-- [ ] 2.1 In `api/app/terminal_host/sessions.py`, add `Session.end_task(task_id)`: refuse an unknown or ended task, call `client.stop_task`, wrap SDK errors as `InputFailedError`, and log the op, ids and result without text (as `_log_input` does).
-- [ ] 2.2 Keep up to `TASK_PROGRESS_MAX_LINES` (200) progress lines per task from `TaskProgressMessage` and the final `summary`, inside `TaskBook` (`api/app/terminal_host/tasks.py`) from `terminal-tasks-tracking`, so the pure class stays free of I/O.
-- [ ] 2.3 Add `Session.task_output(task_id)`: look the task up in the list, read only its `output_file` (newest `TASK_OUTPUT_MAX_BYTES`, 200 KB), fall back to the progress lines, return text, `truncated` and `source`; raise `SessionNotFoundError`-style error for an unknown task. Put the constants in `api/app/core/terminal_host.py`.
-- [ ] 2.4 In `api/app/terminal_host/server.py`, accept `{type: "end_task", task_id}` in `parse_inbound` (non-empty string) and `_apply`, and add the control op `task_output` to `_dispatch`.
-- [ ] 2.5 Host tests in `api/tests/test_terminal_host_sessions.py` and `api/tests/test_terminal_host_server.py` with the fake client from `api/tests/terminal_host_fakes.py`: end a running task, refuse an ended and an unknown one, the task ends only when a `killed` or `stopped` message arrives, output from a file, output cut at the cap, fallback to progress lines, a path not in the list is never opened.
+- [x] 2.1 In `api/app/terminal_host/sessions.py`, add `Session.end_task(task_id)`: refuse an unknown or ended task, call `client.stop_task`, wrap SDK errors as `InputFailedError`, and log the op, ids and result without text (as `_log_input` does).
+- [x] 2.2 Keep up to `TASK_PROGRESS_MAX_LINES` (200) progress lines per task from `TaskProgressMessage` and the final `summary`, inside `TaskBook` (`api/app/terminal_host/tasks.py`) from `terminal-tasks-tracking`, so the pure class stays free of I/O.
+- [x] 2.3 Add `Session.task_output(task_id)`: look the task up in the list, read only its `output_file` (newest `TASK_OUTPUT_MAX_BYTES`, 200 KB), fall back to the progress lines, return text, `truncated` and `source`; raise `SessionNotFoundError`-style error for an unknown task. Put the constants in `api/app/core/terminal_host.py`.
+- [x] 2.4 In `api/app/terminal_host/server.py`, accept `{type: "end_task", task_id}` in `parse_inbound` (non-empty string) and `_apply`, and add the control op `task_output` to `_dispatch`.
+- [x] 2.5 Host tests in `api/tests/test_terminal_host_sessions.py` and `api/tests/test_terminal_host_server.py` with the fake client from `api/tests/terminal_host_fakes.py`: end a running task, refuse an ended and an unknown one, the task ends only when a `killed` or `stopped` message arrives, output from a file, output cut at the cap, fallback to progress lines, a path not in the list is never opened.
 
 ## 3. Backend route and contract
 

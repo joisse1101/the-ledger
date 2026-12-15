@@ -35,6 +35,7 @@ class FakeSdkClient:
         self.queries: list[str] = []
         self.interrupts = 0
         self.modes: list[str] = []
+        self.stopped_tasks: list[str] = []
         self.refuse_input: Optional[Exception] = None
         self.server_info: Optional[dict] = None  # what `get_server_info` answers; None as before the CLI replies
         self.server_info_error: Optional[Exception] = None
@@ -60,6 +61,11 @@ class FakeSdkClient:
     async def set_permission_mode(self, mode: str) -> None:
         self._check_input()
         self.modes.append(mode)
+
+    async def stop_task(self, task_id: str) -> None:
+        """Records the stop; like the real SDK, the task ends only when the test feeds a `killed` message."""
+        self._check_input()
+        self.stopped_tasks.append(task_id)
 
     async def disconnect(self) -> None:
         self.disconnected = True

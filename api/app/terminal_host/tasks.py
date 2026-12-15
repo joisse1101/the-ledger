@@ -6,11 +6,16 @@ Every handler returns True when the snapshot changed, so the caller knows whethe
 from __future__ import annotations
 
 import time
-from collections import OrderedDict
-from dataclasses import dataclass
+from collections import OrderedDict, deque
+from dataclasses import dataclass, field
 from typing import Any, Callable
 
-from app.core.terminal_host import MAX_BACKGROUND_TASKS, MAX_REMEMBERED_AGENT_CALLS, SUBAGENT_TOOL_NAMES
+from app.core.terminal_host import (
+    MAX_BACKGROUND_TASKS,
+    MAX_REMEMBERED_AGENT_CALLS,
+    SUBAGENT_TOOL_NAMES,
+    TASK_PROGRESS_MAX_LINES,
+)
 
 STATE_RUNNING = "running"
 STATE_WAITING = "waiting"
@@ -44,6 +49,7 @@ class _Task:
     summary: str | None = None
     output_file: str | None = None
     unfinished: bool = False
+    progress: deque[str] = field(default_factory=lambda: deque(maxlen=TASK_PROGRESS_MAX_LINES))
 
     def as_item(self) -> dict[str, Any]:
         return {
@@ -89,7 +95,10 @@ class TaskBook:
     def on_progress(self, message: Any) -> bool:
         task = self._tasks.get(message.task_id)
         last_tool = getattr(message, "last_tool_name", None)
-        if task is None or not last_tool or task.last_tool == last_tool:
+        if task is None:
+            return False
+        task.progress.append(f"{message.description} ({last_tool})" if last_tool else message.description)
+        if not last_tool or task.last_tool == last_tool:
             return False
         task.last_tool = last_tool
         return True
@@ -103,6 +112,8 @@ class TaskBook:
         summary = message.summary or None
         output_file = message.output_file or None
         if (task.summary, task.output_file) != (summary, output_file):
+            if summary and summary != task.summary:
+                task.progress.append(summary)
             task.summary, task.output_file = summary, output_file
             changed = True
         return changed
@@ -122,6 +133,16 @@ class TaskBook:
     def snapshot(self) -> tuple[list[dict[str, Any]], int]:
         """The listed tasks in start order, and how many were left out."""
         return [task.as_item() for task in self._tasks.values()], len(self._omitted)
+
+    def find(self, task_id: str) -> dict[str, Any] | None:
+        """The listed task as its snapshot item, or None when it is not listed."""
+        task = self._tasks.get(task_id)
+        return task.as_item() if task is not None else None
+
+    def progress_lines(self, task_id: str) -> list[str]:
+        """The kept progress lines of a listed task, oldest first; empty for an unlisted one."""
+        task = self._tasks.get(task_id)
+        return list(task.progress) if task is not None else []
 
     def _name_for(self, message: Any) -> str:
         data = getattr(message, "data", None) or {}
