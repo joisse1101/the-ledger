@@ -1066,3 +1066,62 @@ def test_the_task_output_op_refuses_an_unknown_task_session_or_missing_field(tmp
         assert (no_task["ok"], no_task["error"]) == (False, "bad_request")
 
     asyncio.run(with_host(tmp_path, body))
+
+
+def test_an_idle_viewer_gets_a_heartbeat_frame_every_interval(tmp_path, monkeypatch):
+    monkeypatch.setattr("app.terminal_host.server.HEARTBEAT_INTERVAL_S", 0.1)
+
+    async def body(host):
+        session_id = await started_session(host)
+        async with connect(attach_url(host, session_id), additional_headers=host.headers()) as ws:
+            await recv_json(ws)  # status
+            await recv_json(ws)  # the tasks list
+
+            first = await recv_json(ws)
+            second = await recv_json(ws)
+
+            assert first == {"type": "heartbeat"}
+            assert second == {"type": "heartbeat"}
+
+    asyncio.run(with_host(tmp_path, body))
+
+
+def test_a_viewer_that_keeps_receiving_events_gets_no_heartbeat(tmp_path, monkeypatch):
+    monkeypatch.setattr("app.terminal_host.server.HEARTBEAT_INTERVAL_S", 0.3)
+
+    async def body(host):
+        session_id = await started_session(host)
+        client = host.factory.clients[0]
+        client.feed(init_message("cid-1"))
+        async with connect(attach_url(host, session_id), additional_headers=host.headers()) as ws:
+            await recv_json(ws)  # status
+            await recv_json(ws)  # the tasks list
+            received = []
+
+            for number in range(5):
+                client.feed(text_message(f"live {number}", "cid-1"))
+                received.append(await recv_json(ws))
+                await asyncio.sleep(0.1)
+
+            assert "heartbeat" not in [frame["type"] for frame in received]
+
+    asyncio.run(with_host(tmp_path, body))
+
+
+def test_an_exit_event_still_ends_the_output_pump_so_no_heartbeat_follows(tmp_path, monkeypatch):
+    monkeypatch.setattr("app.terminal_host.server.HEARTBEAT_INTERVAL_S", 0.1)
+
+    async def body(host):
+        session_id = await started_session(host)
+        async with connect(attach_url(host, session_id), additional_headers=host.headers()) as ws:
+            await recv_json(ws)  # status
+            await recv_json(ws)  # the tasks list
+            await control(host, {"op": "end", "id": session_id})
+            frames = []
+            while not frames or frames[-1]["type"] != "exit":
+                frames.append(await recv_json(ws))
+
+            with pytest.raises(asyncio.TimeoutError):
+                await recv_json(ws, timeout=0.5)
+
+    asyncio.run(with_host(tmp_path, body))

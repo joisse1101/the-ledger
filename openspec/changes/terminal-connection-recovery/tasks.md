@@ -10,10 +10,10 @@ Apply one group at a time. Each group ends with its tests passing; run one test 
 
 ## 2. Heartbeat on the host
 
-- [ ] 2.1 In `api/app/terminal_host/server.py` add `HEARTBEAT_INTERVAL_S = 2` and change `_pump_output` to wait on `viewer.queue.get()` with that timeout and send `{"type": "heartbeat"}` on a timeout, keeping the exit handling.
-- [ ] 2.2 Add tests to `api/tests/test_terminal_host_server.py`: an idle viewer receives at least two heartbeats in a shortened interval (patch the constant), a viewer receiving events gets none, and an `ExitEvent` still ends the pump.
-- [ ] 2.3 Add a test to `api/tests/test_terminal_websocket.py` that a heartbeat from a fake host reaches the browser socket unchanged.
-- [ ] 2.4 Update the frame list in `wiki/Backend/Live-Sessions-And-Prompts.md` with the heartbeat frame and its interval.
+- [x] 2.1 In `api/app/terminal_host/server.py` add `HEARTBEAT_INTERVAL_S = 2` and change `_pump_output` to wait on `viewer.queue.get()` with that timeout and send `{"type": "heartbeat"}` on a timeout, keeping the exit handling.
+- [x] 2.2 Add tests to `api/tests/test_terminal_host_server.py`: an idle viewer receives at least two heartbeats in a shortened interval (patch the constant), a viewer receiving events gets none, and an `ExitEvent` still ends the pump.
+- [x] 2.3 Add a test to `api/tests/test_terminal_websocket.py` that a heartbeat from a fake host reaches the browser socket unchanged.
+- [x] 2.4 Update the frame list in `wiki/Backend/Live-Sessions-And-Prompts.md` with the heartbeat frame and its interval.
 
 ## 3. Frame type and link state in the page
 

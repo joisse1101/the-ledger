@@ -381,3 +381,12 @@ def test_a_revoke_closes_that_devices_connections_only(host, remote_ready, clock
     assert host.sessions["s1"]["status"] == "running"
     assert host.connections[0].closed
     assert keys in host.connections[1].sent
+
+
+def test_the_relay_passes_a_heartbeat_frame_from_the_host_unchanged(host):
+    heartbeat = json.dumps({"type": "heartbeat"})
+    host.frames = [heartbeat]
+    url = f"/api/terminals/s1/ws?ticket={local_ticket()}"
+
+    with local().websocket_connect(url, headers=LOCAL_HEADERS) as socket:
+        assert socket.receive_text() == heartbeat

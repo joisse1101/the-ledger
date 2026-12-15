@@ -64,6 +64,7 @@ OP_START = "start"
 OP_END = "end"
 OP_TASK_OUTPUT = "task_output"
 TICK_SECONDS = 5.0
+HEARTBEAT_INTERVAL_S = 2
 # The WebSocket's own frame cap; the 100 KB message cap (`MAX_MESSAGE_BYTES`) is checked on the text.
 MAX_FRAME_BYTES = 2**20
 # The control requests that carry the backend's base URL (`backend_url`), which the permission callback posts to.
@@ -349,7 +350,12 @@ class HostServer:
 
     async def _pump_output(self, connection: ServerConnection, viewer) -> None:
         while True:
-            item = await viewer.queue.get()
+            try:
+                item = await asyncio.wait_for(viewer.queue.get(), HEARTBEAT_INTERVAL_S)
+            except asyncio.TimeoutError:
+                # An idle viewer still gets a frame, so the page can tell a quiet session from a dead link.
+                await connection.send(json.dumps({"type": "heartbeat"}))
+                continue
             if isinstance(item, ExitEvent):
                 await connection.send(
                     json.dumps(
