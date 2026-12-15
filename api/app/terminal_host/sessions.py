@@ -15,6 +15,7 @@ import subprocess
 import sys
 import time
 import uuid
+from collections import OrderedDict
 from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -90,6 +91,7 @@ ENDED_BY_USER = "user"
 ENDED_BY_CRASH = "crash"
 CRASH_SUMMARY_MAX = 80  # characters of a Bash command kept as the crashed tool's summary
 BASH_TOOL = "Bash"
+RECENT_MESSAGE_IDS = 50  # accepted `send` ids kept per session, so a retried message is not delivered twice
 
 
 class SessionLimitError(Exception):
@@ -226,6 +228,7 @@ class Session:
         self._awaiting_reset_id = False
         self._viewers: list[Viewer] = []
         self.task_book = TaskBook()
+        self._recent_message_ids: OrderedDict[str, None] = OrderedDict()
 
     @property
     def viewer_count(self) -> int:
@@ -439,7 +442,11 @@ class Session:
         if self.status != STATUS_RUNNING:
             raise SessionEndedError(self.id)
 
-    async def send(self, text: str) -> None:
+    async def send(self, text: str, message_id: Optional[str] = None) -> None:
+        """Pass a message to Claude. A `message_id` already accepted (one of the last `RECENT_MESSAGE_IDS`)
+        returns without calling the SDK, so a retry is idempotent. Raises `SessionEndedError` or `InputFailedError`."""
+        if message_id is not None and message_id in self._recent_message_ids:
+            return
         self._require_running()
         started = time.monotonic()
         try:
@@ -447,8 +454,15 @@ class Session:
         except (ClaudeSDKError, OSError) as err:
             self._log_input("send", "failed", started)
             raise InputFailedError(str(err)) from err
+        if message_id is not None:
+            self._remember_message_id(message_id)
         self._set_state(STATE_BUSY)
         self._log_input("send", "ok", started)
+
+    def _remember_message_id(self, message_id: str) -> None:
+        self._recent_message_ids[message_id] = None
+        while len(self._recent_message_ids) > RECENT_MESSAGE_IDS:
+            self._recent_message_ids.popitem(last=False)
 
     async def set_mode(self, mode: PermissionMode) -> None:
         self._require_running()

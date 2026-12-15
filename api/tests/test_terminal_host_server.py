@@ -1125,3 +1125,171 @@ def test_an_exit_event_still_ends_the_output_pump_so_no_heartbeat_follows(tmp_pa
                 await recv_json(ws, timeout=0.5)
 
     asyncio.run(with_host(tmp_path, body))
+
+
+async def recv_until(ws, frame_type: str) -> dict:
+    """The next frame of this type; state and other frames that arrive first are skipped."""
+    while True:
+        frame = await recv_json(ws)
+        if frame["type"] == frame_type:
+            return frame
+
+
+async def attached(host: HostFixture, session_id: str):
+    ws = await connect(attach_url(host, session_id), additional_headers=host.headers())
+    await recv_json(ws)  # the status
+    await recv_json(ws)  # the tasks list
+    return ws
+
+
+def test_a_send_with_an_id_is_acknowledged_to_that_viewer_only_after_the_client_took_it(tmp_path):
+    async def body(host):
+        session_id = await started_session(host)
+        client = host.factory.clients[0]
+        sender, other = await attached(host, session_id), await attached(host, session_id)
+        async with sender, other:
+            await sender.send(json.dumps({"type": "send", "id": "m1", "text": "hi"}))
+            assert await recv_until(sender, "sent") == {"type": "sent", "id": "m1"}
+            assert client.queries == ["hi"]
+            await asyncio.sleep(0.1)
+            seen = []
+            while True:
+                try:
+                    seen.append(await recv_json(other, 0.1))
+                except asyncio.TimeoutError:
+                    break
+            assert all(frame["type"] != "sent" for frame in seen)
+
+    asyncio.run(with_host(tmp_path, body))
+
+
+def test_a_send_without_an_id_is_delivered_and_not_acknowledged(tmp_path):
+    async def body(host):
+        session_id = await started_session(host)
+        client = host.factory.clients[0]
+        async with await attached(host, session_id) as ws:
+            await ws.send(json.dumps({"type": "send", "text": "hi"}))
+            assert (await recv_json(ws))["type"] == "status"  # busy after the send, then nothing more
+            with pytest.raises(asyncio.TimeoutError):
+                await recv_json(ws, 0.3)
+            assert client.queries == ["hi"]
+
+    asyncio.run(with_host(tmp_path, body))
+
+
+def test_a_send_the_client_refuses_gets_an_error_naming_its_id_and_no_ack(tmp_path):
+    async def body(host):
+        session_id = await started_session(host)
+        host.factory.clients[0].refuse_input = CLIConnectionError("secret detail")
+        async with await attached(host, session_id) as ws:
+            await ws.send(json.dumps({"type": "send", "id": "m2", "text": "hi"}))
+            error = await recv_until(ws, "error")
+            assert error["id"] == "m2" and "secret" not in error["message"]
+
+    asyncio.run(with_host(tmp_path, body))
+
+
+def test_an_error_without_a_message_id_carries_no_id_field(tmp_path):
+    async def body(host):
+        session_id = await started_session(host)
+        host.factory.clients[0].refuse_input = CLIConnectionError("x")
+        async with await attached(host, session_id) as ws:
+            await ws.send(json.dumps({"type": "send", "text": "hi"}))
+            assert "id" not in await recv_until(ws, "error")
+
+    asyncio.run(with_host(tmp_path, body))
+
+
+def test_a_send_with_an_id_after_the_session_ended_gets_an_error_naming_its_id(tmp_path):
+    async def body(host):
+        session_id = await started_session(host)
+        await control(host, {"op": "end", "id": session_id})
+        async with connect(attach_url(host, session_id), additional_headers=host.headers()) as ws:
+            await ws.send(json.dumps({"type": "send", "id": "m3", "text": "x"}))
+            error = await recv_until(ws, "error")
+            assert error["id"] == "m3" and "ended" in error["message"]
+
+    asyncio.run(with_host(tmp_path, body))
+
+
+def test_a_repeated_message_id_is_acknowledged_again_and_delivered_once(tmp_path):
+    async def body(host):
+        session_id = await started_session(host)
+        client = host.factory.clients[0]
+        async with await attached(host, session_id) as ws:
+            for _ in range(2):
+                await ws.send(json.dumps({"type": "send", "id": "m1", "text": "hi"}))
+                assert (await recv_until(ws, "sent"))["id"] == "m1"
+            assert client.queries == ["hi"]
+
+    asyncio.run(with_host(tmp_path, body))
+
+
+def test_a_message_id_the_client_refused_is_not_remembered_so_a_retry_is_delivered(tmp_path):
+    async def body(host):
+        session_id = await started_session(host)
+        client = host.factory.clients[0]
+        client.refuse_input = CLIConnectionError("x")
+        async with await attached(host, session_id) as ws:
+            await ws.send(json.dumps({"type": "send", "id": "m1", "text": "hi"}))
+            await recv_until(ws, "error")
+            client.refuse_input = None
+            await ws.send(json.dumps({"type": "send", "id": "m1", "text": "hi"}))
+            await recv_until(ws, "sent")
+            assert client.queries == ["hi"]
+
+    asyncio.run(with_host(tmp_path, body))
+
+
+def test_message_ids_are_remembered_per_session(tmp_path):
+    async def body(host):
+        first, second = await started_session(host), await started_session(host)
+        for session_id, client in zip((first, second), host.factory.clients):
+            async with await attached(host, session_id) as ws:
+                await ws.send(json.dumps({"type": "send", "id": "m1", "text": "hi"}))
+                await recv_until(ws, "sent")
+                assert client.queries == ["hi"]
+
+    asyncio.run(with_host(tmp_path, body))
+
+
+def test_only_the_last_fifty_message_ids_are_remembered(tmp_path):
+    async def body(host):
+        session_id = await started_session(host)
+        client = host.factory.clients[0]
+        async with await attached(host, session_id) as ws:
+            for number in range(51):
+                await ws.send(json.dumps({"type": "send", "id": f"m{number}", "text": f"t{number}"}))
+                await recv_until(ws, "sent")
+            await ws.send(json.dumps({"type": "send", "id": "m0", "text": "again"}))  # forgotten: delivered
+            await recv_until(ws, "sent")
+            assert client.queries[-1] == "again" and len(client.queries) == 52
+
+    asyncio.run(with_host(tmp_path, body))
+
+
+@pytest.mark.parametrize(
+    "bad_id", ["", "a b", "a/b", "é", "x" * 65, 5, True, ["m1"]],
+)
+def test_a_bad_message_id_is_refused_and_nothing_is_delivered(tmp_path, bad_id):
+    async def body(host):
+        session_id = await started_session(host)
+        client = host.factory.clients[0]
+        async with await attached(host, session_id) as ws:
+            await ws.send(json.dumps({"type": "send", "id": bad_id, "text": "hi"}))
+            error = await recv_until(ws, "error")
+            assert "`id`" in error["message"] and "id" not in error
+            assert client.queries == []
+
+    asyncio.run(with_host(tmp_path, body))
+
+
+def test_a_message_id_of_exactly_sixty_four_allowed_characters_is_accepted(tmp_path):
+    async def body(host):
+        session_id = await started_session(host)
+        async with await attached(host, session_id) as ws:
+            good = "aZ09-_" * 10 + "abcd"
+            await ws.send(json.dumps({"type": "send", "id": good, "text": "hi"}))
+            assert (await recv_until(ws, "sent"))["id"] == good
+
+    asyncio.run(with_host(tmp_path, body))

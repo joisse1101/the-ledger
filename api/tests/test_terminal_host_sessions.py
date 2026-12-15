@@ -1536,3 +1536,30 @@ def test_progress_lines_are_capped_per_task_keeping_the_newest(factory, tmp_path
 
     assert len(lines) == TASK_PROGRESS_MAX_LINES
     assert lines[0] == "step 5" and lines[-1] == f"step {TASK_PROGRESS_MAX_LINES + 4}"
+
+
+class _RecordingTransport:
+    """The part of the SDK transport `query` uses: `write` records the line; nothing ever replies."""
+
+    def __init__(self) -> None:
+        self.lines: list[str] = []
+
+    async def write(self, line: str) -> None:
+        self.lines.append(line)
+
+
+def test_the_real_sdk_query_of_a_string_writes_one_json_line_and_returns_without_a_reply():
+    from claude_agent_sdk import ClaudeSDKClient
+
+    transport = _RecordingTransport()
+    client = ClaudeSDKClient(transport=transport)  # type: ignore[arg-type]
+    # `connect` would run the CLI handshake; the host's acknowledgement relies only on what `query` does
+    # once connected, so mark the client connected by hand.
+    client._transport = transport  # type: ignore[assignment]
+    client._query = object()
+
+    asyncio.run(asyncio.wait_for(client.query("Mock message"), 1))
+
+    assert len(transport.lines) == 1 and transport.lines[0].endswith("\n")
+    written = json.loads(transport.lines[0])
+    assert written["type"] == "user" and written["message"] == {"role": "user", "content": "Mock message"}

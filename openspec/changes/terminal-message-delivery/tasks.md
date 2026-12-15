@@ -5,10 +5,10 @@
 
 ## 2. Backend: acknowledgement and duplicate suppression
 
-- [ ] 2.1 In `api/app/terminal_host/server.py`, accept an optional `id` on `send` in `parse_inbound` (string, at most 64 characters of letters, digits, `-` and `_`; anything else is an `InboundError`), carried on `Inbound`.
-- [ ] 2.2 In `_pump_input`/`_apply`, after a successful `session.send` reply `{type: "sent", id}` to that viewer only; on `InputFailedError` and `SessionEndedError` add the id to the `error` frame when the frame had one.
-- [ ] 2.3 Keep the last `RECENT_MESSAGE_IDS` (50) accepted ids per session; a repeat id replies `sent` without calling the SDK. A frame without an id behaves as today.
-- [ ] 2.4 Tests in `api/tests/test_terminal_host_server.py`: ack on success, error with id on failure and after the session ended, repeat id delivered once, no id means no ack, bad id refused, ids are per session. Test in `api/tests/test_terminal_websocket.py` that the new frames cross the relay.
+- [x] 2.1 In `api/app/terminal_host/server.py`, accept an optional `id` on `send` in `parse_inbound` (string, at most 64 characters of letters, digits, `-` and `_`; anything else is an `InboundError`), carried on `Inbound`.
+- [x] 2.2 In `_pump_input`/`_apply`, after a successful `session.send` reply `{type: "sent", id}` to that viewer only; on `InputFailedError` and `SessionEndedError` add the id to the `error` frame when the frame had one.
+- [x] 2.3 Keep the last `RECENT_MESSAGE_IDS` (50) accepted ids per session; a repeat id replies `sent` without calling the SDK. A frame without an id behaves as today.
+- [x] 2.4 Tests in `api/tests/test_terminal_host_server.py`: ack on success, error with id on failure and after the session ended, repeat id delivered once, no id means no ack, bad id refused, ids are per session. Test in `api/tests/test_terminal_websocket.py` that the new frames cross the relay.
 
 ## 3. Frontend: delivery state
 

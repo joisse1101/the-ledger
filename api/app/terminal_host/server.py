@@ -11,6 +11,7 @@ import hmac
 import json
 import logging
 import os
+import re
 import secrets
 from dataclasses import dataclass
 from http import HTTPStatus
@@ -69,6 +70,8 @@ HEARTBEAT_INTERVAL_S = 2
 MAX_FRAME_BYTES = 2**20
 # The control requests that carry the backend's base URL (`backend_url`), which the permission callback posts to.
 BACKEND_URL_OPS = ("start", "end", "list")
+MAX_MESSAGE_ID_LENGTH = 64
+MESSAGE_ID_PATTERN = re.compile(rf"[A-Za-z0-9_-]{{1,{MAX_MESSAGE_ID_LENGTH}}}")
 
 
 class BadRequestError(Exception):
@@ -82,10 +85,12 @@ class InboundError(Exception):
 
 @dataclass(frozen=True)
 class Inbound:
-    """A checked viewer frame: `send` carries `text`, `set_mode` carries `mode`, `end_task` carries the task id."""
+    """A checked viewer frame: `send` carries `text`, `set_mode` carries `mode`, `end_task` carries the task id.
+    A `send` may also carry `id`, the viewer's name for the message, which the host acknowledges."""
 
     type: str
     value: Optional[str] = None
+    id: Optional[str] = None
 
 
 def parse_inbound(message: str | bytes) -> Inbound:
@@ -105,7 +110,7 @@ def parse_inbound(message: str | bytes) -> Inbound:
             raise InboundError("`text` must be a non-empty string")
         if len(text.encode("utf-8")) > MAX_MESSAGE_BYTES:
             raise InboundError(f"the message is larger than {MAX_MESSAGE_BYTES // 1024} KB")
-        return Inbound("send", text)
+        return Inbound("send", text, _message_id(frame))
     if kind == "set_mode":
         mode = frame.get("mode")
         if mode not in PERMISSION_MODES:
@@ -117,6 +122,16 @@ def parse_inbound(message: str | bytes) -> Inbound:
             raise InboundError("`task_id` must be a non-empty string")
         return Inbound("end_task", task_id)
     raise InboundError("unknown frame type")
+
+
+def _message_id(frame: dict) -> Optional[str]:
+    """The optional `id` of a `send` frame, or None when absent."""
+    value = frame.get("id")
+    if value is None:
+        return None
+    if not isinstance(value, str) or not MESSAGE_ID_PATTERN.fullmatch(value):
+        raise InboundError(f"`id` must be 1 to {MAX_MESSAGE_ID_LENGTH} letters, digits, - or _")
+    return value
 
 
 def _max_running(payload: dict) -> Optional[int]:
@@ -374,29 +389,36 @@ class HostServer:
     async def _pump_input(self, connection: ServerConnection, viewer) -> None:
         session = viewer.session
         async for message in connection:
+            inbound: Optional[Inbound] = None
             try:
                 inbound = parse_inbound(message)
                 await self._apply(session, inbound)
+                if inbound.type == "send" and inbound.id is not None:
+                    await connection.send(json.dumps({"type": "sent", "id": inbound.id}))
             except InboundError as err:
                 await self._send_error(connection, str(err))
             except SessionEndedError:
-                await self._send_error(connection, "the session has ended")
+                await self._send_error(connection, "the session has ended", inbound)
             except TaskNotFoundError:
                 await self._send_error(connection, "no such task")
             except TaskNotActiveError:
                 await self._send_error(connection, "the task is not running")
             except InputFailedError:
-                await self._send_error(connection, f"claude did not accept the {inbound.type}")
+                await self._send_error(connection, f"claude did not accept the {inbound.type}", inbound)
 
     @staticmethod
     async def _apply(session, inbound: Inbound) -> None:
         if inbound.type == "send":
-            await session.send(inbound.value)
+            await session.send(inbound.value, inbound.id)
         elif inbound.type == "end_task":
             await session.end_task(inbound.value)
         else:
             await session.set_mode(inbound.value)
 
     @staticmethod
-    async def _send_error(connection: ServerConnection, message: str) -> None:
-        await connection.send(json.dumps({"type": "error", "message": message}))
+    async def _send_error(connection: ServerConnection, message: str, inbound: Optional[Inbound] = None) -> None:
+        """An `error` frame; it names the message's `id` when the failed frame was a `send` that had one."""
+        frame = {"type": "error", "message": message}
+        if inbound is not None and inbound.id is not None:
+            frame["id"] = inbound.id
+        await connection.send(json.dumps(frame))
