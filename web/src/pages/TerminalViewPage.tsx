@@ -78,7 +78,7 @@ export function TerminalViewPage() {
   // (before anything commits), which keeps "caught up" from showing while the reload runs.
   const [historyReady, setHistoryReady] = useState(false);
   const terminal = useTerminalSession(id, ready, attempt, historyReady);
-  const history = useSessionHistory(id, ready, attempt + terminal.reconnects);
+  const history = useSessionHistory(id, ready, attempt, terminal.reconnects);
   if (history.firstPageLoaded !== historyReady) setHistoryReady(history.firstPageLoaded);
   const { connection, session } = terminal;
   // An ended or closed session needs no reconnect, so its link state is not shown.

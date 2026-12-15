@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { NetworkError } from "../api/client";
+import { ApiError } from "../api/client";
 import { END_TASK_TIMEOUT_MS, fetchTerminalTicket } from "../api/queries";
 import { parseTerminalFrame, terminalSocketUrl } from "../api/terminalSocket";
 import type { BackgroundTask, CrashTool, EndedBy, PermissionMode, SessionState, TerminalClientFrame, TerminalFrame } from "../api/types";
@@ -32,6 +32,8 @@ export type Link = "live" | "reconnecting" | "unreachable";
 export const RECONNECTING_AFTER_MS = 5000;
 /** No frame for this long shows "Can't reach this PC". */
 export const UNREACHABLE_AFTER_MS = 60000;
+/** Ticket answers that mean "no", which retrying cannot change; any other failure is a lost link. */
+const TICKET_REFUSALS = [401, 403, 404];
 /** The gap between automatic reconnect attempts. */
 export const RETRY_EVERY_MS = 15000;
 /** How long "Reconnected. Caught up." stays. */
@@ -100,6 +102,7 @@ export function useTerminalSession(id: string, ready: boolean, attempt: number, 
   const stopped = useRef(false);
   const lost = useRef(false);
   const nextRetryAt = useRef<number | null>(null);
+  const lastAttemptAt = useRef(0);
   const awaitingCatchUp = useRef(false);
   // True from a recovery attempt starting until its socket delivers a first frame.
   const recoveryFramePending = useRef(false);
@@ -136,10 +139,12 @@ export function useTerminalSession(id: string, ready: boolean, attempt: number, 
     lastRunKey.current = key;
     stopped.current = false;
     if (recovering) {
+      lastAttemptAt.current = Date.now();
       awaitingCatchUp.current = true;
       recoveryFramePending.current = true;
       setStatusArrived(false);
     } else {
+      lastAttemptAt.current = 0;
       sawHeartbeat.current = false;
       recoveryFramePending.current = false;
       lastFrameAt.current = null;
@@ -249,9 +254,16 @@ export function useTerminalSession(id: string, ready: boolean, attempt: number, 
         opened.onclose = () => {
           if (disposed || stopped.current) return;
           if (sawHeartbeat.current) {
-            // A bare drop: try again at once, then on the timer while the link stays down.
+            // A bare drop: try again at once, unless the last attempt was under a gap ago; then the timer
+            // tries when that gap is up, so a host that is down is not hammered.
             lost.current = true;
-            nextRetryAt.current = Date.now() + RETRY_EVERY_MS;
+            const now = Date.now();
+            const dueAt = lastAttemptAt.current + RETRY_EVERY_MS;
+            if (now < dueAt) {
+              nextRetryAt.current = dueAt;
+              return;
+            }
+            nextRetryAt.current = now + RETRY_EVERY_MS;
             setRetry((count) => count + 1);
             return;
           }
@@ -264,8 +276,9 @@ export function useTerminalSession(id: string, ready: boolean, attempt: number, 
       })
       .catch((failure: unknown) => {
         if (disposed) return;
-        if (failure instanceof NetworkError && sawHeartbeat.current) {
-          // The network is down: the loop's timer tries again.
+        const refused = failure instanceof ApiError && TICKET_REFUSALS.includes(failure.status);
+        if (!refused && sawHeartbeat.current) {
+          // The network or the gateway is down, not refusing: the loop's timer tries again.
           lost.current = true;
           return;
         }

@@ -1,5 +1,6 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "../api/client";
 import { fetchTerminalTicket } from "../api/queries";
 import {
   CAUGHT_UP_SHOW_MS,
@@ -347,15 +348,48 @@ describe("useTerminalSession connection recovery", () => {
     expect(sockets).toHaveLength(1);
   });
 
-  it("stops retrying when the ticket is refused for a reason other than the network", async () => {
+  it("stops retrying when the ticket is refused with a 403", async () => {
     const hook = await connectWithHeartbeat();
-    vi.mocked(fetchTerminalTicket).mockRejectedValueOnce(new Error("Forbidden"));
+    vi.mocked(fetchTerminalTicket).mockRejectedValueOnce(new ApiError(403, "Forbidden"));
 
     await advance(RECONNECTING_AFTER_MS);
     await advance(UNREACHABLE_AFTER_MS);
 
     expect(sockets).toHaveLength(1);
     expect(hook.result.current.connection).toEqual({ kind: "closed", reason: "Forbidden" });
+  });
+
+  it("keeps retrying when the ticket fetch fails with a 502 during recovery", async () => {
+    const hook = await connectWithHeartbeat();
+    vi.mocked(fetchTerminalTicket).mockRejectedValueOnce(new ApiError(502, "Bad Gateway"));
+
+    await advance(RECONNECTING_AFTER_MS);
+    expect(sockets).toHaveLength(1);
+    expect(hook.result.current.connection).not.toMatchObject({ kind: "closed" });
+
+    await advance(RETRY_EVERY_MS);
+    expect(sockets).toHaveLength(2);
+  });
+
+  it("makes at most one attempt per retry gap when every new socket closes at once", async () => {
+    await connectWithHeartbeat();
+    // Past the silence start so the first drop is not within a gap of an attempt.
+    act(() => latest().onclose?.());
+    await advance(0);
+    expect(sockets).toHaveLength(2);
+
+    for (let i = 0; i < 20; i++) {
+      act(() => latest().onclose?.());
+      await advance(500);
+    }
+    // 10 s passed since the second socket: still only that one.
+    expect(sockets).toHaveLength(2);
+
+    await advance(RETRY_EVERY_MS - 10_000);
+    expect(sockets).toHaveLength(3);
+    act(() => latest().onclose?.());
+    await advance(1000);
+    expect(sockets).toHaveLength(3);
   });
 
   it("goes back to live only when the new socket's first frame arrives", async () => {
