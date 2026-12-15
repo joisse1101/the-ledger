@@ -22,10 +22,10 @@
 
 ## 4. Frontend contract and state
 
-- [ ] 4.1 In `web/src/api/types.ts`, add `{ type: "end_task"; task_id: string }` to `TerminalClientFrame` and the output response type; in `web/src/api/queries.ts`, add the output fetch through `apiFetch`.
-- [ ] 4.2 In `web/src/hooks/useTerminalSession.ts`, add `endTask(taskId)` that sends the frame and tracks "ending" per task until the task list shows the task ended, with the 10 s reset (`END_TASK_TIMEOUT_MS`).
-- [ ] 4.3 Add a hook `useTaskOutput(sessionId, taskId, running)` that fetches once and polls every `TASK_OUTPUT_POLL_MS` (3 s) while the task runs, with cleanup on unmount.
-- [ ] 4.4 Tests in `web/src/api` and `web/src/hooks` for the frame, the polling stop and the reset after 10 s.
+- [x] 4.1 In `web/src/api/types.ts`, add `{ type: "end_task"; task_id: string }` to `TerminalClientFrame` and the output response type; in `web/src/api/queries.ts`, add the output fetch through `apiFetch`.
+- [x] 4.2 In `web/src/hooks/useTerminalSession.ts`, add `endTask(taskId)` that sends the frame and tracks "ending" per task until the task list shows the task ended, with the 10 s reset (`END_TASK_TIMEOUT_MS`).
+- [x] 4.3 Add a hook `useTaskOutput(sessionId, taskId, running)` that fetches once and polls every `TASK_OUTPUT_POLL_MS` (3 s) while the task runs, with cleanup on unmount.
+- [x] 4.4 Tests in `web/src/api` and `web/src/hooks` for the frame, the polling stop and the reset after 10 s.
 
 ## 5. Task view UI
 

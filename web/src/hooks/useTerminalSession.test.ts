@@ -4,6 +4,7 @@ import { useTerminalSession } from "./useTerminalSession";
 
 vi.mock("../api/queries", () => ({
   fetchTerminalTicket: vi.fn(() => Promise.resolve({ ticket: "mock-ticket", expires_at: 0 })),
+  END_TASK_TIMEOUT_MS: 10_000,
 }));
 
 class FakeSocket {
@@ -16,7 +17,10 @@ class FakeSocket {
   constructor(public url: string) {
     FakeSocket.last = this;
   }
-  send() {}
+  sent: string[] = [];
+  send(data: string) {
+    this.sent.push(data);
+  }
   close() {}
   receive(body: unknown) {
     this.onmessage?.({ data: JSON.stringify(body) } as MessageEvent<unknown>);
@@ -129,5 +133,97 @@ describe("useTerminalSession status frames", () => {
     const { hook } = await connect();
 
     expect("interrupt" in hook.result.current).toBe(false);
+  });
+
+  describe("ending a task", () => {
+    afterEach(() => vi.useRealTimers());
+
+    async function connectWithTask() {
+      const { hook, socket } = await connect();
+      act(() => socket.receive({ type: "tasks", tasks: [mockTask("a", "running")], omitted: 0 }));
+      vi.useFakeTimers();
+      return { hook, socket };
+    }
+
+    it("sends an end_task frame and marks the task as ending", async () => {
+      const { hook, socket } = await connectWithTask();
+
+      let sent = false;
+      act(() => {
+        sent = hook.result.current.endTask("a");
+      });
+
+      expect(sent).toBe(true);
+      expect(socket.sent.map((s) => JSON.parse(s))).toEqual([{ type: "end_task", task_id: "a" }]);
+      expect(hook.result.current.endingTaskIds).toEqual(["a"]);
+    });
+
+    it("sends nothing and marks nothing when the socket is not open", async () => {
+      const { hook, socket } = await connectWithTask();
+      socket.readyState = 3;
+
+      let sent = true;
+      act(() => {
+        sent = hook.result.current.endTask("a");
+      });
+
+      expect(sent).toBe(false);
+      expect(socket.sent).toEqual([]);
+      expect(hook.result.current.endingTaskIds).toEqual([]);
+    });
+
+    it("keeps the task ending while the list still shows it running", async () => {
+      const { hook, socket } = await connectWithTask();
+      act(() => void hook.result.current.endTask("a"));
+
+      act(() => socket.receive({ type: "tasks", tasks: [mockTask("a", "running")], omitted: 0 }));
+
+      expect(hook.result.current.endingTaskIds).toEqual(["a"]);
+    });
+
+    it("clears the ending state when the list shows the task ended, and never marks it failed", async () => {
+      const { hook, socket } = await connectWithTask();
+      act(() => void hook.result.current.endTask("a"));
+
+      act(() => socket.receive({ type: "tasks", tasks: [mockTask("a", "failed")], omitted: 0 }));
+      act(() => void vi.advanceTimersByTime(10_000));
+
+      expect(hook.result.current.endingTaskIds).toEqual([]);
+      expect(hook.result.current.failedEndTaskIds).toEqual([]);
+    });
+
+    it("clears the ending state when the host sends an error frame", async () => {
+      const { hook, socket } = await connectWithTask();
+      act(() => void hook.result.current.endTask("a"));
+
+      act(() => socket.receive({ type: "error", message: "Task already ended" }));
+
+      expect(hook.result.current.endingTaskIds).toEqual([]);
+      expect(hook.result.current.failedEndTaskIds).toEqual([]);
+      expect(hook.result.current.error).toBe("Task already ended");
+    });
+
+    it("resets to failed after 10 seconds without an answer", async () => {
+      const { hook } = await connectWithTask();
+      act(() => void hook.result.current.endTask("a"));
+
+      act(() => void vi.advanceTimersByTime(9_999));
+      expect(hook.result.current.endingTaskIds).toEqual(["a"]);
+
+      act(() => void vi.advanceTimersByTime(1));
+      expect(hook.result.current.endingTaskIds).toEqual([]);
+      expect(hook.result.current.failedEndTaskIds).toEqual(["a"]);
+    });
+
+    it("clears the failure and starts ending again when asked a second time", async () => {
+      const { hook } = await connectWithTask();
+      act(() => void hook.result.current.endTask("a"));
+      act(() => void vi.advanceTimersByTime(10_000));
+
+      act(() => void hook.result.current.endTask("a"));
+
+      expect(hook.result.current.endingTaskIds).toEqual(["a"]);
+      expect(hook.result.current.failedEndTaskIds).toEqual([]);
+    });
   });
 });
