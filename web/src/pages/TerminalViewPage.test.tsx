@@ -295,14 +295,47 @@ describe("TerminalViewPage conversation", () => {
     historyPages["40"] = { entries: [{ role: "user", kind: "text", text: "older", timestamp: TODAY, uuid: "o" }], next_before: null };
     renderView();
     await screen.findByText("newer");
+    expect(screen.getByText("Showing the last 200 messages")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Load earlier messages" }));
+    fireEvent.click(screen.getByRole("button", { name: "Load earlier" }));
 
     await screen.findByText("older");
     expect(historyRequests[1]).toBe("/api/terminals/s1/history?limit=200&before=40");
     const text = feed().textContent ?? "";
     expect(text.indexOf("older")).toBeLessThan(text.indexOf("newer"));
-    expect(screen.queryByRole("button", { name: "Load earlier messages" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Load earlier" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Showing the last 200 messages")).not.toBeInTheDocument();
+  });
+
+  it("removes the window line after one load while still earlier entries exist, and keeps the button", async () => {
+    historyPages.newest = { entries: [{ role: "user", kind: "text", text: "newer", timestamp: TODAY, uuid: "n" }], next_before: 40 };
+    historyPages["40"] = { entries: [{ role: "user", kind: "text", text: "older", timestamp: TODAY, uuid: "o" }], next_before: 10 };
+    renderView();
+    await screen.findByText("newer");
+
+    fireEvent.click(screen.getByRole("button", { name: "Load earlier" }));
+
+    await screen.findByText("older");
+    expect(screen.queryByText("Showing the last 200 messages")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Load earlier" })).toBeInTheDocument();
+  });
+
+  it("shows neither the window line nor the button for a short session", async () => {
+    historyPages.newest = {
+      entries: Array.from({ length: 150 }, (_, index) => ({
+        role: "user" as const,
+        kind: "text" as const,
+        text: `message ${index}`,
+        timestamp: TODAY,
+        uuid: `m${index}`,
+      })),
+      next_before: null,
+    };
+    renderView();
+    await screen.findByText("message 149");
+
+    expect(screen.queryByText("Showing the last 200 messages")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Load earlier" })).not.toBeInTheDocument();
   });
 
   it("loads earlier entries when the log is scrolled to the top", async () => {
@@ -1029,5 +1062,153 @@ describe("TerminalViewPage task view", () => {
 
     expect(screen.queryByText(/Viewing/)).not.toBeInTheDocument();
     expect(messageBox()).toBeInTheDocument();
+  });
+});
+
+describe("TerminalViewPage link recovery", () => {
+  const heartbeat = { type: "heartbeat" };
+
+  // The page's one-second timer and the clock are faked; the clock still moves with real time so waitFor works.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout", "Date"], shouldAdvanceTime: true });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  async function openQuietSession(): Promise<FakeSocket> {
+    renderView();
+    const socket = await openSocket();
+    act(() => {
+      socket.receive(heartbeat);
+      socket.receive(status());
+    });
+    return socket;
+  }
+
+  function silence(ms: number) {
+    act(() => {
+      vi.advanceTimersByTime(ms);
+    });
+  }
+
+  it("shows no bar while frames keep arriving", async () => {
+    await openQuietSession();
+
+    expect(screen.queryByText("Reconnecting…")).not.toBeInTheDocument();
+    expect(screen.queryByText("Can't reach this PC")).not.toBeInTheDocument();
+  });
+
+  it("shows Reconnecting after 5 seconds of silence and keeps the conversation and message box", async () => {
+    await openQuietSession();
+
+    silence(6000);
+
+    expect(screen.getByText("Reconnecting…")).toBeInTheDocument();
+    expect(screen.getByText(/Claude keeps working on the PC meanwhile\./)).toBeInTheDocument();
+    expect(feed()).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Message Claude" })).toBeInTheDocument();
+  });
+
+  it("shows the panel, Offline and the last seen time after a minute, and Retry opens a new socket", async () => {
+    const socket = await openQuietSession();
+    const lastFrame = new Date();
+    const expected = lastFrame.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+
+    silence(61000);
+
+    expect(screen.getByText("Can't reach this PC")).toBeInTheDocument();
+    expect(screen.getByText(/It may be asleep or turned off\./)).toBeInTheDocument();
+    expect((await screen.findAllByText(new RegExp(`Offline · Last seen ${expected}`))).length).toBeGreaterThan(0);
+    expect(screen.queryByText("Reconnecting…")).not.toBeInTheDocument();
+    expect(feed()).toBeInTheDocument();
+    expect(socket.close).toHaveBeenCalled();
+
+    const before = FakeSocket.all.length;
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(FakeSocket.all.length).toBeGreaterThan(before));
+  });
+
+  it("shows Reconnected. Caught up. when the link returns, then removes it after 3 seconds", async () => {
+    await openQuietSession();
+    silence(6000);
+    await waitFor(() => expect(FakeSocket.all.length).toBeGreaterThan(1));
+    const next = FakeSocket.all[FakeSocket.all.length - 1];
+
+    act(() => {
+      next.open();
+      next.receive(heartbeat);
+      next.receive(status());
+    });
+
+    const bar = (await screen.findByText("Reconnected.")).closest("[role=status]");
+    expect(bar).toHaveTextContent("Reconnected. Caught up.");
+    expect(screen.queryByText("Reconnecting…")).not.toBeInTheDocument();
+    silence(3500);
+    expect(screen.queryByText(/Caught up\./)).not.toBeInTheDocument();
+  });
+
+  it("shows a reply written while away once after the link returns, and keeps the user's own message", async () => {
+    historyPages.newest = { entries: [{ role: "user", kind: "text", text: "saved question", timestamp: TODAY, uuid: "u1" }], next_before: null };
+    const socket = await openQuietSession();
+    await screen.findByText("saved question");
+    fireEvent.change(screen.getByRole("textbox", { name: "Message Claude" }), { target: { value: "my own note" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    expect(socket.send).toHaveBeenCalled();
+
+    silence(6000);
+    await waitFor(() => expect(FakeSocket.all.length).toBeGreaterThan(1));
+    historyPages.newest = {
+      entries: [
+        { role: "user", kind: "text", text: "saved question", timestamp: TODAY, uuid: "u1" },
+        { role: "assistant", kind: "text", text: "written while away", timestamp: TODAY, uuid: "a9" },
+      ],
+      next_before: null,
+    };
+    const requestsBefore = historyRequests.length;
+    const next = FakeSocket.all[FakeSocket.all.length - 1];
+    act(() => {
+      next.open();
+      next.receive(heartbeat);
+      next.receive(status());
+      next.receive(assistantText(1, "written while away", "a9"));
+    });
+
+    await screen.findByText("written while away");
+    expect(historyRequests.length).toBeGreaterThan(requestsBefore);
+    expect(within(feed()).getAllByText("written while away")).toHaveLength(1);
+    expect(within(feed()).getByText("my own note")).toBeInTheDocument();
+    const bar = (await screen.findByText("Reconnected.")).closest("[role=status]");
+    expect(bar).toHaveTextContent("Reconnected. Caught up.");
+  });
+
+  it("shows no bar for an ended session and does not reconnect", async () => {
+    const socket = await openQuietSession();
+    act(() => socket.receive({ type: "exit", code: 0, ended_at: "2026-11-23T10:30:00", ended_by: null, crash_tool: null }));
+
+    silence(70000);
+
+    expect(screen.queryByText("Reconnecting…")).not.toBeInTheDocument();
+    expect(screen.queryByText("Can't reach this PC")).not.toBeInTheDocument();
+    expect(FakeSocket.all).toHaveLength(1);
+  });
+
+  it("keeps the Disconnected notice for a closed frame and shows no bar", async () => {
+    const socket = await openQuietSession();
+    act(() => socket.receive({ type: "closed", reason: "Remote mode turned off" }));
+
+    silence(70000);
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Disconnected: Remote mode turned off");
+    expect(screen.queryByText("Can't reach this PC")).not.toBeInTheDocument();
+  });
+
+  it("shows the connection state without any server banner when only the socket is silent", async () => {
+    await openQuietSession();
+
+    silence(6000);
+
+    expect(screen.getByText("Reconnecting…")).toBeInTheDocument();
+    expect(screen.queryByText(/Can't reach the server/)).not.toBeInTheDocument();
   });
 });

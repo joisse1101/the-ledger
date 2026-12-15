@@ -409,6 +409,19 @@ describe("useTerminalSession connection recovery", () => {
     expect(hook.result.current.caughtUp).toBe(false);
   });
 
+  it("raises reconnects once when a recovery socket delivers its first frame", async () => {
+    const hook = await connectWithHeartbeat();
+    expect(hook.result.current.reconnects).toBe(0);
+    await advance(RECONNECTING_AFTER_MS);
+    expect(hook.result.current.reconnects).toBe(0);
+
+    act(() => latest().receive({ type: "heartbeat" }));
+    expect(hook.result.current.reconnects).toBe(1);
+
+    act(() => latest().receive({ type: "status", state: "idle" }));
+    expect(hook.result.current.reconnects).toBe(1);
+  });
+
   it("keeps the user's sent message across a reconnect", async () => {
     const hook = await connectWithHeartbeat();
     act(() => void hook.result.current.send("hello"));

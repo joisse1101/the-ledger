@@ -48,6 +48,8 @@ export interface TerminalSession {
   caughtUp: boolean;
   /** Reconnects now instead of waiting for the next automatic attempt. */
   retryNow: () => void;
+  /** Rises each time a recovery socket delivers its first frame; the page reloads history on it. */
+  reconnects: number;
   session: SessionInfo;
   /** The entries live events (and the user's own sent messages) added since this connection opened. */
   live: RawEntry[];
@@ -99,6 +101,9 @@ export function useTerminalSession(id: string, ready: boolean, attempt: number, 
   const lost = useRef(false);
   const nextRetryAt = useRef<number | null>(null);
   const awaitingCatchUp = useRef(false);
+  // True from a recovery attempt starting until its socket delivers a first frame.
+  const recoveryFramePending = useRef(false);
+  const [reconnects, setReconnects] = useState(0);
   const lastRunKey = useRef<string | null>(null);
   const caughtUpTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [session, setSession] = useState<SessionInfo>(NO_SESSION);
@@ -132,9 +137,11 @@ export function useTerminalSession(id: string, ready: boolean, attempt: number, 
     stopped.current = false;
     if (recovering) {
       awaitingCatchUp.current = true;
+      recoveryFramePending.current = true;
       setStatusArrived(false);
     } else {
       sawHeartbeat.current = false;
+      recoveryFramePending.current = false;
       lastFrameAt.current = null;
       lost.current = false;
       nextRetryAt.current = null;
@@ -158,6 +165,10 @@ export function useTerminalSession(id: string, ready: boolean, attempt: number, 
       nextRetryAt.current = null;
       setLastSeenAt(now);
       setLink("live");
+      if (recoveryFramePending.current) {
+        recoveryFramePending.current = false;
+        setReconnects((count) => count + 1);
+      }
       switch (frame.type) {
         case "heartbeat":
           sawHeartbeat.current = true;
@@ -362,7 +373,7 @@ export function useTerminalSession(id: string, ready: boolean, attempt: number, 
   );
 
   return {
-    connection, link, lastSeenAt, caughtUp, retryNow, session, live, tasks: taskSnapshot.tasks, omitted: taskSnapshot.omitted, error, send, setMode,
+    connection, link, lastSeenAt, caughtUp, retryNow, reconnects, session, live, tasks: taskSnapshot.tasks, omitted: taskSnapshot.omitted, error, send, setMode,
     endTask, endingTaskIds, failedEndTaskIds,
   };
 }

@@ -25,9 +25,9 @@ Apply one group at a time. Each group ends with its tests passing; run one test 
 
 ## 4. The states on screen
 
-- [ ] 4.1 Build from the design files in `.scratch/terminals-session-design/` (TerminalStates frames 4 and 5, the "Connection" rules in FlowTerminal): reuse the markup and tokens where they fit, else translate into the codebase's components. Create `web/src/components/terminals/ConnectionBar.tsx` (and its CSS module) for "Reconnecting…", "Claude keeps working on the PC meanwhile.", "Reconnected. Caught up." and the "Can't reach this PC" panel with "Retry".
-- [ ] 4.2 In `web/src/pages/TerminalViewPage.tsx` render `ConnectionBar` between the header and the conversation, replace the status-row text from `connectionText` with "Offline" and "Last seen HH:MM" (browser clock) for `unreachable`, and keep the existing "Disconnected" notice only for `closed`. Do not change `SessionDock` or the message box.
-- [ ] 4.3 Add component and page tests in `web/src/pages/TerminalViewPage.test.tsx` and a new `ConnectionBar.test.tsx`: each of the three states, Retry calls `retryNow`, and the server banner and the connection state appear independently.
+- [x] 4.1 Build from the design files in `.scratch/terminals-session-design/` (TerminalStates frames 4 and 5, the "Connection" rules in FlowTerminal): reuse the markup and tokens where they fit, else translate into the codebase's components. Create `web/src/components/terminals/ConnectionBar.tsx` (and its CSS module) for "Reconnecting…", "Claude keeps working on the PC meanwhile.", "Reconnected. Caught up." and the "Can't reach this PC" panel with "Retry".
+- [x] 4.2 In `web/src/pages/TerminalViewPage.tsx` render `ConnectionBar` between the header and the conversation, replace the status-row text from `connectionText` with "Offline" and "Last seen HH:MM" (browser clock) for `unreachable`, and keep the existing "Disconnected" notice only for `closed`. Do not change `SessionDock` or the message box.
+- [x] 4.3 Add component and page tests in `web/src/pages/TerminalViewPage.test.tsx` and a new `ConnectionBar.test.tsx`: each of the three states, Retry calls `retryNow`, and the server banner and the connection state appear independently.
 
 ## 5. The 200-message window
 
