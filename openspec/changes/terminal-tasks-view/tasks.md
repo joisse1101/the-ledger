@@ -14,11 +14,11 @@
 
 ## 3. Backend route and contract
 
-- [ ] 3.1 In `api/app/infra/terminal_host_client.py`, add `task_output(session_id, task_id)` over the control channel, with the new op name from 2.4.
-- [ ] 3.2 In `api/app/services/terminal_service.py`, add the service call; map an unknown task to `NotFound` and log the session id, task id, source and size only.
-- [ ] 3.3 In `api/app/routers/terminals.py`, add `GET /api/terminals/{session_id}/tasks/{task_id}/output` with the same token and device checks as `get_history`; add the response model in `api/app/schemas/terminals.py`.
-- [ ] 3.4 Tests in `api/tests/test_terminal_routes.py` (with `api/tests/fake_terminal_host_client.py`): returns text, 404 for an unknown task and session, refused without token or device proof, the log line holds no output text.
-- [ ] 3.5 Check that a viewer frame `end_task` passes the relay untouched in `api/tests/test_terminal_websocket.py` (add a case).
+- [x] 3.1 In `api/app/infra/terminal_host_client.py`, add `task_output(session_id, task_id)` over the control channel, with the new op name from 2.4.
+- [x] 3.2 In `api/app/services/terminal_service.py`, add the service call; map an unknown task to `NotFound` and log the session id, task id, source and size only.
+- [x] 3.3 In `api/app/routers/terminals.py`, add `GET /api/terminals/{session_id}/tasks/{task_id}/output` with the same token and device checks as `get_history`; add the response model in `api/app/schemas/terminals.py`.
+- [x] 3.4 Tests in `api/tests/test_terminal_routes.py` (with `api/tests/fake_terminal_host_client.py`): returns text, 404 for an unknown task and session, refused without token or device proof, the log line holds no output text.
+- [x] 3.5 Check that a viewer frame `end_task` passes the relay untouched in `api/tests/test_terminal_websocket.py` (add a case).
 
 ## 4. Frontend contract and state
 
