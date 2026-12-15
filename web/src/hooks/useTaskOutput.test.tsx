@@ -93,4 +93,26 @@ describe("useTaskOutput", () => {
     expect(hook.result.current.notFound).toBe(true);
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
+
+  it("does not leave the query in an error state on a 404, so no server banner is raised", async () => {
+    fetchMock.mockRejectedValue(new ApiError(404, "Not found"));
+    const client = createQueryClient();
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+    const hook = renderHook(() => useTaskOutput("mock-1", "task-a", true), { wrapper });
+    await advance(0);
+
+    expect(hook.result.current.error).toBeNull();
+    expect(client.getQueryCache().getAll().every((query) => query.state.status !== "error")).toBe(true);
+  });
+
+  it("still reports a 500 as an error", async () => {
+    fetchMock.mockRejectedValue(new ApiError(500, "Boom"));
+    const hook = render(false);
+    await advance(0);
+
+    expect(hook.result.current.error).toBeInstanceOf(ApiError);
+    expect(hook.result.current.notFound).toBe(false);
+  });
 });

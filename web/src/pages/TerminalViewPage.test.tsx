@@ -51,6 +51,8 @@ let endRequests: string[] = [];
 let resumeRequests: string[] = [];
 // What the task output route returns for a task id; a missing id answers 404.
 let taskOutputs: Record<string, { text: string; truncated: boolean; source: string }> = {};
+// What the pending-decision route returns for the main conversation (null: nothing waits).
+let pendingDecision: object | null = null;
 
 const liveRow = (): Partial<LiveSession> => ({
   session_id: "claude-1",
@@ -95,7 +97,7 @@ function stubEnvironment(narrow: boolean) {
         const taskId = decodeURIComponent(input.split("/")[5]);
         return taskOutputs[taskId] ? json(taskOutputs[taskId]) : json({ detail: "no such task" }, 404);
       }
-      if (input.endsWith("/pending-decision")) return json({ pending_decision: null });
+      if (input.endsWith("/pending-decision")) return json({ pending_decision: pendingDecision });
       if (input === "/api/sessions/claude-1/auto-approve") return json({ detail: "Remote mode is not ready" }, 403);
       if (input === "/api/terminals/s1/ticket") {
         return ticketStatus === 200 ? json({ ticket: "tick", expires_at: 1 }) : json({ detail: "no such terminal session" }, 404);
@@ -157,6 +159,7 @@ beforeEach(() => {
   endRequests = [];
   resumeRequests = [];
   taskOutputs = {};
+  pendingDecision = null;
   FakeSocket.all = [];
 });
 
@@ -980,6 +983,43 @@ describe("TerminalViewPage task view", () => {
 
     fireEvent.click(screen.getAllByRole("button", { name: "Back to main" })[0]);
     expect(screen.getByRole("button", { name: "Resume" })).toBeInTheDocument();
+  });
+
+  it("hides the permission card in the task view, points to the main conversation, and keeps it answerable", async () => {
+    claudeSessionId = "claude-1";
+    pendingDecision = { id: "d1", tool_name: "Bash", tool_input: { command: "ls" } };
+    await openTask([backgroundTask("t1")], "t1");
+
+    expect(await screen.findByText("Claude is waiting for you in the main conversation.")).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: /Permission request/, hidden: true })).not.toBeVisible();
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Back to main" })[0]);
+
+    expect(screen.getByRole("group", { name: /Permission request/ })).toBeVisible();
+    expect(screen.queryByText("Claude is waiting for you in the main conversation.")).not.toBeInTheDocument();
+  });
+
+  it("shows no pointer line in the task view when nothing waits", async () => {
+    claudeSessionId = "claude-1";
+    await openTask([backgroundTask("t1")], "t1");
+
+    expect(screen.queryByText("Claude is waiting for you in the main conversation.")).not.toBeInTheDocument();
+  });
+
+  it("shows only the hint and Back to main in the task view of an ended session, and the ended note on main", async () => {
+    renderView();
+    const socket = await openSocket();
+    act(() => socket.receive({ type: "tasks", tasks: [backgroundTask("t1")], omitted: 0 }));
+    act(() => socket.receive({ type: "exit", code: 0, ended_at: "2026-11-23T10:30:00", ended_by: "user", crash_tool: null }));
+    expect(screen.getByText(/The conversation is read-only/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /background task/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^t1/ }));
+
+    expect(screen.queryByText(/The conversation is read-only/)).not.toBeInTheDocument();
+    expect(screen.getByText("Tasks report back to the main conversation. Go back to main to message Claude.")).toBeInTheDocument();
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Back to main" })[0]);
+    expect(screen.getByText(/The conversation is read-only/)).toBeInTheDocument();
   });
 
   it("falls back to main when the open task leaves the list", async () => {

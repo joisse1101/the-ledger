@@ -44,10 +44,30 @@ describe("TaskView", () => {
     stubOutput({ text: "ran 3 tests\n<b>not html</b>", truncated: false, source: "file" });
     renderView();
 
-    expect(screen.getByText(/Viewing/)).toHaveTextContent("Viewing test-runner, a background task. Run the suite");
+    expect(screen.getByText(/Viewing/)).toHaveTextContent("Viewing test-runner, a background task. Running · Run the suite");
     const output = await screen.findByLabelText("Task output");
     expect(output).toHaveTextContent("ran 3 tests");
     expect(output.querySelector("b")).toBeNull();
+  });
+
+  it("reads 'Failed · description' in the Viewing line, and drops the dot without a description", async () => {
+    stubOutput({ text: "", truncated: false, source: "progress" });
+    const first = render(
+      <QueryClientProvider client={createQueryClient()}>
+        <TaskView sessionId="s1" task={task({ state: "failed", description: "Run the api tests" })} ended={false} onBack={() => {}} />
+      </QueryClientProvider>,
+    );
+    expect(screen.getByText(/Viewing/)).toHaveTextContent("Viewing test-runner, a background task. Failed · Run the api tests");
+    await screen.findByText("No output yet");
+    first.unmount();
+
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <TaskView sessionId="s1" task={task({ state: "failed", description: "" })} ended={false} onBack={() => {}} />
+      </QueryClientProvider>,
+    );
+    expect(screen.getByText(/Viewing/).textContent).toBe("Viewing test-runner, a background task. Failed");
+    await screen.findByText("No output yet");
   });
 
   it("says 'No output yet' when there is none", async () => {

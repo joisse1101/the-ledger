@@ -39,7 +39,7 @@
 
 ## 6. Review and docs
 
-- [ ] 6.1 Run the `ui-reviewer` agent against the files in `.scratch/terminals-session-design/` at 390, 768 and 1280 px and fix the differences it reports, or record each as a departure in `design.md`.
+- [x] 6.1 Run the `ui-reviewer` agent against the files in `.scratch/terminals-session-design/` at 390, 768 and 1280 px and fix the differences it reports, or record each as a departure in `design.md`.
 - [x] 6.2 Update `wiki/Frontend/Terminals-Page.md` (task view, End task) and `wiki/Backend/API-Routes.md` (the output route, the `end_task` frame), then run `python scripts/check_docs.py` from the repo root.
 
 ## 7. Tests

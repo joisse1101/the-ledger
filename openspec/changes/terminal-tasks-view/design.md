@@ -101,3 +101,7 @@ None that change the approach. The spike result decides only which source the ro
 ## Follow-up on another design note
 
 Frame 8 of `TerminalStates.dc.html` says a finished task stays "until you open it"; `FlowTerminal.dc.html` says until the session ends. As `terminal-tasks-tracking` decided, the Flow rule holds: opening a task does not remove it.
+
+## UI review departures (task 6.1)
+
+Reviewed on mock data at 390, 768 and 1280 px. Fixed: a 404 from the output route no longer raises the stale-data banner; the main conversation's permission card is hidden in a task view with the line "Claude is waiting for you in the main conversation."; the Viewing line reads "Status · description"; the ended-session notice shows only in the main view. Departures kept: the task bar's counts do not change to "Viewing <name>" while a task is open (the Viewing line says it); the status line also reads "Task done" and "Task failed" (the design shows only running, waiting and unfinished); "Ending..." uses three plain dots. Not checked: a visible focus ring, measured contrast, and the design artboards rendered in a browser (compared from their markup and text).

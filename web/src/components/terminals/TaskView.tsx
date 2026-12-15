@@ -25,7 +25,8 @@ export function TaskView({ sessionId, task, ended, onBack }: Props) {
     <section className={styles.view} aria-label={`Task ${task.name}`}>
       <div className={styles.viewing} role="status">
         <p>
-          Viewing <b>{task.name}</b>, a background task.{task.description === "" ? "" : ` ${task.description}`}
+          Viewing <b>{task.name}</b>, a background task. {STATE_WORD[state]}
+          {task.description === "" ? "" : ` · ${task.description}`}
         </p>
         <button type="button" className={`button ${styles.back}`} onClick={onBack}>
           Back to main

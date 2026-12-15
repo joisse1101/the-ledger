@@ -1,6 +1,6 @@
 import { type CSSProperties, useEffect, useMemo, useState } from "react";
 import { useParams } from "react-router-dom";
-import { useEndTerminal, useLive, useMeta, useTerminals } from "../api/queries";
+import { useEndTerminal, useLive, useMeta, usePendingDecision, useTerminals } from "../api/queries";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { AutoApproveControl } from "../components/sessions/AutoApproveControl";
 import { ConversationView } from "../components/terminals/ConversationView";
@@ -115,6 +115,9 @@ export function TerminalViewPage() {
   const sessionEnded = exited !== null || session.state === "exited";
   const openTaskState = openTask === null ? null : rowState(openTask, sessionEnded);
 
+  // The same query PromptDock reads (one cache entry): says whether a prompt waits in the main conversation.
+  const waitingForYou = usePendingDecision(claudeSessionId).data?.pending_decision != null;
+
   const [sheetOpen, setSheetOpen] = useState(false);
   const sessionRows = useMemo(
     () => buildSessionRows(sessions.data?.sessions ?? [], live.data?.sessions ?? [], Date.now()),
@@ -189,6 +192,11 @@ export function TerminalViewPage() {
       {openTask !== null && (
         <TaskView sessionId={id} task={openTask} ended={sessionEnded} onBack={() => setOpenTaskId(null)} />
       )}
+      {openTask !== null && usable && waitingForYou && (
+        <p className={styles.notice} role="status">
+          Claude is waiting for you in the main conversation.
+        </p>
+      )}
 
       {/* Kept mounted (hidden) while a task is viewed, so going back finds the conversation as it was. */}
       <div className={styles.main} hidden={openTask !== null}>
@@ -202,7 +210,7 @@ export function TerminalViewPage() {
         />
       </div>
 
-      {exited !== null && (
+      {exited !== null && openTask === null && (
         <SessionEnded
           endedBy={exited.endedBy}
           endedTime={endedTime}
@@ -212,7 +220,12 @@ export function TerminalViewPage() {
         />
       )}
 
-      {usable && <PromptDock sessionId={claudeSessionId} />}
+      {/* Kept mounted (hidden) while a task is viewed, so a prompt is still answerable after Back to main. */}
+      {usable && (
+        <div hidden={openTask !== null}>
+          <PromptDock sessionId={claudeSessionId} />
+        </div>
+      )}
 
       <SessionDock
         state={session.state}
