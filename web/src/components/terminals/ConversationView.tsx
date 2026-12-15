@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef } from "react";
 import type { TimelineItem } from "../../lib/conversation";
+import { HISTORY_PAGE_SIZE } from "../../hooks/useSessionHistory";
 import { ConversationEntry } from "./ConversationEntry";
 import styles from "./Conversation.module.css";
 
@@ -11,6 +12,8 @@ const BOTTOM_EDGE = 80;
 interface Props {
   items: TimelineItem[];
   hasEarlier: boolean;
+  /** True while only the newest page is loaded; the "Showing the last 200 messages" line shows then. */
+  firstPageOnly?: boolean;
   loadingEarlier: boolean;
   onLoadEarlier: () => void;
   /** Asks to show one tool card by its id (opened and scrolled to); `count` rises on each request. */
@@ -22,7 +25,15 @@ interface Props {
 /** The conversation as a scrolling log: newest at the bottom, earlier entries loaded when the user
  *  scrolls to the top. It keeps following the newest entry until the user scrolls up, and keeps its
  *  place when earlier entries are added above. */
-export function ConversationView({ items, hasEarlier, loadingEarlier, onLoadEarlier, reveal = null, crashToolId = null }: Props) {
+export function ConversationView({
+  items,
+  hasEarlier,
+  firstPageOnly = false,
+  loadingEarlier,
+  onLoadEarlier,
+  reveal = null,
+  crashToolId = null,
+}: Props) {
   const feedRef = useRef<HTMLDivElement>(null);
   const followNewest = useRef(true);
   // The height before earlier entries were requested; the difference afterwards is how far to move.
@@ -54,9 +65,12 @@ export function ConversationView({ items, hasEarlier, loadingEarlier, onLoadEarl
   return (
     <div ref={feedRef} className={styles.feed} role="log" aria-label="Conversation with Claude" onScroll={handleScroll}>
       <div className={styles.stream}>
+        {hasEarlier && firstPageOnly && (
+          <p className={styles.window}>Showing the last {HISTORY_PAGE_SIZE} messages</p>
+        )}
         {hasEarlier && (
           <button type="button" className={`button ${styles.earlier}`} disabled={loadingEarlier} onClick={loadEarlier}>
-            {loadingEarlier ? "Loading earlier messages…" : "Load earlier messages"}
+            {loadingEarlier ? "Loading earlier messages…" : "Load earlier"}
           </button>
         )}
         {items.length === 0 && !hasEarlier && <p className={styles.empty}>No messages yet.</p>}

@@ -31,8 +31,8 @@ Apply one group at a time. Each group ends with its tests passing; run one test 
 
 ## 5. The 200-message window
 
-- [ ] 5.1 In `web/src/components/terminals/ConversationView.tsx` show "Showing the last 200 messages" above the button while earlier entries exist and only the first page is loaded, and rename the button text to "Load earlier" (keep "Loading earlier messages…" while busy). Pass a `firstPageOnly` flag from `useSessionHistory`.
-- [ ] 5.2 Update `web/src/pages/TerminalViewPage.test.tsx` (the 200-entry test at the history requests) for the new line, the button name and the line disappearing after one load; add the 150-entry case that shows neither.
+- [x] 5.1 In `web/src/components/terminals/ConversationView.tsx` show "Showing the last 200 messages" above the button while earlier entries exist and only the first page is loaded, and rename the button text to "Load earlier" (keep "Loading earlier messages…" while busy). Pass a `firstPageOnly` flag from `useSessionHistory`.
+- [x] 5.2 Update `web/src/pages/TerminalViewPage.test.tsx` (the 200-entry test at the history requests) for the new line, the button name and the line disappearing after one load; add the 150-entry case that shows neither.
 
 ## 6. Docs and review
 
