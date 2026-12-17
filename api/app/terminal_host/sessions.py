@@ -47,10 +47,11 @@ from app.core.terminal_host import (
     MODE_NEW,
     MODE_RESUME,
     START_MODES,
+    TASK_OUTPUT_MAX_BYTES,
     TERMINALS_DIR_NAME,
 )
 from app.infra.terminal_host_client import pid_is_alive
-from app.terminal_host.tasks import TaskBook
+from app.terminal_host.tasks import STATE_RUNNING, STATE_WAITING, TaskBook
 from app.terminal_host.tree_killer import TreeKiller
 
 log = logging.getLogger(__name__)
@@ -112,7 +113,15 @@ class SessionEndedError(Exception):
 
 
 class InputFailedError(Exception):
-    """The SDK client refused an input (send or set_mode)."""
+    """The SDK client refused an input (send, set_mode or end_task)."""
+
+
+class TaskNotFoundError(Exception):
+    """The session's task list has no task with that id."""
+
+
+class TaskNotActiveError(Exception):
+    """The task is not running or waiting, so it cannot be ended."""
 
 
 @dataclass(frozen=True)
@@ -453,14 +462,67 @@ class Session:
         self._broadcast(self.status_frame())
         self._log_input("set_mode", "ok", started)
 
-    def _log_input(self, op: str, result: str, started: float) -> None:
+    async def end_task(self, task_id: str) -> None:
+        """Ask the SDK to stop a running or waiting task. The list changes only when the SDK reports the end."""
+        self._require_running()
+        task = self.task_book.find(task_id)
+        if task is None:
+            raise TaskNotFoundError(task_id)
+        if task["state"] not in (STATE_RUNNING, STATE_WAITING) or task["unfinished"]:
+            raise TaskNotActiveError(task_id)
+        started = time.monotonic()
+        try:
+            await self.client.stop_task(task_id)
+        except (ClaudeSDKError, OSError) as err:
+            self._log_input("end_task", "failed", started, task=task_id)
+            raise InputFailedError(str(err)) from err
+        self._log_input("end_task", "ok", started, task=task_id)
+
+    async def task_output(self, task_id: str) -> dict[str, Any]:
+        """A listed task's output as `{text, truncated, source}`: the newest part of its output file when that
+        gives text, else its progress lines. Only the path the SDK reported for that task is ever opened."""
+        task = self.task_book.find(task_id)
+        if task is None:
+            raise TaskNotFoundError(task_id)
+        started = time.monotonic()
+        output = None
+        if task["output_file"]:
+            output = await asyncio.to_thread(_read_tail, Path(task["output_file"]), TASK_OUTPUT_MAX_BYTES)
+        if output is not None and output[0].strip():
+            text, truncated = output
+            source = "file"
+        else:
+            text, truncated, source = "\n".join(self.task_book.progress_lines(task_id)), False, "progress"
+        log_event(
+            log, logging.INFO, "terminal.task_output", "A task's output was read",
+            session=self.id, claude_session=self.claude_session_id, task=task_id, source=source,
+            truncated=truncated, duration_ms=_elapsed_ms(started),
+        )
+        return {"text": text, "truncated": truncated, "source": source}
+
+    def _log_input(self, op: str, result: str, started: float, **ids: str) -> None:
         sent = result == "ok"
         log_event(
             log, logging.INFO if sent else logging.WARNING, "terminal.input",
             "Input was sent to the session" if sent else "Input could not be sent to the session",
             op=op, session=self.id, claude_session=self.claude_session_id, result=result,
-            duration_ms=_elapsed_ms(started),
+            duration_ms=_elapsed_ms(started), **ids,
         )
+
+
+def _read_tail(path: Path, max_bytes: int) -> Optional[tuple[str, bool]]:
+    """The newest `max_bytes` of a file as text and whether older bytes were cut; None when it cannot be read."""
+    try:
+        with path.open("rb") as handle:
+            size = handle.seek(0, 2)
+            truncated = size > max_bytes
+            handle.seek(max(0, size - max_bytes))
+            data = handle.read(max_bytes)
+    except OSError:
+        return None
+    if truncated:
+        data = data.lstrip(bytes(range(0x80, 0xC0)))  # drop the rest of a character the cut split
+    return data.decode("utf-8", errors="replace"), truncated
 
 
 def _utc_now() -> datetime:

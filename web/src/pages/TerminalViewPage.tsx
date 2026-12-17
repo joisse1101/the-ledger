@@ -1,6 +1,6 @@
 import { type CSSProperties, useEffect, useMemo, useState } from "react";
 import { useParams } from "react-router-dom";
-import { useEndTerminal, useLive, useMeta, useTerminals } from "../api/queries";
+import { useEndTerminal, useLive, useMeta, usePendingDecision, useTerminals } from "../api/queries";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { AutoApproveControl } from "../components/sessions/AutoApproveControl";
 import { ConversationView } from "../components/terminals/ConversationView";
@@ -13,6 +13,8 @@ import { SessionDock } from "../components/terminals/SessionDock";
 import { SessionSheet } from "../components/terminals/SessionSheet";
 import { SessionStrip } from "../components/terminals/SessionStrip";
 import { TaskBar } from "../components/terminals/TaskBar";
+import { rowState } from "../components/terminals/TaskList";
+import { TaskView } from "../components/terminals/TaskView";
 import { type Connection, useTerminalSession } from "../hooks/useTerminalSession";
 import { useSessionHistory } from "../hooks/useSessionHistory";
 import { useTerminalAccess } from "../hooks/useTerminalAccess";
@@ -106,6 +108,16 @@ export function TerminalViewPage() {
     if (toolId) setReveal((previous) => ({ toolId, count: (previous?.count ?? 0) + 1 }));
   }
 
+  // The open background task is page state, not a route. Its row is read from the live list, so a state
+  // change (ended, Unfinished) shows at once; a task that left the list sends the viewer back to main.
+  const [openTaskId, setOpenTaskId] = useState<string | null>(null);
+  const openTask = terminal.tasks.find((task) => task.id === openTaskId) ?? null;
+  const sessionEnded = exited !== null || session.state === "exited";
+  const openTaskState = openTask === null ? null : rowState(openTask, sessionEnded);
+
+  // The same query PromptDock reads (one cache entry): says whether a prompt waits in the main conversation.
+  const waitingForYou = usePendingDecision(claudeSessionId).data?.pending_decision != null;
+
   const [sheetOpen, setSheetOpen] = useState(false);
   const sessionRows = useMemo(
     () => buildSessionRows(sessions.data?.sessions ?? [], live.data?.sessions ?? [], Date.now()),
@@ -168,18 +180,37 @@ export function TerminalViewPage() {
         </p>
       )}
 
-      <TaskBar tasks={terminal.tasks} omitted={terminal.omitted} ended={exited !== null || session.state === "exited"} />
-
-      <ConversationView
-        items={timeline}
-        hasEarlier={history.hasEarlier}
-        loadingEarlier={history.loading}
-        onLoadEarlier={history.loadEarlier}
-        reveal={reveal}
-        crashToolId={exited?.crashTool?.tool_use_id ?? null}
+      <TaskBar
+        tasks={terminal.tasks}
+        omitted={terminal.omitted}
+        ended={sessionEnded}
+        openId={openTask?.id ?? null}
+        onOpen={setOpenTaskId}
+        sheet={narrow}
       />
 
-      {exited !== null && (
+      {openTask !== null && (
+        <TaskView sessionId={id} task={openTask} ended={sessionEnded} onBack={() => setOpenTaskId(null)} />
+      )}
+      {openTask !== null && usable && waitingForYou && (
+        <p className={styles.notice} role="status">
+          Claude is waiting for you in the main conversation.
+        </p>
+      )}
+
+      {/* Kept mounted (hidden) while a task is viewed, so going back finds the conversation as it was. */}
+      <div className={styles.main} hidden={openTask !== null}>
+        <ConversationView
+          items={timeline}
+          hasEarlier={history.hasEarlier}
+          loadingEarlier={history.loading}
+          onLoadEarlier={history.loadEarlier}
+          reveal={reveal}
+          crashToolId={exited?.crashTool?.tool_use_id ?? null}
+        />
+      </div>
+
+      {exited !== null && openTask === null && (
         <SessionEnded
           endedBy={exited.endedBy}
           endedTime={endedTime}
@@ -189,7 +220,12 @@ export function TerminalViewPage() {
         />
       )}
 
-      {usable && <PromptDock sessionId={claudeSessionId} />}
+      {/* Kept mounted (hidden) while a task is viewed, so a prompt is still answerable after Back to main. */}
+      {usable && (
+        <div hidden={openTask !== null}>
+          <PromptDock sessionId={claudeSessionId} />
+        </div>
+      )}
 
       <SessionDock
         state={session.state}
@@ -202,6 +238,19 @@ export function TerminalViewPage() {
         onPc={onPc}
         crashed={crashed}
         endedBar={<ResumeBar claudeSessionId={claudeSessionId} title={label} narrow={narrow} />}
+        task={
+          openTask === null || openTaskState === null
+            ? undefined
+            : {
+                name: openTask.name,
+                state: openTaskState,
+                canEnd: usable && (openTaskState === "running" || openTaskState === "waiting"),
+                ending: terminal.endingTaskIds.includes(openTask.id),
+                endFailed: terminal.failedEndTaskIds.includes(openTask.id),
+                onEnd: () => terminal.endTask(openTask.id),
+                onBack: () => setOpenTaskId(null),
+              }
+        }
       />
 
       <ConfirmDialog

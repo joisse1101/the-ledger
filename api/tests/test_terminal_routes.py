@@ -1300,6 +1300,55 @@ def test_history_follows_the_other_terminal_routes_access_rules(remote_ready, pa
     assert phone(paired_credential[1]).get("/api/terminals/portal-h/history").status_code == 200
 
 
+# --- GET /api/terminals/{id}/tasks/{task_id}/output ------------------------------------------------
+
+TASK_URL = "/api/terminals/portal-t/tasks/task-1/output"
+TASK_TEXT = "mock secret build output line"
+
+
+@pytest.fixture
+def listed_task(host):
+    host.add_session("portal-t")
+    host.task_outputs[("portal-t", "task-1")] = {"text": TASK_TEXT, "truncated": True, "source": "file"}
+
+
+def test_a_listed_tasks_output_is_returned_with_its_source_and_truncation(listed_task):
+    response = local().get(TASK_URL)
+
+    assert response.status_code == 200
+    assert response.json() == {"text": TASK_TEXT, "truncated": True, "source": "file"}
+
+
+def test_a_task_output_is_404_for_an_unknown_task_or_session(listed_task):
+    unknown_task = local().get("/api/terminals/portal-t/tasks/nope/output")
+    unknown_session = local().get("/api/terminals/nope/tasks/task-1/output")
+
+    assert unknown_task.status_code == 404
+    assert unknown_session.status_code == 404
+    assert "no such terminal session or task" in json.dumps(unknown_task.json())
+
+
+def test_a_task_output_is_refused_without_the_token_or_the_device_proof(remote_ready, paired_credential, listed_task):
+    no_token = TestClient(
+        app_main.app, base_url="http://192.168.1.20:8501", client=("192.168.1.50", 5000),
+        headers={"X-Requested-With": "ledger"},
+    )
+
+    assert no_token.get(TASK_URL).status_code == 401
+    assert phone().get(TASK_URL).status_code == 403
+    assert phone(paired_credential[1]).get(TASK_URL).status_code == 200
+
+
+def test_reading_a_task_output_logs_ids_source_and_size_but_not_the_text(listed_task, logged):
+    local().get(TASK_URL)
+
+    assert [e for e in events(logged) if e[0] == "terminal.task_output"] == [
+        ("terminal.task_output", "INFO",
+         {"session": "portal-t", "task": "task-1", "source": "file", "size": len(TASK_TEXT), "truncated": True})
+    ]
+    assert TASK_TEXT not in json.dumps(logged)
+
+
 # --- the list's counts, the start permission mode and the failure reasons ---------------------------------
 
 

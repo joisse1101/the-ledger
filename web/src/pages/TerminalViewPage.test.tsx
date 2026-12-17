@@ -49,6 +49,10 @@ let historyRequests: string[] = [];
 let endRequests: string[] = [];
 // The session ids the page asked to resume.
 let resumeRequests: string[] = [];
+// What the task output route returns for a task id; a missing id answers 404.
+let taskOutputs: Record<string, { text: string; truncated: boolean; source: string }> = {};
+// What the pending-decision route returns for the main conversation (null: nothing waits).
+let pendingDecision: object | null = null;
 
 const liveRow = (): Partial<LiveSession> => ({
   session_id: "claude-1",
@@ -89,7 +93,11 @@ function stubEnvironment(narrow: boolean) {
         resumeRequests.push(JSON.parse(init.body as string).session_id);
         return json({ id: "s2" });
       }
-      if (input.endsWith("/pending-decision")) return json({ pending_decision: null });
+      if (input.startsWith("/api/terminals/s1/tasks/")) {
+        const taskId = decodeURIComponent(input.split("/")[5]);
+        return taskOutputs[taskId] ? json(taskOutputs[taskId]) : json({ detail: "no such task" }, 404);
+      }
+      if (input.endsWith("/pending-decision")) return json({ pending_decision: pendingDecision });
       if (input === "/api/sessions/claude-1/auto-approve") return json({ detail: "Remote mode is not ready" }, 403);
       if (input === "/api/terminals/s1/ticket") {
         return ticketStatus === 200 ? json({ ticket: "tick", expires_at: 1 }) : json({ detail: "no such terminal session" }, 404);
@@ -150,6 +158,8 @@ beforeEach(() => {
   historyRequests = [];
   endRequests = [];
   resumeRequests = [];
+  taskOutputs = {};
+  pendingDecision = null;
   FakeSocket.all = [];
 });
 
@@ -863,5 +873,161 @@ describe("TerminalViewPage after the session ends", () => {
 
     await screen.findByText("This session has ended.");
     expect(screen.queryByRole("button", { name: /Stop/ })).not.toBeInTheDocument();
+  });
+});
+
+describe("TerminalViewPage task view", () => {
+  const backgroundTask = (id: string, extra: object = {}) => ({
+    id, name: id, description: `${id} work`, state: "running", end_status: null,
+    started_at: 1_700_000_000, ended_at: null, last_tool: null, summary: null, output_file: null, unfinished: false, ...extra,
+  });
+  const messageBox = () => screen.queryByRole("textbox", { name: "Message Claude" });
+
+  async function openTask(tasks: object[], name: string) {
+    renderView();
+    const socket = await openSocket();
+    act(() => socket.receive(status()));
+    act(() => socket.receive({ type: "tasks", tasks, omitted: 0 }));
+    fireEvent.click(screen.getByRole("button", { name: /background task/ }));
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(`^${name}`) }));
+    return socket;
+  }
+
+  it("opens a task from the list: the viewing line, its output and Back to main", async () => {
+    taskOutputs.t1 = { text: "ran 3 tests", truncated: false, source: "file" };
+    await openTask([backgroundTask("t1", { name: "test-runner" })], "test-runner");
+
+    expect(screen.getByText(/Viewing/)).toHaveTextContent("Viewing test-runner, a background task.");
+    expect(await screen.findByLabelText("Task output")).toHaveTextContent("ran 3 tests");
+    expect(screen.getAllByRole("button", { name: "Back to main" }).length).toBeGreaterThan(0);
+    // The conversation stays mounted, hidden, so going back finds it as it was.
+    expect(screen.getByRole("log", { name: "Conversation with Claude", hidden: true })).not.toBeVisible();
+  });
+
+  it("hides the message box and quick replies, and says to go back to main", async () => {
+    await openTask([backgroundTask("t1")], "t1");
+
+    expect(messageBox()).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Continue" })).not.toBeInTheDocument();
+    expect(screen.getByText("Tasks report back to the main conversation. Go back to main to message Claude.")).toBeInTheDocument();
+  });
+
+  it("keeps the typed draft through opening a task and going back", async () => {
+    renderView();
+    const socket = await openSocket();
+    act(() => socket.receive(status()));
+    fireEvent.change(messageBox() as HTMLElement, { target: { value: "half a thought" } });
+    act(() => socket.receive({ type: "tasks", tasks: [backgroundTask("t1")], omitted: 0 }));
+    fireEvent.click(screen.getByRole("button", { name: /background task/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^t1/ }));
+    expect(messageBox()).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Back to main" })[0]);
+
+    expect(messageBox()).toHaveValue("half a thought");
+    expect(feed()).toBeVisible();
+    expect(screen.queryByText(/Viewing/)).not.toBeInTheDocument();
+  });
+
+  it("shows End task for a running task, and 'Ending...' once pressed", async () => {
+    const socket = await openTask([backgroundTask("t1")], "t1");
+
+    fireEvent.click(screen.getByRole("button", { name: "End task t1" }));
+
+    expect(sentFrames(socket)).toContainEqual({ type: "end_task", task_id: "t1" });
+    expect(screen.getByRole("button", { name: "Ending..." })).toBeDisabled();
+  });
+
+  it("shows End task for a waiting task", async () => {
+    await openTask([backgroundTask("t1", { state: "waiting" })], "t1");
+
+    expect(screen.getByRole("button", { name: "End task t1" })).toBeInTheDocument();
+  });
+
+  it.each(["done", "failed"])("shows no End task for a %s task", async (state) => {
+    await openTask([backgroundTask("t1", { state })], "t1");
+
+    expect(screen.queryByRole("button", { name: /End task/ })).not.toBeInTheDocument();
+  });
+
+  it("shows a failed task with its cross, Failed and summary text", async () => {
+    await openTask([backgroundTask("t1", { state: "failed", summary: "Exit code 1" })], "t1");
+
+    expect(screen.getAllByText("Failed").length).toBeGreaterThan(0);
+    expect(screen.getByText("Exit code 1")).toBeInTheDocument();
+    expect(document.querySelector('svg[data-state="failed"]')).not.toBeNull();
+  });
+
+  it("changes the open task to Unfinished, without End task, when the session exits", async () => {
+    const socket = await openTask([backgroundTask("t1")], "t1");
+    expect(screen.getByRole("button", { name: "End task t1" })).toBeInTheDocument();
+
+    act(() => socket.receive({ type: "exit", code: 0, ended_at: "2026-11-23T10:30:00", ended_by: null, crash_tool: null }));
+
+    expect(screen.queryByRole("button", { name: /End task/ })).not.toBeInTheDocument();
+    expect(screen.getAllByText("Unfinished").length).toBeGreaterThan(0);
+    expect(screen.queryByRole("button", { name: "Resume" })).not.toBeInTheDocument();
+  });
+
+  it("stays readable after the session ended and shows the Resume bar back on main", async () => {
+    taskOutputs.t1 = { text: "kept output", truncated: false, source: "file" };
+    renderView();
+    const socket = await openSocket();
+    act(() => socket.receive({ type: "tasks", tasks: [backgroundTask("t1")], omitted: 0 }));
+    act(() => socket.receive({ type: "exit", code: 0, ended_at: "2026-11-23T10:30:00", ended_by: null, crash_tool: null }));
+    fireEvent.click(screen.getByRole("button", { name: /background task/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^t1/ }));
+
+    expect(await screen.findByLabelText("Task output")).toHaveTextContent("kept output");
+    expect(screen.queryByRole("button", { name: /End task/ })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Back to main" })[0]);
+    expect(screen.getByRole("button", { name: "Resume" })).toBeInTheDocument();
+  });
+
+  it("hides the permission card in the task view, points to the main conversation, and keeps it answerable", async () => {
+    claudeSessionId = "claude-1";
+    pendingDecision = { id: "d1", tool_name: "Bash", tool_input: { command: "ls" } };
+    await openTask([backgroundTask("t1")], "t1");
+
+    expect(await screen.findByText("Claude is waiting for you in the main conversation.")).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: /Permission request/, hidden: true })).not.toBeVisible();
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Back to main" })[0]);
+
+    expect(screen.getByRole("group", { name: /Permission request/ })).toBeVisible();
+    expect(screen.queryByText("Claude is waiting for you in the main conversation.")).not.toBeInTheDocument();
+  });
+
+  it("shows no pointer line in the task view when nothing waits", async () => {
+    claudeSessionId = "claude-1";
+    await openTask([backgroundTask("t1")], "t1");
+
+    expect(screen.queryByText("Claude is waiting for you in the main conversation.")).not.toBeInTheDocument();
+  });
+
+  it("shows only the hint and Back to main in the task view of an ended session, and the ended note on main", async () => {
+    renderView();
+    const socket = await openSocket();
+    act(() => socket.receive({ type: "tasks", tasks: [backgroundTask("t1")], omitted: 0 }));
+    act(() => socket.receive({ type: "exit", code: 0, ended_at: "2026-11-23T10:30:00", ended_by: "user", crash_tool: null }));
+    expect(screen.getByText(/The conversation is read-only/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /background task/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^t1/ }));
+
+    expect(screen.queryByText(/The conversation is read-only/)).not.toBeInTheDocument();
+    expect(screen.getByText("Tasks report back to the main conversation. Go back to main to message Claude.")).toBeInTheDocument();
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Back to main" })[0]);
+    expect(screen.getByText(/The conversation is read-only/)).toBeInTheDocument();
+  });
+
+  it("falls back to main when the open task leaves the list", async () => {
+    const socket = await openTask([backgroundTask("t1")], "t1");
+
+    act(() => socket.receive({ type: "tasks", tasks: [], omitted: 0 }));
+
+    expect(screen.queryByText(/Viewing/)).not.toBeInTheDocument();
+    expect(messageBox()).toBeInTheDocument();
   });
 });

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { fetchTerminalTicket } from "../api/queries";
+import { END_TASK_TIMEOUT_MS, fetchTerminalTicket } from "../api/queries";
 import { parseTerminalFrame, terminalSocketUrl } from "../api/terminalSocket";
 import type { BackgroundTask, CrashTool, EndedBy, PermissionMode, SessionState, TerminalClientFrame, TerminalFrame } from "../api/types";
 import { entriesFromEvent, type RawEntry } from "../lib/conversation";
@@ -38,6 +38,13 @@ export interface TerminalSession {
   /** False when nothing was sent because the connection is not open. */
   send: (text: string) => boolean;
   setMode: (mode: PermissionMode) => boolean;
+  /** Asks the host to end a background task. The id stays in `endingTaskIds` until the task list shows
+   *  the task ended, the host sends an error frame, or `END_TASK_TIMEOUT_MS` passes; the timeout moves
+   *  it to `failedEndTaskIds`. False when nothing was sent because the connection is not open. */
+  endTask: (taskId: string) => boolean;
+  endingTaskIds: string[];
+  /** Tasks whose end request got no answer in time. Cleared when the viewer asks again. */
+  failedEndTaskIds: string[];
 }
 
 const LOST_MESSAGE = "The connection was lost.";
@@ -59,9 +66,21 @@ export function useTerminalSession(id: string, ready: boolean, attempt: number):
   const [live, setLive] = useState<RawEntry[]>([]);
   const [taskSnapshot, setTaskSnapshot] = useState<TaskSnapshot>(NO_TASKS);
   const [error, setError] = useState<string | null>(null);
+  const [endingTaskIds, setEndingTaskIds] = useState<string[]>([]);
+  const [failedEndTaskIds, setFailedEndTaskIds] = useState<string[]>([]);
   const socketRef = useRef<WebSocket | null>(null);
   const sentCount = useRef(0);
   const clearedCount = useRef(0);
+  // One reset timer per task that is being ended; its keys are the ids in `endingTaskIds`.
+  const endTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+
+  const stopEnding = useCallback((taskIds: string[]) => {
+    for (const taskId of taskIds) {
+      clearTimeout(endTimers.current.get(taskId));
+      endTimers.current.delete(taskId);
+    }
+    setEndingTaskIds((current) => current.filter((taskId) => !taskIds.includes(taskId)));
+  }, []);
 
   useEffect(() => {
     if (!ready) return;
@@ -71,6 +90,8 @@ export function useTerminalSession(id: string, ready: boolean, attempt: number):
     setLive([]);
     setTaskSnapshot(NO_TASKS);
     setError(null);
+    stopEnding([...endTimers.current.keys()]);
+    setFailedEndTaskIds([]);
 
     function handle(frame: TerminalFrame) {
       switch (frame.type) {
@@ -92,9 +113,18 @@ export function useTerminalSession(id: string, ready: boolean, attempt: number):
           return;
         case "tasks":
           setTaskSnapshot({ tasks: frame.tasks, omitted: frame.omitted });
+          // The task list is the only word that a task ended; a task the list no longer holds is gone too.
+          stopEnding(
+            [...endTimers.current.keys()].filter((taskId) => {
+              const task = frame.tasks.find((t) => t.id === taskId);
+              return task === undefined || task.state === "done" || task.state === "failed";
+            }),
+          );
           return;
         case "error":
           setError(frame.message);
+          // The frame does not name a task, and the host refused the request, so none is still ending.
+          stopEnding([...endTimers.current.keys()]);
           return;
         case "exit":
           setSession((current) => ({ ...current, state: "exited" }));
@@ -150,7 +180,16 @@ export function useTerminalSession(id: string, ready: boolean, attempt: number):
       socketRef.current?.close();
       socketRef.current = null;
     };
-  }, [id, ready, attempt]);
+  }, [id, ready, attempt, stopEnding]);
+
+  // Timers must not outlive the page.
+  useEffect(() => {
+    const timers = endTimers.current;
+    return () => {
+      for (const timer of timers.values()) clearTimeout(timer);
+      timers.clear();
+    };
+  }, []);
 
   const sendFrame = useCallback((frame: TerminalClientFrame): boolean => {
     const socket = socketRef.current;
@@ -177,5 +216,26 @@ export function useTerminalSession(id: string, ready: boolean, attempt: number):
 
   const setMode = useCallback((mode: PermissionMode) => sendFrame({ type: "set_mode", mode }), [sendFrame]);
 
-  return { connection, session, live, tasks: taskSnapshot.tasks, omitted: taskSnapshot.omitted, error, send, setMode };
+  const endTask = useCallback(
+    (taskId: string): boolean => {
+      if (!sendFrame({ type: "end_task", task_id: taskId })) return false;
+      clearTimeout(endTimers.current.get(taskId));
+      endTimers.current.set(
+        taskId,
+        setTimeout(() => {
+          stopEnding([taskId]);
+          setFailedEndTaskIds((current) => [...current, taskId]);
+        }, END_TASK_TIMEOUT_MS),
+      );
+      setFailedEndTaskIds((current) => current.filter((failedId) => failedId !== taskId));
+      setEndingTaskIds((current) => (current.includes(taskId) ? current : [...current, taskId]));
+      return true;
+    },
+    [sendFrame, stopEnding],
+  );
+
+  return {
+    connection, session, live, tasks: taskSnapshot.tasks, omitted: taskSnapshot.omitted, error, send, setMode,
+    endTask, endingTaskIds, failedEndTaskIds,
+  };
 }

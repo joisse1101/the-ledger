@@ -213,6 +213,10 @@ class TerminalHostClient:
     async def end(self, session_id: str) -> dict[str, Any]:
         return (await self._control({"op": "end", "id": session_id}))["session"]
 
+    async def task_output(self, session_id: str, task_id: str) -> dict[str, Any]:
+        """A listed task's output as `{ok, text, truncated, source}`; an unknown session or task is not found."""
+        return await self._control({"op": "task_output", "id": session_id, "task_id": task_id})
+
     async def attach(self, session_id: str) -> ClientConnection:
         """An open attach connection: JSON event frames from the host, JSON input frames to it."""
         info = await self.ensure_host()

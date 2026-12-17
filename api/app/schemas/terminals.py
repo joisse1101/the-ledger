@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict
-from typing import Optional
+from typing import Literal, Optional
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -98,6 +98,14 @@ def session_row_json(row: dict) -> dict:
 
 def ticket_json(ticket: str, expires_at: float) -> dict:
     return {"ticket": ticket, "expires_at": expires_at}
+
+
+class TaskOutput(BaseModel):
+    """One task's output: the text, whether it is the newest part only, and where it came from."""
+
+    text: str
+    truncated: bool
+    source: Literal["file", "progress"]
 
 
 def history_json(messages: list[Message], next_before: Optional[int]) -> dict:

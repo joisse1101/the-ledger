@@ -1,0 +1,111 @@
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0.5rem 1rem 1rem;
+  list-style: none;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 1rem minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 0.125rem 0.75rem;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--radius-md);
+}
+
+/* A pickable row is a button: reset the browser's look, keep the grid. */
+button.row {
+  min-height: var(--tap);
+  border: 0;
+  background: transparent;
+  color: var(--text-main);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+button.row:hover,
+.row[aria-current="true"] {
+  background: var(--brand-surface-subtle);
+}
+
+/* The first column is one fixed width and every mark is centred in it, so the names line up. */
+.row > .mark,
+.row > .dot {
+  align-self: center;
+  justify-self: center;
+  grid-row: 1 / span 2;
+}
+
+.row b {
+  min-width: 0;
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.row em {
+  font-style: normal;
+  font-size: var(--font-sm);
+  color: var(--text-muted);
+}
+
+.detail {
+  grid-column: 2 / span 2;
+  font-size: var(--font-sm);
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.omitted {
+  padding: 0.25rem 0.75rem;
+  font-size: var(--font-sm);
+  color: var(--text-muted);
+}
+
+.mark[data-state="failed"] {
+  color: var(--color-danger);
+}
+
+.mark[data-state="done"] {
+  color: var(--color-success);
+}
+
+.dot {
+  flex: none;
+  box-sizing: border-box;
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: 50%;
+}
+
+.dot[data-state="running"] {
+  border: 2px solid var(--color-info);
+  border-right-color: transparent;
+  animation: spin 1s linear infinite;
+}
+
+.dot[data-state="waiting"] {
+  background: var(--color-warning);
+}
+
+.dot[data-state="unfinished"],
+.dot[data-state="main"] {
+  border: 2px solid var(--text-dim);
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dot[data-state="running"] {
+    animation: none;
+  }
+}

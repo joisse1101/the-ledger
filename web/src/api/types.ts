@@ -795,7 +795,18 @@ export interface BackgroundTask {
 /** What a viewer sends to the session host. */
 export type TerminalClientFrame =
   | { type: "send"; text: string }
-  | { type: "set_mode"; mode: PermissionMode };
+  | { type: "set_mode"; mode: PermissionMode }
+  | { type: "end_task"; task_id: string };
+
+/** Where a task's output text came from: its output file, or the host's progress lines. */
+export type TaskOutputSource = "file" | "progress";
+
+/** `GET /api/terminals/{id}/tasks/{task_id}/output`. `truncated` is true when only the newest part is kept. */
+export interface TaskOutputResponse {
+  text: string;
+  truncated: boolean;
+  source: TaskOutputSource;
+}
 
 /** One entry of a session's saved conversation (`GET /api/terminals/{id}/history`). Absent fields
  *  are left out of the JSON. A tool result carries `is_error` when the saved file says it failed. */

@@ -53,6 +53,8 @@ from app.terminal_host.sessions import (
     SessionNotFoundError,
     SessionTarget,
     SpawnFailedError,
+    TaskNotActiveError,
+    TaskNotFoundError,
 )
 
 log = logging.getLogger(__name__)
@@ -60,6 +62,7 @@ log = logging.getLogger(__name__)
 CONTROL_EVENT = "terminal_host.control"
 OP_START = "start"
 OP_END = "end"
+OP_TASK_OUTPUT = "task_output"
 TICK_SECONDS = 5.0
 # The WebSocket's own frame cap; the 100 KB message cap (`MAX_MESSAGE_BYTES`) is checked on the text.
 MAX_FRAME_BYTES = 2**20
@@ -78,7 +81,7 @@ class InboundError(Exception):
 
 @dataclass(frozen=True)
 class Inbound:
-    """A checked viewer frame: `send` carries `text`, `set_mode` carries `mode`."""
+    """A checked viewer frame: `send` carries `text`, `set_mode` carries `mode`, `end_task` carries the task id."""
 
     type: str
     value: Optional[str] = None
@@ -107,6 +110,11 @@ def parse_inbound(message: str | bytes) -> Inbound:
         if mode not in PERMISSION_MODES:
             raise InboundError("`mode` must be one of: " + ", ".join(PERMISSION_MODES))
         return Inbound("set_mode", mode)
+    if kind == "end_task":
+        task_id = frame.get("task_id")
+        if not isinstance(task_id, str) or not task_id:
+            raise InboundError("`task_id` must be a non-empty string")
+        return Inbound("end_task", task_id)
     raise InboundError("unknown frame type")
 
 
@@ -280,6 +288,8 @@ class HostServer:
             return {"ok": False, "error": ERROR_LIMIT, "message": str(err)}
         except SessionNotFoundError as err:
             return {"ok": False, "error": ERROR_NOT_FOUND, "message": f"no session {err}"}
+        except TaskNotFoundError as err:
+            return {"ok": False, "error": ERROR_NOT_FOUND, "message": f"no task {err}"}
         except SpawnFailedError as err:
             return {"ok": False, "error": ERROR_SPAWN_FAILED, "message": str(err)}
 
@@ -307,6 +317,9 @@ class HostServer:
             return {"session": session}
         if op == OP_END:
             return {"session": await self._manager.end(_text(payload, "id"))}
+        if op == OP_TASK_OUTPUT:
+            session = self._manager.get(_text(payload, "id"))
+            return await session.task_output(_text(payload, "task_id"))
         if op == "shutdown":
             # Stop-Ledger asks for this. The host's main loop then ends every session the clean way
             # (see `python -m app.terminal_host`) and exits; the reply goes out first.
@@ -362,6 +375,10 @@ class HostServer:
                 await self._send_error(connection, str(err))
             except SessionEndedError:
                 await self._send_error(connection, "the session has ended")
+            except TaskNotFoundError:
+                await self._send_error(connection, "no such task")
+            except TaskNotActiveError:
+                await self._send_error(connection, "the task is not running")
             except InputFailedError:
                 await self._send_error(connection, f"claude did not accept the {inbound.type}")
 
@@ -369,6 +386,8 @@ class HostServer:
     async def _apply(session, inbound: Inbound) -> None:
         if inbound.type == "send":
             await session.send(inbound.value)
+        elif inbound.type == "end_task":
+            await session.end_task(inbound.value)
         else:
             await session.set_mode(inbound.value)
 

@@ -60,6 +60,10 @@ MAX_BACKGROUND_TASKS = 20
 # Tool names that start a sub-agent, and how many of their calls the host remembers to name tasks.
 SUBAGENT_TOOL_NAMES = frozenset({"Agent", "Task"})
 MAX_REMEMBERED_AGENT_CALLS = 100
+# Progress lines kept per task, for a task view whose output file is missing or empty.
+TASK_PROGRESS_MAX_LINES = 200
+# The newest part of a task's output file that is read and returned.
+TASK_OUTPUT_MAX_BYTES = 200 * 1024
 # A `send` message is refused above this many UTF-8 bytes.
 MAX_MESSAGE_BYTES = 100 * 1024
 # Permission modes a viewer may pick. Bypass skips every question, so only a viewer on this PC may

@@ -39,3 +39,15 @@
 .autoApprove:empty {
   display: none;
 }
+
+/* Wraps the conversation so it can be hidden (kept mounted) while a task is viewed. */
+.main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.main[hidden] {
+  display: none;
+}

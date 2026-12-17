@@ -148,6 +148,16 @@ def test_the_relay_passes_a_tasks_frame_from_the_host_unchanged(host):
         assert socket.receive_text() == tasks_frame
 
 
+def test_the_relay_passes_an_end_task_frame_to_the_host_untouched(host):
+    end_task = json.dumps({"type": "end_task", "task_id": "t1"})
+    url = f"/api/terminals/s1/ws?ticket={local_ticket()}"
+
+    with local().websocket_connect(url, headers=LOCAL_HEADERS) as socket:
+        socket.send_text(end_task)
+
+    assert host.connections[0].sent == [end_task]
+
+
 def test_the_relay_passes_the_exit_frame_with_how_it_ended_and_the_host_error_for_an_interrupt_frame(host):
     exit_frame = json.dumps({
         "type": "exit", "code": 2, "ended_at": "t", "ended_by": "crash",

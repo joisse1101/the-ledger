@@ -10,7 +10,15 @@ from fastapi import APIRouter, Header, Query, Request, WebSocket
 from app.core.security import is_local
 from app.routers.terminal_relay import Viewer
 from app.schemas.common import SessionId
-from app.schemas.terminals import ResumeBody, StartBody, history_json, session_row_json, target_json, ticket_json
+from app.schemas.terminals import (
+    ResumeBody,
+    StartBody,
+    TaskOutput,
+    history_json,
+    session_row_json,
+    target_json,
+    ticket_json,
+)
 from app.services import message_service, terminal_service
 from app.services.errors import NotFound, ServiceError
 
@@ -72,6 +80,14 @@ async def get_history(
     _caller(request, x_ledger_device)
     page = await terminal_service.history(session_id, before, limit)
     return history_json(page.messages, page.next_before)
+
+
+@router.get("/api/terminals/{session_id}/tasks/{task_id}/output", response_model=TaskOutput)
+async def get_task_output(
+    session_id: str, task_id: str, request: Request, x_ledger_device: DeviceHeader = None
+) -> dict:
+    _caller(request, x_ledger_device)
+    return await terminal_service.task_output(session_id, task_id)
 
 
 @router.delete("/api/terminals/{session_id}")

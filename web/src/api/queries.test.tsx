@@ -6,6 +6,7 @@ import { createQueryClient } from "./queryClient";
 import { ApiError, apiFetch } from "./client";
 import { DEVICE_HEADER } from "./deviceAuth";
 import {
+  fetchTaskOutput,
   keys,
   LIVE_POLL_MS,
   useAnswerDecision,
@@ -1148,5 +1149,29 @@ describe("the terminals list query", () => {
     expect(result.current.data?.max_running).toBe(4);
     expect(result.current.data?.sessions).toHaveLength(1);
     client.clear();
+  });
+});
+
+describe("fetchTaskOutput", () => {
+  it("asks the task output route and returns its text, truncated flag and source", async () => {
+    const body = { text: "line 1\nline 2", truncated: true, source: "progress" };
+    const fetchMock = vi.fn().mockImplementation(async () => jsonResponse(body));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await fetchTaskOutput("mock-1", "task a/1");
+
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/terminals/mock-1/tasks/task%20a%2F1/output");
+    expect(result).toEqual(body);
+  });
+
+  it("rejects with an ApiError carrying 404 for an unknown task", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ detail: "Unknown task" }), { status: 404, headers: { "content-type": "application/json" } }),
+      ),
+    );
+
+    await expect(fetchTaskOutput("mock-1", "gone")).rejects.toMatchObject({ status: 404 });
   });
 });

@@ -469,6 +469,23 @@ async def end_session(session_id: str, caller: str) -> dict[str, Any]:
     return session
 
 
+async def task_output(session_id: str, task_id: str) -> dict[str, Any]:
+    """The output of one listed task of a portal session: `{text, truncated, source}`. 404 for an unknown
+    session or a task the session does not list. The log line holds ids, source and size, never the text."""
+    try:
+        with _host_errors():
+            reply = await deps.terminal_host.task_output(session_id, task_id)
+    except NotFound as err:
+        raise NotFound("no such terminal session or task") from err
+    output = {"text": reply["text"], "truncated": reply["truncated"], "source": reply["source"]}
+    log_event(
+        logger, logging.INFO, "terminal.task_output", "A task's output was read",
+        session=session_id, task=task_id, source=output["source"], size=len(output["text"]),
+        truncated=output["truncated"],
+    )
+    return output
+
+
 async def history(portal_id: str, before: Optional[int], limit: int) -> message_service.HistoryPage:
     """A page of the saved conversation of a portal session, newest first by page. 404 for an unknown
     portal id or one whose Claude session id is not known yet. A transcript not written yet is an empty page."""

@@ -35,6 +35,7 @@ import type {
   StartTerminalRequest,
   TerminalHistoryPage,
   TerminalSession,
+  TaskOutputResponse,
   TerminalTargetsResponse,
   FlagIssueRequest,
   FlaggedIssue,
@@ -66,6 +67,8 @@ const HELPERS_STALE_MS = 30_000;
 const TERMINALS_POLL_MS = 3000;
 export const SESSION_STATE_POLL_MS = 2000; // the transfer dialog watching for a terminal session to end
 const DEVICES_POLL_MS = 5000;
+export const TASK_OUTPUT_POLL_MS = 3000; // an open task view refreshing the output of a running task
+export const END_TASK_TIMEOUT_MS = 10_000; // how long "Ending..." waits for the SDK before it resets
 // Matches the server's own default (overview_stats.BUCKET_MINUTES), so an unscoped cache key
 // collides with one that named it explicitly.
 const DEFAULT_BUCKET_MINUTES = 30;
@@ -92,6 +95,7 @@ export const keys = {
   terminals: ["terminals"] as const,
   terminalTargets: ["terminal-targets"] as const,
   sessionState: (id: string) => ["terminal-session-state", id] as const,
+  taskOutput: (sessionId: string, taskId: string) => ["terminal-task-output", sessionId, taskId] as const,
   devices: ["devices"] as const,
   deviceId: ["device-id"] as const,
 };
@@ -996,6 +1000,14 @@ export function fetchTerminalHistory(id: string, before: number | null, limit: n
   const params = new URLSearchParams({ limit: String(limit) });
   if (before !== null) params.set("before", String(before));
   return deviceAuth.terminalFetch<TerminalHistoryPage>(`/api/terminals/${encodeURIComponent(id)}/history?${params}`);
+}
+
+/** The output of one background task: its file's newest text, or the host's progress lines. Rejects
+ *  with an ApiError; 404 when the task or the session is gone. */
+export function fetchTaskOutput(sessionId: string, taskId: string): Promise<TaskOutputResponse> {
+  return deviceAuth.terminalFetch<TaskOutputResponse>(
+    `/api/terminals/${encodeURIComponent(sessionId)}/tasks/${encodeURIComponent(taskId)}/output`,
+  );
 }
 
 /** Whether this browser holds a paired device identity (the PC's browser never does). */

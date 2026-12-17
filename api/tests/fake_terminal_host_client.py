@@ -52,6 +52,8 @@ class FakeHostClient:
         self.if_running_fails = False
         self.frames: list = []
         self.connections: list[FakeConnection] = []
+        # (session id, task id) -> {text, truncated, source}: the tasks a session lists
+        self.task_outputs: dict[tuple[str, str], dict[str, Any]] = {}
 
     def add_session(
         self, session_id: str, status: str = "running", claude_session_id: Optional[str] = "same"
@@ -106,6 +108,13 @@ class FakeHostClient:
             raise TerminalSessionNotFoundError(session_id)
         self.sessions[session_id]["status"] = "exited"
         return self.sessions[session_id]
+
+    async def task_output(self, session_id: str, task_id: str) -> dict[str, Any]:
+        self._maybe_fail()
+        output = self.task_outputs.get((session_id, task_id))
+        if session_id not in self.sessions or output is None:
+            raise TerminalSessionNotFoundError(session_id)
+        return {"ok": True, **output}
 
     async def attach(self, session_id: str) -> FakeConnection:
         self._maybe_fail()
