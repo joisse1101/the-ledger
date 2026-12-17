@@ -85,6 +85,13 @@ def rev_parse_head(
     return checked_base_commit(output.decode("utf-8", errors="replace").strip())
 
 
+def is_work_tree(folder: str, run: Callable[..., subprocess.CompletedProcess] = subprocess.run) -> bool:
+    """Whether `folder` is inside a git work tree (a repository with no commit yet counts). False when git
+    cannot run, fails or times out."""
+    output = _git(folder, ["rev-parse", "--is-inside-work-tree"], run)
+    return output is not None and output.strip() == b"true"
+
+
 # A diff never runs a program from the folder's config (external diff, textconv) and never follows renames.
 _DIFF_FLAGS = ["--no-ext-diff", "--no-textconv", "--no-renames"]
 _HUNK_HEADER = re.compile(rb"^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@")

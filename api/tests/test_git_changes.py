@@ -59,6 +59,20 @@ def test_rev_parse_head_follows_a_new_commit(repo):
     assert rev_parse_head(str(repo)) == _head(repo)
 
 
+def test_is_work_tree_is_true_for_a_repo_even_with_no_commit(repo, tmp_path):
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    _run_git(empty, "init")
+
+    assert git_changes.is_work_tree(str(repo)) is True
+    assert git_changes.is_work_tree(str(empty)) is True
+
+
+def test_is_work_tree_is_false_for_a_plain_or_missing_folder(tmp_path):
+    assert git_changes.is_work_tree(str(tmp_path)) is False
+    assert git_changes.is_work_tree(str(tmp_path / "gone")) is False
+
+
 def test_a_folder_that_is_not_a_repo_gives_none(tmp_path):
     assert rev_parse_head(str(tmp_path)) is None
 

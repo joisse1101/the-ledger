@@ -501,6 +501,78 @@ async def history(portal_id: str, before: Optional[int], limit: int) -> message_
         return message_service.HistoryPage([], None)
 
 
+REASON_NOT_A_REPOSITORY = "not_a_repository"
+REASON_NO_BASELINE = "no_baseline"
+REASON_GIT_FAILED = "git_failed"
+BASE_COMMIT_SHORT_LENGTH = 7
+
+
+async def _changes_target(portal_id: str) -> tuple[Optional[str], Optional[str], Optional[str]]:
+    """`(folder, base, reason)` for a portal session's changes. 404 for an unknown id. `reason` is set when the
+    changes cannot be read: the folder is gone, there is no starting commit, or the folder is not a work tree."""
+    session = next((s for s in await list_sessions() if s.get("id") == portal_id), None)
+    if session is None:
+        raise NotFound("no such terminal session")
+    folder = session.get("cwd")
+    base = session.get("base_commit")
+    if not folder or await asyncio.to_thread(_folder_missing, folder):
+        return None, base, REASON_FOLDER_MISSING
+    if not base:
+        return folder, None, REASON_NO_BASELINE
+    if not await asyncio.to_thread(git_changes.is_work_tree, folder):
+        return folder, base, REASON_NOT_A_REPOSITORY
+    return folder, base, None
+
+
+def _short(base: Optional[str]) -> Optional[str]:
+    return base[:BASE_COMMIT_SHORT_LENGTH] if base else None
+
+
+async def session_changes(portal_id: str) -> dict[str, Any]:
+    """The files a portal session changed since it started (see `git_changes.changed_files`), as
+    `{available, reason, base_commit_short, files, truncated}`. 404 for an unknown id; every other
+    failure is `available: false` with a reason. An ended session whose folder exists still answers.
+    The log line holds the session id, counts and duration, never a path."""
+    started = time.monotonic()
+    folder, base, reason = await _changes_target(portal_id)
+    listing = None
+    if reason is None:
+        listing = await asyncio.to_thread(git_changes.changed_files, folder, base)
+        reason = REASON_GIT_FAILED if listing is None else None
+    files = [asdict(f) for f in listing.files] if listing is not None else []
+    log_event(
+        logger, logging.INFO, "terminal.changes", "A session's changed files were read",
+        session=portal_id, available=reason is None, reason=reason, count=len(files),
+        duration_ms=round((time.monotonic() - started) * 1000),
+    )
+    return {"available": reason is None, "reason": reason, "base_commit_short": _short(base), "files": files,
+            "truncated": listing.truncated if listing is not None else False}
+
+
+async def session_file_diff(portal_id: str, path: str) -> dict[str, Any]:
+    """The diff of one file in a session's changed list, as `{available, reason, path, binary, hunks, truncated}`.
+    404 for an unknown id or a path that is not in the list. The path is only compared with the list git gave;
+    it is never joined to the folder here. The log line holds the session id, counts and duration, never the path."""
+    started = time.monotonic()
+    folder, base, reason = await _changes_target(portal_id)
+    result = None
+    if reason is None:
+        result = await asyncio.to_thread(git_changes.file_diff, folder, base, path)
+        if result.outcome is git_changes.DiffOutcome.NOT_LISTED:
+            raise NotFound("that file is not in the session's changes")
+        if result.outcome is git_changes.DiffOutcome.FAILED:
+            reason = REASON_GIT_FAILED
+    hunks = [[asdict(line) for line in hunk] for hunk in result.hunks] if reason is None and result else []
+    log_event(
+        logger, logging.INFO, "terminal.file_diff", "A session's file diff was read",
+        session=portal_id, available=reason is None, reason=reason,
+        lines=sum(len(hunk) for hunk in hunks), duration_ms=round((time.monotonic() - started) * 1000),
+    )
+    return {"available": reason is None, "reason": reason, "path": path,
+            "binary": bool(result and reason is None and result.binary), "hunks": hunks,
+            "truncated": bool(result and reason is None and result.truncated)}
+
+
 async def issue_ticket(session_id: str, caller: str) -> tuple[str, float]:
     sessions = await list_sessions()
     if not any(s.get("id") == session_id for s in sessions):

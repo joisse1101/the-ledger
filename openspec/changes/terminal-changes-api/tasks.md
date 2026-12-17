@@ -18,10 +18,10 @@
 
 ## 4. Service and routes
 
-- [ ] 4.1 `api/app/schemas/terminals.py`: response models for the list and the diff, with the reason union (`folder_missing`, `not_a_repository`, `no_baseline`, `git_failed`).
-- [ ] 4.2 `terminal_service.py`: `session_changes(portal_id)` and `session_file_diff(portal_id, path)`: find the host record (404 if absent), map folder missing, no baseline, not a repo and git failure to the reasons, refuse a path not in the list (404).
-- [ ] 4.3 `api/app/routers/terminals.py`: `GET /api/terminals/{session_id}/changes` and `GET /api/terminals/{session_id}/changes/diff`, both through `_caller` so the token, Remote mode and device proof apply. Mind route order next to `/{session_id}/history`.
-- [ ] 4.4 Route tests in `api/tests/test_terminal_routes.py`: list and diff on a temp repo, unknown id 404, `../x` and absolute path 404, 403 for an unpaired device, each `available: false` reason, an ended session whose folder exists.
+- [x] 4.1 `api/app/schemas/terminals.py`: response models for the list and the diff, with the reason union (`folder_missing`, `not_a_repository`, `no_baseline`, `git_failed`).
+- [x] 4.2 `terminal_service.py`: `session_changes(portal_id)` and `session_file_diff(portal_id, path)`: find the host record (404 if absent), map folder missing, no baseline, not a repo and git failure to the reasons, refuse a path not in the list (404).
+- [x] 4.3 `api/app/routers/terminals.py`: `GET /api/terminals/{session_id}/changes` and `GET /api/terminals/{session_id}/changes/diff`, both through `_caller` so the token, Remote mode and device proof apply. Mind route order next to `/{session_id}/history`.
+- [x] 4.4 Route tests in `api/tests/test_terminal_routes.py`: list and diff on a temp repo, unknown id 404, `../x` and absolute path 404, 403 for an unpaired device, each `available: false` reason, an ended session whose folder exists.
 
 ## 5. Frontend contract
 

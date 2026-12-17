@@ -1,6 +1,7 @@
 """The /api/terminals HTTP routes and the `terminal_id` on /api/live, against a fake session host."""
 
 import json
+import subprocess
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -114,9 +115,11 @@ def test_every_terminal_route_refuses_an_unpaired_remote_device(remote_ready, ho
         client.get("/api/terminals").status_code,
         client.delete("/api/terminals/s1").status_code,
         client.post("/api/terminals/s1/ticket").status_code,
+        client.get("/api/terminals/s1/changes").status_code,
+        client.get("/api/terminals/s1/changes/diff", params={"path": "a.txt"}).status_code,
     ]
 
-    assert statuses == [403, 403, 403, 403]
+    assert statuses == [403] * 6
     assert host.sessions["s1"]["status"] == "running"
 
 
@@ -1550,3 +1553,166 @@ def test_other_failures_carry_no_reason(host):
     host.fail_with = TerminalSpawnFailedError("claude not found")
 
     assert "reason" not in local().post("/api/terminals", json={"target_id": TARGET.id}).json()
+
+
+# --- GET /api/terminals/{id}/changes and /changes/diff ---
+
+
+def _git(folder, *args):
+    subprocess.run(
+        ["git", "-c", "user.name=testuser", "-c", "user.email=testuser@example.com", *args],
+        cwd=folder, check=True, capture_output=True,
+    )
+
+
+def _changes_repo(tmp_path):
+    """A repo with one commit and an edited file; returns (folder, base commit)."""
+    folder = tmp_path / "repo"
+    folder.mkdir()
+    _git(folder, "init")
+    (folder / "a.txt").write_text("one\ntwo\n")
+    _git(folder, "add", ".")
+    _git(folder, "commit", "-m", "first")
+    base = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=folder, check=True, capture_output=True, text=True
+    ).stdout.strip()
+    (folder / "a.txt").write_text("one\nthree\n")
+    return folder, base
+
+
+def _changes_session(host, folder, base, status="running"):
+    host.add_session("s1", status=status)
+    host.sessions["s1"]["cwd"] = str(folder)
+    host.sessions["s1"]["base_commit"] = base
+
+
+def test_the_changes_list_names_the_files_changed_since_the_session_started(host, tmp_path):
+    folder, base = _changes_repo(tmp_path)
+    (folder / "new.txt").write_text("x\n")
+    _changes_session(host, folder, base)
+
+    response = local().get("/api/terminals/s1/changes")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["available"] is True and body["reason"] is None and body["truncated"] is False
+    assert body["base_commit_short"] == base[:7]
+    assert sorted(f["path"] for f in body["files"]) == ["a.txt", "new.txt"]
+    edited = next(f for f in body["files"] if f["path"] == "a.txt")
+    assert edited == {"path": "a.txt", "added": 1, "deleted": 1, "binary": False, "committed": False}
+
+
+def test_an_ended_session_whose_folder_exists_still_returns_its_changes(host, tmp_path):
+    folder, base = _changes_repo(tmp_path)
+    _changes_session(host, folder, base, status="exited")
+
+    body = local().get("/api/terminals/s1/changes").json()
+
+    assert body["available"] is True
+    assert [f["path"] for f in body["files"]] == ["a.txt"]
+
+
+def test_the_file_diff_gives_hunks_of_numbered_lines(host, tmp_path):
+    folder, base = _changes_repo(tmp_path)
+    _changes_session(host, folder, base)
+
+    response = local().get("/api/terminals/s1/changes/diff", params={"path": "a.txt"})
+
+    assert response.status_code == 200
+    body = response.json()
+    assert (body["available"], body["reason"], body["path"], body["binary"], body["truncated"]) == (
+        True, None, "a.txt", False, False
+    )
+    lines = body["hunks"][0]
+    assert {"kind": "removed", "old_no": 2, "new_no": None, "text": "two"} in lines
+    assert {"kind": "added", "old_no": None, "new_no": 2, "text": "three"} in lines
+
+
+def test_changes_for_an_unknown_session_is_404(host):
+    assert local().get("/api/terminals/nope/changes").status_code == 404
+    assert local().get("/api/terminals/nope/changes/diff", params={"path": "a.txt"}).status_code == 404
+
+
+@pytest.mark.parametrize("path", ["../x", "/etc/passwd", "C:\\Windows\\win.ini", "nope.txt"])
+def test_a_diff_path_that_is_not_in_the_list_is_404(host, tmp_path, path):
+    folder, base = _changes_repo(tmp_path)
+    _changes_session(host, folder, base)
+
+    assert local().get("/api/terminals/s1/changes/diff", params={"path": path}).status_code == 404
+
+
+def test_a_diff_without_a_usable_path_is_refused_by_validation(host, tmp_path):
+    folder, base = _changes_repo(tmp_path)
+    _changes_session(host, folder, base)
+    client = local()
+
+    assert client.get("/api/terminals/s1/changes/diff").status_code == 422
+    assert client.get("/api/terminals/s1/changes/diff", params={"path": ""}).status_code == 422
+    assert client.get("/api/terminals/s1/changes/diff", params={"path": "a" * 4097}).status_code == 422
+
+
+def test_an_unpaired_remote_device_is_refused_the_changes_routes(remote_ready, host, tmp_path):
+    folder, base = _changes_repo(tmp_path)
+    _changes_session(host, folder, base)
+
+    assert phone().get("/api/terminals/s1/changes").status_code == 403
+    assert phone().get("/api/terminals/s1/changes/diff", params={"path": "a.txt"}).status_code == 403
+
+
+def test_a_paired_device_reads_the_changes(remote_ready, paired_credential, host, tmp_path):
+    folder, base = _changes_repo(tmp_path)
+    _changes_session(host, folder, base)
+
+    assert phone(paired_credential[1]).get("/api/terminals/s1/changes").json()["available"] is True
+
+
+def _unavailable(reason, base_short):
+    return {"available": False, "reason": reason, "base_commit_short": base_short, "files": [], "truncated": False}
+
+
+def test_changes_say_folder_missing_when_the_folder_is_gone(monkeypatch, host, tmp_path):
+    monkeypatch.setattr(terminal_service, "_folder_missing", lambda folder: True)
+    _changes_session(host, tmp_path / "gone", "a" * 40)
+
+    assert local().get("/api/terminals/s1/changes").json() == _unavailable("folder_missing", "aaaaaaa")
+    diff = local().get("/api/terminals/s1/changes/diff", params={"path": "a.txt"})
+    assert diff.status_code == 200
+    assert diff.json() == {"available": False, "reason": "folder_missing", "path": "a.txt", "binary": False,
+                           "hunks": [], "truncated": False}
+
+
+def test_changes_say_no_baseline_when_the_session_recorded_no_commit(host, tmp_path):
+    folder, _ = _changes_repo(tmp_path)
+    _changes_session(host, folder, None)
+
+    assert local().get("/api/terminals/s1/changes").json() == _unavailable("no_baseline", None)
+    assert local().get("/api/terminals/s1/changes/diff", params={"path": "a.txt"}).json()["reason"] == "no_baseline"
+
+
+def test_changes_say_not_a_repository_for_a_plain_folder(host, tmp_path):
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    _changes_session(host, plain, "b" * 40)
+
+    assert local().get("/api/terminals/s1/changes").json() == _unavailable("not_a_repository", "bbbbbbb")
+    assert local().get("/api/terminals/s1/changes/diff", params={"path": "a.txt"}).json()["reason"] == "not_a_repository"
+
+
+def test_changes_say_git_failed_when_the_baseline_is_not_in_the_repo(host, tmp_path):
+    folder, _ = _changes_repo(tmp_path)
+    _changes_session(host, folder, "c" * 40)
+
+    assert local().get("/api/terminals/s1/changes").json() == _unavailable("git_failed", "ccccccc")
+    assert local().get("/api/terminals/s1/changes/diff", params={"path": "a.txt"}).json()["reason"] == "git_failed"
+
+
+def test_the_changes_logs_hold_no_path(host, tmp_path, logged):
+    folder, base = _changes_repo(tmp_path)
+    _changes_session(host, folder, base)
+
+    local().get("/api/terminals/s1/changes")
+    local().get("/api/terminals/s1/changes/diff", params={"path": "a.txt"})
+
+    assert named(logged, "terminal.changes") and named(logged, "terminal.file_diff")
+    text = json.dumps(logged)
+    assert "a.txt" not in text and str(folder).replace("\\", "\\\\") not in text

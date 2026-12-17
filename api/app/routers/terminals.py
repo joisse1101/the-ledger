@@ -11,6 +11,8 @@ from app.core.security import is_local
 from app.routers.terminal_relay import Viewer
 from app.schemas.common import SessionId
 from app.schemas.terminals import (
+    ChangesList,
+    FileDiffBody,
     ResumeBody,
     StartBody,
     TaskOutput,
@@ -28,6 +30,7 @@ DeviceHeader = Annotated[Optional[str], Header(alias="x-ledger-device")]
 POLICY_VIOLATION = 1008
 INTERNAL_ERROR = 1011
 MAX_CLOSE_REASON = 100
+MAX_CHANGED_PATH = 4096
 
 
 def _caller(request: Request, device: Optional[str]) -> str:
@@ -80,6 +83,25 @@ async def get_history(
     _caller(request, x_ledger_device)
     page = await terminal_service.history(session_id, before, limit)
     return history_json(page.messages, page.next_before)
+
+
+# Both routes have a fixed second segment, so they cannot clash with `DELETE /{session_id}` or `/history`.
+# The `path` query value is never logged: the request log holds the route template only.
+@router.get("/api/terminals/{session_id}/changes", response_model=ChangesList)
+async def get_changes(session_id: str, request: Request, x_ledger_device: DeviceHeader = None) -> dict:
+    _caller(request, x_ledger_device)
+    return await terminal_service.session_changes(session_id)
+
+
+@router.get("/api/terminals/{session_id}/changes/diff", response_model=FileDiffBody)
+async def get_changes_diff(
+    session_id: str,
+    request: Request,
+    path: Annotated[str, Query(min_length=1, max_length=MAX_CHANGED_PATH)],
+    x_ledger_device: DeviceHeader = None,
+) -> dict:
+    _caller(request, x_ledger_device)
+    return await terminal_service.session_file_diff(session_id, path)
 
 
 @router.get("/api/terminals/{session_id}/tasks/{task_id}/output", response_model=TaskOutput)

@@ -108,6 +108,45 @@ class TaskOutput(BaseModel):
     source: Literal["file", "progress"]
 
 
+ChangesReason = Literal["folder_missing", "not_a_repository", "no_baseline", "git_failed"]
+
+
+class ChangedFileRow(BaseModel):
+    path: str
+    added: Optional[int]
+    deleted: Optional[int]
+    binary: bool
+    committed: bool
+
+
+class ChangesList(BaseModel):
+    """What a session changed since it started. `reason` is null when `available`."""
+
+    available: bool
+    reason: Optional[ChangesReason]
+    base_commit_short: Optional[str]
+    files: list[ChangedFileRow]
+    truncated: bool
+
+
+class DiffLineRow(BaseModel):
+    kind: Literal["context", "added", "removed"]
+    old_no: Optional[int]
+    new_no: Optional[int]
+    text: str
+
+
+class FileDiffBody(BaseModel):
+    """One file's diff as hunks of lines. `reason` is null when `available`."""
+
+    available: bool
+    reason: Optional[ChangesReason]
+    path: str
+    binary: bool
+    hunks: list[list[DiffLineRow]]
+    truncated: bool
+
+
 def history_json(messages: list[Message], next_before: Optional[int]) -> dict:
     """A page of the saved conversation, oldest first; `next_before` is the cursor of the next older page."""
     return {"entries": [{key: value for key, value in asdict(m).items() if value is not None} for m in messages],
