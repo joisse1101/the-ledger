@@ -110,7 +110,9 @@ def is_work_tree(folder: str, run: Callable[..., subprocess.CompletedProcess] = 
 
 
 # A diff never runs a program from the folder's config (external diff, textconv) and never follows renames.
-_DIFF_FLAGS = ["--no-ext-diff", "--no-textconv", "--no-renames"]
+# Line endings are ignored: `_git` drops the user's `core.autocrlf` and the repository's `eol` attributes, and
+# without them a one-line edit in a CRLF work tree would show every line as changed.
+_DIFF_FLAGS = ["--no-ext-diff", "--no-textconv", "--no-renames", "--ignore-cr-at-eol"]
 _HUNK_HEADER = re.compile(rb"^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 
 _REGULAR = "regular"
@@ -326,7 +328,7 @@ def _parse_diff(output: bytes) -> tuple[Optional[_Hunks], bool]:
             in_hunk = False
         if not in_hunk or not raw or raw[:1] not in b" +-":
             continue
-        text = raw[1:].decode("utf-8", errors="replace")
+        text = raw[1:].removesuffix(b"\r").decode("utf-8", errors="replace")
         marker = raw[:1]
         if marker == b"+":
             line = DiffLine(KIND_ADDED, None, new_no, text)
@@ -362,7 +364,7 @@ def _untracked_diff(folder: str, path: str) -> FileDiff:
     hunks = _Hunks()
     hunks.start()
     for number, content in enumerate(lines, start=1):
-        if not hunks.add(DiffLine(KIND_ADDED, None, number, content)):
+        if not hunks.add(DiffLine(KIND_ADDED, None, number, content.removesuffix("\r"))):
             break
     return FileDiff(DiffOutcome.OK, hunks=hunks.result(), truncated=cut or hunks.truncated)
 

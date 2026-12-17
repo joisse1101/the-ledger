@@ -228,6 +228,40 @@ def test_an_edit_is_listed_with_its_counts_and_is_not_committed(repo):
     assert (entry.added, entry.deleted, entry.binary, entry.committed) == (3, 1, False, False)
 
 
+def test_a_one_line_edit_in_a_crlf_work_tree_shows_only_that_line(repo):
+    """The user's core.autocrlf is not read, so a work tree checked out with CRLF must not look all changed."""
+    (repo / "lines.txt").write_bytes(b"one\ntwo\nthree\n")
+    (repo / "same.txt").write_bytes(b"one\ntwo\n")
+    _commit_all(repo)
+    base = _head(repo)
+    (repo / "lines.txt").write_bytes(b"one\r\nTWO\r\nthree\r\n")
+    (repo / "same.txt").write_bytes(b"one\r\ntwo\r\n")
+
+    listed = changed_files(str(repo), base).files
+    diff = file_diff(str(repo), base, "lines.txt")
+
+    assert [(file.path, file.added, file.deleted) for file in listed] == [("lines.txt", 1, 1)]
+    assert [(line.kind, line.text) for hunk in diff.hunks for line in hunk] == [
+        ("context", "one"), ("removed", "two"), ("added", "TWO"), ("context", "three"),
+    ]
+
+
+def test_an_untracked_crlf_file_has_no_carriage_return_in_its_lines(repo):
+    (repo / "new.txt").write_bytes(b"x\r\ny\r\n")
+
+    diff = file_diff(str(repo), _head(repo), "new.txt")
+
+    assert [line.text for hunk in diff.hunks for line in hunk] == ["x", "y"]
+
+
+def test_a_staged_empty_file_is_still_listed(repo):
+    base = _head(repo)
+    (repo / "empty.txt").write_bytes(b"")
+    _run_git(repo, "add", "empty.txt")
+
+    assert [(file.path, file.added, file.deleted) for file in changed_files(str(repo), base).files] == [("empty.txt", 0, 0)]
+
+
 def test_a_clean_tree_lists_nothing(repo):
     result = changed_files(str(repo), _head(repo))
 
