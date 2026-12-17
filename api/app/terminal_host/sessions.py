@@ -300,6 +300,7 @@ class Session:
         return True
 
     def _refuse_when_folder_missing(self) -> None:
+        self.check_folder()  # a busy session sends no heartbeat, so a removed folder is noticed at the input
         if self.status == STATUS_RUNNING and self.folder_missing:
             raise FolderMissingError(Path(self.target.path).name)
 
@@ -484,17 +485,18 @@ class Session:
         that id is still running waits for it and shares its outcome (returns, or raises the same error) instead
         of calling the SDK again; a failed id is forgotten, so a later retry sends. A send without an id is
         never deduplicated. Raises `SessionEndedError`, `FolderMissingError` or `InputFailedError`."""
-        self._refuse_when_folder_missing()
         if message_id is None:
+            self._refuse_when_folder_missing()
             await self._deliver(text)
             return
         if message_id in self._recent_message_ids:
-            return
+            return  # already delivered: ack the retry even if the folder has since gone
         in_flight = self._in_flight.get(message_id)
         if in_flight is not None:
             # shield: a cancelled retry must not cancel the first send's shared result
             await asyncio.shield(in_flight)
             return
+        self._refuse_when_folder_missing()
         outcome: asyncio.Future[None] = asyncio.get_running_loop().create_future()
         self._in_flight[message_id] = outcome
         try:

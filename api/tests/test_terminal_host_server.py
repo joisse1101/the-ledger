@@ -1358,6 +1358,37 @@ def test_a_message_id_of_exactly_sixty_four_allowed_characters_is_accepted(tmp_p
     asyncio.run(with_host(tmp_path, body))
 
 
+def test_a_removed_folder_is_noticed_by_a_viewer_whose_session_never_goes_idle(tmp_path, monkeypatch):
+    monkeypatch.setattr("app.terminal_host.server.HEARTBEAT_INTERVAL_S", 0.2)
+    folder = tmp_path / "jdoe-wt"
+    folder.mkdir()
+
+    async def body(host):
+        request = {**start_request(), "target": {**TARGET, "path": str(folder)}}
+        session_id = (await control(host, request))["session"]["id"]
+        client = host.factory.clients[0]
+        async with connect(attach_url(host, session_id), additional_headers=host.headers()) as ws:
+            await recv_json(ws)
+            await recv_json(ws)
+            folder.rmdir()
+            status = None
+            for _ in range(200):  # a frame every 50 ms: the idle timeout never fires
+                client.feed(text_message("busy", "cid-1"))
+                await asyncio.sleep(0.05)
+                while status is None:  # read everything that is waiting
+                    try:
+                        frame = await asyncio.wait_for(recv_json(ws), 0.01)
+                    except asyncio.TimeoutError:
+                        break
+                    if frame["type"] == "status" and frame["folder_missing"]:
+                        status = frame
+                if status is not None:
+                    break
+            assert status is not None and status["folder_missing"] is True
+
+    asyncio.run(with_host(tmp_path, body))
+
+
 def test_a_removed_folder_reaches_a_viewer_on_the_idle_tick_and_input_gets_an_error_naming_it(tmp_path, monkeypatch):
     monkeypatch.setattr("app.terminal_host.server.HEARTBEAT_INTERVAL_S", 0.1)
     folder = tmp_path / "jdoe-wt"

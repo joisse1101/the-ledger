@@ -42,7 +42,7 @@ def is_in_known_project(folder: str) -> bool:
     paths = [project.path for project in project_service.list_projects()]
     roots = [group.root for group in start_targets.group_projects(paths, folders)]
     key = start_targets.path_key(folder)
-    return any(key == path_key or key.startswith(path_key.rstrip("\\") + "\\")
+    return any(key == path_key or key.startswith(path_key.rstrip(ntpath.sep) + ntpath.sep)
                for path_key in map(start_targets.path_key, roots))
 
 

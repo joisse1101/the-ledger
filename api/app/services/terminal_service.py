@@ -169,11 +169,12 @@ async def list_all_sessions(portal: Optional[list[dict[str, Any]]] = None) -> li
 
 
 async def _portal_row(session: dict[str, Any]) -> dict[str, Any]:
-    """A portal session as a list row. `folder_missing` is the host's own flag; a host that does not send it
-    (an older one) falls back to the folder check the row already makes."""
+    """A portal session as a list row. `folder_missing` is true when the host's latched flag says so (a running
+    session keeps the deleted folder) or when the live folder check finds it gone, which also covers a session
+    nobody is watching and a host that does not send the flag."""
     folder_exists = _folder_exists(session.get("cwd"))
     return {**session, "origin": ORIGIN_PORTAL, "session_id": session.get("claude_session_id"),
-            "folder_exists": folder_exists, "folder_missing": session.get("folder_missing", not folder_exists),
+            "folder_exists": folder_exists, "folder_missing": bool(session.get("folder_missing")) or not folder_exists,
             "changes": await _changes_for(session.get("cwd"))}
 
 
@@ -326,8 +327,7 @@ async def start_fresh(
     session_id: str, caller: str, cols: int = DEFAULT_COLS, rows: int = DEFAULT_ROWS
 ) -> dict[str, Any]:
     """Open a new, empty session in the project that holds the recorded folder of `session_id` (a portal id or
-    a Claude session id) (for a session whose
-    own folder was removed). The folder comes from the server's records, never the client. A new Claude session,
+    a Claude session id), for a session whose own folder was removed. The folder comes from the server's records, never the client. A new Claude session,
     no resume, the default permission mode, under the running limit; the old session is not touched.
     Refused with 403 outside the listed projects and with 422 `folder_missing` when the project folder is gone too."""
     portal = next((s for s in await list_sessions() if session_id in (s.get("id"), s.get("claude_session_id"))), None)

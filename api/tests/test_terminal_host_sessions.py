@@ -1790,6 +1790,43 @@ def test_the_exit_marks_tasks_unfinished_and_flags_a_folder_removed_before_it(fa
     asyncio.run(scenario())
 
 
+def test_input_right_after_the_folder_is_removed_is_refused_without_a_tick(factory, tmp_path):
+    async def scenario():
+        manager = make_manager(factory, tmp_path)
+        target, folder = folder_target(tmp_path)
+        record = await manager.start(target, "local")
+        session = manager.get(record["id"])
+        viewer = manager.attach(record["id"])
+        drain(viewer)
+        folder.rmdir()  # no check_folder call: the input itself must notice
+
+        with pytest.raises(FolderMissingError):
+            await session.send("hello", "m1")
+
+        assert session.folder_missing is True and factory.clients[0].queries == []
+        assert "status" in frame_types(drain(viewer))
+
+    asyncio.run(scenario())
+
+
+def test_a_retry_of_an_already_delivered_id_is_acked_after_the_folder_is_removed(factory, tmp_path):
+    async def scenario():
+        manager = make_manager(factory, tmp_path)
+        target, folder = folder_target(tmp_path)
+        record = await manager.start(target, "local")
+        session = manager.get(record["id"])
+        await session.send("hello", "m1")
+        folder.rmdir()
+
+        await session.send("hello", "m1")  # acked, not refused
+        with pytest.raises(FolderMissingError):
+            await session.send("again", "m2")
+
+        assert factory.clients[0].queries == ["hello"]
+
+    asyncio.run(scenario())
+
+
 def test_input_is_refused_with_the_folder_name_while_the_folder_is_gone(factory, tmp_path):
     async def scenario():
         manager = make_manager(factory, tmp_path)

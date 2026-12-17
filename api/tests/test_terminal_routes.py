@@ -1238,6 +1238,26 @@ def test_a_list_row_carries_the_hosts_folder_missing_flag(host):
     assert row["folder_missing"] is True
 
 
+def test_a_list_row_is_folder_missing_when_the_host_says_false_but_the_folder_is_gone(host, tmp_path):
+    host.add_session("s1")
+    host.sessions["s1"]["cwd"] = str(tmp_path / "gone")
+    host.sessions["s1"]["folder_missing"] = False
+
+    row = local().get("/api/terminals").json()["sessions"][0]
+
+    assert row["folder_missing"] is True
+
+
+def test_a_list_row_keeps_the_hosts_latched_flag_when_the_folder_is_back(host, tmp_path):
+    host.add_session("s1")
+    host.sessions["s1"]["cwd"] = str(tmp_path)
+    host.sessions["s1"]["folder_missing"] = True
+
+    row = local().get("/api/terminals").json()["sessions"][0]
+
+    assert row["folder_missing"] is True
+
+
 def test_a_list_row_without_the_hosts_flag_falls_back_to_the_folder_check(host, tmp_path):
     host.add_session("s1")
     host.sessions["s1"]["cwd"] = str(tmp_path)
