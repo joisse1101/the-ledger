@@ -4,6 +4,7 @@ import {
   RANGE_LABELS,
   STATUS_LABELS,
   monthLabel,
+  monthName,
   recentMonths,
   summarizeFilters,
   type GroupBy,
@@ -57,9 +58,19 @@ interface MonthsPickerProps {
   onClose: () => void;
 }
 
+/** The months grouped under their year, in the order given (newest first). */
+function groupByYear(choices: string[]): [string, string[]][] {
+  const groups = new Map<string, string[]>();
+  for (const month of choices) {
+    const year = month.slice(0, 4);
+    groups.set(year, [...(groups.get(year) ?? []), month]);
+  }
+  return [...groups.entries()];
+}
+
 /** A small popover to tick the months the Timeline and the report cover. */
 function MonthsPicker({ months, onChange, onClose }: MonthsPickerProps) {
-  const choices = recentMonths(new Date());
+  const years = groupByYear(recentMonths(new Date()));
   const toggle = (month: string) =>
     onChange(months.includes(month) ? months.filter((m) => m !== month) : [...months, month].sort());
 
@@ -75,14 +86,17 @@ function MonthsPicker({ months, onChange, onClose }: MonthsPickerProps) {
     <div className="fl-pop" role="dialog" aria-label="Choose months">
       <h2>Choose months</h2>
       <p>Tick one or more months. The report and the timeline cover all of them.</p>
-      <fieldset className="fl-months">
-        {choices.map((month) => (
-          <label key={month} className="fl-month">
-            <input type="checkbox" checked={months.includes(month)} onChange={() => toggle(month)} />
-            <span>{monthLabel(month)}</span>
-          </label>
-        ))}
-      </fieldset>
+      {years.map(([year, yearMonths]) => (
+        <fieldset key={year} className="fl-months">
+          <legend>{year}</legend>
+          {yearMonths.map((month) => (
+            <label key={month} className="fl-month">
+              <input type="checkbox" checked={months.includes(month)} onChange={() => toggle(month)} />
+              <span>{monthName(month)}</span>
+            </label>
+          ))}
+        </fieldset>
+      ))}
       <div className="fl-pop-foot">
         <span role="status">{months.length === 1 ? "1 month chosen" : `${months.length} months chosen`}</span>
         <div className="fl-pop-acts">

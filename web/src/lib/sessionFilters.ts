@@ -102,6 +102,11 @@ export function monthLabel(month: string): string {
   return `${MONTH_NAMES[Number(month.slice(5)) - 1]} ${month.slice(0, 4)}`;
 }
 
+/** The bare month name of a `YYYY-MM` value, for a cell under its year's legend. */
+export function monthName(month: string): string {
+  return MONTH_NAMES[Number(month.slice(5)) - 1];
+}
+
 /** The last `count` months, newest first, as `YYYY-MM`. */
 export function recentMonths(now: Date, count: number = MONTH_CHOICES): string[] {
   const months: string[] = [];

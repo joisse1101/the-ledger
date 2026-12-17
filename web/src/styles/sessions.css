@@ -1466,6 +1466,14 @@
   min-width: 0;
 }
 
+.fl-months legend {
+  padding: 0;
+  margin-bottom: 0.5rem;
+  font-size: var(--font-sm);
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
 .fl-month {
   display: flex;
   align-items: center;

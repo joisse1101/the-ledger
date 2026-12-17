@@ -128,6 +128,20 @@ describe("the Filters bar", () => {
     expect(screen.getByText("1 month chosen")).toBeInTheDocument();
   });
 
+  it("lists bare month names under a legend for each year", async () => {
+    stubApi();
+    renderPage("/sessions?view=timeline");
+    fireEvent.click(await screen.findByRole("button", { name: /^Filters/ }));
+    fireEvent.click(screen.getByRole("radio", { name: "Months" }));
+    const dialog = screen.getByRole("dialog", { name: "Choose months" });
+
+    const groups = dialog.querySelectorAll("fieldset");
+    expect(groups.length).toBeGreaterThanOrEqual(1);
+    expect(groups[0].querySelector("legend")?.textContent).toMatch(/^\d{4}$/);
+    expect(dialog.querySelectorAll("input")).toHaveLength(12);
+    dialog.querySelectorAll(".fl-month span").forEach((cell) => expect(cell.textContent).toMatch(/^[A-Z][a-z]{2}$/));
+  });
+
   it("shows Group by beside the bar on the Timeline, and Clear keeps it", async () => {
     stubApi();
     renderPage("/sessions?view=timeline&group=project&status=ongoing");
