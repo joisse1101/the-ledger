@@ -25,13 +25,13 @@
 
 ## 5. Frontend contract
 
-- [ ] 5.1 `web/src/api/types.ts`: add `TerminalChangesFile`, `TerminalChangesResponse`, `TerminalDiffLine`, `TerminalDiffHunk`, `TerminalFileDiff` and the reason type, matching 4.1 field for field.
-- [ ] 5.2 `web/src/api/queries.ts`: add keys and `useTerminalChanges(portalId, enabled)` and `useTerminalFileDiff(portalId, path, enabled)` using `deviceAuth.terminalFetch` and URL-encoding the path.
-- [ ] 5.3 `web/src/api/queries.test.tsx`: both hooks call the right URL with the device header, the path is encoded, a disabled hook sends nothing, an unavailable answer is returned as data and not thrown.
+- [x] 5.1 `web/src/api/types.ts`: add `TerminalChangesFile`, `TerminalChangesResponse`, `TerminalDiffLine`, `TerminalDiffHunk`, `TerminalFileDiff` and the reason type, matching 4.1 field for field.
+- [x] 5.2 `web/src/api/queries.ts`: add keys and `useTerminalChanges(portalId, enabled)` and `useTerminalFileDiff(portalId, path, enabled)` using `deviceAuth.terminalFetch` and URL-encoding the path.
+- [x] 5.3 `web/src/api/queries.test.tsx`: both hooks call the right URL with the device header, the path is encoded, a disabled hook sends nothing, an unavailable answer is returned as data and not thrown.
 
 ## 6. Docs
 
-- [ ] 6.1 Update `wiki/Backend/API-Routes.md` (the two routes, reasons, caps, untracked files, the list badge difference) and `wiki/Backend/Live-Sessions-And-Prompts.md` (the recorded baseline and the resume rule); run `python scripts/check_docs.py` from the repo root and fix what it reports.
+- [x] 6.1 Update `wiki/Backend/API-Routes.md` (the two routes, reasons, caps, untracked files, the list badge difference) and `wiki/Backend/Live-Sessions-And-Prompts.md` (the recorded baseline and the resume rule); run `python scripts/check_docs.py` from the repo root and fix what it reports.
 
 ## 7. Tests
 

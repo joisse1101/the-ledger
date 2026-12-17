@@ -388,6 +388,24 @@ Returns `{ticket, expires_at}` (POSIX seconds): single use, 30 seconds, bound to
 
 The saved conversation of a portal session, read from its transcript through `message_service` (the reader the MCP tools use). `{id}` is the portal id; the route resolves it to the session's current Claude session id. Query: `before` (a position, 0 or more; leave it out for the newest page) and `limit` (1 to 200, default 200; more is 422). Returns `{entries, next_before}`: `entries` are oldest to newest within the page, each a message (`role`, `kind` of `text`, `tool_use` or `tool_result`, `timestamp`, `text`, `name`, `input`, `truncated`, and `tool_use_id` on a tool call and its result when the saved file has one) with the `uuid` of its transcript entry, which the page uses to merge history with live events. `next_before` is the `before` value that fetches the next older page, or `null` when the page reaches the start. A position counts messages from the start of the transcript, so it stays valid while the conversation grows. The file is streamed and only the page is kept in memory. Same access rules as every terminal route. 404 for an unknown id or a session with no Claude session id yet; a transcript not written yet gives an empty page.
 
+#### `GET /api/terminals/{id}/changes`
+
+The files a portal session changed since it started, for the Changes tab. Returns `{available, reason, base_commit_short, files: [{path, added, deleted, binary, committed}], truncated}`. The baseline is the commit recorded when the session started (see [Live sessions and prompts](Live-Sessions-And-Prompts.md#changes-baseline)). The list compares the work tree with it, so committed, staged and unstaged edits all count, and `committed` is true for a file that differs between the baseline and `HEAD`. Untracked files are included, with their lines counted as added. `added` and `deleted` are `null` for a binary file.
+
+`reason` is `null` when `available` is true. When it is false, the answer is still 200 and `reason` is one of `folder_missing`, `not_a_repository`, `no_baseline` (a session started before the baseline was recorded) or `git_failed` (git failed or took longer than 5 seconds). An unknown session id is 404. An ended session whose folder still exists is answered like a running one.
+
+The caps are in `api/app/infra/git_changes.py`: a 5 second git timeout (`GIT_CHANGES_TIMEOUT_SECONDS`), 200 files (`MAX_CHANGED_FILES`) and `truncated: true` when the list was cut. There is no server cache, so each request runs git.
+
+The list's counts can differ from the `changes` badge of `GET /api/terminals`. The badge comes from `git diff HEAD --shortstat`, which leaves untracked files out and compares with `HEAD`, while this list compares with the baseline and includes untracked files.
+
+#### `GET /api/terminals/{id}/changes/diff?path=`
+
+One changed file's diff. Returns `{available, reason, path, binary, hunks, truncated}`. `hunks` is a list of hunks, each a list of lines `{kind, old_no, new_no, text}`, where `kind` is `context`, `added` or `removed`; `old_no` is `null` on an added line and `new_no` is `null` on a removed one. It has three lines of context (`git diff -U3`). `reason` is as for the list. A binary file, or a symlink (reported as binary and never opened), gives `binary: true` and no hunks. The diff stops at 2000 lines (`MAX_DIFF_LINES`) or 256 KB (`MAX_DIFF_BYTES`) and then has `truncated: true`.
+
+`path` must equal an entry of the session's current changed list, else the route is 404, so a path with `..` parts, an absolute path or any other unlisted path never reaches git. An unknown session is 404 too.
+
+Git runs on both routes as an argument list with `fsmonitor` off, external diff and text conversion off, attributes read from the empty tree and literal pathspecs, so a repository's own settings cannot run a program or change the output. Logs hold the folder's last name only, never file names, contents or diffs. The client side is `useTerminalChanges` and `useTerminalFileDiff` in `web/src/api/queries.ts`; an unavailable answer comes back as data and only the 404 is thrown.
+
 #### `GET /api/terminals/{id}/tasks/{task_id}/output`
 
 The output of one background task of a portal session, as `{text, truncated, source}`. The route asks the host through the `task_output` control op. The host looks the task up in its own list and reads only that task's `output_file`, a path that came from the SDK and never from the browser, so the route cannot read an arbitrary file. `source` is `file` when the newest part of that file gave non-empty text (at most `TASK_OUTPUT_MAX_BYTES`, 200 KB; `truncated` says the start was cut), else `progress`: the task's progress lines, at most `TASK_PROGRESS_MAX_LINES` (200) per task, joined by newlines. 404 for an unknown session or a task the session does not list. The log line holds ids, source and size, never the text. Same access rules as every terminal route.
