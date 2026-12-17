@@ -4,7 +4,8 @@
   gap: 0.5rem;
   /* Never shrink below the card: the conversation above gives way, and a very long prompt scrolls here. */
   flex: 0 0 auto;
-  max-height: 60%;
+  /* A viewport unit: a percentage would resolve against the auto-height wrapper and clip the buttons. */
+  max-height: 60dvh;
   min-height: 0;
   overflow-y: auto;
 }

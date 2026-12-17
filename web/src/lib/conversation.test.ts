@@ -225,6 +225,12 @@ describe("mergeEntries", () => {
       expect(merged.map((entry) => entry.key)).toEqual(["history:newest:0"]);
     });
 
+    it("is dropped when the browser clock is 2 minutes ahead of the saved time", () => {
+      const merged = mergeEntries(saved("fix it", "2026-12-07T13:03:00"), [local("fix it", "2026-12-07T13:05:00")]);
+
+      expect(merged.map((entry) => entry.key)).toEqual(["history:newest:0"]);
+    });
+
     it("stays when history only holds the same text from before it was sent", () => {
       const merged = mergeEntries(saved("fix it", "2026-12-07T12:00:00"), [local("fix it", "2026-12-07T13:05:00")]);
 

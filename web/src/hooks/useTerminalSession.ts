@@ -246,8 +246,15 @@ export function useTerminalSession(id: string, ready: boolean, attempt: number, 
           );
           return;
         case "error":
-          setError(frame.message);
+          // A frame that names a message shows its reason under that message only. One that names none
+          // also fails the newest message still waiting, and shows on the page as well.
           if (frame.id !== null) setDelivery(frame.id, "failed", frame.message);
+          else {
+            setError(frame.message);
+            const pendingIds = [...outbox.current].filter(([, message]) => message.delivery === "pending");
+            const newest = pendingIds[pendingIds.length - 1];
+            if (newest !== undefined) setDelivery(newest[0], "failed", frame.message);
+          }
           // The frame does not name a task, and the host refused the request, so none is still ending.
           stopEnding([...endTimers.current.keys()]);
           return;

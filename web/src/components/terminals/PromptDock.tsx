@@ -104,12 +104,12 @@ function PlanCard({ decision, busy, onAnswer }: CardProps) {
  *  neutral; the tool card shows whether the tool then ran. */
 const OUTCOME_ELSEWHERE = "Answered elsewhere";
 
-/** The session's oldest pending prompt, above the message box: a permission card, a question or a
- *  plan. It reads the prompt and answers it through the same routes the Live list uses, so a prompt
- *  answered there leaves here too and is shown as settled. `sessionId` is the Claude session id. */
 const RECONNECT_TO_ANSWER = "Reconnect to answer";
 
-/** `offline`: the view cannot reach the session, so the card stays but cannot be answered. */
+/** The session's oldest pending prompt, above the message box: a permission card, a question or a
+ *  plan. It reads the prompt and answers it through the same routes the Live list uses, so a prompt
+ *  answered there leaves here too and is shown as settled. `sessionId` is the Claude session id.
+ *  `offline`: the view cannot reach the session, so the card stays but cannot be answered. */
 export function PromptDock({ sessionId, offline = false }: { sessionId: string | null; offline?: boolean }) {
   const pending = usePendingDecision(sessionId);
   const answer = useAnswerDecision(sessionId ?? "");

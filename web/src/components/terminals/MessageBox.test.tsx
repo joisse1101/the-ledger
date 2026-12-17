@@ -45,10 +45,16 @@ describe("a not-sent message", () => {
   it("shows the reason, Try again and Copy text", () => {
     render(<ConversationEntry entry={{ ...failed, failure: "The session has ended." }} online />);
 
-    expect(screen.getByRole("status")).toHaveTextContent("Not sent. The connection dropped.");
-    expect(screen.getByRole("status")).toHaveTextContent("The session has ended.");
+    expect(screen.getByRole("status")).toHaveTextContent("Not sent. The session has ended.");
+    expect(screen.getByRole("status")).not.toHaveTextContent("The connection dropped.");
     expect(screen.getByRole("button", { name: "Try again" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Copy text" })).toBeEnabled();
+  });
+
+  it("says the connection dropped when the host gave no reason", () => {
+    render(<ConversationEntry entry={failed} online />);
+
+    expect(screen.getByRole("status")).toHaveTextContent("Not sent. The connection dropped.");
   });
 
   it("sends again by id with Try again, and disables it while offline", () => {

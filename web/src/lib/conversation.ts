@@ -148,18 +148,23 @@ export function entriesFromHistory(entries: TerminalHistoryEntry[], pageId: stri
   }));
 }
 
-/** True when `savedAt` is not before `sentAt`; a time that cannot be read counts as not before. */
+/** The saved time comes from the server's clock and the send time from the browser's, so a phone
+ *  whose clock runs ahead would otherwise show a delivered message twice. */
+export const CLOCK_SKEW_MS = 5 * 60 * 1000;
+
+/** True when `savedAt` is not before `sentAt`, allowing `CLOCK_SKEW_MS` of clock difference between
+ *  the two; a time that cannot be read counts as not before. */
 function notBefore(savedAt: string | null, sentAt: string | null): boolean {
   if (savedAt === null || sentAt === null) return true;
   const saved = new Date(savedAt).getTime();
   const sent = new Date(sentAt).getTime();
-  return Number.isNaN(saved) || Number.isNaN(sent) || saved >= sent;
+  return Number.isNaN(saved) || Number.isNaN(sent) || saved >= sent - CLOCK_SKEW_MS;
 }
 
 /** History first (oldest to newest), then live entries in arrival order. A live entry whose uuid
  *  history already holds is left out, so the saved copy is the one shown. A message this page sent
  *  is left out too once history holds a user message with the same text saved at or after the send
- *  time; each saved message accounts for one local copy, so a message sent twice keeps its second copy. */
+ *  time (less `CLOCK_SKEW_MS`, for clocks that differ); each saved message accounts for one local copy, so a message sent twice keeps its second copy. */
 export function mergeEntries(history: RawEntry[], live: RawEntry[]): RawEntry[] {
   const saved = new Set(history.flatMap((entry) => (entry.uuid === null ? [] : [entry.uuid])));
   const unclaimed = history.filter((entry) => entry.role === "user" && entry.kind === "text");
