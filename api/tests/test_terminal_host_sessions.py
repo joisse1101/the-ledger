@@ -19,6 +19,7 @@ from app.terminal_host.sessions import (
     PORTAL_SESSION_ENV,
     BadStartError,
     ExitEvent,
+    FolderMissingError,
     InputFailedError,
     SessionEndedError,
     SessionLimitError,
@@ -52,9 +53,17 @@ from claude_agent_sdk import ClaudeSDKError  # noqa: E402
 from log_events import events, named
 
 TARGET = SessionTarget(target_id="t1", path="C:\\repo\\wt", guard_root="C:\\repo", label="repo wt")
+REAL_TARGET = TARGET
 RESUME_ID = "0f6c1c2e-1d3b-4a8e-9c55-2b7f4e5a9d10"
 CLAUDE_ID = "6a5d1f0e-3c2b-4b7a-8d19-0e4f5a6b7c8d"
 NEW_CLAUDE_ID = "b2c3d4e5-f6a7-4b8c-9d0e-1f2a3b4c5d6e"
+
+
+@pytest.fixture(autouse=True)
+def existing_folder(tmp_path_factory, monkeypatch):
+    """The sessions check their folder, so the shared target points at a folder that exists."""
+    folder = tmp_path_factory.mktemp("jdoe_wt")
+    monkeypatch.setitem(globals(), "TARGET", SessionTarget("t1", str(folder), str(folder.parent), "repo wt"))
 
 
 @pytest.fixture
@@ -295,7 +304,7 @@ def test_the_claude_session_id_comes_from_the_init_message(factory, tmp_path):
         assert status == {
             "type": "status", "state": "idle", "claude_session_id": CLAUDE_ID,
             "permission_mode": "plan", "model": None, "worktree": None, "slash_commands": ["compact", "review"],
-            "ended_by": None, "crash_tool": None,
+            "ended_by": None, "crash_tool": None, "folder_missing": False,
         }
 
     asyncio.run(scenario())
@@ -1666,3 +1675,141 @@ def test_the_real_sdk_query_of_a_string_writes_one_json_line_and_returns_without
     assert len(transport.lines) == 1 and transport.lines[0].endswith("\n")
     written = json.loads(transport.lines[0])
     assert written["type"] == "user" and written["message"] == {"role": "user", "content": "Mock message"}
+
+
+# ------------------------------------------------------------------ a missing folder
+
+
+def folder_target(tmp_path, name="jdoe-wt"):
+    folder = tmp_path / name
+    folder.mkdir()
+    return SessionTarget("t9", str(folder), str(tmp_path), "repo wt"), folder
+
+
+def test_the_record_and_the_status_frame_say_the_folder_is_there_at_attach(factory, tmp_path):
+    async def scenario():
+        manager = make_manager(factory, tmp_path)
+        target, _ = folder_target(tmp_path)
+        record = await manager.start(target, "local")
+        viewer = manager.attach(record["id"])
+        assert viewer.initial[0]["folder_missing"] is False
+        assert manager.get(record["id"]).record()["folder_missing"] is False
+
+    asyncio.run(scenario())
+
+
+def test_attach_flags_a_folder_that_is_already_gone(factory, tmp_path):
+    async def scenario():
+        manager = make_manager(factory, tmp_path)
+        target, folder = folder_target(tmp_path)
+        record = await manager.start(target, "local")
+        folder.rmdir()
+        viewer = manager.attach(record["id"])
+        assert viewer.initial[0]["folder_missing"] is True
+        assert manager.get(record["id"]).record()["folder_missing"] is True
+
+    asyncio.run(scenario())
+
+
+def test_a_tick_after_the_folder_is_removed_broadcasts_the_status_and_marks_tasks_unfinished(factory, tmp_path):
+    async def scenario():
+        manager = make_manager(factory, tmp_path)
+        target, folder = folder_target(tmp_path)
+        record = await manager.start(target, "local")
+        session = manager.get(record["id"])
+        factory.clients[0].feed(task_started_message("t1", CLAUDE_ID))
+        factory.clients[0].feed(task_started_message("t2", CLAUDE_ID))
+        factory.clients[0].feed(task_notification_message("t2", CLAUDE_ID, status="completed"))
+        await settle()
+        viewer = manager.attach(record["id"])
+        drain(viewer)
+
+        assert session.check_folder() is False  # nothing changed yet
+        folder.rmdir()
+        assert session.check_folder() is True
+        assert session.check_folder() is False  # no second broadcast
+
+        frames = drain(viewer)
+        assert frame_types(frames) == ["status", "tasks"]
+        assert frames[0]["folder_missing"] is True
+        unfinished = {t["id"]: t["unfinished"] for t in frames[1]["tasks"]}
+        assert unfinished == {"t1": True, "t2": False}  # the done task keeps its state
+
+        factory.clients[0].feed(task_updated_message("t1", CLAUDE_ID, status="completed"))
+        await settle()
+        assert [t["unfinished"] for t in session.task_book.snapshot()[0] if t["id"] == "t1"] == [True]
+
+    asyncio.run(scenario())
+
+
+def test_a_running_session_keeps_the_flag_when_the_folder_comes_back(factory, tmp_path):
+    async def scenario():
+        manager = make_manager(factory, tmp_path)
+        target, folder = folder_target(tmp_path)
+        record = await manager.start(target, "local")
+        session = manager.get(record["id"])
+        folder.rmdir()
+        session.check_folder()
+        folder.mkdir()
+        assert session.check_folder() is False
+        assert session.folder_missing is True
+
+    asyncio.run(scenario())
+
+
+def test_an_exited_session_reads_the_folder_again_at_each_attach(factory, tmp_path):
+    async def scenario():
+        manager = make_manager(factory, tmp_path)
+        target, folder = folder_target(tmp_path)
+        record = await manager.start(target, "local")
+        session = manager.get(record["id"])
+        folder.rmdir()
+        await manager.end(record["id"])
+        assert session.status == "exited" and session.folder_missing is True
+        folder.mkdir()
+        assert manager.attach(record["id"]).initial[0]["folder_missing"] is False
+        folder.rmdir()
+        assert manager.attach(record["id"]).initial[0]["folder_missing"] is True
+
+    asyncio.run(scenario())
+
+
+def test_the_exit_marks_tasks_unfinished_and_flags_a_folder_removed_before_it(factory, tmp_path):
+    async def scenario():
+        manager = make_manager(factory, tmp_path)
+        target, folder = folder_target(tmp_path)
+        record = await manager.start(target, "local")
+        factory.clients[0].feed(task_started_message("t1", CLAUDE_ID))
+        await settle()
+        folder.rmdir()
+        await manager.end(record["id"])
+        session = manager.get(record["id"])
+        assert session.folder_missing is True
+        assert [t["unfinished"] for t in session.task_book.snapshot()[0]] == [True]
+
+    asyncio.run(scenario())
+
+
+def test_input_is_refused_with_the_folder_name_while_the_folder_is_gone(factory, tmp_path):
+    async def scenario():
+        manager = make_manager(factory, tmp_path)
+        target, folder = folder_target(tmp_path)
+        record = await manager.start(target, "local")
+        session = manager.get(record["id"])
+        factory.clients[0].feed(task_started_message("t1", CLAUDE_ID))
+        await settle()
+        folder.rmdir()
+        session.check_folder()
+        client = factory.clients[0]
+
+        with pytest.raises(FolderMissingError) as sent:
+            await session.send("hello", "m1")
+        assert str(sent.value) == "jdoe-wt"
+        with pytest.raises(FolderMissingError):
+            await session.set_mode("plan")
+        with pytest.raises(FolderMissingError):
+            await session.end_task("t1")
+
+        assert client.queries == [] and client.modes == [] and client.stopped_tasks == []
+
+    asyncio.run(scenario())

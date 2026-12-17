@@ -6,10 +6,10 @@
 
 ## 2. Backend: detect the missing folder
 
-- [ ] 2.1 In `api/app/terminal_host/sessions.py` add `folder_missing` to `Session.record()` and `Session.status_frame()`, and a `check_folder()` method: latched for a running session, re-read for an exited one.
-- [ ] 2.2 Call `check_folder()` at `attach`, on each heartbeat tick, and in `mark_exited`; broadcast a status frame when the value changes. On the change to true, mark running and waiting tasks Unfinished through the task list's existing end-of-session path.
-- [ ] 2.3 Make `send`, `set_mode` and `end_task` raise a new `FolderMissingError` while the flag is true; `server.py` answers with an error frame whose message names the removed folder (never the file contents).
-- [ ] 2.4 Tests in `api/tests/test_terminal_host_sessions.py` and `test_terminal_host_server.py` with a temp folder under the default temp folder: flag at attach, flag after the folder is removed and a tick runs, latch on a running session, re-read on an exited one, refused `send`, `set_mode` and `end_task`, tasks Unfinished.
+- [x] 2.1 In `api/app/terminal_host/sessions.py` add `folder_missing` to `Session.record()` and `Session.status_frame()`, and a `check_folder()` method: latched for a running session, re-read for an exited one.
+- [x] 2.2 Call `check_folder()` at `attach`, on each heartbeat tick, and in `mark_exited`; broadcast a status frame when the value changes. On the change to true, mark running and waiting tasks Unfinished through the task list's existing end-of-session path.
+- [x] 2.3 Make `send`, `set_mode` and `end_task` raise a new `FolderMissingError` while the flag is true; `server.py` answers with an error frame whose message names the removed folder (never the file contents).
+- [x] 2.4 Tests in `api/tests/test_terminal_host_sessions.py` and `test_terminal_host_server.py` with a temp folder under the default temp folder: flag at attach, flag after the folder is removed and a tick runs, latch on a running session, re-read on an exited one, refused `send`, `set_mode` and `end_task`, tasks Unfinished.
 
 ## 3. Backend: Start fresh and the refused start
 

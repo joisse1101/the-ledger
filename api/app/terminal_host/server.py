@@ -49,6 +49,7 @@ from app.terminal_host.sessions import (
     BadStartError,
     ExitEvent,
     InputFailedError,
+    FolderMissingError,
     SessionEndedError,
     SessionLimitError,
     SessionManager,
@@ -370,6 +371,7 @@ class HostServer:
             try:
                 item = await asyncio.wait_for(viewer.queue.get(), HEARTBEAT_INTERVAL_S)
             except asyncio.TimeoutError:
+                viewer.session.check_folder()  # a change reaches every viewer's queue as a status frame
                 # An idle viewer still gets a frame, so the page can tell a quiet session from a dead link.
                 await connection.send(json.dumps({"type": "heartbeat"}))
                 continue
@@ -399,6 +401,8 @@ class HostServer:
                 await self._send_error(connection, str(err))
             except SessionEndedError:
                 await self._send_error(connection, "the session has ended", inbound)
+            except FolderMissingError as err:
+                await self._send_error(connection, f"The folder {err} was removed.", inbound)
             except TaskNotFoundError:
                 await self._send_error(connection, "no such task")
             except TaskNotActiveError:
