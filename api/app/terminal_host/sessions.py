@@ -229,6 +229,7 @@ class Session:
         self._viewers: list[Viewer] = []
         self.task_book = TaskBook()
         self._recent_message_ids: OrderedDict[str, None] = OrderedDict()
+        self._in_flight: dict[str, asyncio.Future[None]] = {}
 
     @property
     def viewer_count(self) -> int:
@@ -444,9 +445,36 @@ class Session:
 
     async def send(self, text: str, message_id: Optional[str] = None) -> None:
         """Pass a message to Claude. A `message_id` already accepted (one of the last `RECENT_MESSAGE_IDS`)
-        returns without calling the SDK, so a retry is idempotent. Raises `SessionEndedError` or `InputFailedError`."""
-        if message_id is not None and message_id in self._recent_message_ids:
+        returns without calling the SDK, so a retry is idempotent. A retry that arrives while the first send of
+        that id is still running waits for it and shares its outcome (returns, or raises the same error) instead
+        of calling the SDK again; a failed id is forgotten, so a later retry sends. A send without an id is
+        never deduplicated. Raises `SessionEndedError` or `InputFailedError`."""
+        if message_id is None:
+            await self._deliver(text)
             return
+        if message_id in self._recent_message_ids:
+            return
+        in_flight = self._in_flight.get(message_id)
+        if in_flight is not None:
+            # shield: a cancelled retry must not cancel the first send's shared result
+            await asyncio.shield(in_flight)
+            return
+        outcome: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+        self._in_flight[message_id] = outcome
+        try:
+            await self._deliver(text)
+        except BaseException as err:
+            known = isinstance(err, (InputFailedError, SessionEndedError))
+            outcome.set_exception(err if known else InputFailedError("the send was interrupted"))
+            outcome.exception()  # mark it read, so a send nobody retried logs no "never retrieved" warning
+            raise
+        else:
+            self._remember_message_id(message_id)
+            outcome.set_result(None)
+        finally:
+            del self._in_flight[message_id]
+
+    async def _deliver(self, text: str) -> None:
         self._require_running()
         started = time.monotonic()
         try:
@@ -454,8 +482,6 @@ class Session:
         except (ClaudeSDKError, OSError) as err:
             self._log_input("send", "failed", started)
             raise InputFailedError(str(err)) from err
-        if message_id is not None:
-            self._remember_message_id(message_id)
         self._set_state(STATE_BUSY)
         self._log_input("send", "ok", started)
 

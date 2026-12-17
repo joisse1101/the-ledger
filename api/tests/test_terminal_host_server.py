@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 from claude_agent_sdk import CLIConnectionError, ProcessError
 from websockets.asyncio.client import connect
-from websockets.exceptions import InvalidStatus
+from websockets.exceptions import ConnectionClosed, InvalidStatus
 
 from app.core import log_context, log_setup
 from app.core.terminal_host import HOST_FILE_NAME, HOST_PROTOCOL, SECRET_HEADER
@@ -1239,6 +1239,34 @@ def test_a_message_id_the_client_refused_is_not_remembered_so_a_retry_is_deliver
             assert client.queries == ["hi"]
 
     asyncio.run(with_host(tmp_path, body))
+
+
+def test_a_viewer_that_left_before_the_ack_ends_the_input_loop_without_a_delivery_error():
+    delivered, sent_frames = [], []
+
+    class Session:
+        async def send(self, text, message_id=None):
+            delivered.append((text, message_id))
+
+    class ClosedAfterTakingIt:
+        def __aiter__(self):
+            return self._frames()
+
+        async def _frames(self):
+            yield json.dumps({"type": "send", "id": "m1", "text": "hi"})
+            yield json.dumps({"type": "send", "id": "m2", "text": "again"})
+
+        async def send(self, frame):
+            sent_frames.append(json.loads(frame))
+            raise ConnectionClosed(None, None)
+
+    viewer = type("Viewer", (), {"session": Session()})()
+    server = object.__new__(HostServer)
+
+    asyncio.run(server._pump_input(ClosedAfterTakingIt(), viewer))
+
+    assert delivered == [("hi", "m1")]  # the loop ended at the closed socket
+    assert sent_frames == [{"type": "sent", "id": "m1"}]  # no error frame was tried for it
 
 
 def test_message_ids_are_remembered_per_session(tmp_path):

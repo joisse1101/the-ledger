@@ -579,6 +579,80 @@ def test_state_is_busy_after_a_send_and_idle_after_the_result(factory, tmp_path)
     asyncio.run(scenario())
 
 
+def test_a_retry_while_the_first_send_is_in_flight_calls_the_sdk_once(factory, tmp_path):
+    async def scenario():
+        manager = make_manager(factory, tmp_path)
+        record = await manager.start(TARGET, "local")
+        session = manager.get(record["id"])
+        client = factory.clients[0]
+        gate, calls = asyncio.Event(), []
+
+        async def slow_query(text):
+            calls.append(text)
+            await gate.wait()
+
+        client.query = slow_query
+        first = asyncio.create_task(session.send("hi", "m1"))
+        await settle()
+        retry = asyncio.create_task(session.send("hi", "m1"))
+        await settle()
+        assert not retry.done()
+
+        gate.set()
+        await asyncio.gather(first, retry)
+
+        assert calls == ["hi"]
+        await session.send("hi", "m1")  # now remembered
+        assert calls == ["hi"]
+
+    asyncio.run(scenario())
+
+
+def test_a_retry_while_the_first_send_is_in_flight_shares_its_failure(factory, tmp_path):
+    async def scenario():
+        manager = make_manager(factory, tmp_path)
+        record = await manager.start(TARGET, "local")
+        session = manager.get(record["id"])
+        gate, calls = asyncio.Event(), []
+
+        async def failing_query(text):
+            calls.append(text)
+            await gate.wait()
+            raise CLIConnectionError("pipe closed")
+
+        factory.clients[0].query = failing_query
+        first = asyncio.create_task(session.send("hi", "m1"))
+        await settle()
+        retry = asyncio.create_task(session.send("hi", "m1"))
+        await settle()
+
+        gate.set()
+        results = await asyncio.gather(first, retry, return_exceptions=True)
+
+        assert all(isinstance(result, InputFailedError) for result in results)
+        assert calls == ["hi"]
+
+    asyncio.run(scenario())
+
+
+def test_a_retry_after_a_failed_send_calls_the_sdk_again(factory, tmp_path):
+    async def scenario():
+        manager = make_manager(factory, tmp_path)
+        record = await manager.start(TARGET, "local")
+        session = manager.get(record["id"])
+        client = factory.clients[0]
+        client.refuse_input = CLIConnectionError("pipe closed")
+        with pytest.raises(InputFailedError):
+            await session.send("hi", "m1")
+
+        client.refuse_input = None
+        await session.send("hi", "m1")
+
+        assert client.queries == ["hi"]
+
+    asyncio.run(scenario())
+
+
 def test_two_viewers_both_see_live_events_and_are_counted(factory, tmp_path):
     async def scenario():
         manager = make_manager(factory, tmp_path)

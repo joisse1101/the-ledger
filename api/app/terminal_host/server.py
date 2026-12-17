@@ -393,8 +393,6 @@ class HostServer:
             try:
                 inbound = parse_inbound(message)
                 await self._apply(session, inbound)
-                if inbound.type == "send" and inbound.id is not None:
-                    await connection.send(json.dumps({"type": "sent", "id": inbound.id}))
             except InboundError as err:
                 await self._send_error(connection, str(err))
             except SessionEndedError:
@@ -405,6 +403,12 @@ class HostServer:
                 await self._send_error(connection, "the task is not running")
             except InputFailedError:
                 await self._send_error(connection, f"claude did not accept the {inbound.type}", inbound)
+            else:
+                if inbound.type == "send" and inbound.id is not None:
+                    try:
+                        await connection.send(json.dumps({"type": "sent", "id": inbound.id}))
+                    except ConnectionClosed:
+                        return  # the viewer left after Claude took the message: not a delivery failure
 
     @staticmethod
     async def _apply(session, inbound: Inbound) -> None:
