@@ -3,6 +3,7 @@ import type { SdkMessage, TerminalHistoryEntry } from "../api/types";
 import {
   buildTimeline,
   type DisplayEntry,
+  editDiff,
   entriesFromEvent,
   entriesFromHistory,
   formatTime,
@@ -283,5 +284,52 @@ describe("toolSummary", () => {
   it("is empty for input that is not a JSON object", () => {
     expect(toolSummary("")).toBe("");
     expect(toolSummary("[1]")).toBe("");
+  });
+});
+
+describe("editDiff", () => {
+  const json = (value: unknown) => JSON.stringify(value, null, 2);
+
+  it("gives old lines as minus then new lines as plus for Edit", () => {
+    const diff = editDiff("Edit", json({ file_path: "a.py", old_string: "x", new_string: "y" }));
+
+    expect(diff).toEqual({ path: "a.py", lines: [{ mark: "-", text: "x" }, { mark: "+", text: "y" }] });
+  });
+
+  it("splits a multi-line edit and ignores a trailing newline", () => {
+    const diff = editDiff("Edit", json({ file_path: "a.py", old_string: "a\nb\n", new_string: "c\nd\ne" }));
+
+    expect(diff?.lines.map((line) => line.mark + line.text)).toEqual(["-a", "-b", "+c", "+d", "+e"]);
+  });
+
+  it("gives one block per edit for MultiEdit", () => {
+    const diff = editDiff(
+      "MultiEdit",
+      json({ file_path: "a.py", edits: [{ old_string: "1", new_string: "2" }, { old_string: "3", new_string: "4" }] }),
+    );
+
+    expect(diff?.lines.map((line) => line.mark + line.text)).toEqual(["-1", "+2", "-3", "+4"]);
+  });
+
+  it("gives every line of Write as plus, and no lines for empty content", () => {
+    expect(editDiff("Write", json({ file_path: "n.txt", content: "a\nb\n" }))?.lines).toEqual([
+      { mark: "+", text: "a" },
+      { mark: "+", text: "b" },
+    ]);
+    expect(editDiff("Write", json({ file_path: "n.txt", content: "" }))).toEqual({ path: "n.txt", lines: [] });
+  });
+
+  it("returns null for an unfamiliar input, another tool or a missing path", () => {
+    expect(editDiff("Edit", json({ file_path: "a.py", old_string: 1 }))).toBeNull();
+    expect(editDiff("MultiEdit", json({ file_path: "a.py", edits: [{ old_string: "x" }] }))).toBeNull();
+    expect(editDiff("Write", json({ file_path: "a.py" }))).toBeNull();
+    expect(editDiff("Edit", json({ old_string: "x", new_string: "y" }))).toBeNull();
+    expect(editDiff("Bash", json({ file_path: "a.py", content: "x" }))).toBeNull();
+    expect(editDiff("Edit", json(["x"]))).toBeNull();
+  });
+
+  it("returns null for invalid JSON", () => {
+    expect(editDiff("Edit", "{not json")).toBeNull();
+    expect(editDiff("Edit", "")).toBeNull();
   });
 });

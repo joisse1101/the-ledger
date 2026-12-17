@@ -53,6 +53,11 @@ let resumeRequests: string[] = [];
 let taskOutputs: Record<string, { text: string; truncated: boolean; source: string }> = {};
 // What the pending-decision route returns for the main conversation (null: nothing waits).
 let pendingDecision: object | null = null;
+// The changed files the changes route returns, and whether the window is medium (640 to 1023 px) not wide.
+let changedFiles: object[] = [];
+let mediumWidth = false;
+// The width-class listeners the page registered, so a test can resize the window.
+let mediaListeners: Array<() => void> = [];
 
 const liveRow = (): Partial<LiveSession> => ({
   session_id: "claude-1",
@@ -70,10 +75,12 @@ function json(body: unknown, status = 200): Response {
 function stubEnvironment(narrow: boolean) {
   vi.stubGlobal("WebSocket", FakeSocket);
   vi.stubGlobal("matchMedia", (query: string) => ({
-    matches: !narrow,
+    matches: narrow ? false : mediumWidth && query.includes("1024") ? false : true,
     media: query,
-    addEventListener: () => {},
-    removeEventListener: () => {},
+    addEventListener: (_type: string, listener: () => void) => mediaListeners.push(listener),
+    removeEventListener: (_type: string, listener: () => void) => {
+      mediaListeners = mediaListeners.filter((l) => l !== listener);
+    },
   }));
   vi.stubGlobal(
     "fetch",
@@ -96,6 +103,15 @@ function stubEnvironment(narrow: boolean) {
       if (input.startsWith("/api/terminals/s1/tasks/")) {
         const taskId = decodeURIComponent(input.split("/")[5]);
         return taskOutputs[taskId] ? json(taskOutputs[taskId]) : json({ detail: "no such task" }, 404);
+      }
+      if (input === "/api/terminals/s1/changes") {
+        return json({ available: true, reason: null, base_commit_short: null, files: changedFiles, truncated: false });
+      }
+      if (input.startsWith("/api/terminals/s1/changes/diff?")) {
+        return json({
+          available: true, reason: null, path: "src/app.py", binary: false, truncated: false,
+          hunks: [[{ kind: "added", old_no: null, new_no: 1, text: "added line" }]],
+        });
       }
       if (input.endsWith("/pending-decision")) return json({ pending_decision: pendingDecision });
       if (input === "/api/sessions/claude-1/auto-approve") return json({ detail: "Remote mode is not ready" }, 403);
@@ -160,6 +176,9 @@ beforeEach(() => {
   resumeRequests = [];
   taskOutputs = {};
   pendingDecision = null;
+  changedFiles = [];
+  mediumWidth = false;
+  mediaListeners = [];
   FakeSocket.all = [];
 });
 
@@ -1259,5 +1278,226 @@ describe("TerminalViewPage link recovery", () => {
 
     expect(screen.getByText("Reconnecting…")).toBeInTheDocument();
     expect(screen.queryByText(/Can't reach the server/)).not.toBeInTheDocument();
+  });
+});
+
+describe("TerminalViewPage view tabs", () => {
+  const tab = (name: string) => screen.getByRole("tab", { name: new RegExp(`^${name}`) });
+  const changedFile = (path: string) => ({ path, added: 1, deleted: 0, binary: false, committed: false });
+  const backgroundTask = {
+    id: "t1", name: "t1", description: "t1 work", state: "running", end_status: null,
+    started_at: 1_700_000_000, ended_at: null, last_tool: null, summary: null, output_file: null, unfinished: false,
+  };
+
+  it("offers Chat, Split and Changes on a wide screen, with Split selected", async () => {
+    renderView();
+    await openSocket();
+
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Chat", "Split", "Changes"]);
+    expect(tab("Split")).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByTestId("changes-view")).toBeInTheDocument();
+    expect(feed()).toBeVisible();
+  });
+
+  it.each([
+    ["narrow", true, false],
+    ["medium", false, true],
+  ])("offers only Chat and Changes on a %s screen, with Chat selected", async (_name, narrow, medium) => {
+    mediumWidth = medium;
+    renderView(narrow);
+    await openSocket();
+
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Chat", "Changes"]);
+    expect(tab("Chat")).toHaveAttribute("aria-selected", "true");
+    expect(screen.queryByTestId("changes-view")).not.toBeInTheDocument();
+  });
+
+  it("shows Chat when the window narrows with Split selected, and Split again when it widens", async () => {
+    renderView();
+    await openSocket();
+
+    mediumWidth = true;
+    act(() => mediaListeners.forEach((listener) => listener()));
+    expect(tab("Chat")).toHaveAttribute("aria-selected", "true");
+    expect(screen.queryByRole("tab", { name: /^Split/ })).not.toBeInTheDocument();
+    expect(screen.queryByTestId("changes-view")).not.toBeInTheDocument();
+
+    mediumWidth = false;
+    act(() => mediaListeners.forEach((listener) => listener()));
+    expect(tab("Split")).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("shows Changes alone, hiding the conversation and the message box but keeping them mounted", async () => {
+    renderView();
+    await openSocket();
+
+    fireEvent.click(tab("Changes"));
+
+    expect(screen.getByTestId("changes-view")).toBeInTheDocument();
+    expect(screen.getByRole("log", { name: "Conversation with Claude", hidden: true })).not.toBeVisible();
+    expect(screen.getByRole("textbox", { name: "Message Claude", hidden: true })).not.toBeVisible();
+  });
+
+  it("shows the file count on Changes and leaves it off at zero", async () => {
+    changedFiles = [changedFile("a.ts"), changedFile("b.ts")];
+    renderView();
+    await openSocket();
+
+    expect(await screen.findByLabelText("2 changed files")).toHaveTextContent("2");
+  });
+
+  it("shows no badge while no file changed", async () => {
+    renderView();
+    await openSocket();
+
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith("/api/terminals/s1/changes", expect.anything()));
+    expect(screen.queryByLabelText(/changed file/)).not.toBeInTheDocument();
+  });
+
+  it("tells a waiting prompt from the Changes-only view and goes back to Chat from its button", async () => {
+    claudeSessionId = "claude-1";
+    pendingDecision = { kind: "permission", tool_name: "Bash", tool_input: {} };
+    renderView();
+    const socket = await openSocket();
+    act(() => socket.receive(status()));
+    fireEvent.click(tab("Changes"));
+
+    fireEvent.click(await screen.findByRole("button", { name: "Go to Chat" }));
+
+    expect(tab("Chat")).toHaveAttribute("aria-selected", "true");
+    expect(feed()).toBeVisible();
+  });
+
+  it("leaves the open task when a tab is chosen", async () => {
+    renderView();
+    const socket = await openSocket();
+    act(() => socket.receive(status()));
+    act(() => socket.receive({ type: "tasks", tasks: [backgroundTask], omitted: 0 }));
+    fireEvent.click(screen.getByRole("button", { name: /background task/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^t1/ }));
+    expect(screen.getByText(/Viewing/)).toBeInTheDocument();
+
+    fireEvent.click(tab("Changes"));
+
+    expect(screen.queryByText(/Viewing/)).not.toBeInTheDocument();
+    expect(tab("Changes")).toHaveAttribute("aria-selected", "true");
+  });
+
+  describe("Ask Claude and Review in Changes", () => {
+    const box = () => screen.getByRole("textbox", { name: "Message Claude", hidden: true }) as HTMLTextAreaElement;
+    const editCall = (socket: FakeSocket) =>
+      act(() =>
+        socket.receive(
+          event(1, {
+            kind: "AssistantMessage",
+            content: [{ id: "e", name: "Edit", input: { file_path: "src/app.py", old_string: "old", new_string: "new" } }],
+          }),
+        ),
+      );
+
+    it("goes from Changes to Chat and puts the file in the message box", async () => {
+      changedFiles = [changedFile("src/app.py")];
+      renderView(true);
+      const socket = await openSocket();
+      act(() => socket.receive(status()));
+      fireEvent.click(tab("Changes"));
+
+      fireEvent.click(await screen.findByRole("button", { name: "Ask Claude" }));
+
+      expect(tab("Chat")).toHaveAttribute("aria-selected", "true");
+      expect(box()).toBeVisible();
+      expect(box()).toHaveValue("About src/app.py: ");
+      expect(box()).toHaveFocus();
+    });
+
+    it("keeps a draft and adds the file on a new line", async () => {
+      changedFiles = [changedFile("src/app.py")];
+      renderView(true);
+      const socket = await openSocket();
+      act(() => socket.receive(status()));
+      fireEvent.change(box(), { target: { value: "Please check" } });
+      fireEvent.click(tab("Changes"));
+
+      fireEvent.click(await screen.findByRole("button", { name: "Ask Claude" }));
+
+      expect(box()).toHaveValue("Please check\nAbout src/app.py: ");
+    });
+
+    it("hides Ask Claude once the session ended", async () => {
+      changedFiles = [changedFile("src/app.py")];
+      renderView(true);
+      const socket = await openSocket();
+      act(() => socket.receive(status("exited")));
+      fireEvent.click(tab("Changes"));
+
+      await screen.findByTestId("changes-view");
+      expect(screen.queryByRole("button", { name: "Ask Claude" })).not.toBeInTheDocument();
+    });
+
+    it("opens Changes with the edited file's entry from an edit card on a phone", async () => {
+      changedFiles = [changedFile("src/app.py"), changedFile("src/other.py")];
+      renderView(true);
+      const socket = await openSocket();
+      act(() => socket.receive(status()));
+      editCall(socket);
+      fireEvent.click(screen.getByRole("button", { name: /^Edit/ }));
+
+      fireEvent.click(screen.getByRole("button", { name: "Review in Changes" }));
+
+      expect(tab("Changes")).toHaveAttribute("aria-selected", "true");
+      expect(await screen.findByRole("button", { name: /src\/app\.py/ })).toHaveAttribute("aria-expanded", "true");
+      expect((await screen.findAllByText("added line")).length).toBeGreaterThan(0);
+    });
+
+    it("opens the entry for an edit card whose file_path is absolute under the session folder", async () => {
+      ownRowFields = { origin: "portal", cwd: "C:\\Users\\alice\\mock-billing" };
+      changedFiles = [changedFile("src/app.py"), changedFile("src/other.py")];
+      renderView(true);
+      const socket = await openSocket();
+      act(() => socket.receive(status()));
+      act(() =>
+        socket.receive(
+          event(1, {
+            kind: "AssistantMessage",
+            content: [
+              {
+                id: "e",
+                name: "Edit",
+                input: { file_path: "c:\\users\\alice\\mock-billing\\src\\app.py", old_string: "old", new_string: "new" },
+              },
+            ],
+          }),
+        ),
+      );
+      fireEvent.click(screen.getByRole("button", { name: /^Edit/ }));
+      // Entries start open, so a match shows as the page scrolling that entry into view.
+      const scrolled: Element[] = [];
+      Element.prototype.scrollIntoView = function scrollIntoView(this: Element) {
+        scrolled.push(this);
+      };
+      try {
+        fireEvent.click(screen.getByRole("button", { name: "Review in Changes" }));
+        await screen.findByRole("button", { name: /src\/app\.py/ });
+
+        await waitFor(() => expect(scrolled.map((el) => el.getAttribute("data-path"))).toEqual(["src/app.py"]));
+      } finally {
+        delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+      }
+    });
+
+    it("opens Split from an edit card on a wide screen, and refreshes the list for a file it lacks", async () => {
+      changedFiles = [];
+      renderView();
+      const socket = await openSocket();
+      act(() => socket.receive(status()));
+      editCall(socket);
+      fireEvent.click(screen.getByRole("button", { name: /^Edit/ }));
+      changedFiles = [changedFile("src/app.py")];
+
+      fireEvent.click(screen.getByRole("button", { name: "Review in Changes" }));
+
+      expect(tab("Split")).toHaveAttribute("aria-selected", "true");
+      expect(await screen.findByRole("button", { name: /src\/app\.py/ })).toHaveAttribute("aria-expanded", "true");
+    });
   });
 });

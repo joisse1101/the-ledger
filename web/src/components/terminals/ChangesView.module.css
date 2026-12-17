@@ -1,0 +1,199 @@
+.view {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 0.5rem;
+  padding: 0.75rem;
+}
+
+.summary {
+  margin: 0;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.state {
+  min-width: 0;
+  margin: 0;
+  padding: 1rem;
+  font-size: var(--font-sm);
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.state p {
+  margin: 0.25rem 0;
+}
+
+.heading {
+  margin: 0;
+  font-size: var(--font-sm);
+  color: var(--text-main);
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.entry {
+  min-width: 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius);
+  background: var(--bg-surface);
+  overflow: hidden;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.toggle {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.5rem;
+  min-width: 0;
+  padding: 0.5rem 0.75rem;
+  border: 0;
+  background: transparent;
+  color: var(--text-main);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.toggle:hover {
+  background: var(--bg-surface-hover);
+}
+
+.chevron {
+  flex: none;
+  color: var(--text-muted);
+}
+
+.path {
+  flex: 1 1 8rem;
+  min-width: 0;
+  font-family: var(--font-family-mono, monospace);
+  font-size: var(--font-sm);
+  overflow-wrap: anywhere;
+}
+
+.counts {
+  flex: none;
+  font-family: var(--font-family-mono, monospace);
+  font-size: var(--font-xs);
+}
+
+.added {
+  color: var(--color-success);
+}
+
+.removed {
+  color: var(--color-danger);
+}
+
+.label {
+  flex: none;
+  font-size: var(--font-xs);
+  color: var(--text-muted);
+}
+
+.ask,
+.link {
+  flex: none;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius);
+  background: var(--bg-surface);
+  color: var(--text-main);
+  font: inherit;
+  font-size: var(--font-sm);
+  cursor: pointer;
+}
+
+.ask {
+  margin-right: 0.5rem;
+  padding: 0.25rem 0.5rem;
+}
+
+.link {
+  padding: 0.125rem 0.5rem;
+}
+
+.note {
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  font-size: var(--font-sm);
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+/* The diff scrolls sideways inside this block; the page never does. */
+.diff {
+  max-width: 100%;
+  overflow-x: auto;
+  border-top: 1px solid var(--border-subtle);
+  font-family: var(--font-family-mono, monospace);
+  font-size: var(--font-xs);
+}
+
+.hunk {
+  width: max-content;
+  min-width: 100%;
+}
+
+.hunk + .hunk {
+  margin-top: 0.5rem;
+  border-top: 1px dashed var(--border-subtle);
+}
+
+.line {
+  display: flex;
+  white-space: pre;
+}
+
+.line[data-kind="added"] {
+  background: rgb(var(--color-success-rgb) / 0.14);
+}
+
+.line[data-kind="removed"] {
+  background: rgb(var(--color-danger-rgb) / 0.14);
+}
+
+.no {
+  flex: none;
+  min-width: 2.5rem;
+  padding: 0 0.25rem;
+  text-align: right;
+  color: var(--text-muted);
+  user-select: none;
+}
+
+.mark {
+  flex: none;
+  width: 1.25rem;
+  text-align: center;
+  user-select: none;
+}
+
+.text {
+  flex: 1 1 auto;
+  padding-right: 0.5rem;
+}
+
+@media (--narrow) {
+  .ask,
+  .link {
+    min-height: var(--tap);
+  }
+}

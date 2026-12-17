@@ -51,3 +51,49 @@
 .main[hidden] {
   display: none;
 }
+
+/* Chat and the Changes column side by side (Split) or alone. Below the wide class Split never shows. */
+.body {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+/* A task view takes the page above, so the body only holds the dock. */
+.bodyTask {
+  flex: none;
+}
+
+.chat {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 0;
+  min-height: 0;
+}
+
+.chat[hidden] {
+  display: none;
+}
+
+.changes {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  background: var(--bg-main);
+}
+
+/* Up to 34rem beside Chat, shrinking to 20rem as the body narrows so Chat stays usable at 1024 px; left border. */
+.changesSplit {
+  flex: none;
+  width: clamp(20rem, calc(100% - 37rem), 34rem);
+  border-left: 1px solid var(--border-subtle);
+}
+
+/* Fills the width. */
+.changesOnly {
+  flex: 1 1 0;
+}

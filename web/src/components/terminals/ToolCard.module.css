@@ -91,3 +91,41 @@
 .pre:last-child {
   margin-bottom: 0;
 }
+
+
+.diff {
+  margin: 0 0 0.5rem;
+  max-width: 100%;
+  /* A long diff line scrolls inside the card; it never widens the page. */
+  overflow-x: auto;
+  font-family: var(--font-family-mono);
+  font-size: var(--font-xs);
+  line-height: 1.55;
+  color: var(--text-main);
+}
+
+.diffLine {
+  display: flex;
+  gap: 0.5rem;
+  width: max-content;
+  min-width: 100%;
+  white-space: pre;
+}
+
+.diffLine[data-mark="+"] {
+  background: rgb(var(--color-success-rgb) / 0.14);
+}
+
+.diffLine[data-mark="-"] {
+  background: rgb(var(--color-danger-rgb) / 0.14);
+}
+
+.mark {
+  flex: none;
+  color: var(--text-muted);
+}
+
+.review {
+  align-self: flex-start;
+  margin-top: 0.25rem;
+}
