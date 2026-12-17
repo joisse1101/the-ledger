@@ -106,14 +106,6 @@ p.limitNote {
   font-size: 0.9rem;
 }
 
-.starter {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem;
-  margin: 1rem 0;
-}
-
 .list {
   margin: 1rem 0 0;
   padding: 0;
@@ -155,14 +147,6 @@ p.limitNote {
 .actions {
   display: flex;
   gap: 0.5rem;
-}
-
-.running {
-  color: var(--color-success);
-}
-
-.exited {
-  color: var(--text-muted);
 }
 
 .empty {

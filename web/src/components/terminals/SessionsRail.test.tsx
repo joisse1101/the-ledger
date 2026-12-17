@@ -167,6 +167,57 @@ describe("SessionsRail", () => {
     expect(screen.getByRole("region", { name: "Idle and ended" }).querySelector('[data-status="crashed"]')).not.toBeNull();
   });
 
+  it("shows the model, task, branch, +/- and mode tags of a row, as a phone card does", () => {
+    setWorld(
+      [
+        portalRow("p1", "docs-site", {
+          model: "Opus 5.5",
+          task_count: 1,
+          permission_mode: "acceptEdits",
+          changes: { files: 1, added: 1, removed: 1 },
+        }),
+      ],
+      [liveItem("p1", { git_branch: "main" })],
+    );
+    renderRail();
+
+    expect(screen.getByRole("img", { name: "Model Opus 5.5" })).toHaveTextContent("Opus 5.5");
+    expect(screen.getByRole("img", { name: "1 background task" })).toHaveTextContent("1 task");
+    expect(screen.getByRole("img", { name: "Branch main" })).toHaveTextContent("main");
+    expect(screen.getByRole("img", { name: "1 line added, 1 removed" })).toHaveTextContent("+1−1");
+    expect(screen.getByRole("img", { name: "Accept edits" })).toBeInTheDocument();
+  });
+
+  it("shows no model or task tag on a row without a model or tasks, nor a task tag on a crashed row", () => {
+    setWorld(
+      [
+        portalRow("p1", "docs-site"),
+        portalRow("p4", "acme-billing", { status: "exited", exit_code: 1, ended_by: "crash", task_count: 2 }),
+      ],
+      [],
+    );
+    renderRail();
+
+    expect(screen.queryByRole("img", { name: /^Model / })).toBeNull();
+    expect(screen.queryByRole("img", { name: /background task/ })).toBeNull();
+  });
+
+  it("shows Ended, exit code 0 and a Resume button on an ended row, and Crashed on a crashed one", () => {
+    setWorld(
+      [
+        portalRow("p3", "site-tools", { status: "exited", exit_code: 0 }),
+        portalRow("p4", "acme-billing", { status: "exited", exit_code: 1, ended_by: "crash" }),
+      ],
+      [],
+    );
+    renderRail();
+
+    const group = within(screen.getByRole("region", { name: "Idle and ended" }));
+    expect(group.getByText("Ended, exit code 0")).toBeInTheDocument();
+    expect(group.getByText("Crashed, exit code 1")).toBeInTheDocument();
+    expect(group.getAllByRole("button", { name: "Resume" })).toHaveLength(2);
+  });
+
   it("says No sessions yet when the list is empty", () => {
     setWorld([], []);
     renderRail();

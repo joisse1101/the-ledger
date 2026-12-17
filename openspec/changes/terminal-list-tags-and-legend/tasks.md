@@ -21,11 +21,11 @@
 
 ## 4. Frontend: tags, shapes and groups
 
-- [ ] 4.1 Build from the design files in `.scratch/terminals-session-design/` (`TerminalsPhone.dc.html`, the rail rows of `Terminals.dc.html` and `SessionTablet.dc.html`): reuse their markup and styles where they fit, otherwise translate them into the existing components and CSS modules.
-- [ ] 4.2 Add a triangle shape for `crashed` to `StatusDot.tsx` and `StatusDot.module.css`, and "Crashed" to `STATUS_WORD`.
-- [ ] 4.3 Extract the tag row of `PhoneSessionList.tsx` into one component and add the model tag and the "1 task" / "N tasks" tag with the rules in the spec (no model tag when unknown, no task tag at zero or on an ended or crashed row). Name each tag for screen readers.
-- [ ] 4.4 Use the same tag component in the rail row from change 1, with the same groups and the same ended and crashed rows (Resume on both).
-- [ ] 4.5 Put crashed rows in "Idle and ended" and a starting row in "Working" in the group table of `PhoneSessionList.tsx`.
+- [x] 4.1 Build from the design files in `.scratch/terminals-session-design/` (`TerminalsPhone.dc.html`, the rail rows of `Terminals.dc.html` and `SessionTablet.dc.html`): reuse their markup and styles where they fit, otherwise translate them into the existing components and CSS modules.
+- [x] 4.2 Add a triangle shape for `crashed` to `StatusDot.tsx` and `StatusDot.module.css`, and "Crashed" to `STATUS_WORD`.
+- [x] 4.3 Extract the tag row of `PhoneSessionList.tsx` into one component and add the model tag and the "1 task" / "N tasks" tag with the rules in the spec (no model tag when unknown, no task tag at zero or on an ended or crashed row). Name each tag for screen readers.
+- [x] 4.4 Use the same tag component in the rail row from change 1, with the same groups and the same ended and crashed rows (Resume on both).
+- [x] 4.5 Put crashed rows in "Idle and ended" and a starting row in "Working" in the group table of `PhoneSessionList.tsx`.
 
 ## 5. Frontend: legend and empty state
 

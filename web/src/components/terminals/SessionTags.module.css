@@ -1,0 +1,49 @@
+.tags {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  color: var(--text-muted);
+  font-size: var(--font-xs);
+}
+
+/* Fills the row, so the tags after it sit at the right edge. */
+.grow {
+  flex: 1;
+}
+
+.last {
+  flex: none;
+}
+
+/* Pushes the icons to the right edge when there is no branch to fill the row. */
+.icons {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-left: auto;
+}
+
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.tag span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tag svg {
+  flex: none;
+}
+
+.plus {
+  color: var(--color-success);
+}
+
+.minus {
+  color: var(--danger-text);
+}

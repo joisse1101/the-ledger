@@ -4,6 +4,7 @@ import { SESSION_GROUPS } from "../../lib/terminalRows";
 import { PlusIcon, WarningIcon } from "../icons";
 import { useNewSession } from "./NewSessionProvider";
 import { PendingStartRow } from "./PendingStartRow";
+import { SessionTags } from "./SessionTags";
 import { StatusDot } from "./StatusDot";
 import { LIMIT_NOTE_ID, LimitNote, useSessionLimit } from "./useSessionLimit";
 import { type SessionEntry, useSessionEntries } from "./useSessionEntries";
@@ -35,6 +36,9 @@ function RowBody({ entry }: { entry: SessionEntry }) {
           {row.activity}
         </span>
       )}
+      <span className={styles.tagRows}>
+        <SessionTags row={row} />
+      </span>
     </>
   );
 }
