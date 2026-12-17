@@ -13,10 +13,10 @@
 
 ## 3. Backend: Start fresh and the refused start
 
-- [ ] 3.1 In `api/app/services/terminal_service.py` add `start_fresh(session_id, caller, cols, rows)`: read the folder with `_recorded_folder`, find the project with `containing_target`, refuse a folder outside the listed projects like `resume_session`, refuse a missing project folder with "That folder no longer exists", then `_start_in(..., MODE_NEW)` in the default permission mode under the limit.
-- [ ] 3.2 In `start_session` and `_resume_target` refuse a folder that is not a directory with "That folder no longer exists" before `deps.terminal_host.start` (skip if task 1.2 found it done).
-- [ ] 3.3 Add `POST /api/terminals/{session_id}/start-fresh` to `api/app/routers/terminals.py` with a body schema in `api/app/schemas/terminals.py` (columns and rows only, no path), behind `_caller`.
-- [ ] 3.4 Tests in `api/tests/test_terminal_routes.py` with the fake host client: start fresh from a gone worktree, project also gone, folder outside the projects, limit reached, a paired device with and without proof, and the refused start and resume.
+- [x] 3.1 In `api/app/services/terminal_service.py` add `start_fresh(session_id, caller, cols, rows)`: read the folder with `_recorded_folder`, find the project with `containing_target`, refuse a folder outside the listed projects like `resume_session`, refuse a missing project folder with "That folder no longer exists", then `_start_in(..., MODE_NEW)` in the default permission mode under the limit.
+- [x] 3.2 In `start_session` and `_resume_target` refuse a folder that is not a directory with "That folder no longer exists" before `deps.terminal_host.start` (skip if task 1.2 found it done).
+- [x] 3.3 Add `POST /api/terminals/{session_id}/start-fresh` to `api/app/routers/terminals.py` with a body schema in `api/app/schemas/terminals.py` (columns and rows only, no path), behind `_caller`.
+- [x] 3.4 Tests in `api/tests/test_terminal_routes.py` with the fake host client: start fresh from a gone worktree, project also gone, folder outside the projects, limit reached, a paired device with and without proof, and the refused start and resume.
 
 ## 4. Frontend: the missing-folder state
 

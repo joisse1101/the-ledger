@@ -143,7 +143,7 @@ async def list_all_sessions(portal: Optional[list[dict[str, Any]]] = None) -> li
 
     A portal session wins: a live or remembered session it runs is not listed again. Portal rows keep
     their fields (including `permission_mode`) and gain `origin`, `session_id` (the Claude session it runs:
-    its `claude_session_id`, or None while that is not known yet) and `folder_exists`.
+    its `claude_session_id`, or None while that is not known yet), `folder_exists` and `folder_missing`.
     Terminal rows carry no exit code. Every row gains `changes`: `{files, added, removed}` of the folder's
     uncommitted changes, or None when they are unknown (see `_changes_for`).
     """
@@ -151,11 +151,7 @@ async def list_all_sessions(portal: Optional[list[dict[str, Any]]] = None) -> li
         portal = await list_sessions()
     live_items = await asyncio.to_thread(deps.live.get)
     links = await link_terminals(live_items, portal)
-    rows = [
-        {**s, "origin": ORIGIN_PORTAL, "session_id": s.get("claude_session_id"),
-         "folder_exists": _folder_exists(s.get("cwd")), "changes": await _changes_for(s.get("cwd"))}
-        for s in portal
-    ]
+    rows = [await _portal_row(s) for s in portal]
     portal_ids = {s["id"] for s in portal} | {s["claude_session_id"] for s in portal if s.get("claude_session_id")}
     for item in live_items:
         if item["session_id"] in links:
@@ -170,6 +166,15 @@ async def list_all_sessions(portal: Optional[list[dict[str, Any]]] = None) -> li
         rows.append(_terminal_row(gone.session_id, gone.label, STATUS_EXITED, gone.started_at,
                                   gone.ended_at.isoformat(), gone.folder, await _changes_for(gone.folder)))
     return rows
+
+
+async def _portal_row(session: dict[str, Any]) -> dict[str, Any]:
+    """A portal session as a list row. `folder_missing` is the host's own flag; a host that does not send it
+    (an older one) falls back to the folder check the row already makes."""
+    folder_exists = _folder_exists(session.get("cwd"))
+    return {**session, "origin": ORIGIN_PORTAL, "session_id": session.get("claude_session_id"),
+            "folder_exists": folder_exists, "folder_missing": session.get("folder_missing", not folder_exists),
+            "changes": await _changes_for(session.get("cwd"))}
 
 
 def _terminal_row(
@@ -304,6 +309,40 @@ def _latest_session_in(folder: str) -> Optional[str]:
     return None
 
 
+async def _listed_target_of(session_id: str, folder: Optional[str] = None) -> tuple[str, StartTarget]:
+    """The session's folder and the listed target that holds it. The folder is `folder` when the caller already
+    has it from the server's own records, else the recorded folder of the Claude session `session_id`.
+    404 for an unknown session, 403 for a folder outside every listed project."""
+    folder = folder or await asyncio.to_thread(_recorded_folder, session_id)
+    if folder is None:
+        raise NotFound("unknown session")
+    target = start_targets.containing_target(terminal_target_service.list_targets(), folder)
+    if target is None:
+        raise Forbidden("the session's folder is not a listed project or one of its worktrees")
+    return folder, target
+
+
+async def start_fresh(
+    session_id: str, caller: str, cols: int = DEFAULT_COLS, rows: int = DEFAULT_ROWS
+) -> dict[str, Any]:
+    """Open a new, empty session in the project that holds the recorded folder of `session_id` (a portal id or
+    a Claude session id) (for a session whose
+    own folder was removed). The folder comes from the server's records, never the client. A new Claude session,
+    no resume, the default permission mode, under the running limit; the old session is not touched.
+    Refused with 403 outside the listed projects and with 422 `folder_missing` when the project folder is gone too."""
+    portal = next((s for s in await list_sessions() if session_id in (s.get("id"), s.get("claude_session_id"))), None)
+    try:
+        _, target = await _listed_target_of(session_id, portal.get("cwd") if portal else None)
+    except Forbidden:
+        # A project whose folder is gone is not a target, so it lands here; it is 422, not 403.
+        folder = portal.get("cwd") if portal else await asyncio.to_thread(_recorded_folder, session_id)
+        if folder and terminal_target_service.is_in_known_project(folder):
+            raise with_reason(InvalidInput(FOLDER_MISSING_MESSAGE), REASON_FOLDER_MISSING) from None
+        raise
+    await _require_folder(target)
+    return await _start_in(target, caller, cols, rows, MODE_NEW)
+
+
 async def resume_session(
     session_id: str, caller: str, cols: int = DEFAULT_COLS, rows: int = DEFAULT_ROWS
 ) -> dict[str, Any]:
@@ -316,14 +355,7 @@ async def resume_session(
     existing = await _portal_session_for(session_id)
     if existing is not None:
         return existing
-    folder = await asyncio.to_thread(_recorded_folder, session_id)
-    if folder is None:
-        raise NotFound("unknown session")
-    target = start_targets.containing_target(terminal_target_service.list_targets(), folder)
-    if target is None:
-        raise Forbidden("the session's folder is not a listed project or one of its worktrees")
-    if not Path(folder).is_dir():
-        raise InvalidInput("the session's folder no longer exists")
+    folder, target = await _listed_target_of(session_id)
     exact = StartTarget(
         id=start_targets.target_id(folder), path=start_targets.normalize_path(folder), label=target.label,
         kind=target.kind, project_path=target.project_path, guard_root=target.guard_root,
@@ -393,6 +425,7 @@ async def _resume_target(
     existing = await _portal_session_for(session_id)
     if existing is not None:
         return existing
+    await _require_folder(target)
     if await asyncio.to_thread(deps.live.is_live_now, session_id):
         raise RunningElsewhere("this session runs in a terminal outside the portal: exit it there first", session_id)
     return await _start_in(
