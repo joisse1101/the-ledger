@@ -5,7 +5,19 @@ import subprocess
 import pytest
 from log_events import events
 
-from app.infra.git_changes import EMPTY_TREE, GIT_CHANGES_TIMEOUT_SECONDS, _git, rev_parse_head
+from app.infra import git_changes
+from app.infra.git_changes import (
+    EMPTY_TREE,
+    GIT_CHANGES_TIMEOUT_SECONDS,
+    MAX_CHANGED_FILES,
+    MAX_DIFF_BYTES,
+    MAX_DIFF_LINES,
+    DiffOutcome,
+    _git,
+    changed_files,
+    file_diff,
+    rev_parse_head,
+)
 
 
 def _run_git(repo, *args):
@@ -26,7 +38,7 @@ def repo(tmp_path):
     folder = tmp_path / "repo"
     folder.mkdir()
     _run_git(folder, "init")
-    (folder / "a.txt").write_text("one\n")
+    (folder / "a.txt").write_bytes(b"one\n")
     _run_git(folder, "add", ".")
     _run_git(folder, "commit", "-m", "first")
     return folder
@@ -128,3 +140,350 @@ def test_a_repo_hook_config_cannot_run_through_the_hardened_call(repo, tmp_path)
 def test_the_installed_git_accepts_the_attr_source_option(repo):
     assert _git(str(repo), ["status", "--porcelain"]) == b""
 
+
+
+# --- changed_files and file_diff ---
+
+
+def _w(path, text):
+    path.write_bytes(text.encode())
+
+
+def _entries(repo, base):
+    result = changed_files(str(repo), base)
+    assert result is not None
+    return {f.path: f for f in result.files}
+
+
+def _commit_all(repo, message="next"):
+    _run_git(repo, "add", ".")
+    _run_git(repo, "commit", "-m", message)
+
+
+def _lines(diff):
+    return [(line.kind, line.old_no, line.new_no, line.text) for hunk in diff.hunks for line in hunk]
+
+
+def test_an_edit_is_listed_with_its_counts_and_is_not_committed(repo):
+    base = _head(repo)
+    _w(repo / "a.txt", "uno\ntwo\nthree\n")
+
+    entry = _entries(repo, base)["a.txt"]
+
+    assert (entry.added, entry.deleted, entry.binary, entry.committed) == (3, 1, False, False)
+
+
+def test_a_clean_tree_lists_nothing(repo):
+    result = changed_files(str(repo), _head(repo))
+
+    assert result is not None and result.files == () and result.truncated is False
+
+
+def test_a_file_committed_and_then_edited_again_is_committed(repo):
+    base = _head(repo)
+    _w(repo / "a.txt", "one\ntwo\n")
+    _commit_all(repo)
+    _w(repo / "a.txt", "one\ntwo\nthree\n")
+
+    entry = _entries(repo, base)["a.txt"]
+
+    assert (entry.added, entry.deleted, entry.committed) == (2, 0, True)
+
+
+def test_a_new_untracked_file_counts_all_its_lines_as_added(repo):
+    base = _head(repo)
+    _w(repo / "new.txt", "x\ny\nz")
+
+    entry = _entries(repo, base)["new.txt"]
+
+    assert (entry.added, entry.deleted, entry.binary, entry.committed) == (3, 0, False, False)
+
+
+def test_an_ignored_untracked_file_is_not_listed(repo):
+    _w(repo / ".gitignore", "skip.txt\n")
+    _commit_all(repo)
+    base = _head(repo)
+    _w(repo / "skip.txt", "x\n")
+
+    assert _entries(repo, base) == {}
+
+
+def test_a_deleted_file_is_listed_with_its_lines_deleted(repo):
+    base = _head(repo)
+    (repo / "a.txt").unlink()
+
+    entry = _entries(repo, base)["a.txt"]
+
+    assert (entry.added, entry.deleted, entry.binary) == (0, 1, False)
+
+
+def test_a_binary_file_has_no_counts(repo):
+    base = _head(repo)
+    (repo / "tracked.bin").write_bytes(b"\0\1\2")
+    _run_git(repo, "add", "tracked.bin")
+    (repo / "loose.bin").write_bytes(b"ab\0cd")
+
+    entries = _entries(repo, base)
+
+    for name in ("tracked.bin", "loose.bin"):
+        assert (entries[name].added, entries[name].deleted, entries[name].binary) == (None, None, True)
+
+
+def test_more_than_the_cap_is_truncated_to_the_cap(repo):
+    base = _head(repo)
+    for number in range(MAX_CHANGED_FILES + 5):
+        _w(repo / f"f{number:03}.txt", "x\n")
+
+    result = changed_files(str(repo), base)
+
+    assert len(result.files) == MAX_CHANGED_FILES == 200 and result.truncated is True
+
+
+def test_a_folder_that_is_not_a_repo_gives_none(tmp_path):
+    assert changed_files(str(tmp_path), "a" * 40) is None
+    assert file_diff(str(tmp_path), "a" * 40, "a.txt").outcome is DiffOutcome.FAILED
+
+
+def test_a_base_that_is_not_a_commit_hash_never_reaches_git(repo):
+    calls = []
+
+    def spy(command, **kwargs):
+        calls.append(command)
+        raise AssertionError("git must not run")
+
+    for bad in ("--output=x", "HEAD", "", None):
+        assert changed_files(str(repo), bad, run=spy) is None
+        assert file_diff(str(repo), bad, "a.txt", run=spy).outcome is DiffOutcome.FAILED
+    assert calls == []
+
+
+def test_a_repo_with_no_head_to_compare_gives_none(repo):
+    assert changed_files(str(repo), "a" * 40) is None
+
+
+def test_a_replaced_line_has_old_and_new_numbers(repo):
+    base = _head(repo)
+    _w(repo / "a.txt", "ONE\n")
+
+    diff = file_diff(str(repo), base, "a.txt")
+
+    assert diff.outcome is DiffOutcome.OK and diff.binary is False and diff.truncated is False
+    assert _lines(diff) == [("removed", 1, None, "one"), ("added", None, 1, "ONE")]
+
+
+def test_a_hunk_with_several_changes_numbers_every_line(repo):
+    _w(repo / "a.txt", "".join(f"line{n}\n" for n in range(1, 11)))
+    _commit_all(repo)
+    base = _head(repo)
+    _w(repo / "a.txt", 
+        "".join(f"line{n}\n" for n in range(1, 4)) + "new\nline5\n" + "".join(f"line{n}\n" for n in range(7, 11))
+    )
+
+    diff = file_diff(str(repo), base, "a.txt")
+
+    assert len(diff.hunks) == 1
+    assert _lines(diff) == [
+        ("context", 1, 1, "line1"), ("context", 2, 2, "line2"), ("context", 3, 3, "line3"),
+        ("removed", 4, None, "line4"), ("added", None, 4, "new"),
+        ("context", 5, 5, "line5"),
+        ("removed", 6, None, "line6"),
+        ("context", 7, 6, "line7"), ("context", 8, 7, "line8"), ("context", 9, 8, "line9"),
+    ]
+
+
+def test_two_separate_changes_give_two_hunks(repo):
+    _w(repo / "a.txt", "".join(f"l{n}\n" for n in range(1, 31)))
+    _commit_all(repo)
+    base = _head(repo)
+    text = "".join(f"l{n}\n" for n in range(1, 31)).replace("l2\n", "two\n").replace("l29\n", "tw9\n")
+    _w(repo / "a.txt", text)
+
+    diff = file_diff(str(repo), base, "a.txt")
+
+    assert len(diff.hunks) == 2
+
+
+def test_a_missing_final_newline_is_not_a_diff_line(repo):
+    base = _head(repo)
+    _w(repo / "a.txt", "one\nlast")
+
+    diff = file_diff(str(repo), base, "a.txt")
+
+    assert _lines(diff) == [("context", 1, 1, "one"), ("added", None, 2, "last")]
+    assert not any("No newline" in line[3] for line in _lines(diff))
+
+
+def test_an_untracked_file_is_one_hunk_of_added_lines(repo):
+    base = _head(repo)
+    _w(repo / "new.txt", "x\ny\n")
+
+    diff = file_diff(str(repo), base, "new.txt")
+
+    assert _lines(diff) == [("added", None, 1, "x"), ("added", None, 2, "y")]
+    assert len(diff.hunks) == 1
+
+
+def test_a_deleted_file_diff_shows_its_lines_removed(repo):
+    base = _head(repo)
+    (repo / "a.txt").unlink()
+
+    assert _lines(file_diff(str(repo), base, "a.txt")) == [("removed", 1, None, "one")]
+
+
+def test_a_binary_file_diff_says_binary_and_holds_no_lines(repo):
+    base = _head(repo)
+    (repo / "x.bin").write_bytes(b"\0\0")
+    (repo / "y.bin").write_bytes(b"\0\0")
+    _run_git(repo, "add", "y.bin")
+
+    for name in ("x.bin", "y.bin"):
+        diff = file_diff(str(repo), base, name)
+        assert diff.outcome is DiffOutcome.OK and diff.binary is True and diff.hunks == ()
+
+
+def test_an_oversized_diff_is_cut_at_the_line_cap(repo):
+    base = _head(repo)
+    _w(repo / "big.txt", "x\n" * (MAX_DIFF_LINES + 50))
+    _w(repo / "a.txt", "".join(f"n{n}\n" for n in range(MAX_DIFF_LINES + 50)))
+
+    for name in ("big.txt", "a.txt"):
+        diff = file_diff(str(repo), base, name)
+        assert diff.truncated is True
+        assert sum(len(h) for h in diff.hunks) == MAX_DIFF_LINES
+
+
+def test_an_oversized_diff_is_cut_at_the_byte_cap(repo):
+    base = _head(repo)
+    line = "y" * 1000 + "\n"
+    _w(repo / "big.txt", line * 400)
+    _w(repo / "a.txt", line * 400)
+
+    for name in ("big.txt", "a.txt"):
+        diff = file_diff(str(repo), base, name)
+        total = sum(len(l.text.encode()) for h in diff.hunks for l in h)
+        assert diff.truncated is True and 0 < total <= MAX_DIFF_BYTES
+
+
+def _try_symlink(link, target):
+    try:
+        os.symlink(target, link)
+    except (OSError, NotImplementedError):
+        pytest.skip("this machine cannot create symlinks")
+
+
+def test_an_untracked_symlink_is_binary_and_its_target_is_not_read(repo, tmp_path):
+    base = _head(repo)
+    outside = tmp_path / "secret.txt"
+    outside.write_text("SECRET\n")
+    _try_symlink(repo / "link.txt", outside)
+
+    assert _entries(repo, base)["link.txt"].binary is True
+    diff = file_diff(str(repo), base, "link.txt")
+    assert diff.binary is True and diff.hunks == ()
+
+
+def test_a_tracked_file_replaced_by_a_symlink_is_binary(repo, tmp_path):
+    base = _head(repo)
+    outside = tmp_path / "secret.txt"
+    outside.write_text("SECRET\n")
+    (repo / "a.txt").unlink()
+    _try_symlink(repo / "a.txt", outside)
+
+    diff = file_diff(str(repo), base, "a.txt")
+
+    assert diff.binary is True and diff.hunks == ()
+
+
+def test_something_that_looks_like_a_symlink_is_never_opened(repo, monkeypatch):
+    base = _head(repo)
+    _w(repo / "new.txt", "x\n")
+    _w(repo / "a.txt", "changed\n")
+
+    def lstat_says_link(full):
+        return git_changes._SYMLINK
+
+    def must_not_open(full, limit):
+        raise AssertionError("opened a link")
+
+    monkeypatch.setattr(git_changes, "_worktree_kind", lstat_says_link)
+    monkeypatch.setattr(git_changes, "_read_prefix", must_not_open)
+
+    entries = _entries(repo, base)
+    assert entries["new.txt"].binary is True and entries["a.txt"].binary is True
+    for name in ("new.txt", "a.txt"):
+        diff = file_diff(str(repo), base, name)
+        assert diff.binary is True and diff.hunks == ()
+
+
+def test_a_nested_repository_is_listed_as_binary_and_not_read(repo):
+    base = _head(repo)
+    nested = repo / "inner"
+    nested.mkdir()
+    _run_git(nested, "init")
+    _w(nested / "f.txt", "x\n")
+
+    entries = _entries(repo, base)
+
+    assert entries["inner/"].binary is True
+    assert file_diff(str(repo), base, "inner/").binary is True
+
+
+def _evil_repo(repo, tmp_path):
+    marker = tmp_path / "marker"
+    script = tmp_path / "evil.py"
+    script.write_text(
+        "import pathlib, sys\n"
+        "pathlib.Path_w(sys.argv[1], 'ran')\n"
+        "print('x')\n"
+    )
+    command = f'python "{script}" "{marker}-"'
+    _w(repo / ".gitattributes", "*.txt diff=evil\n")
+    _run_git(repo, "config", "diff.evil.command", f"{command}diff")
+    _run_git(repo, "config", "diff.evil.textconv", f"{command}textconv")
+    _run_git(repo, "config", "core.fsmonitor", f"{command}fsmonitor")
+    _run_git(repo, "config", "diff.external", f"{command}external")
+    return marker
+
+
+def test_the_folders_diff_drivers_and_fsmonitor_never_run(repo, tmp_path):
+    base = _head(repo)
+    marker = _evil_repo(repo, tmp_path)
+    _w(repo / "a.txt", "changed\n")
+    _w(repo / "new.txt", "fresh\n")
+
+    assert _entries(repo, base)["a.txt"].added == 1
+    assert _lines(file_diff(str(repo), base, "a.txt")) == [
+        ("removed", 1, None, "one"), ("added", None, 1, "changed")
+    ]
+    assert _lines(file_diff(str(repo), base, "new.txt")) == [("added", None, 1, "fresh")]
+    assert [p.name for p in tmp_path.glob("marker*")] == []
+    assert not marker.exists()
+
+
+def test_a_path_that_is_not_in_the_list_is_not_found(repo):
+    base = _head(repo)
+    _w(repo / "a.txt", "changed\n")
+    _w(repo / "b.txt", "other\n")
+
+    for path in ("../x", "..\\a.txt", str(repo / "a.txt"), "*.txt", ":(top)a.txt", "c.txt", "", "a.txt\0", "./a.txt"):
+        assert file_diff(str(repo), base, path).outcome is DiffOutcome.NOT_LISTED
+
+
+def test_a_file_named_like_an_option_is_diffed_as_a_path(repo):
+    base = _head(repo)
+    _w(repo / "-weird.txt", "hi\n")
+
+    assert _lines(file_diff(str(repo), base, "-weird.txt")) == [("added", None, 1, "hi")]
+
+
+def test_a_timeout_logs_only_the_folders_last_name(repo, logged):
+    def slow_run(command, **kwargs):
+        raise subprocess.TimeoutExpired(command, kwargs["timeout"])
+
+    assert changed_files(str(repo), _head(repo), run=slow_run) is None
+    assert file_diff(str(repo), _head(repo), "a.txt", run=slow_run).outcome is DiffOutcome.FAILED
+
+    assert events(logged) == [
+        ("git_changes.timeout", "WARNING", {"name": "repo", "timeout_seconds": GIT_CHANGES_TIMEOUT_SECONDS})
+    ] * 2
+    assert str(repo.parent) not in json.dumps(logged)

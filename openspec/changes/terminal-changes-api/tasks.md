@@ -12,9 +12,9 @@
 
 ## 3. Build the changes reads
 
-- [ ] 3.1 In `git_changes.py` add `changed_files(folder, base)` returning files with `added`, `deleted`, `binary`, `committed`, applying `MAX_CHANGED_FILES` and a `truncated` flag, with the untracked rule from design.md. Tests with a real temp repo: edit, commit-then-edit, new untracked file, deletion, binary file, more than 200 files, non-repo.
-- [ ] 3.2 Add `file_diff(folder, base, path)` returning hunks of `{kind, old_no, new_no, text}` parsed from `git diff -U3`, with `MAX_DIFF_LINES` and `MAX_DIFF_BYTES`, binary handling and the untracked-file and symlink rules. Tests: replaced line numbers, hunk with several changes, untracked file, binary, symlink, oversized diff.
-- [ ] 3.3 Make sure no log call in the module takes file contents, diffs or full paths; add a test with `log_events` (see `api/tests/test_git_diff.py`) that a timeout logs only the folder's last name.
+- [x] 3.1 In `git_changes.py` add `changed_files(folder, base)` returning files with `added`, `deleted`, `binary`, `committed`, applying `MAX_CHANGED_FILES` and a `truncated` flag, with the untracked rule from design.md. Tests with a real temp repo: edit, commit-then-edit, new untracked file, deletion, binary file, more than 200 files, non-repo.
+- [x] 3.2 Add `file_diff(folder, base, path)` returning hunks of `{kind, old_no, new_no, text}` parsed from `git diff -U3`, with `MAX_DIFF_LINES` and `MAX_DIFF_BYTES`, binary handling and the untracked-file and symlink rules. Tests: replaced line numbers, hunk with several changes, untracked file, binary, symlink, oversized diff.
+- [x] 3.3 Make sure no log call in the module takes file contents, diffs or full paths; add a test with `log_events` (see `api/tests/test_git_diff.py`) that a timeout logs only the folder's last name.
 
 ## 4. Service and routes
 
