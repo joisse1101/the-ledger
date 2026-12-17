@@ -54,3 +54,12 @@ None that block the build.
 Task 1.1, settled from the installed SDK source (claude-agent-sdk 0.2.190), without a real session: `ClaudeSDKClient.query(str)` builds one user message, writes it as one JSON line with `transport.write`, and returns. It does not wait for the reply or for the turn to end, so it returns at once also while a turn runs. `SubprocessCLITransport.write` raises `CLIConnectionError` when the process is not ready or has exited, and the host maps that to `InputFailedError`. So "query returned" means "the message was written to Claude's input", which is the strongest signal the SDK gives; the design's acknowledgement on `query` return stands and no fallback is needed. The real-world timing is not measured (no real session was started); the 10 second `ACK_WAIT_MS` and the late-`sent` rule cover a slow write. A fake-transport test in the host tests backs this finding.
 
 Task 1.2: `terminal_relay.Viewer._browser_to_host` forwards each inbound frame to the host as is, and `terminal_service.refused_frame` refuses only a PC-only `set_mode`, so `id` on `send` crosses unchanged. `_host_to_browser` forwards every host frame as is, so `sent` and `error` with an `id` cross unchanged. The existing fake-host relay tests (`test_terminal_websocket.py`) show the pattern, and task 2.4 adds one for the new frames.
+
+## UI review (task 5.2)
+
+Reviewed with mock data at 1440, 768 and 390 wide against frame 5 of the states design and the "Permission request" flow. The Not sent message (online, offline, copy fallback) and the offline and answered-elsewhere card matched. Two things changed after the review:
+
+- The permission card's `max-height: 60%` resolved against an auto-height wrapper and clipped Deny and Allow. It is now `60dvh`.
+- A host refusal shows "Not sent." plus the host's reason, not "The connection dropped." (the design has no reason line, so the reason is an addition), and the reason is shown only under the message, not also as a page-level line.
+
+Accepted departure: "Always allow" is a quiet link with no underline, as in the design.
