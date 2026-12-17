@@ -651,6 +651,8 @@ export interface TerminalSession {
   model: string | null;
   /** The worktree's name when the session runs in one; null otherwise. */
   worktree: string | null;
+  /** The folder the session worked in was removed: the session is read-only. Absent from older hosts. */
+  folder_missing?: boolean;
 }
 
 /** A folder's uncommitted changes (`git diff HEAD`): files changed, lines added and removed. */
@@ -732,6 +734,12 @@ export interface StartTerminalRequest {
   new_worktree?: NewWorktree;
 }
 
+/** What Start fresh sends: the terminal size, never a path (the server reads the folder from the session). */
+export interface StartFreshRequest {
+  cols: number;
+  rows: number;
+}
+
 /** Why a start failed, as the server's stable `reason` key on its error body. */
 export type StartFailureReason = "folder_missing" | "worktree_exists" | "limit";
 
@@ -766,6 +774,8 @@ export type TerminalFrame =
       worktree: string | null;
       ended_by: EndedBy | null;
       crash_tool: CrashTool | null;
+      /** The folder the session worked in was removed. */
+      folder_missing: boolean;
     }
   | { type: "cleared"; claude_session_id: string | null }
   | { type: "error"; message: string; id: string | null }

@@ -25,6 +25,8 @@ interface Props {
   focusPath?: string | null;
   /** Rises on each request for the same file, so asking again opens and scrolls to it again. */
   focusCount?: number;
+  /** The session's folder was removed: "Files unavailable" shows without waiting for the request. */
+  folderMissing?: boolean;
 }
 
 const MARKS: Record<TerminalDiffLine["kind"], string> = { added: "+", removed: "-", context: " " };
@@ -158,7 +160,7 @@ function ChangedFile({ file, portalId, open, canAsk, onToggle, onAsk, registerEl
 }
 
 /** The files Claude changed in this session, each as a diff that opens and closes. */
-export function ChangesView({ changes, portalId, canAsk, onAsk, focusPath, focusCount = 0 }: Props) {
+export function ChangesView({ changes, portalId, canAsk, onAsk, focusPath, focusCount = 0, folderMissing = false }: Props) {
   // Keyed by path and held here, not in the query data, so a refresh keeps what the user closed.
   const [openByPath, setOpenByPath] = useState<Record<string, boolean>>({});
   const elements = useRef(new Map<string, HTMLElement>());
@@ -211,6 +213,14 @@ export function ChangesView({ changes, portalId, canAsk, onAsk, focusPath, focus
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusPath, focusCount, files]);
 
+  if (folderMissing) {
+    return (
+      <div className={styles.state} data-testid="changes-view">
+        <h3 className={styles.heading}>Files unavailable</h3>
+        <p>{UNAVAILABLE_TEXT.folder_missing}</p>
+      </div>
+    );
+  }
   if (changes.isPending) return <p className={styles.state} data-testid="changes-view">Loading changes</p>;
   if (changes.isError) {
     return (

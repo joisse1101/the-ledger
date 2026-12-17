@@ -20,13 +20,13 @@
 
 ## 4. Frontend: the missing-folder state
 
-- [ ] 4.1 Build from the design files in `.scratch/terminals-session-design/` (`TerminalStates.dc.html` frame 8; reuse its markup where it fits, else translate it into the existing components): a `MissingFolderPanel` in `web/src/components/terminals/` with the heading, the explanation and the "Start fresh in the project folder" button.
-- [ ] 4.2 Add `folder_missing` to the status and record types in `web/src/api/types.ts` and parse it in `web/src/api/terminalSocket.ts`; add `startFresh(id)` to the terminal queries and route to the new session on success.
-- [ ] 4.3 In `web/src/pages/TerminalViewPage.tsx` show the "Worktree missing" or "Folder missing" chip, show the panel in place of the message box and of the Resume bar, and keep the conversation readable; on a phone put the chip in the header's second line.
-- [ ] 4.4 Hide End task and show Unfinished for tasks in a session with a missing folder; show "Files unavailable" in the Changes tab (skip the render if task 1.2 found it done, keep the test).
-- [ ] 4.5 Disable the button with the limit sentence at the limit, and show "That folder no longer exists" instead of the button when the server says the project folder is gone.
-- [ ] 4.6 Check change 5 and 6 keep a failed task listed and openable in a read-only session; fix any gap.
-- [ ] 4.7 Vitest tests: panel text and button, chip wording for both kinds, ended session shows the panel not Resume, no message box, limit disabled, project-gone text, failed task still opens, Changes tab text.
+- [x] 4.1 Build from the design files in `.scratch/terminals-session-design/` (`TerminalStates.dc.html` frame 8; reuse its markup where it fits, else translate it into the existing components): a `MissingFolderPanel` in `web/src/components/terminals/` with the heading, the explanation and the "Start fresh in the project folder" button.
+- [x] 4.2 Add `folder_missing` to the status and record types in `web/src/api/types.ts` and parse it in `web/src/api/terminalSocket.ts`; add `startFresh(id)` to the terminal queries and route to the new session on success.
+- [x] 4.3 In `web/src/pages/TerminalViewPage.tsx` show the "Worktree missing" or "Folder missing" chip, show the panel in place of the message box and of the Resume bar, and keep the conversation readable; on a phone put the chip in the header's second line.
+- [x] 4.4 Hide End task and show Unfinished for tasks in a session with a missing folder; show "Files unavailable" in the Changes tab (skip the render if task 1.2 found it done, keep the test).
+- [x] 4.5 Disable the button with the limit sentence at the limit, and show "That folder no longer exists" instead of the button when the server says the project folder is gone.
+- [x] 4.6 Check change 5 and 6 keep a failed task listed and openable in a read-only session; fix any gap.
+- [x] 4.7 Vitest tests: panel text and button, chip wording for both kinds, ended session shows the panel not Resume, no message box, limit disabled, project-gone text, failed task still opens, Changes tab text.
 
 ## 5. Docs and review
 

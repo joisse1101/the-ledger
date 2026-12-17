@@ -52,6 +52,7 @@ describe("parseTerminalFrame", () => {
       worktree: null,
       ended_by: null,
       crash_tool: null,
+      folder_missing: false,
     });
   });
 
@@ -80,8 +81,14 @@ describe("parseTerminalFrame", () => {
       worktree: null,
       ended_by: null,
       crash_tool: null,
+      folder_missing: false,
     });
     expect(frame({ type: "status", state: "sleeping" })).toBeNull();
+  });
+
+  it("reads folder_missing on a status frame as true only for a boolean true", () => {
+    expect(frame({ type: "status", state: "idle", folder_missing: true })).toMatchObject({ folder_missing: true });
+    expect(frame({ type: "status", state: "idle", folder_missing: "yes" })).toMatchObject({ folder_missing: false });
   });
 
   it("parses how a session ended and the tool running at a crash on status and exit frames", () => {

@@ -4,6 +4,7 @@ import { useEndTerminal, useLive, useMeta, usePendingDecision, useTerminals } fr
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { AutoApproveControl } from "../components/sessions/AutoApproveControl";
 import { ChangesView } from "../components/terminals/ChangesView";
+import { MissingFolderPanel } from "../components/terminals/MissingFolderPanel";
 import { ConnectionBar } from "../components/terminals/ConnectionBar";
 import { ConversationView } from "../components/terminals/ConversationView";
 import { modeLabel } from "../components/terminals/ModePicker";
@@ -150,7 +151,10 @@ export function TerminalViewPage() {
   const [openTaskId, setOpenTaskId] = useState<string | null>(null);
   const openTask = terminal.tasks.find((task) => task.id === openTaskId) ?? null;
   const sessionEnded = exited !== null || session.state === "exited";
-  const openTaskState = openTask === null ? null : rowState(openTask, sessionEnded);
+  // A removed folder makes the session read-only: its open tasks show Unfinished and cannot be ended.
+  const folderMissing = session.folderMissing || portalRow?.folder_missing === true;
+  const tasksEnded = sessionEnded || folderMissing;
+  const openTaskState = openTask === null ? null : rowState(openTask, tasksEnded);
 
   // The same query PromptDock reads (one cache entry): says whether a prompt waits in the main conversation.
   const waitingForYou = usePendingDecision(claudeSessionId).data?.pending_decision != null;
@@ -240,6 +244,7 @@ export function TerminalViewPage() {
         waiting={waiting}
         onSwitch={() => setSheetOpen(true)}
         aside={<AutoApproveControl session={liveSession} />}
+        folderMissing={folderMissing}
       />
 
       {narrow && (
@@ -280,14 +285,14 @@ export function TerminalViewPage() {
       <TaskBar
         tasks={terminal.tasks}
         omitted={terminal.omitted}
-        ended={sessionEnded}
+        ended={tasksEnded}
         openId={openTask?.id ?? null}
         onOpen={setOpenTaskId}
         sheet={narrow}
       />
 
       {openTask !== null && (
-        <TaskView sessionId={id} task={openTask} ended={sessionEnded} onBack={() => setOpenTaskId(null)} />
+        <TaskView sessionId={id} task={openTask} ended={tasksEnded} onBack={() => setOpenTaskId(null)} />
       )}
       {openTask !== null && usable && waitingForYou && (
         <p className={styles.notice} role="status">
@@ -352,13 +357,14 @@ export function TerminalViewPage() {
             onPc={onPc}
             crashed={crashed}
             endedBar={<ResumeBar claudeSessionId={claudeSessionId} title={label} narrow={narrow} />}
+            lockedBar={folderMissing ? <MissingFolderPanel portalId={id} /> : undefined}
             task={
               openTask === null || openTaskState === null
                 ? undefined
                 : {
                     name: openTask.name,
                     state: openTaskState,
-                    canEnd: usable && (openTaskState === "running" || openTaskState === "waiting"),
+                    canEnd: usable && !folderMissing && (openTaskState === "running" || openTaskState === "waiting"),
                     ending: terminal.endingTaskIds.includes(openTask.id),
                     endFailed: terminal.failedEndTaskIds.includes(openTask.id),
                     onEnd: () => terminal.endTask(openTask.id),
@@ -376,7 +382,8 @@ export function TerminalViewPage() {
             <ChangesView
               changes={changes}
               portalId={id}
-              canAsk={usable}
+              canAsk={usable && !folderMissing}
+              folderMissing={folderMissing}
               onAsk={askAboutFile}
               focusPath={focus?.path ?? null}
               focusCount={focus?.count ?? 0}

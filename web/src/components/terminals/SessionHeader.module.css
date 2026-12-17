@@ -121,3 +121,8 @@
     gap: 0.5rem;
   }
 }
+
+.chipMissing {
+  border-color: var(--color-danger);
+  color: var(--color-danger);
+}

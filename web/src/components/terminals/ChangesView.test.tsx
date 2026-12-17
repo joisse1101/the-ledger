@@ -174,6 +174,13 @@ describe("ChangesView", () => {
     expect(screen.getByText("The session's folder is gone.")).toBeInTheDocument();
   });
 
+  it("says files are unavailable at once when the session's folder is missing, before the list answers", () => {
+    render(ui(query({ isPending: true }), { folderMissing: true }));
+
+    expect(screen.getByText("Files unavailable")).toBeInTheDocument();
+    expect(screen.queryByText("Loading changes")).not.toBeInTheDocument();
+  });
+
   it("shows a loading line while the list loads", () => {
     render(ui(query({ isPending: true })));
 
