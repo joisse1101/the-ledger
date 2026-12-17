@@ -71,6 +71,8 @@ def state(monkeypatch, tmp_path, clock):
     monkeypatch.setattr(terminal_target_service, "list_targets", lambda: [TARGET])
     # TARGET's folder is not on disk; the folder-gone tests put the real check back.
     monkeypatch.setattr(terminal_service, "_folder_missing", lambda folder: False)
+    # No real git in the start tests; the baseline tests give it a value.
+    monkeypatch.setattr(terminal_service.git_changes, "rev_parse_head", lambda folder: None)
     # Never the real registry or a memory left over from another test.
     monkeypatch.setattr(deps, "session_memory", SessionMemory(clock=lambda: datetime(2026, 1, 1, 12, tzinfo=timezone.utc)))
     monkeypatch.setattr(deps, "live", LiveSnapshot(load_sessions=lambda: [], live_context=lambda sid, cwd: None,
@@ -491,6 +493,34 @@ def test_a_start_in_a_project_sends_a_null_worktree(host):
     assert local().post("/api/terminals", json={"target_id": TARGET.id}).status_code == 200
 
     assert host.started[0]["target"]["worktree"] is None
+
+
+BASELINE = "a" * 40
+
+
+def test_a_new_start_sends_the_folders_head_as_the_baseline(monkeypatch, host):
+    asked = []
+    monkeypatch.setattr(terminal_service.git_changes, "rev_parse_head", lambda folder: asked.append(folder) or BASELINE)
+
+    assert local().post("/api/terminals", json={"target_id": TARGET.id}).status_code == 200
+
+    assert host.started[0]["base_commit"] == BASELINE
+    assert asked == [TARGET.path]
+    assert host.sessions["session-1"]["base_commit"] == BASELINE
+
+
+def test_a_start_still_succeeds_when_the_folder_has_no_baseline(host):
+    assert local().post("/api/terminals", json={"target_id": TARGET.id}).status_code == 200
+
+    assert host.started[0]["base_commit"] is None
+
+
+def test_a_continue_sends_the_baseline(monkeypatch, host, continue_world):
+    monkeypatch.setattr(terminal_service.git_changes, "rev_parse_head", lambda folder: BASELINE)
+
+    assert _continue(continue_world).status_code == 200
+
+    assert host.started[0]["base_commit"] == BASELINE
 
 
 def test_a_start_in_a_new_worktree_sends_its_name(host, repo_target):
@@ -988,6 +1018,15 @@ def test_an_ended_session_resumes_in_its_worktree_with_the_projects_guard(host, 
     assert started["mode"] == "resume" and started["resume_id"] == SESSION_ID
     assert started["target"]["path"] == str(resume_world.worktree)
     assert started["target"]["guard_root"] == str(resume_world.project)
+
+
+def test_a_resume_sends_a_new_baseline(monkeypatch, host, resume_world):
+    _end_session_in(resume_world.worktree)
+    monkeypatch.setattr(terminal_service.git_changes, "rev_parse_head", lambda folder: BASELINE)
+
+    assert _resume().status_code == 200
+
+    assert host.started[0]["base_commit"] == BASELINE
 
 
 def test_a_resume_in_a_worktree_keeps_its_name(host, resume_world):

@@ -25,6 +25,7 @@ from app.core.log_context import get_request_id, log_event
 from app.core.terminal_host import (
     ATTACH_PATH_PREFIX,
     ATTACH_PATH_SUFFIX,
+    BASE_COMMIT_FIELD,
     CONTROL_PATH,
     DEFAULT_COLS,
     default_ledger_dir,
@@ -188,9 +189,11 @@ class TerminalHostClient:
         resume_id: Optional[str] = None,
         max_running: Optional[int] = None,
         permission_mode: Optional[str] = None,
+        base_commit: Optional[str] = None,
     ) -> dict[str, Any]:
         """Start a session. `target` holds `target_id`, `path`, `guard_root` and `label`. `max_running`
-        is the user's session limit; the host falls back to its default when it is not given. Against an
+        is the user's session limit; the host falls back to its default when it is not given. `base_commit`
+        is the folder's HEAD commit, the baseline of the Changes tab; an older host ignores it. Against an
         older host that still runs sessions the start is refused: that host speaks another protocol."""
         info = await self.ensure_host()
         if info.protocol < HOST_PROTOCOL:
@@ -208,6 +211,8 @@ class TerminalHostClient:
             request["max_running"] = max_running
         if permission_mode is not None:
             request["permission_mode"] = permission_mode
+        if base_commit is not None:
+            request[BASE_COMMIT_FIELD] = base_commit
         return (await self._control(request, info))["session"]
 
     async def end(self, session_id: str) -> dict[str, Any]:

@@ -5,10 +5,10 @@
 
 ## 2. Record the baseline on the host
 
-- [ ] 2.1 Add `rev_parse_head(folder)` to a new `api/app/infra/git_changes.py` (argument list, `GIT_CHANGES_TIMEOUT_SECONDS`, `NO_WINDOW`, returns None on any failure) with tests in `api/tests/test_git_changes.py`: repo with commits, folder that is not a repo, repo with no commits, timeout.
-- [ ] 2.2 `api/app/terminal_host/sessions.py`: give `Session` a `base_commit` (optional), include it in `record()`, and pass it from `SessionManager.start` and `_launch`. Test in `api/tests/test_terminal_host_sessions.py`: the record carries it, absent means null.
-- [ ] 2.3 `api/app/terminal_host/server.py` and `api/app/infra/terminal_host_client.py`: accept and send optional `base_commit` in the start op, leave `HOST_PROTOCOL` as it is (additive). Tests in `api/tests/test_terminal_host_server.py` and the fake host client.
-- [ ] 2.4 `terminal_service._start_in`: read the folder's HEAD with `rev_parse_head` in a thread and pass it on, for new, continue and resume. Tests in `api/tests/test_terminal_routes.py`: baseline sent for a new start and a resume, start still succeeds when there is no baseline.
+- [x] 2.1 Add `rev_parse_head(folder)` to a new `api/app/infra/git_changes.py` (argument list, `GIT_CHANGES_TIMEOUT_SECONDS`, `NO_WINDOW`, returns None on any failure) with tests in `api/tests/test_git_changes.py`: repo with commits, folder that is not a repo, repo with no commits, timeout.
+- [x] 2.2 `api/app/terminal_host/sessions.py`: give `Session` a `base_commit` (optional), include it in `record()`, and pass it from `SessionManager.start` and `_launch`. Test in `api/tests/test_terminal_host_sessions.py`: the record carries it, absent means null.
+- [x] 2.3 `api/app/terminal_host/server.py` and `api/app/infra/terminal_host_client.py`: accept and send optional `base_commit` in the start op, leave `HOST_PROTOCOL` as it is (additive). Tests in `api/tests/test_terminal_host_server.py` and the fake host client.
+- [x] 2.4 `terminal_service._start_in`: read the folder's HEAD with `rev_parse_head` in a thread and pass it on, for new, continue and resume. Tests in `api/tests/test_terminal_routes.py`: baseline sent for a new start and a resume, start still succeeds when there is no baseline.
 
 ## 3. Build the changes reads
 

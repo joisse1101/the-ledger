@@ -32,7 +32,7 @@ from app.domain.new_worktree import NewWorktree
 from app.domain.start_targets import MODE_CONTINUE, StartTarget
 from app.domain.terminal_connections import Connection
 from app.domain.terminal_tickets import LOCAL_BOUND
-from app.infra import git_diff
+from app.infra import git_changes, git_diff
 from app.infra.terminal_host_client import (
     TerminalHostError,
     TerminalHostOutdatedError,
@@ -448,10 +448,12 @@ async def _start_in(
         "worktree": start_targets.worktree_name(target, folders),
     }
     max_running = settings_service.get_terminal_max_sessions()
+    # The baseline of the Changes tab: the folder's HEAD now. None (no repo, no commit, git failed) still starts.
+    base_commit = await asyncio.to_thread(git_changes.rev_parse_head, target.path)
     with _host_errors():
         try:
             session = await deps.terminal_host.start(
-                mapping, caller, cols, rows, mode, resume_id, max_running, permission_mode
+                mapping, caller, cols, rows, mode, resume_id, max_running, permission_mode, base_commit
             )
         except TerminalSessionLimitError as err:
             raise await _limit_error(max_running) from err

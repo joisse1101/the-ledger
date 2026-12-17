@@ -611,6 +611,17 @@ def test_client_sends_the_resume_id_to_a_current_host(tmp_path):
     asyncio.run(with_host(tmp_path, body))
 
 
+def test_client_sends_the_base_commit_to_a_current_host(tmp_path):
+    async def body(host):
+        client = client_for(host.ledger, spawn=spawner_copying(host, host.ledger, []))
+
+        record = await client.start(TARGET, "local", base_commit="e" * 40)
+
+        assert record["base_commit"] == "e" * 40
+
+    asyncio.run(with_host(tmp_path, body))
+
+
 def test_the_host_refuses_an_unknown_mode_and_continue_over_the_wire(tmp_path):
     async def body(host):
         for mode in ("fork", "continue"):
@@ -630,6 +641,22 @@ def test_permission_mode_over_the_wire_reaches_the_sdk_options_and_the_record(tm
         omitted = await control(host, start_request())
         assert omitted["session"]["permission_mode"] == "default"
         assert host.factory.clients[1].options.permission_mode == "default"
+
+    asyncio.run(with_host(tmp_path, body))
+
+
+def test_base_commit_over_the_wire_reaches_the_record_and_a_bad_one_is_ignored(tmp_path):
+    good = "b" * 40
+    async def body(host):
+        reply = await control(host, {**start_request(), "max_running": 10, "base_commit": good})
+        assert reply["ok"] and reply["session"]["base_commit"] == good
+
+        omitted = await control(host, {**start_request(), "max_running": 10})
+        assert omitted["session"]["base_commit"] is None
+
+        for value in ("--output=x", "B" * 40, "a" * 39, 7, ""):
+            reply = await control(host, {**start_request(), "max_running": 10, "base_commit": value})
+            assert reply["ok"] and reply["session"]["base_commit"] is None
 
     asyncio.run(with_host(tmp_path, body))
 

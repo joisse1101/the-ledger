@@ -26,6 +26,7 @@ from app.core import log_context
 from app.core.terminal_host import (
     ATTACH_PATH_PREFIX,
     ATTACH_PATH_SUFFIX,
+    BASE_COMMIT_FIELD,
     CONTROL_PATH,
     ERROR_BAD_REQUEST,
     ERROR_LIMIT,
@@ -329,6 +330,7 @@ class HostServer:
                 payload.get("resume_id"),
                 _max_running(payload),
                 _permission_mode(payload),
+                payload.get(BASE_COMMIT_FIELD),  # the manager keeps it only when it is a full hex hash
             )
             return {"session": session}
         if op == OP_END:

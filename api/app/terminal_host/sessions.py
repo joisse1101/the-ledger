@@ -50,6 +50,7 @@ from app.core.terminal_host import (
     START_MODES,
     TASK_OUTPUT_MAX_BYTES,
     TERMINALS_DIR_NAME,
+    checked_base_commit,
 )
 from app.infra.terminal_host_client import pid_is_alive
 from app.terminal_host.tasks import STATE_RUNNING, STATE_WAITING, TaskBook
@@ -195,6 +196,7 @@ class Session:
         started_at: str,
         settings_file: Path,
         claude_session_id: Optional[str],
+        base_commit: Optional[str] = None,
     ) -> None:
         self.id = portal_id
         self.target = target
@@ -202,6 +204,8 @@ class Session:
         self.started_at = started_at
         self.settings_file = settings_file
         self.claude_session_id = claude_session_id
+        # The folder's HEAD when the session started, the baseline of the Changes tab; None when unknown.
+        self.base_commit = base_commit
         self.client: SdkClient = None
         self.pid: Optional[int] = None
         self.reader: Optional[asyncio.Task] = None
@@ -251,6 +255,7 @@ class Session:
             "permission_mode": self.permission_mode,
             "model": self.model,
             "worktree": self.target.worktree,
+            "base_commit": self.base_commit,
             "exit_code": self.exit_code,
             "ended_at": self.ended_at,
             "ended_by": self.ended_by,
@@ -662,6 +667,7 @@ class SessionManager:
         resume_id: Optional[str] = None,
         max_running: Optional[int] = None,
         permission_mode: Optional[str] = None,
+        base_commit: Optional[str] = None,
     ) -> dict:
         """Start a session: a new one, or `resume_id` resumed (same id, same transcript, no fork), in
         `permission_mode` (omitted means the default mode).
@@ -680,7 +686,9 @@ class SessionManager:
                     result="limit", running=running, limit=limit,
                 )
                 raise SessionLimitError(f"{limit} portal sessions already run")
-            session = await self._launch(target, started_by, resume_id, permission_mode or DEFAULT_PERMISSION_MODE)
+            session = await self._launch(
+                target, started_by, resume_id, permission_mode or DEFAULT_PERMISSION_MODE, checked_base_commit(base_commit)
+            )
             self._sessions[session.id] = session
             self._empty_since = None
         log_event(
@@ -692,11 +700,11 @@ class SessionManager:
 
     async def _launch(
         self, target: SessionTarget, started_by: str, resume_id: Optional[str],
-        permission_mode: str = DEFAULT_PERMISSION_MODE,
+        permission_mode: str = DEFAULT_PERMISSION_MODE, base_commit: Optional[str] = None,
     ) -> Session:
         portal_id = str(uuid.uuid4())
         settings_file = self._write_settings(portal_id)
-        session = Session(portal_id, target, started_by, self._clock().isoformat(), settings_file, resume_id)
+        session = Session(portal_id, target, started_by, self._clock().isoformat(), settings_file, resume_id, base_commit)
         session.permission_mode = permission_mode
         if self._can_use_tool_factory is not None:
             session.can_use_tool = self._can_use_tool_factory(session)

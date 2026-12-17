@@ -1,6 +1,7 @@
 """Names and limits the terminal session host and the backend's host client agree on."""
 
 from pathlib import Path
+from typing import Optional
 
 from app.core import data_dir
 
@@ -38,6 +39,21 @@ HOST_PROTOCOL = 2
 # share its `trace_id`. It is optional and additive: an old host ignores it and an old backend sends none,
 # so HOST_PROTOCOL did not change.
 TRACE_ID_FIELD = "trace_id"
+
+# The start request may carry the folder's HEAD commit, the baseline of the Changes tab, as `base_commit`.
+# Also optional and additive, so HOST_PROTOCOL did not change. It later goes to git as an argument, so only
+# a full hex object name (SHA-1 or SHA-256) is accepted.
+BASE_COMMIT_FIELD = "base_commit"
+_COMMIT_HASH_LENGTHS = (40, 64)
+_HEX_DIGITS = frozenset("0123456789abcdef")
+
+
+def checked_base_commit(value: object) -> Optional[str]:
+    """`value` when it is a full lowercase hex commit hash, else None (anything else is ignored, never passed on)."""
+    if isinstance(value, str) and len(value) in _COMMIT_HASH_LENGTHS and set(value) <= _HEX_DIGITS:
+        return value
+    return None
+
 
 # What the backend sends the host. The browser's "continue" is resolved to a session id first
 # (see `domain.start_targets.MODE_CONTINUE`).
