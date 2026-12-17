@@ -133,14 +133,6 @@ export function ChevronDownIcon() {
   );
 }
 
-export function StopIcon() {
-  return (
-    <svg {...common} width={16} height={16} fill="currentColor" stroke="none">
-      <rect x="5" y="5" width="14" height="14" rx="2" />
-    </svg>
-  );
-}
-
 /** Two stacked windows: the switch-terminal button. */
 export function SwitchTerminalIcon() {
   return (

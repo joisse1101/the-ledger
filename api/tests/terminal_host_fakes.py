@@ -12,6 +12,9 @@ from claude_agent_sdk import (
     ResultMessage,
     SystemMessage,
     TextBlock,
+    ToolResultBlock,
+    ToolUseBlock,
+    UserMessage,
 )
 
 _END = object()
@@ -161,6 +164,16 @@ def text_message(
     return AssistantMessage(
         content=[TextBlock(text=text)], model=model, session_id=session_id, parent_tool_use_id=parent_tool_use_id
     )
+
+
+def tool_use_message(tool_id: str, name: str, tool_input: dict, session_id: str) -> AssistantMessage:
+    return AssistantMessage(
+        content=[ToolUseBlock(id=tool_id, name=name, input=tool_input)], model="m", session_id=session_id
+    )
+
+
+def tool_result_message(tool_id: str) -> UserMessage:
+    return UserMessage(content=[ToolResultBlock(tool_use_id=tool_id, content="done")])
 
 
 def result_message(session_id: str) -> ResultMessage:

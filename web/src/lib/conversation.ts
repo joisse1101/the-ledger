@@ -39,6 +39,8 @@ export type DisplayEntry =
       key: string;
       time: string;
       name: string;
+      /** The id the SDK gave the call; null in saved history, which carries none. */
+      toolId: string | null;
       summary: string;
       input: string;
       result: ToolResult | null;
@@ -122,6 +124,7 @@ export function entriesFromHistory(entries: TerminalHistoryEntry[], pageId: stri
     text: entry.text ?? "",
     name: entry.name ?? "",
     input: entry.input ?? "",
+    toolId: entry.tool_use_id ?? null,
     truncated: entry.truncated === true,
     isError: entry.is_error === true,
   }));
@@ -191,7 +194,7 @@ export function buildTimeline(entries: RawEntry[], now: Date = new Date()): Time
     } else if (entry.kind === "tool_use") {
       waiting.push({ id: entry.toolId, index: display.length });
       display.push({
-        type: "tool", key: entry.key, time, name: entry.name, summary: toolSummary(entry.input),
+        type: "tool", key: entry.key, time, name: entry.name, toolId: entry.toolId, summary: toolSummary(entry.input),
         input: entry.input, result: null, defaultOpen: false,
       });
     } else {
@@ -203,7 +206,7 @@ export function buildTimeline(entries: RawEntry[], now: Date = new Date()): Time
         target.defaultOpen = target.name === SHELL_TOOL && result.isError;
       } else {
         display.push({
-          type: "tool", key: entry.key, time, name: "Tool result", summary: "", input: "",
+          type: "tool", key: entry.key, time, name: "Tool result", toolId: entry.toolId, summary: "", input: "",
           result, defaultOpen: result.isError,
         });
       }

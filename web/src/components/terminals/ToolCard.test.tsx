@@ -10,6 +10,7 @@ const tool = (overrides: Partial<Tool> = {}): Tool => ({
   key: "k",
   time: "13:05",
   name: "Edit",
+  toolId: null,
   summary: "src/total.ts",
   input: '{\n  "file_path": "src/total.ts"\n}',
   result: { text: "edited", isError: false, truncated: false },
@@ -64,5 +65,12 @@ describe("ToolCard", () => {
     render(<ToolCard tool={tool({ result: null })} />);
 
     expect(screen.getByText("Running")).toBeInTheDocument();
+  });
+
+  it("says Failed, not Running, when the session crashed during this call", () => {
+    render(<ToolCard tool={tool({ result: null })} interrupted />);
+
+    expect(screen.getByText("Failed")).toBeInTheDocument();
+    expect(screen.queryByText("Running")).not.toBeInTheDocument();
   });
 });

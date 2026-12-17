@@ -25,6 +25,12 @@
   background: var(--text-dim);
 }
 
+.dot[data-shape="triangle"] {
+  border-radius: 0;
+  background: var(--color-danger);
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+
 @keyframes spin {
   to {
     transform: rotate(360deg);

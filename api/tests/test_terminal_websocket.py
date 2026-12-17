@@ -136,6 +136,24 @@ def test_a_local_viewer_gets_the_output_and_its_keystrokes_reach_the_session(hos
     assert host.connections[0].closed
 
 
+def test_the_relay_passes_the_exit_frame_with_how_it_ended_and_the_host_error_for_an_interrupt_frame(host):
+    exit_frame = json.dumps({
+        "type": "exit", "code": 2, "ended_at": "t", "ended_by": "crash",
+        "crash_tool": {"tool_use_id": "tu-1", "name": "Bash", "summary": "make"},
+    })
+    host_error = json.dumps({"type": "error", "message": "unknown frame type"})
+    host.frames = [host_error, exit_frame]
+    url = f"/api/terminals/s1/ws?ticket={local_ticket()}"
+    interrupt = json.dumps({"type": "interrupt"})
+
+    with local().websocket_connect(url, headers=LOCAL_HEADERS) as socket:
+        socket.send_text(interrupt)
+        assert socket.receive_text() == host_error
+        assert socket.receive_text() == exit_frame
+
+    assert host.connections[0].sent == [interrupt]  # the relay does not know the frame: the host refuses it
+
+
 def test_no_log_record_holds_terminal_output_or_typed_input(host, logged):
     output = b"distinctive-screen-text"
     host.frames = [output, json.dumps({"type": "exit", "code": 0, "ended_at": "t"})]

@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchTerminalTicket } from "../api/queries";
 import { parseTerminalFrame, terminalSocketUrl } from "../api/terminalSocket";
-import type { PermissionMode, SessionState, TerminalClientFrame, TerminalFrame } from "../api/types";
+import type { CrashTool, EndedBy, PermissionMode, SessionState, TerminalClientFrame, TerminalFrame } from "../api/types";
 import { entriesFromEvent, type RawEntry } from "../lib/conversation";
 
 export type Connection =
   | { kind: "connecting" }
   | { kind: "open" }
-  | { kind: "exited"; code: number | null }
+  | { kind: "exited"; code: number | null; endedBy: EndedBy | null; endedAt: string; crashTool: CrashTool | null }
   | { kind: "closed"; reason: string };
 
 /** What the session reports about itself in its status frames. */
@@ -33,7 +33,6 @@ export interface TerminalSession {
   error: string | null;
   /** False when nothing was sent because the connection is not open. */
   send: (text: string) => boolean;
-  interrupt: () => boolean;
   setMode: (mode: PermissionMode) => boolean;
 }
 
@@ -84,7 +83,13 @@ export function useTerminalSession(id: string, ready: boolean, attempt: number):
           return;
         case "exit":
           setSession((current) => ({ ...current, state: "exited" }));
-          setConnection({ kind: "exited", code: frame.code });
+          setConnection({
+            kind: "exited",
+            code: frame.code,
+            endedBy: frame.ended_by,
+            endedAt: frame.ended_at,
+            crashTool: frame.crash_tool,
+          });
           return;
         case "closed":
           setConnection({ kind: "closed", reason: frame.reason || LOST_MESSAGE });
@@ -155,8 +160,7 @@ export function useTerminalSession(id: string, ready: boolean, attempt: number):
     [sendFrame],
   );
 
-  const interrupt = useCallback(() => sendFrame({ type: "interrupt" }), [sendFrame]);
   const setMode = useCallback((mode: PermissionMode) => sendFrame({ type: "set_mode", mode }), [sendFrame]);
 
-  return { connection, session, live, error, send, interrupt, setMode };
+  return { connection, session, live, error, send, setMode };
 }

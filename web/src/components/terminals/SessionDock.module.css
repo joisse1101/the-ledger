@@ -19,10 +19,15 @@
   color: var(--text-main);
 }
 
-.stop {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.375rem;
+/* Quiet: plain text on the status row, no fill or border until hovered. */
+.end {
   min-height: 2.25rem;
   margin-left: auto;
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-muted);
+}
+
+.end:hover {
+  color: var(--text-main);
 }

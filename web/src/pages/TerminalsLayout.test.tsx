@@ -154,16 +154,24 @@ describe("TerminalsLayout, medium", () => {
     expect(screen.getByRole("heading", { name: "Pick a session" })).toBeInTheDocument();
   });
 
-  it("labels the dot of an ended session and keeps it out of the tab order", () => {
+  it("labels the dot of an ended portal session and links it to its page", () => {
     world.sessions = [portalRow("p1", "docs-site"), portalRow("p3", "old-run", { status: "exited", exit_code: 0 })];
     world.live = [liveItem("p1")];
     renderShell();
 
     const strip = screen.getByRole("navigation", { name: "Terminals" });
-    const ended = within(strip).getByRole("img", { name: "old-run, Ended" });
-    expect(ended.tagName).not.toBe("A");
-    expect(ended).not.toHaveAttribute("tabindex");
+    expect(within(strip).getByRole("link", { name: "old-run, Ended" })).toHaveAttribute("href", "/terminals/p3");
     expect(within(strip).getByRole("link", { name: "docs-site, Idle" })).toBeInTheDocument();
+  });
+
+  it("labels the dot of a crashed session Crashed with the triangle shape", () => {
+    world.sessions = [portalRow("p3", "bad-run", { status: "exited", exit_code: 1, ended_by: "crash" })];
+    world.live = [];
+    renderShell();
+
+    const strip = screen.getByRole("navigation", { name: "Terminals" });
+    const crashed = within(strip).getByRole("link", { name: "bad-run, Crashed" });
+    expect(crashed.querySelector('[data-shape="triangle"]')).not.toBeNull();
   });
 
   it("opens the new-session dialog from the strip's plus button", () => {

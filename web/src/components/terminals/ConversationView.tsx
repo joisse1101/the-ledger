@@ -13,12 +13,16 @@ interface Props {
   hasEarlier: boolean;
   loadingEarlier: boolean;
   onLoadEarlier: () => void;
+  /** Asks to show one tool card by its id (opened and scrolled to); `count` rises on each request. */
+  reveal?: { toolId: string; count: number } | null;
+  /** The id of the call that was running when the session crashed; its card reads Failed, not Running. */
+  crashToolId?: string | null;
 }
 
 /** The conversation as a scrolling log: newest at the bottom, earlier entries loaded when the user
  *  scrolls to the top. It keeps following the newest entry until the user scrolls up, and keeps its
  *  place when earlier entries are added above. */
-export function ConversationView({ items, hasEarlier, loadingEarlier, onLoadEarlier }: Props) {
+export function ConversationView({ items, hasEarlier, loadingEarlier, onLoadEarlier, reveal = null, crashToolId = null }: Props) {
   const feedRef = useRef<HTMLDivElement>(null);
   const followNewest = useRef(true);
   // The height before earlier entries were requested; the difference afterwards is how far to move.
@@ -62,7 +66,12 @@ export function ConversationView({ items, hasEarlier, loadingEarlier, onLoadEarl
               <span>{item.label}</span>
             </div>
           ) : (
-            <ConversationEntry key={item.entry.key} entry={item.entry} />
+            <ConversationEntry
+              key={item.entry.key}
+              entry={item.entry}
+              revealCount={item.entry.type === "tool" && reveal !== null && item.entry.toolId === reveal.toolId ? reveal.count : 0}
+              interrupted={item.entry.type === "tool" && crashToolId !== null && item.entry.toolId === crashToolId}
+            />
           ),
         )}
       </div>

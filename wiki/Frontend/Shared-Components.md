@@ -41,7 +41,7 @@ The look is the ui-library's `.btn.btn-option`: joined segments with only the ou
 
 Files: `web/src/components/ConfirmDialog.tsx` and its `.module.css`.
 
-The selected `ButtonSelector` option is filled with the accent colour. `ConfirmDialog` is a small generic confirmation modal on a native `<dialog>`. It is kept mounted and synced to `open` (`showModal()`/`close()`), like `SessionDialog` but not full-screen on narrow viewports. Sessions' inline `DeleteControls` still confirms inline.
+The selected `ButtonSelector` option is filled with the accent colour. `ConfirmDialog` is a small generic confirmation modal on a native `<dialog>`. It is kept mounted and synced to `open` (`showModal()`/`close()`), like `SessionDialog` but not full-screen on narrow viewports. The `sheet` prop draws it as a bottom sheet, pinned to the bottom edge at full width, instead of a centred card; the terminal page uses it for End session on a phone. Sessions' inline `DeleteControls` still confirms inline.
 
 Its props are:
 

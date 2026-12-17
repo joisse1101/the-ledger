@@ -326,15 +326,15 @@ Every permission request and multiple-choice question of a portal session SHALL 
 - **THEN** the answer is refused and the prompt stays pending
 
 ### Requirement: A portal session's prompt waits until answered
-A portal session has no terminal dialog, so its pending prompt SHALL stay open until a person or auto-approve answers it, or the session ends or is stopped. It SHALL NOT be answered by a timeout.
+A portal session has no terminal dialog, so its pending prompt SHALL stay open until a person or auto-approve answers it, or the session ends. It SHALL NOT be answered by a timeout. A portal session has no Stop control, so ending the session is the only way to cancel a turn that waits on a prompt.
 
 #### Scenario: Unanswered for an hour
 - **WHEN** a portal session's prompt is not answered for an hour
 - **THEN** it is still pending and can still be answered
 
 #### Scenario: Stopped while waiting
-- **WHEN** the user taps Stop while a prompt is pending
-- **THEN** the prompt is withdrawn from every surface and the turn ends
+- **WHEN** the user ends the session while a prompt is pending
+- **THEN** the prompt is withdrawn from every surface and the session is listed as ended
 
 ### Requirement: Flagging actions stay on this PC
 Flagging an issue, drafting its prompt, starting a session from it and writing it as a GitHub issue SHALL accept only requests from this PC. A remote device SHALL get 403 even with a valid token, and the Timeline SHALL not show the flag button or the Issues actions to it.

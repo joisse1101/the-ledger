@@ -13,7 +13,7 @@ import shutil
 from pathlib import Path
 
 import pytest
-from claude_agent_sdk import CLIConnectionError
+from claude_agent_sdk import CLIConnectionError, ProcessError
 from websockets.asyncio.client import connect
 from websockets.exceptions import InvalidStatus
 
@@ -40,6 +40,7 @@ from terminal_host_fakes import (
     reset_message,
     result_message,
     text_message,
+    tool_use_message,
 )
 from log_events import events
 
@@ -196,7 +197,7 @@ def test_attach_sends_status_then_the_current_turn_then_live_events_to_every_vie
                     assert status == {
                         "type": "status", "state": "idle", "claude_session_id": "cid-1",
                         "permission_mode": "default", "model": "m", "worktree": None,
-                        "slash_commands": ["compact", "review"],
+                        "slash_commands": ["compact", "review"], "ended_by": None, "crash_tool": None,
                     }
                     replay = await recv_json(ws)
                     assert replay["type"] == "event" and replay["message"]["content"][0]["text"] == "replayed"
@@ -239,19 +240,18 @@ def test_a_start_target_without_worktree_from_an_older_backend_still_parses(tmp_
     asyncio.run(with_host(tmp_path, body))
 
 
-def test_inbound_send_interrupt_and_set_mode_reach_the_client(tmp_path):
+def test_inbound_send_and_set_mode_reach_the_client(tmp_path):
     async def body(host):
         session_id = await started_session(host)
         client = host.factory.clients[0]
         async with connect(attach_url(host, session_id), additional_headers=host.headers()) as ws:
             await recv_json(ws)  # the status
             await ws.send(json.dumps({"type": "send", "text": "héllo"}))
-            await ws.send(json.dumps({"type": "interrupt"}))
             await ws.send(json.dumps({"type": "set_mode", "mode": "plan"}))
             await ws.send(json.dumps({"type": "set_mode", "mode": "bypassPermissions"}))
             await asyncio.sleep(0.1)
 
-            assert client.queries == ["héllo"] and client.interrupts == 1
+            assert client.queries == ["héllo"] and client.interrupts == 0
             assert client.modes == ["plan", "bypassPermissions"]
             states = [await recv_json(ws) for _ in range(2)]  # busy after the send, then the new mode
             assert [f["state"] for f in states] == ["busy", "busy"]
@@ -290,6 +290,7 @@ def test_an_oversized_message_gets_an_error_event_and_the_connection_stays(tmp_p
         json.dumps({"type": "resize", "cols": 1, "rows": 1}),
         json.dumps({"type": "input", "data": "ls"}),
         json.dumps({"text": "no type"}),
+        json.dumps({"type": "interrupt"}),
         json.dumps({"type": "send"}),
         json.dumps({"type": "send", "text": 5}),
         json.dumps({"type": "send", "text": ""}),
@@ -310,9 +311,59 @@ def test_an_unknown_or_malformed_frame_gets_an_error_event_and_is_dropped(tmp_pa
             error = await recv_json(ws)
             assert error["type"] == "error" and error["message"]
 
-            await ws.send(json.dumps({"type": "interrupt"}))  # the connection still works
+            await ws.send(json.dumps({"type": "send", "text": "still here"}))  # the connection still works
             await asyncio.sleep(0.1)
-            assert client.interrupts == 1 and client.queries == [] and client.modes == []
+            assert client.interrupts == 0 and client.queries == ["still here"] and client.modes == []
+
+    asyncio.run(with_host(tmp_path, body))
+
+
+def test_the_interrupt_frame_gets_the_unknown_frame_error_and_never_reaches_the_client(tmp_path):
+    async def body(host):
+        session_id = await started_session(host)
+        client = host.factory.clients[0]
+        async with connect(attach_url(host, session_id), additional_headers=host.headers()) as ws:
+            await recv_json(ws)
+            await ws.send(json.dumps({"type": "interrupt"}))
+            assert await recv_json(ws) == {"type": "error", "message": "unknown frame type"}
+            assert client.interrupts == 0
+
+    asyncio.run(with_host(tmp_path, body))
+
+
+def test_a_late_viewer_gets_how_it_ended_in_the_status_frame_and_the_exit_frame(tmp_path):
+    async def body(host):
+        session_id = await started_session(host)
+        client = host.factory.clients[0]
+        client.feed(tool_use_message("tu-1", "Bash", {"command": "make all"}, "cid-1"))
+        client.crash(ProcessError("died", exit_code=2))
+        await asyncio.sleep(0.1)
+        wanted = {"tool_use_id": "tu-1", "name": "Bash", "summary": "make all"}
+
+        async with connect(attach_url(host, session_id), additional_headers=host.headers()) as ws:
+            status = await recv_json(ws)
+            assert status["ended_by"] == "crash" and status["crash_tool"] == wanted
+            frames = [await recv_json(ws) for _ in range(2)]  # the replayed tool call, then the exit
+            assert frames[-1] == {
+                "type": "exit", "code": 2, "ended_at": frames[-1]["ended_at"], "ended_by": "crash", "crash_tool": wanted,
+            }
+        listed = (await control(host, {"op": "list"}))["sessions"][0]
+        assert listed["ended_by"] == "crash" and listed["crash_tool"] == wanted
+
+    asyncio.run(with_host(tmp_path, body))
+
+
+def test_the_exit_frame_of_an_ended_session_says_user_and_has_no_tool(tmp_path):
+    async def body(host):
+        session_id = await started_session(host)
+        async with connect(attach_url(host, session_id), additional_headers=host.headers()) as ws:
+            await recv_json(ws)
+            await control(host, {"op": "end", "id": session_id})
+            status = await recv_json(ws)  # the status frame sent as the session exits
+            exit_frame = await recv_json(ws)
+            assert status["type"] == "status" and status["ended_by"] == "user"
+            assert exit_frame["type"] == "exit" and exit_frame["ended_by"] == "user"
+            assert exit_frame["crash_tool"] is None
 
     asyncio.run(with_host(tmp_path, body))
 

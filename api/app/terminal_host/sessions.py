@@ -79,6 +79,10 @@ STATE_EXITED = "exited"
 INIT_SUBTYPE = "init"
 SYNTHETIC_MODEL = "<synthetic>"  # the model the SDK puts on messages it makes itself, not a real reply
 DEFAULT_PERMISSION_MODE = "default"
+ENDED_BY_USER = "user"
+ENDED_BY_CRASH = "crash"
+CRASH_SUMMARY_MAX = 80  # characters of a Bash command kept as the crashed tool's summary
+BASH_TOOL = "Bash"
 
 
 class SessionLimitError(Exception):
@@ -102,7 +106,7 @@ class SessionEndedError(Exception):
 
 
 class InputFailedError(Exception):
-    """The SDK client refused an input (send, interrupt or set_mode)."""
+    """The SDK client refused an input (send or set_mode)."""
 
 
 @dataclass(frozen=True)
@@ -121,6 +125,8 @@ class SessionTarget:
 class ExitEvent:
     code: Optional[int]
     ended_at: str
+    ended_by: Optional[str] = None
+    crash_tool: Optional[dict[str, str]] = None
 
 
 # What a viewer's queue carries: a ready-to-send JSON frame, or the final exit.
@@ -196,6 +202,8 @@ class Session:
         self.exit_code: Optional[int] = None
         self.ended_at: Optional[str] = None
         self.ended_at_time: Optional[datetime] = None
+        self.ended_by: Optional[str] = None  # "user", "crash", or None for a clean exit on its own
+        self.crash_tool: Optional[dict[str, str]] = None  # the tool running at a crash: {tool_use_id, name, summary}
         self.exited = asyncio.Event()
         self.ending = False
         self._seq = 0
@@ -225,6 +233,8 @@ class Session:
             "worktree": self.target.worktree,
             "exit_code": self.exit_code,
             "ended_at": self.ended_at,
+            "ended_by": self.ended_by,
+            "crash_tool": self.crash_tool,
         }
 
     def status_frame(self) -> Frame:
@@ -236,6 +246,8 @@ class Session:
             "model": self.model,
             "worktree": self.target.worktree,
             "slash_commands": list(self.slash_commands),
+            "ended_by": self.ended_by,
+            "crash_tool": self.crash_tool,
         }
 
     def attach(self) -> Viewer:
@@ -243,7 +255,7 @@ class Session:
         viewer = Viewer(self, initial)
         self._viewers.append(viewer)
         if self.status == STATUS_EXITED:
-            viewer.queue.put_nowait(ExitEvent(self.exit_code, self.ended_at or ""))
+            viewer.queue.put_nowait(self._exit_event())
         return viewer
 
     def detach(self, viewer: Viewer) -> None:
@@ -344,14 +356,41 @@ class Session:
         self.state = STATE_EXITED
         self.cancel_decisions()
         self.exit_code = code
+        self.ended_by = ENDED_BY_USER if self.ending else (ENDED_BY_CRASH if code else None)
+        if self.ended_by == ENDED_BY_CRASH:
+            self.crash_tool = self._running_tool()
         self.ended_at_time = now
         self.ended_at = now.isoformat()
         self.exited.set()
         self._broadcast(self.status_frame())
-        event = ExitEvent(code, self.ended_at)
+        event = self._exit_event()
         for viewer in self._viewers:
             viewer.queue.put_nowait(event)
         return True
+
+    def _exit_event(self) -> ExitEvent:
+        return ExitEvent(self.exit_code, self.ended_at or "", self.ended_by, self.crash_tool)
+
+    def _running_tool(self) -> Optional[dict[str, str]]:
+        """The last tool call of the current turn that has no result yet, or None. The summary is the Bash
+        command cut to `CRASH_SUMMARY_MAX` characters, else the tool name; it is never logged."""
+        pending: dict[str, dict[str, Any]] = {}  # tool call id -> its block, in call order
+        for frame in self._turn_events:
+            content = frame["message"].get("content")
+            for block in content if isinstance(content, list) else []:
+                if not isinstance(block, dict):
+                    continue
+                if "tool_use_id" in block:  # a tool result
+                    pending.pop(block["tool_use_id"], None)
+                elif "name" in block and "id" in block:  # a tool call
+                    pending[block["id"]] = block
+        if not pending:
+            return None
+        running = list(pending.values())[-1]
+        tool_input = running.get("input")
+        command = tool_input.get("command") if isinstance(tool_input, dict) else None
+        summary = command[:CRASH_SUMMARY_MAX] if running["name"] == BASH_TOOL and isinstance(command, str) else running["name"]
+        return {"tool_use_id": running["id"], "name": running["name"], "summary": summary}
 
     def _require_running(self) -> None:
         if self.status != STATUS_RUNNING:
@@ -367,17 +406,6 @@ class Session:
             raise InputFailedError(str(err)) from err
         self._set_state(STATE_BUSY)
         self._log_input("send", "ok", started)
-
-    async def interrupt(self) -> None:
-        self._require_running()
-        started = time.monotonic()
-        self.cancel_decisions()  # Stop withdraws a pending prompt from every surface
-        try:
-            await self.client.interrupt()
-        except (ClaudeSDKError, OSError) as err:
-            self._log_input("interrupt", "failed", started)
-            raise InputFailedError(str(err)) from err
-        self._log_input("interrupt", "ok", started)
 
     async def set_mode(self, mode: PermissionMode) -> None:
         self._require_running()

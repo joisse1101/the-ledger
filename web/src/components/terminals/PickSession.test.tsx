@@ -66,6 +66,15 @@ describe("PickSession", () => {
     expect(screen.queryByRole("button", { name: "Open field-notes" })).not.toBeInTheDocument();
   });
 
+  it("ignores an ended session, even one the live feed still reports as waiting", () => {
+    server.sessions = [portalRow("p1", "docs-site", { status: "exited", exit_code: 0, ended_at: "2026-11-23T10:30:00" })];
+    server.live = [liveItem("p1", { pending_decision: WAITING })];
+    renderPick();
+
+    expect(screen.queryByText("One of your sessions is waiting for you.")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
+
   it("skips a waiting terminal session that has no page to open", () => {
     const outside: ExternalTerminalRow = {
       id: "ext1",

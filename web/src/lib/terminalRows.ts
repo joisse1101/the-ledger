@@ -1,7 +1,12 @@
 import type { LiveSession, TerminalChanges, TerminalRow } from "../api/types";
 
-/** What a session is doing: waiting for the user, working, live and quiet, or over. */
-export type SessionStatus = "needs-you" | "working" | "idle" | "ended";
+/** What a session is doing: waiting for the user, working, live and quiet, over, or over by a crash. */
+export type SessionStatus = "needs-you" | "working" | "idle" | "ended" | "crashed";
+
+/** Statuses of a session that no longer runs. */
+function isOver(status: SessionStatus): boolean {
+  return status === "ended" || status === "crashed";
+}
 
 /** One session as the strip, the switch sheet and the phone list show it. */
 export interface SessionRow {
@@ -31,7 +36,7 @@ export interface SessionRow {
 export const SESSION_GROUPS: { title: string; statuses: SessionStatus[] }[] = [
   { title: "Needs you", statuses: ["needs-you"] },
   { title: "Working", statuses: ["working"] },
-  { title: "Idle and ended", statuses: ["idle", "ended"] },
+  { title: "Idle and ended", statuses: ["idle", "ended", "crashed"] },
 ];
 
 const SECOND_MS = 1000;
@@ -55,7 +60,7 @@ export function formatAge(iso: string | null, now: number): string {
 }
 
 function statusOf(row: TerminalRow, live: LiveSession | null): SessionStatus {
-  if (row.status === "exited") return "ended";
+  if (row.status === "exited") return row.ended_by === "crash" ? "crashed" : "ended";
   if (live?.pending_decision) return "needs-you";
   switch (live?.status) {
     case "needs-you":
@@ -73,9 +78,11 @@ function statusOf(row: TerminalRow, live: LiveSession | null): SessionStatus {
 function activityOf(row: TerminalRow, live: LiveSession | null, status: SessionStatus): string {
   if (status === "needs-you" && live?.pending_decision) return `Wants to use ${live.pending_decision.tool_name}`;
   if (live?.last_message.trim()) return live.last_message;
-  if (status !== "ended") return "";
+  if (!isOver(status)) return "";
+  if (row.ended_by === "user") return "You ended it";
   const exitCode = row.origin === "portal" ? row.exit_code : null;
-  return exitCode === null ? "Ended" : `Ended, exit code ${exitCode}`;
+  const word = status === "crashed" ? "Crashed" : "Ended";
+  return exitCode === null ? word : `${word}, exit code ${exitCode}`;
 }
 
 function findLive(row: TerminalRow, live: LiveSession[]): LiveSession | null {
@@ -100,7 +107,7 @@ export function buildSessionRows(rows: TerminalRow[], live: LiveSession[], now: 
       age: formatAge(activityAt, now),
       branch: match?.git_branch ?? "",
       mode: row.permission_mode ?? null,
-      onPc: status !== "ended",
+      onPc: !isOver(status),
       autoApprove: match?.auto_approve ?? false,
       changes: row.changes,
     };

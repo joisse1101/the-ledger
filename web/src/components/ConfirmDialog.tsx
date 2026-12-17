@@ -19,6 +19,8 @@ export interface ConfirmDialogProps {
   cancelLabel?: string;
   /** A short reason shown beside the buttons, e.g. why the confirm button is disabled. */
   actionsNote?: ReactNode;
+  /** Draws the dialog as a bottom sheet (pinned to the bottom edge, full width) instead of a centred card; for a phone. */
+  sheet?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 }
@@ -40,6 +42,7 @@ export function ConfirmDialog({
   confirmDisabled = false,
   cancelLabel = "Cancel",
   actionsNote = null,
+  sheet = false,
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
@@ -57,7 +60,7 @@ export function ConfirmDialog({
   return (
     <dialog
       ref={dialogRef}
-      className={styles.root}
+      className={sheet ? `${styles.root} ${styles.sheet}` : styles.root}
       aria-labelledby={titleId}
       aria-modal="true"
       onCancel={(event) => {

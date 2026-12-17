@@ -22,6 +22,8 @@ interface Props {
   startedAt: string | null;
   /** The label of the permission mode; null until known. */
   askBefore: string | null;
+  /** `Ended HH:MM, exit code N` (or `Crashed ...`) once the session has exited; null before. */
+  endedText?: string | null;
   /** Wide screens: the connection and mode text. */
   stateText: string;
   /** Phone: how many other sessions wait for the user. */
@@ -33,7 +35,7 @@ interface Props {
 }
 
 /** The time of day as `HH:MM`, or null when the text is not a time. */
-function clockTime(iso: string | null): string | null {
+export function clockTime(iso: string | null): string | null {
   if (iso === null) return null;
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return null;
@@ -52,7 +54,12 @@ export function SessionHeader(props: Props) {
   const worktreeText = worktree ?? PROJECT_FOLDER;
 
   if (!narrow) {
-    const line = [branch, "Running on the PC", started === null ? "" : `started ${started}`]
+    const { endedText = null } = props;
+    const line = [
+      branch,
+      endedText ?? "Running on the PC",
+      started === null || endedText !== null ? "" : `started ${started}`,
+    ]
       .filter((part) => part !== "")
       .join(" · ");
     return (

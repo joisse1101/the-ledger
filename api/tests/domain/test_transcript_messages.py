@@ -62,6 +62,15 @@ def test_tool_result_carries_is_error_only_when_the_tool_failed():
     assert [m.is_error for m in parse_messages([failed, fine, bare], True)] == [True, None, None]
 
 
+def test_tool_calls_and_results_carry_the_tool_use_id_when_the_file_has_one():
+    bare_call = _line("assistant", [{"type": "tool_use", "name": "Bash", "input": {}}])
+    bare_result = _line("user", [{"type": "tool_result", "content": "x"}])
+
+    messages = list(parse_messages([CALL, RESULT, bare_call, bare_result, QUESTION], True))
+
+    assert [m.tool_use_id for m in messages] == ["t1", "t1", None, None, None]
+
+
 def test_user_text_blocks_are_kept_as_typed_text():
     line = _line("user", [{"type": "text", "text": "look at this"}, {"type": "image", "source": {}}])
 

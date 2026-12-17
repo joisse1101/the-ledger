@@ -622,6 +622,16 @@ export interface TerminalTargetsResponse {
 
 export type TerminalStatus = "running" | "exited";
 
+/** Who ended a session: the user (stopped it), or a crash; null when it ended on its own or still runs. */
+export type EndedBy = "user" | "crash";
+
+/** The tool that was running when a session crashed. */
+export interface CrashTool {
+  tool_use_id: string;
+  name: string;
+  summary: string;
+}
+
 /** One portal session as the session host reports it. `started_by` is `local` or a device id;
  *  `started_at` and `ended_at` are ISO timestamps. */
 export interface TerminalSession {
@@ -635,6 +645,8 @@ export interface TerminalSession {
   status: TerminalStatus;
   exit_code: number | null;
   ended_at: string | null;
+  ended_by: EndedBy | null;
+  crash_tool: CrashTool | null;
   /** The model id the session reports (such as `claude-opus-4-5`); null until known. */
   model: string | null;
   /** The worktree's name when the session runs in one; null otherwise. */
@@ -671,6 +683,8 @@ export interface ExternalTerminalRow {
   status: TerminalStatus;
   started_at: string | null;
   ended_at: string | null;
+  /** Terminal rows carry no end reason. */
+  ended_by?: undefined;
   folder_exists: boolean;
   /** Terminal rows have no mode. */
   permission_mode?: undefined;
@@ -741,16 +755,17 @@ export type TerminalFrame =
       slash_commands: string[];
       model: string | null;
       worktree: string | null;
+      ended_by: EndedBy | null;
+      crash_tool: CrashTool | null;
     }
   | { type: "cleared"; claude_session_id: string | null }
   | { type: "error"; message: string }
-  | { type: "exit"; code: number | null; ended_at: string }
+  | { type: "exit"; code: number | null; ended_at: string; ended_by: EndedBy | null; crash_tool: CrashTool | null }
   | { type: "closed"; reason: string };
 
 /** What a viewer sends to the session host. */
 export type TerminalClientFrame =
   | { type: "send"; text: string }
-  | { type: "interrupt" }
   | { type: "set_mode"; mode: PermissionMode };
 
 /** One entry of a session's saved conversation (`GET /api/terminals/{id}/history`). Absent fields
@@ -765,6 +780,8 @@ export interface TerminalHistoryEntry {
   input?: string;
   truncated?: boolean;
   is_error?: boolean;
+  /** On a tool call and its result: the call's id. Left out when the saved file has none. */
+  tool_use_id?: string;
   uuid?: string;
 }
 
