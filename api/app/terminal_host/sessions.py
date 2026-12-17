@@ -15,6 +15,7 @@ import subprocess
 import sys
 import time
 import uuid
+from collections import OrderedDict
 from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -90,6 +91,7 @@ ENDED_BY_USER = "user"
 ENDED_BY_CRASH = "crash"
 CRASH_SUMMARY_MAX = 80  # characters of a Bash command kept as the crashed tool's summary
 BASH_TOOL = "Bash"
+RECENT_MESSAGE_IDS = 50  # accepted `send` ids kept per session, so a retried message is not delivered twice
 
 
 class SessionLimitError(Exception):
@@ -226,6 +228,8 @@ class Session:
         self._awaiting_reset_id = False
         self._viewers: list[Viewer] = []
         self.task_book = TaskBook()
+        self._recent_message_ids: OrderedDict[str, None] = OrderedDict()
+        self._in_flight: dict[str, asyncio.Future[None]] = {}
 
     @property
     def viewer_count(self) -> int:
@@ -439,7 +443,38 @@ class Session:
         if self.status != STATUS_RUNNING:
             raise SessionEndedError(self.id)
 
-    async def send(self, text: str) -> None:
+    async def send(self, text: str, message_id: Optional[str] = None) -> None:
+        """Pass a message to Claude. A `message_id` already accepted (one of the last `RECENT_MESSAGE_IDS`)
+        returns without calling the SDK, so a retry is idempotent. A retry that arrives while the first send of
+        that id is still running waits for it and shares its outcome (returns, or raises the same error) instead
+        of calling the SDK again; a failed id is forgotten, so a later retry sends. A send without an id is
+        never deduplicated. Raises `SessionEndedError` or `InputFailedError`."""
+        if message_id is None:
+            await self._deliver(text)
+            return
+        if message_id in self._recent_message_ids:
+            return
+        in_flight = self._in_flight.get(message_id)
+        if in_flight is not None:
+            # shield: a cancelled retry must not cancel the first send's shared result
+            await asyncio.shield(in_flight)
+            return
+        outcome: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+        self._in_flight[message_id] = outcome
+        try:
+            await self._deliver(text)
+        except BaseException as err:
+            known = isinstance(err, (InputFailedError, SessionEndedError))
+            outcome.set_exception(err if known else InputFailedError("the send was interrupted"))
+            outcome.exception()  # mark it read, so a send nobody retried logs no "never retrieved" warning
+            raise
+        else:
+            self._remember_message_id(message_id)
+            outcome.set_result(None)
+        finally:
+            del self._in_flight[message_id]
+
+    async def _deliver(self, text: str) -> None:
         self._require_running()
         started = time.monotonic()
         try:
@@ -449,6 +484,11 @@ class Session:
             raise InputFailedError(str(err)) from err
         self._set_state(STATE_BUSY)
         self._log_input("send", "ok", started)
+
+    def _remember_message_id(self, message_id: str) -> None:
+        self._recent_message_ids[message_id] = None
+        while len(self._recent_message_ids) > RECENT_MESSAGE_IDS:
+            self._recent_message_ids.popitem(last=False)
 
     async def set_mode(self, mode: PermissionMode) -> None:
         self._require_running()

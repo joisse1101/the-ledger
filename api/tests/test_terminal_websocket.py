@@ -390,3 +390,18 @@ def test_the_relay_passes_a_heartbeat_frame_from_the_host_unchanged(host):
 
     with local().websocket_connect(url, headers=LOCAL_HEADERS) as socket:
         assert socket.receive_text() == heartbeat
+
+
+def test_the_relay_passes_a_send_with_an_id_to_the_host_and_the_sent_and_error_frames_back_unchanged(host):
+    send = json.dumps({"type": "send", "id": "m1", "text": "Mock message"})
+    sent = json.dumps({"type": "sent", "id": "m1"})
+    failed = json.dumps({"type": "error", "message": "claude did not accept the send", "id": "m2"})
+    host.frames = [sent, failed]
+    url = f"/api/terminals/s1/ws?ticket={local_ticket()}"
+
+    with local().websocket_connect(url, headers=LOCAL_HEADERS) as socket:
+        socket.send_text(send)
+        assert socket.receive_text() == sent
+        assert socket.receive_text() == failed
+
+    assert host.connections[0].sent == [send]

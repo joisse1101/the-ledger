@@ -768,7 +768,8 @@ export type TerminalFrame =
       crash_tool: CrashTool | null;
     }
   | { type: "cleared"; claude_session_id: string | null }
-  | { type: "error"; message: string }
+  | { type: "error"; message: string; id: string | null }
+  | { type: "sent"; id: string }
   | { type: "exit"; code: number | null; ended_at: string; ended_by: EndedBy | null; crash_tool: CrashTool | null }
   | { type: "tasks"; tasks: BackgroundTask[]; omitted: number }
   | { type: "closed"; reason: string }
@@ -795,7 +796,7 @@ export interface BackgroundTask {
 
 /** What a viewer sends to the session host. */
 export type TerminalClientFrame =
-  | { type: "send"; text: string }
+  | { type: "send"; id: string; text: string }
   | { type: "set_mode"; mode: PermissionMode }
   | { type: "end_task"; task_id: string };
 

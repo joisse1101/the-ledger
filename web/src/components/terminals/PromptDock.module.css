@@ -4,7 +4,8 @@
   gap: 0.5rem;
   /* Never shrink below the card: the conversation above gives way, and a very long prompt scrolls here. */
   flex: 0 0 auto;
-  max-height: 60%;
+  /* A viewport unit: a percentage would resolve against the auto-height wrapper and clip the buttons. */
+  max-height: 60dvh;
   min-height: 0;
   overflow-y: auto;
 }
@@ -14,9 +15,10 @@
   flex-direction: column;
   gap: 0.5rem;
   padding: 0.75rem 1rem;
-  border: 1px solid var(--border-subtle);
+  border: 1px solid var(--warn-text);
   border-radius: var(--radius);
   background: var(--bg-main);
+  box-shadow: var(--shadow-md);
 }
 
 .heading {
@@ -76,6 +78,28 @@
   font-size: var(--font-xs);
   font-weight: 600;
   color: var(--text-muted);
+}
+
+.answers {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1.25rem;
+}
+
+@media (--narrow) {
+  .answers {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+
+.reconnect {
+  margin: 0;
+  font-size: var(--font-sm);
+  font-weight: 600;
+  color: var(--warn-text);
 }
 
 .pair {

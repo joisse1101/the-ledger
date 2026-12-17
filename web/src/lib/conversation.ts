@@ -23,7 +23,19 @@ export interface RawEntry {
   toolId: string | null;
   isError: boolean;
   truncated: boolean;
+  /** Only on a message this page sent: the id it went out under (the host's acknowledgement names it). */
+  messageId?: string;
+  /** Only on a message this page sent: the uuids of the saved messages already on the page when it was
+   *  sent. None of them can be its saved copy, whatever the clocks say. */
+  savedBefore?: ReadonlySet<string>;
+  /** Only on a message this page sent: whether the host has said it accepted it. */
+  delivery?: Delivery;
+  /** Only on a failed message: the reason the host gave, when it named this message in an error. */
+  failure?: string;
 }
+
+/** `pending` until the host acknowledges; `failed` when it could not be confirmed; `sent` once acknowledged. */
+export type Delivery = "pending" | "sent" | "failed";
 
 export interface ToolResult {
   text: string;
@@ -32,7 +44,16 @@ export interface ToolResult {
 }
 
 export type DisplayEntry =
-  | { type: "text"; key: string; role: EntryRole; time: string; text: string }
+  | {
+      type: "text";
+      key: string;
+      role: EntryRole;
+      time: string;
+      text: string;
+      messageId?: string;
+      delivery?: Delivery;
+      failure?: string;
+    }
   | { type: "thinking"; key: string; time: string; text: string }
   | {
       type: "tool";
@@ -130,11 +151,42 @@ export function entriesFromHistory(entries: TerminalHistoryEntry[], pageId: stri
   }));
 }
 
+/** The saved time comes from the server's clock and the send time from the browser's, so a phone
+ *  whose clock runs ahead would otherwise show a delivered message twice. */
+export const CLOCK_SKEW_MS = 5 * 60 * 1000;
+
+/** True when `savedAt` is not before `sentAt`, allowing `CLOCK_SKEW_MS` of clock difference between
+ *  the two; a time that cannot be read counts as not before. */
+function notBefore(savedAt: string | null, sentAt: string | null): boolean {
+  if (savedAt === null || sentAt === null) return true;
+  const saved = new Date(savedAt).getTime();
+  const sent = new Date(sentAt).getTime();
+  return Number.isNaN(saved) || Number.isNaN(sent) || saved >= sent - CLOCK_SKEW_MS;
+}
+
 /** History first (oldest to newest), then live entries in arrival order. A live entry whose uuid
- *  history already holds is left out, so the saved copy is the one shown. */
+ *  history already holds is left out, so the saved copy is the one shown. A message this page sent
+ *  is left out too once history holds a user message with the same text saved at or after the send
+ *  time (less `CLOCK_SKEW_MS`, for clocks that differ), unless that saved message was already on the
+ *  page when this one was sent; each saved message accounts for one local copy, so a message sent
+ *  twice keeps its second copy. */
 export function mergeEntries(history: RawEntry[], live: RawEntry[]): RawEntry[] {
   const saved = new Set(history.flatMap((entry) => (entry.uuid === null ? [] : [entry.uuid])));
-  return [...history, ...live.filter((entry) => entry.uuid === null || !saved.has(entry.uuid))];
+  const unclaimed = history.filter((entry) => entry.role === "user" && entry.kind === "text");
+  const keep = (entry: RawEntry): boolean => {
+    if (entry.uuid !== null && saved.has(entry.uuid)) return false;
+    if (entry.messageId === undefined) return true;
+    const match = unclaimed.findIndex(
+      (h) =>
+        h.text === entry.text &&
+        !(h.uuid !== null && entry.savedBefore?.has(h.uuid)) &&
+        notBefore(h.timestamp, entry.timestamp),
+    );
+    if (match === -1) return true;
+    unclaimed.splice(match, 1);
+    return false;
+  };
+  return [...history, ...live.filter(keep)];
 }
 
 /** The tool's main argument: the first of the usual fields the input holds, else its first text. */
@@ -184,7 +236,10 @@ export function buildTimeline(entries: RawEntry[], now: Date = new Date()): Time
     const time = formatTime(entry.timestamp);
     keyDay.set(entry.key, entry.timestamp);
     if (entry.kind === "text") {
-      display.push({ type: "text", key: entry.key, role: entry.role, time, text: entry.text });
+      display.push({
+        type: "text", key: entry.key, role: entry.role, time, text: entry.text,
+        messageId: entry.messageId, delivery: entry.delivery, failure: entry.failure,
+      });
     } else if (entry.kind === "thinking") {
       display.push({ type: "thinking", key: entry.key, time, text: entry.text });
     } else if (entry.kind === "cleared") {

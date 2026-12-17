@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api/client";
 import { fetchTerminalTicket } from "../api/queries";
 import {
+  ACK_WAIT_MS,
   CAUGHT_UP_SHOW_MS,
   RECONNECTING_AFTER_MS,
   RETRY_EVERY_MS,
@@ -465,5 +466,187 @@ describe("useTerminalSession connection recovery", () => {
 
     expect(sockets).toHaveLength(2);
     expect(hook.result.current.live.map((entry) => entry.key)).toEqual(["local:1"]);
+  });
+});
+
+describe("useTerminalSession message delivery", () => {
+  const sockets: FakeSocket[] = [];
+  class RecordingSocket extends FakeSocket {
+    constructor(url: string) {
+      super(url);
+      sockets.push(this);
+    }
+  }
+  const latest = () => sockets[sockets.length - 1];
+  const frames = (socket: FakeSocket) => socket.sent.map((text) => JSON.parse(text));
+
+  beforeEach(() => {
+    sockets.length = 0;
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-01-01T00:00:00Z"));
+    vi.stubGlobal("WebSocket", RecordingSocket);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  async function advance(ms: number) {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+  }
+
+  async function connect() {
+    const hook = renderHook(() => useTerminalSession("mock-1", true, 0));
+    await advance(0);
+    act(() => latest().onopen?.());
+    return hook;
+  }
+
+  const mine = (hook: Awaited<ReturnType<typeof connect>>) => hook.result.current.live.filter((e) => e.messageId !== undefined);
+
+  it("sends a send frame with a valid id once per call and shows the message as pending", async () => {
+    const hook = await connect();
+
+    act(() => void hook.result.current.send("fix it"));
+
+    const [frame] = frames(latest());
+    expect(frames(latest())).toHaveLength(1);
+    expect(frame).toMatchObject({ type: "send", text: "fix it" });
+    expect(frame.id).toMatch(/^[A-Za-z0-9_-]{1,64}$/);
+    expect(mine(hook)).toMatchObject([{ text: "fix it", messageId: frame.id, delivery: "pending" }]);
+  });
+
+  it("gives each message its own id", async () => {
+    const hook = await connect();
+
+    act(() => void hook.result.current.send("a"));
+    act(() => void hook.result.current.send("b"));
+
+    const [first, second] = frames(latest());
+    expect(first.id).not.toBe(second.id);
+  });
+
+  it("marks the message sent when the host acknowledges its id", async () => {
+    const hook = await connect();
+    act(() => void hook.result.current.send("fix it"));
+    const { id } = frames(latest())[0];
+
+    act(() => latest().receive({ type: "sent", id }));
+
+    expect(mine(hook)[0].delivery).toBe("sent");
+    await advance(ACK_WAIT_MS * 2);
+    expect(mine(hook)[0].delivery).toBe("sent");
+  });
+
+  it("marks a pending message failed when its socket closes", async () => {
+    const hook = await connect();
+    act(() => void hook.result.current.send("fix it"));
+
+    act(() => latest().onclose?.());
+
+    expect(mine(hook)[0].delivery).toBe("failed");
+  });
+
+  it("marks a pending message failed when the page starts reconnecting", async () => {
+    const hook = await connect();
+    act(() => latest().receive({ type: "heartbeat" }));
+    act(() => void hook.result.current.send("fix it"));
+
+    await advance(RECONNECTING_AFTER_MS);
+
+    expect(sockets.length).toBeGreaterThan(1);
+    expect(mine(hook)[0].delivery).toBe("failed");
+  });
+
+  it("marks the message failed when no acknowledgement comes within the wait", async () => {
+    const hook = await connect();
+    act(() => void hook.result.current.send("fix it"));
+
+    await advance(ACK_WAIT_MS - 1);
+    expect(mine(hook)[0].delivery).toBe("pending");
+
+    await advance(1);
+    expect(mine(hook)[0].delivery).toBe("failed");
+  });
+
+  it("marks only the named message failed on an error frame with its id", async () => {
+    const hook = await connect();
+    act(() => void hook.result.current.send("a"));
+    act(() => void hook.result.current.send("b"));
+    const [first] = frames(latest());
+
+    act(() => latest().receive({ type: "error", message: "refused", id: first.id }));
+
+    expect(mine(hook).map((e) => e.delivery)).toEqual(["failed", "pending"]);
+  });
+
+  it("recovers a failed message to sent when a late acknowledgement arrives", async () => {
+    const hook = await connect();
+    act(() => void hook.result.current.send("fix it"));
+    const { id } = frames(latest())[0];
+    await advance(ACK_WAIT_MS);
+    expect(mine(hook)[0].delivery).toBe("failed");
+
+    act(() => latest().receive({ type: "sent", id }));
+
+    expect(mine(hook)[0].delivery).toBe("sent");
+  });
+
+  it("retries under the same id and text and sets the message pending again", async () => {
+    const hook = await connect();
+    act(() => void hook.result.current.send("fix it"));
+    const { id } = frames(latest())[0];
+    await advance(ACK_WAIT_MS);
+
+    let accepted = false;
+    act(() => {
+      accepted = hook.result.current.retry(id);
+    });
+
+    expect(accepted).toBe(true);
+    expect(frames(latest())).toEqual([
+      { type: "send", id, text: "fix it" },
+      { type: "send", id, text: "fix it" },
+    ]);
+    expect(mine(hook)).toHaveLength(1);
+    expect(mine(hook)[0].delivery).toBe("pending");
+  });
+
+  it("does not retry a message that is not failed, or when the socket is not open", async () => {
+    const hook = await connect();
+    act(() => void hook.result.current.send("fix it"));
+    const { id } = frames(latest())[0];
+
+    let whilePending = true;
+    act(() => {
+      whilePending = hook.result.current.retry(id);
+    });
+    await advance(ACK_WAIT_MS);
+    latest().readyState = 3;
+    let whileClosed = true;
+    act(() => {
+      whileClosed = hook.result.current.retry(id);
+    });
+
+    expect(whilePending).toBe(false);
+    expect(whileClosed).toBe(false);
+    expect(frames(latest())).toHaveLength(1);
+    expect(mine(hook)[0].delivery).toBe("failed");
+  });
+
+  it("returns false and adds nothing when the socket is not open", async () => {
+    const hook = await connect();
+    latest().readyState = 3;
+
+    let result = true;
+    act(() => {
+      result = hook.result.current.send("fix it");
+    });
+
+    expect(result).toBe(false);
+    expect(frames(latest())).toEqual([]);
+    expect(hook.result.current.live).toEqual([]);
   });
 });

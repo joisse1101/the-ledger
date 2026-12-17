@@ -364,6 +364,23 @@ describe("TerminalViewPage conversation", () => {
     expect(text.indexOf("first live")).toBeLessThan(text.indexOf("second live"));
   });
 
+  it("shows a message that repeats one saved a moment ago", async () => {
+    historyPages.newest = {
+      entries: [{ role: "user", kind: "text", text: "continue", timestamp: new Date(Date.now() - 60_000).toISOString(), uuid: "u1" }],
+      next_before: null,
+    };
+    renderView();
+    const socket = await openSocket();
+    act(() => socket.receive(status()));
+    await within(feed()).findByText("continue");
+
+    const box = screen.getByRole("textbox");
+    fireEvent.change(box, { target: { value: "continue" } });
+    fireEvent.keyDown(box, { key: "Enter", ctrlKey: true });
+
+    expect(within(feed()).getAllByText("continue")).toHaveLength(2);
+  });
+
   it("shows the task bar when a tasks frame arrives, and none for an empty list", async () => {
     renderView();
     const socket = await openSocket();
@@ -438,8 +455,40 @@ describe("TerminalViewPage conversation", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Message Claude" }), { target: { value: "fix the test" } });
     fireEvent.click(screen.getByRole("button", { name: "Send message" }));
 
-    expect(sentFrames(socket)).toEqual([{ type: "send", text: "fix the test" }]);
+    expect(sentFrames(socket)).toEqual([{ type: "send", id: expect.stringMatching(/^[A-Za-z0-9_-]{1,64}$/), text: "fix the test" }]);
     expect(within(feed()).getByText("fix the test")).toBeInTheDocument();
+  });
+
+  it("shows an error frame that names a message under that message only, not as a page alert", async () => {
+    renderView();
+    const socket = await openSocket();
+    act(() => socket.receive(status()));
+    fireEvent.change(screen.getByRole("textbox", { name: "Message Claude" }), { target: { value: "fix the test" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    const { id } = sentFrames(socket)[0] as { id: string };
+
+    act(() => socket.receive({ type: "error", message: "the session has ended", id }));
+
+    expect(within(feed()).getByRole("status")).toHaveTextContent("Not sent. the session has ended");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("fails the newest pending message and shows the page error for an error frame with no id", async () => {
+    renderView();
+    const socket = await openSocket();
+    act(() => socket.receive(status()));
+    fireEvent.change(screen.getByRole("textbox", { name: "Message Claude" }), { target: { value: "first one" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Message Claude" }), { target: { value: "second one" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+
+    act(() => socket.receive({ type: "error", message: "the session has ended" }));
+
+    expect(screen.getByRole("alert")).toHaveTextContent("the session has ended");
+    const notSent = within(feed()).getAllByRole("status");
+    expect(notSent).toHaveLength(1);
+    expect(notSent[0]).toHaveTextContent("Not sent. the session has ended");
+    expect(notSent[0].closest("div")?.parentElement).toHaveTextContent("second one");
   });
 
   it("sends nothing for a message over 100 KB", async () => {

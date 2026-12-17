@@ -36,14 +36,16 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function renderDock() {
+function dock(offline: boolean) {
+  return <PromptDock sessionId="claude-1" offline={offline} />;
+}
+
+function renderDock(offline = false) {
   const client = createQueryClient();
-  render(
-    <QueryClientProvider client={client}>
-      <PromptDock sessionId="claude-1" />
-    </QueryClientProvider>,
-  );
-  return client;
+  const view = render(<QueryClientProvider client={client}>{dock(offline)}</QueryClientProvider>);
+  return Object.assign(client, {
+    setOffline: (next: boolean) => view.rerender(<QueryClientProvider client={client}>{dock(next)}</QueryClientProvider>),
+  });
 }
 
 const bash: PendingDecision = {
@@ -127,6 +129,75 @@ describe("the permission card", () => {
 
     expect(await screen.findByRole("status")).toHaveTextContent("Bash: Answered elsewhere");
     expect(screen.queryByRole("button", { name: "Allow" })).not.toBeInTheDocument();
+  });
+});
+
+describe("the permission card offline", () => {
+  const controls = () => [
+    screen.getByRole("button", { name: "Deny" }),
+    screen.getByRole("button", { name: "Allow" }),
+    screen.getByRole("button", { name: "Always allow" }),
+  ];
+
+  it("disables Deny, Allow and Always allow and says Reconnect to answer", async () => {
+    pending = bash;
+    renderDock(true);
+    await screen.findByText("npm test");
+
+    for (const control of controls()) expect(control).toBeDisabled();
+    expect(screen.getByText("Reconnect to answer")).toBeInTheDocument();
+  });
+
+  it("enables the controls again once back online", async () => {
+    pending = bash;
+    const client = renderDock(true);
+    await screen.findByText("npm test");
+
+    client.setOffline(false);
+
+    for (const control of controls()) expect(control).toBeEnabled();
+    expect(screen.queryByText("Reconnect to answer")).toBeNull();
+  });
+
+  it("shows Answered elsewhere when it was answered during the outage", async () => {
+    pending = bash;
+    const client = renderDock(true);
+    await screen.findByText("npm test");
+
+    pending = null;
+    client.setOffline(false);
+    await client.invalidateQueries({ queryKey: ["pending-decision", "claude-1"] });
+
+    expect(await screen.findByRole("status")).toHaveTextContent("Bash: Answered elsewhere");
+    expect(screen.queryByRole("button", { name: "Allow" })).toBeNull();
+  });
+
+  it("keeps the last card when the pending read fails", async () => {
+    pending = bash;
+    const client = renderDock(true);
+    await screen.findByText("npm test");
+
+    vi.mocked(fetch).mockImplementation(async () => json({ detail: "down" }, 502));
+    await client.invalidateQueries({ queryKey: ["pending-decision", "claude-1"] });
+
+    expect(screen.getByText("npm test")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Allow" })).toBeDisabled();
+  });
+});
+
+describe("the permission card layout", () => {
+  it("puts Deny before Allow and shows Always allow as a link, not a button style", async () => {
+    pending = bash;
+    renderDock();
+
+    const deny = await screen.findByRole("button", { name: "Deny" });
+    const allow = screen.getByRole("button", { name: "Allow" });
+    const always = screen.getByRole("button", { name: "Always allow" });
+    expect(deny.compareDocumentPosition(allow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(allow.compareDocumentPosition(always) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(allow).toHaveClass("button-primary");
+    expect(always).not.toHaveClass("button");
+    expect(always).not.toHaveClass("button-primary");
   });
 });
 
