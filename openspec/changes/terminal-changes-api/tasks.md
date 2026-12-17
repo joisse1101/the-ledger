@@ -35,5 +35,5 @@
 
 ## 7. Tests
 
-- [ ] 7.1 Run `cd api; pytest` (full run, default temp folder) and fix failures.
+- [x] 7.1 Run `cd api; pytest` (full run, default temp folder) and fix failures.
 - [ ] 7.2 Then run `cd web; npm test`, then `cd web; npm run build`, one after the other, and fix failures.
