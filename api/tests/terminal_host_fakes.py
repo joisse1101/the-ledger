@@ -146,15 +146,21 @@ class FakeClock:
         self.now += timedelta(**kwargs)
 
 
-def init_message(session_id: str, commands: tuple[str, ...] = ("compact", "clear"), mode: str = "default"):
-    return SystemMessage(
-        subtype="init",
-        data={"session_id": session_id, "slash_commands": list(commands), "permissionMode": mode},
+def init_message(
+    session_id: str, commands: tuple[str, ...] = ("compact", "clear"), mode: str = "default", model: str = "",
+):
+    data = {"session_id": session_id, "slash_commands": list(commands), "permissionMode": mode}
+    if model:
+        data["model"] = model
+    return SystemMessage(subtype="init", data=data)
+
+
+def text_message(
+    text: str, session_id: str, model: str = "m", parent_tool_use_id: str | None = None
+) -> AssistantMessage:
+    return AssistantMessage(
+        content=[TextBlock(text=text)], model=model, session_id=session_id, parent_tool_use_id=parent_tool_use_id
     )
-
-
-def text_message(text: str, session_id: str) -> AssistantMessage:
-    return AssistantMessage(content=[TextBlock(text=text)], model="m", session_id=session_id)
 
 
 def result_message(session_id: str) -> ResultMessage:

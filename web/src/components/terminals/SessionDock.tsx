@@ -41,7 +41,7 @@ export function SessionDock({ state, permissionMode, slashCommands, usable, narr
       </div>
       <MessageBox
         disabled={!usable}
-        narrow={narrow}
+        showQuickReplies={state === "idle"}
         commands={slashCommands}
         onSend={onSend}
         leading={<ModePicker mode={permissionMode} disabled={!usable} onPc={onPc} onPick={onSetMode} />}

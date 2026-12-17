@@ -22,6 +22,8 @@ function portalRow(overrides: Partial<PortalTerminalRow> = {}): PortalTerminalRo
     session_id: "s1",
     folder_exists: true,
     permission_mode: "acceptEdits",
+    model: null,
+    worktree: null,
     changes: { files: 2, added: 4, removed: 1 },
     ...overrides,
   };

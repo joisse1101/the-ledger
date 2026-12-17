@@ -136,7 +136,17 @@ def _parse_target(raw: object) -> SessionTarget:
         path=_text(raw, "path"),
         guard_root=_text(raw, "guard_root"),
         label=_text(raw, "label"),
+        worktree=_optional_text(raw, "worktree"),
     )
+
+
+def _optional_text(payload: dict, key: str) -> Optional[str]:
+    value = payload.get(key)
+    if value is None:
+        return None
+    if not isinstance(value, str) or not value:
+        raise BadRequestError(f"`{key}` must be a non-empty string or null")
+    return value
 
 
 def _mode(payload: dict) -> str:

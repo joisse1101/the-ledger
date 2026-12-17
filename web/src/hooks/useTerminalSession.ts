@@ -18,6 +18,10 @@ export interface SessionInfo {
   /** Command names as the session reports them, with or without the leading slash. */
   slashCommands: string[];
   claudeSessionId: string | null;
+  /** The model id the session reports; null until known. */
+  model: string | null;
+  /** The worktree's name when the session runs in one. */
+  worktree: string | null;
 }
 
 export interface TerminalSession {
@@ -34,7 +38,7 @@ export interface TerminalSession {
 }
 
 const LOST_MESSAGE = "The connection was lost.";
-const NO_SESSION: SessionInfo = { state: null, permissionMode: null, slashCommands: [], claudeSessionId: null };
+const NO_SESSION: SessionInfo = { state: null, permissionMode: null, slashCommands: [], claudeSessionId: null, model: null, worktree: null };
 
 /** One portal session's WebSocket. Fetches a single-use ticket, opens the socket, and turns its
  *  frames into connection state, session status and live conversation entries. A viewer that
@@ -71,6 +75,8 @@ export function useTerminalSession(id: string, ready: boolean, attempt: number):
             permissionMode: frame.permission_mode,
             slashCommands: frame.slash_commands,
             claudeSessionId: frame.claude_session_id,
+            model: frame.model,
+            worktree: frame.worktree,
           });
           return;
         case "error":

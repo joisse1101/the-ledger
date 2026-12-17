@@ -48,6 +48,22 @@ describe("parseTerminalFrame", () => {
       claude_session_id: "c1",
       permission_mode: "plan",
       slash_commands: ["compact", "cost"],
+      model: null,
+      worktree: null,
+    });
+  });
+
+  it("parses a status frame's model and worktree", () => {
+    const parsed = frame({ type: "status", state: "idle", model: "claude-opus-4-5", worktree: "mock-tree" });
+
+    expect(parsed).toMatchObject({ type: "status", model: "claude-opus-4-5", worktree: "mock-tree" });
+  });
+
+  it("reads a status frame's model and worktree as null when absent or not text", () => {
+    expect(frame({ type: "status", state: "idle" })).toMatchObject({ model: null, worktree: null });
+    expect(frame({ type: "status", state: "idle", model: 4, worktree: null })).toMatchObject({
+      model: null,
+      worktree: null,
     });
   });
 
@@ -58,6 +74,8 @@ describe("parseTerminalFrame", () => {
       claude_session_id: null,
       permission_mode: null,
       slash_commands: [],
+      model: null,
+      worktree: null,
     });
     expect(frame({ type: "status", state: "sleeping" })).toBeNull();
   });

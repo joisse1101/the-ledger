@@ -149,6 +149,8 @@ const running: PortalTerminalRow = {
   exit_code: null,
   ended_at: null,
   permission_mode: null,
+  model: null,
+  worktree: null,
   changes: null,
 };
 const exited: PortalTerminalRow = {

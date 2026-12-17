@@ -1,0 +1,27 @@
+.info {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin: 0;
+}
+
+.item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+}
+
+.term {
+  color: var(--text-muted);
+  font-size: var(--font-xs);
+}
+
+.value {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.mono {
+  font-family: var(--font-mono, monospace);
+  font-size: var(--font-sm);
+}

@@ -259,8 +259,131 @@ def test_the_claude_session_id_comes_from_the_init_message(factory, tmp_path):
         status = [f for f in drain(viewer) if f["type"] == "status"][-1]
         assert status == {
             "type": "status", "state": "idle", "claude_session_id": CLAUDE_ID,
-            "permission_mode": "plan", "slash_commands": ["compact", "review"],
+            "permission_mode": "plan", "model": None, "worktree": None, "slash_commands": ["compact", "review"],
         }
+
+    asyncio.run(scenario())
+
+
+def test_the_model_comes_from_the_event_dicts_and_the_session_before_any_reply_is_null(factory, tmp_path):
+    async def scenario():
+        manager = make_manager(factory, tmp_path)
+        record = await manager.start(TARGET, "local")
+        viewer = manager.attach(record["id"])
+        session = manager.get(record["id"])
+        assert session.model is None and viewer.initial[0]["model"] is None
+
+        factory.clients[0].feed(init_message(CLAUDE_ID, model="claude-opus-4-5"))
+        await settle()
+        assert session.model == "claude-opus-4-5"
+        events_seen = [f["message"] for f in drain(viewer) if f["type"] == "event"]
+        assert events_seen[0]["kind"] == "SystemMessage" and events_seen[0]["data"]["model"] == "claude-opus-4-5"
+
+        factory.clients[0].feed(text_message("hi", CLAUDE_ID, model="claude-sonnet-4-5"))
+        await settle()
+        assert session.model == "claude-sonnet-4-5"
+        frames = drain(viewer)
+        reply = [f["message"] for f in frames if f["type"] == "event"][0]
+        assert reply["kind"] == "AssistantMessage" and reply["model"] == "claude-sonnet-4-5"
+        assert [f["model"] for f in frames if f["type"] == "status"] == ["claude-sonnet-4-5"]
+
+    asyncio.run(scenario())
+
+
+def test_the_record_and_the_status_frame_carry_the_model_and_the_worktree(factory, tmp_path):
+    async def scenario():
+        manager = make_manager(factory, tmp_path)
+        target = SessionTarget(
+            target_id="t2", path="C:\\repo\\.claude\\worktrees\\fix", guard_root="C:\\repo", label="repo fix",
+            worktree="fix",
+        )
+        record = await manager.start(target, "local")
+        assert record["model"] is None and record["worktree"] == "fix"
+        assert manager.get(record["id"]).status_frame()["worktree"] == "fix"
+
+        factory.clients[0].feed(init_message(CLAUDE_ID, model="claude-opus-4-5"))
+        await settle()
+        late = manager.attach(record["id"])
+        assert late.initial[0]["model"] == "claude-opus-4-5" and late.initial[0]["worktree"] == "fix"
+        assert manager.get(record["id"]).record()["model"] == "claude-opus-4-5"
+
+    asyncio.run(scenario())
+
+
+def test_a_project_target_has_no_worktree_in_the_record(factory, tmp_path):
+    async def scenario():
+        record = await make_manager(factory, tmp_path).start(TARGET, "local")
+        assert record["worktree"] is None
+
+    asyncio.run(scenario())
+
+
+def test_a_status_frame_is_sent_only_when_the_model_changes(factory, tmp_path):
+    async def scenario():
+        manager = make_manager(factory, tmp_path)
+        record = await manager.start(TARGET, "local")
+        viewer = manager.attach(record["id"])
+        drain(viewer)
+
+        factory.clients[0].feed(text_message("one", CLAUDE_ID, model="claude-opus-4-5"))
+        await settle()
+        assert frame_types(drain(viewer)).count("status") == 2  # the new model, then the session id
+        factory.clients[0].feed(text_message("two", CLAUDE_ID, model="claude-opus-4-5"))
+        await settle()
+        assert "status" not in frame_types(drain(viewer))
+
+    asyncio.run(scenario())
+
+
+def test_a_subagent_reply_does_not_change_the_model_or_send_a_frame(factory, tmp_path):
+    async def scenario():
+        manager = make_manager(factory, tmp_path)
+        record = await manager.start(TARGET, "local")
+        session = manager.get(record["id"])
+        viewer = manager.attach(record["id"])
+        factory.clients[0].feed(text_message("top", CLAUDE_ID, model="claude-opus-4-5"))
+        await settle()
+        drain(viewer)
+
+        factory.clients[0].feed(text_message("sub", CLAUDE_ID, model="claude-haiku-4-5", parent_tool_use_id="toolu_1"))
+        await settle()
+        assert session.model == "claude-opus-4-5"
+        assert "status" not in frame_types(drain(viewer))
+
+    asyncio.run(scenario())
+
+
+def test_a_synthetic_message_does_not_change_the_model_or_send_a_frame(factory, tmp_path):
+    async def scenario():
+        manager = make_manager(factory, tmp_path)
+        record = await manager.start(TARGET, "local")
+        session = manager.get(record["id"])
+        viewer = manager.attach(record["id"])
+        factory.clients[0].feed(text_message("top", CLAUDE_ID, model="claude-opus-4-5"))
+        await settle()
+        drain(viewer)
+
+        factory.clients[0].feed(text_message("note", CLAUDE_ID, model="<synthetic>"))
+        await settle()
+        assert session.model == "claude-opus-4-5"
+        assert "status" not in frame_types(drain(viewer))
+
+    asyncio.run(scenario())
+
+
+def test_a_top_level_reply_still_updates_the_model_after_ignored_ones(factory, tmp_path):
+    async def scenario():
+        manager = make_manager(factory, tmp_path)
+        record = await manager.start(TARGET, "local")
+        session = manager.get(record["id"])
+        factory.clients[0].feed(text_message("sub", CLAUDE_ID, model="claude-haiku-4-5", parent_tool_use_id="toolu_1"))
+        factory.clients[0].feed(text_message("note", CLAUDE_ID, model="<synthetic>"))
+        await settle()
+        assert session.model is None
+
+        factory.clients[0].feed(text_message("top", CLAUDE_ID, model="claude-sonnet-4-5"))
+        await settle()
+        assert session.model == "claude-sonnet-4-5"
 
     asyncio.run(scenario())
 

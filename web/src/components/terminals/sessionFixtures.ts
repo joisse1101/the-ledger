@@ -17,6 +17,8 @@ export function portalRow(id: string, label: string, overrides: Partial<PortalTe
     ended_at: null,
     folder_exists: true,
     permission_mode: null,
+    model: null,
+    worktree: null,
     changes: null,
     ...overrides,
   };

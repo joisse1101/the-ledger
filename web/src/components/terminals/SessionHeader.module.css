@@ -1,0 +1,123 @@
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 1rem;
+}
+
+.back {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+}
+
+.context {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.title {
+  margin: 0;
+  min-width: 0;
+  font-size: 1.1rem;
+  overflow-wrap: anywhere;
+}
+
+.line {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--font-sm);
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem 0.5rem;
+}
+
+.chip {
+  padding: 0.125rem 0.625rem;
+  border: 1px solid var(--border-color);
+  border-radius: 999px;
+  background: var(--bg-surface);
+  font-size: var(--font-sm);
+}
+
+.chipLabel {
+  color: var(--text-muted);
+}
+
+.path {
+  color: var(--text-muted);
+  font-family: var(--font-mono, monospace);
+  font-size: var(--font-xs);
+  overflow-wrap: anywhere;
+}
+
+.state {
+  color: var(--text-muted);
+  font-size: 0.9rem;
+}
+
+/* The phone header: back arrow, the name over `worktree · model`, the info and switch buttons. */
+.heading {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* The line wraps rather than cuts, so the model always shows. */
+.subtitle {
+  color: var(--text-muted);
+  font-size: var(--font-sm);
+  overflow-wrap: anywhere;
+}
+
+.iconButton {
+  flex: none;
+  width: var(--tap);
+  height: var(--tap);
+}
+
+.switch {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--tap);
+  min-height: var(--tap);
+  padding: 0;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  color: var(--text-main);
+  cursor: pointer;
+}
+
+.badge {
+  position: absolute;
+  top: -0.25rem;
+  right: -0.25rem;
+  min-width: 1.125rem;
+  box-sizing: border-box;
+  padding: 0 0.25rem;
+  border-radius: 999px;
+  background: var(--color-warning);
+  color: var(--text-on-accent);
+  font-size: var(--font-xs);
+  font-weight: 700;
+  line-height: 1.125rem;
+  text-align: center;
+}
+
+@media (--narrow) {
+  .header {
+    flex-wrap: nowrap;
+    gap: 0.5rem;
+  }
+}
