@@ -27,6 +27,13 @@ export interface SessionRow {
   changes: TerminalChanges | null;
 }
 
+/** The list's groups, in the order they are shown: waiting sessions first. */
+export const SESSION_GROUPS: { title: string; statuses: SessionStatus[] }[] = [
+  { title: "Needs you", statuses: ["needs-you"] },
+  { title: "Working", statuses: ["working"] },
+  { title: "Idle and ended", statuses: ["idle", "ended"] },
+];
+
 const SECOND_MS = 1000;
 const MINUTE_MS = 60 * SECOND_MS;
 const HOUR_MS = 60 * MINUTE_MS;

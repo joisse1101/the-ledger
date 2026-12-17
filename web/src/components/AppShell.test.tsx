@@ -1,6 +1,6 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Outlet, Route, Routes } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createQueryClient } from "../api/queryClient";
 import { AppShell } from "./AppShell";
@@ -32,9 +32,11 @@ function renderShell(path: string, narrow: boolean) {
       <MemoryRouter initialEntries={[path]}>
         <Routes>
           <Route element={<AppShell />}>
-            <Route path="terminals" element={<p>list</p>} />
-            <Route path="terminals/devices" element={<p>devices</p>} />
-            <Route path="terminals/:id" element={<p>conversation</p>} />
+            <Route path="terminals" element={<Outlet />}>
+              <Route index element={<p>list</p>} />
+              <Route path="devices" element={<p>devices</p>} />
+              <Route path=":id" element={<p>conversation</p>} />
+            </Route>
           </Route>
         </Routes>
       </MemoryRouter>

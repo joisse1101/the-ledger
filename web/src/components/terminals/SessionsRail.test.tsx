@@ -1,0 +1,138 @@
+import { QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createQueryClient } from "../../api/queryClient";
+import type { LiveSession, TerminalRow } from "../../api/types";
+import { NewSessionProvider } from "./NewSessionProvider";
+import { SessionsRail } from "./SessionsRail";
+import { liveItem, portalRow, WAITING } from "./sessionFixtures";
+
+const server = vi.hoisted(() => ({
+  sessions: [] as unknown[],
+  live: [] as unknown[],
+  loaded: true,
+}));
+
+vi.mock("../../api/queries", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../api/queries")>()),
+  useTerminals: () => ({ data: { sessions: server.sessions }, isSuccess: server.loaded, error: null }),
+  useLive: () => ({ data: { sessions: server.live } }),
+  useTerminalTargets: () => ({ data: { targets: [] }, isSuccess: true }),
+}));
+
+function Where() {
+  return <p data-testid="where">{useLocation().pathname}</p>;
+}
+
+function renderRail(path = "/terminals") {
+  return render(
+    <QueryClientProvider client={createQueryClient()}>
+      <MemoryRouter initialEntries={[path]}>
+        <NewSessionProvider>
+          <SessionsRail />
+          <Routes>
+            <Route path="*" element={<Where />} />
+          </Routes>
+        </NewSessionProvider>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+function setWorld(sessions: TerminalRow[], live: LiveSession[]) {
+  server.sessions = sessions;
+  server.live = live;
+}
+
+beforeEach(() => {
+  server.loaded = true;
+  setWorld(
+    [
+      portalRow("p1", "docs-site"),
+      portalRow("p2", "acme-billing"),
+      portalRow("p3", "site-tools", { status: "exited", exit_code: 0, ended_at: "2026-11-23T10:30:00" }),
+    ],
+    [liveItem("p1", { last_message: "All done" }), liveItem("p2", { pending_decision: WAITING })],
+  );
+});
+
+afterEach(() => {
+  vi.clearAllMocks();
+});
+
+describe("SessionsRail", () => {
+  it("shows the heading, a quiet New session button and the Paired devices link", () => {
+    renderRail();
+
+    const rail = screen.getByRole("complementary", { name: "Terminals" });
+    expect(within(rail).getByRole("heading", { name: "Terminals" })).toBeInTheDocument();
+    const newSession = within(rail).getByRole("button", { name: "New session" });
+    expect(newSession).not.toHaveClass("button-primary");
+    expect(within(rail).getByRole("link", { name: "Paired devices" })).toHaveAttribute("href", "/terminals/devices");
+  });
+
+  it("lists waiting sessions first, then the rest, with name, age and last line", () => {
+    renderRail();
+
+    const groups = screen.getAllByRole("region").map((group) => group.getAttribute("aria-label"));
+    expect(groups).toEqual(["Needs you", "Idle and ended"]);
+    const needs = screen.getByRole("region", { name: "Needs you" });
+    expect(within(needs).getByRole("link", { name: /acme-billing/ })).toHaveTextContent("Wants to use Bash");
+    const idle = screen.getByRole("region", { name: "Idle and ended" });
+    expect(within(idle).getByRole("link", { name: /docs-site/ })).toHaveTextContent("All done");
+  });
+
+  it("marks only the open session's row with aria-current", () => {
+    renderRail("/terminals/p1");
+
+    expect(screen.getByRole("link", { name: /docs-site/ })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: /acme-billing/ })).not.toHaveAttribute("aria-current");
+  });
+
+  it("marks no row open on the devices page", () => {
+    renderRail("/terminals/devices");
+
+    for (const link of screen.getAllByRole("link", { name: /docs-site|acme-billing/ })) {
+      expect(link).not.toHaveAttribute("aria-current");
+    }
+  });
+
+  it("opens a session's address when its row is picked", () => {
+    renderRail();
+
+    fireEvent.click(screen.getByRole("link", { name: /acme-billing/ }));
+
+    expect(screen.getByTestId("where")).toHaveTextContent("/terminals/p2");
+  });
+
+  it("offers Resume, not a link, on an ended session", () => {
+    renderRail();
+
+    expect(screen.queryByRole("link", { name: /site-tools/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Resume" })).toBeEnabled();
+  });
+
+  it("says No sessions yet when the list is empty", () => {
+    setWorld([], []);
+    renderRail();
+
+    expect(screen.getByText("No sessions yet.")).toBeInTheDocument();
+  });
+
+  it("does not say No sessions yet before the list has loaded", () => {
+    server.loaded = false;
+    setWorld([], []);
+    renderRail();
+
+    expect(screen.queryByText("No sessions yet.")).not.toBeInTheDocument();
+  });
+
+  it("opens the New session dialog from the rail button", () => {
+    renderRail();
+
+    fireEvent.click(screen.getByRole("button", { name: "New session" }));
+
+    expect(screen.getByRole("dialog", { name: "New session" })).toBeInTheDocument();
+  });
+});

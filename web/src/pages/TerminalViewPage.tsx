@@ -1,5 +1,5 @@
 import { type CSSProperties, useEffect, useMemo, useState } from "react";
-import { Link, Navigate, useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import { useLive, useMeta, useTerminals } from "../api/queries";
 import { AutoApproveControl } from "../components/sessions/AutoApproveControl";
 import { ConversationView } from "../components/terminals/ConversationView";
@@ -92,16 +92,6 @@ export function TerminalViewPage() {
   const mode = session.permissionMode ?? current?.mode ?? null;
   // The phone's second line: `branch · mode`, each left out when unknown.
   const subtitle = [branch, mode === null ? "" : modeLabel(mode)].filter((part) => part !== "").join(" · ");
-
-  if (access === "unavailable") return <Navigate to="/" replace />;
-  if (access === "loading") return null;
-  if (access === "needs-pairing") {
-    return (
-      <p>
-        This device isn't paired yet. <Link to="/terminals/devices">Pair it</Link> to use terminals.
-      </p>
-    );
-  }
 
   return (
     <section

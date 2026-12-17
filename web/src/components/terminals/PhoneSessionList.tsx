@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import type { SessionRow, SessionStatus } from "../../lib/terminalRows";
+import { SESSION_GROUPS, type SessionRow } from "../../lib/terminalRows";
 import { BoltIcon, BranchIcon, MonitorIcon, WarningIcon } from "../icons";
 import { ModeIcon } from "./ModeIcon";
 import { modeLabel } from "./ModePicker";
@@ -13,17 +13,6 @@ export interface PhoneCard {
   openable: boolean;
   resume: { disabled: boolean; reason: string | null; onResume: () => void } | null;
 }
-
-interface Group {
-  title: string;
-  statuses: SessionStatus[];
-}
-
-const GROUPS: Group[] = [
-  { title: "Needs you", statuses: ["needs-you"] },
-  { title: "Working", statuses: ["working"] },
-  { title: "Idle and ended", statuses: ["idle", "ended"] },
-];
 
 /** "12 lines added, 3 removed": what the +/- tag is called for a screen reader. */
 function changesName(added: number, removed: number): string {
@@ -126,7 +115,7 @@ function Card({ card }: { card: PhoneCard }) {
 export function PhoneSessionList({ cards }: { cards: PhoneCard[] }) {
   return (
     <div aria-label="Sessions" role="group" className={styles.groups}>
-      {GROUPS.map((group) => {
+      {SESSION_GROUPS.map((group) => {
         const inGroup = cards.filter((card) => group.statuses.includes(card.row.status));
         if (inGroup.length === 0) return null;
         const titleId = `terminals-group-${group.statuses[0]}`;
