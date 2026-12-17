@@ -31,5 +31,5 @@
 
 ## 6. Tests
 
-- [ ] 6.1 `cd api; pytest` (full run, default temp folder).
+- [x] 6.1 `cd api; pytest` (full run, default temp folder).
 - [x] 6.2 `cd web; npm test`, then `cd web; npm run build`.
