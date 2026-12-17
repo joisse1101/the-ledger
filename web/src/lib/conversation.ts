@@ -280,3 +280,60 @@ export function buildTimeline(entries: RawEntry[], now: Date = new Date()): Time
   }
   return items;
 }
+
+/** One line of an edit card's diff. */
+export interface EditDiffLine {
+  mark: "+" | "-";
+  text: string;
+}
+
+/** The file an edit tool call touched and the lines it removed ("-") and added ("+"). */
+export interface EditDiff {
+  path: string;
+  lines: EditDiffLine[];
+}
+
+/** Text split into lines; a trailing newline does not add an empty last line, and empty text has none. */
+function linesOf(text: string): string[] {
+  if (text === "") return [];
+  const lines = text.split("\n");
+  if (lines[lines.length - 1] === "") lines.pop();
+  return lines;
+}
+
+function marked(mark: EditDiffLine["mark"], text: string): EditDiffLine[] {
+  return linesOf(text).map((line) => ({ mark, text: line }));
+}
+
+function replacement(edit: unknown): EditDiffLine[] | null {
+  if (!isRecord(edit) || typeof edit.old_string !== "string" || typeof edit.new_string !== "string") return null;
+  return [...marked("-", edit.old_string), ...marked("+", edit.new_string)];
+}
+
+/** The diff lines of an `Edit` (old then new), `MultiEdit` (one such block per edit) or `Write` (all new)
+ *  call, built from its input JSON, with the edited file's path. Null for any other tool, any other
+ *  input shape, or input that is not valid JSON. */
+export function editDiff(name: string, inputJson: string): EditDiff | null {
+  let input: unknown;
+  try {
+    input = JSON.parse(inputJson);
+  } catch {
+    return null;
+  }
+  if (!isRecord(input) || typeof input.file_path !== "string") return null;
+  const path = input.file_path;
+  if (name === "Write") {
+    return typeof input.content === "string" ? { path, lines: marked("+", input.content) } : null;
+  }
+  if (name === "Edit") {
+    const lines = replacement(input);
+    return lines === null ? null : { path, lines };
+  }
+  if (name === "MultiEdit") {
+    if (!Array.isArray(input.edits)) return null;
+    const blocks = input.edits.map(replacement);
+    if (blocks.some((block) => block === null)) return null;
+    return { path, lines: blocks.flatMap((block) => block ?? []) };
+  }
+  return null;
+}

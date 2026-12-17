@@ -6,10 +6,10 @@
 
 ## 2. Data hooks and diff building
 
-- [ ] 2.1 Add the query hooks for the changes route and the diff route in `web/src/api/queries.ts`, with types in `web/src/api/types.ts` if change 9 left any out, going through `deviceAuth.terminalFetch`.
-- [ ] 2.2 Add `CHANGES_POLL_MS = 10_000` and a hook (`web/src/hooks/useSessionChanges.ts`) that refreshes on an edit result, on Working to Idle, and by poll while the view is shown and the session is not ended.
-- [ ] 2.3 In `web/src/lib/conversation.ts` add a pure `editDiff(name, inputJson)` that returns "+" and "-" lines for `Edit`, `MultiEdit` and `Write`, or null for any other shape; export the edited file path for the card.
-- [ ] 2.4 Tests: `conversation.test.ts` for `editDiff` (each tool, a multi-line edit, an unfamiliar input, invalid JSON); a hook test for the three refresh triggers with a mocked fetch.
+- [x] 2.1 Add the query hooks for the changes route and the diff route in `web/src/api/queries.ts`, with types in `web/src/api/types.ts` if change 9 left any out, going through `deviceAuth.terminalFetch`.
+- [x] 2.2 Add `CHANGES_POLL_MS = 10_000` and a hook (`web/src/hooks/useSessionChanges.ts`) that refreshes on an edit result, on Working to Idle, and by poll while the view is shown and the session is not ended.
+- [x] 2.3 In `web/src/lib/conversation.ts` add a pure `editDiff(name, inputJson)` that returns "+" and "-" lines for `Edit`, `MultiEdit` and `Write`, or null for any other shape; export the edited file path for the card.
+- [x] 2.4 Tests: `conversation.test.ts` for `editDiff` (each tool, a multi-line edit, an unfamiliar input, invalid JSON); a hook test for the three refresh triggers with a mocked fetch.
 
 ## 3. Tabs and Split
 
