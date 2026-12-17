@@ -15,8 +15,8 @@ This page explains how the Terminals pages are built: the session list, the term
 - `web/src/api/deviceAuth.ts` and `deviceStorage.ts` hold the device key and proofs.
 - `web/src/api/terminalSocket.ts` builds the WebSocket address and parses status frames.
 - `web/src/hooks/useTerminalAccess.ts` says whether this browser may use terminals.
-- `web/src/api/terminalSocket.ts`, `web/src/hooks/useTerminalSession.ts`, `web/src/hooks/useSessionHistory.ts` and `web/src/lib/conversation.ts` are the socket, the history and the conversation list.
-- `web/src/components/terminals/` holds `ConversationView`, `ConversationEntry`, `ToolCard`, `ConnectionBar`, `SessionDock`, `MessageBox`, `ModePicker`, `PromptDock`, `SessionHeader`, `SessionDetailsSheet`, `SessionStrip`, `SessionSheet`, `StatusDot`, `TaskBar`, `TaskList`, `TasksSheet`, `TaskView`, `PhoneSessionList`, `IconLegend`, `ModeIcon`, `NewSessionSheet`, and the shell pieces `SessionsRail`, `SessionStripRail`, `SessionsDrawer`, `TerminalsEmptyState`, `PickSession`, `AccessScreen` and `NewSessionProvider`.
+- `web/src/api/terminalSocket.ts`, `web/src/hooks/useTerminalSession.ts`, `web/src/hooks/useSessionHistory.ts` and `web/src/lib/conversation.ts` are the socket, the history and the conversation list. `web/src/hooks/useSessionChanges.ts` keeps the changed-files list fresh (see [Changes tab and Split](#changes-tab-and-split)).
+- `web/src/components/terminals/` holds `ConversationView`, `ConversationEntry`, `ToolCard`, `ConnectionBar`, `SessionDock`, `MessageBox`, `ModePicker`, `PromptDock`, `SessionHeader`, `SessionDetailsSheet`, `SessionStrip`, `SessionSheet`, `StatusDot`, `TaskBar`, `TaskList`, `TasksSheet`, `TaskView`, `ViewTabs`, `ChangesView`, `PhoneSessionList`, `IconLegend`, `ModeIcon`, `NewSessionSheet`, and the shell pieces `SessionsRail`, `SessionStripRail`, `SessionsDrawer`, `TerminalsEmptyState`, `PickSession`, `AccessScreen` and `NewSessionProvider`.
 
 ## Who may see what
 
@@ -183,6 +183,23 @@ History reloads when a recovery socket's first frame arrives (`reconnects` rises
 
 The link bar and the offline status word are not shown once the connection is `exited` or `closed`, because those need no reconnect. The link is only tracked for `connecting` and `open`.
 
+### Changes tab and Split
+
+`ViewTabs` (`SessionView` is `"chat" | "split" | "changes"`) sits under the header: Chat, Split and Changes, where Changes carries a badge with the number of changed files. Split is offered on a wide screen only. The view is state of `TerminalViewPage`, kept per session. It starts as Split on a wide screen and Chat elsewhere. Split below wide shows Chat, and picking a tab leaves any open task view. The Chat pane stays mounted but hidden while only Changes shows, so the socket and a typed draft survive. When Claude has a prompt waiting and Chat is hidden, the page shows the notice "Claude is waiting for you in Chat."
+
+`ChangesView` lists the session's changed files from `useTerminalChanges` (`GET /api/terminals/{id}/changes`, see [API routes](../Backend/API-Routes.md#terminals-portal-sessions)). Its summary reads "N files changed, +A -D". Each file is a `ChangedFile` entry, open by default, with its open state keyed by path. The diff comes from `useTerminalFileDiff` and is requested only while the entry is open. The states are:
+
+- Loading, and an error with a "Try again" button.
+- "Files unavailable", worded by the reason the server gives.
+- "No changes yet" when the list is empty.
+- A binary file or one too large to show gets a line saying so instead of a diff.
+
+Each entry has an "Ask Claude" button. It sends a fill request (`fillRequest {id, text}`) through `SessionDock` to `MessageBox`: the text replaces an empty draft, else goes on a new line after it, and the cursor is focused at the end. It never sends. A `focusPath` and `focusCount` pair from the page scrolls the view to a file and refreshes the list.
+
+`useSessionChanges` refreshes the list when an Edit, MultiEdit or Write result finishes, when the session goes from busy to idle, and when the view is shown. While the view is shown and the session has not ended it also polls every `CHANGES_POLL_MS` (10 s).
+
+In the conversation, `editDiff(name, inputJson)` in `conversation.ts` turns an edit tool's input into `+` and `-` lines that `ToolCard` shows in the card, cut at 200 lines. The card's "Review in Changes" button calls `onReview` and opens that file in the Changes view.
+
 ### Task bar
 
 `TaskBar` (`web/src/components/terminals/TaskBar.tsx`) sits above `ConversationView` in `TerminalViewPage` and renders nothing while there are no tasks. The bar reads "N background tasks" ("1 background task"), then the non-zero counts joined by dots in the order failed, running, waiting, done, for example "1 failed · 1 running · 1 done" (`summarizeTasks` in `web/src/lib/taskSummary.ts`). Once the session has ended, a task that was running or waiting counts as "unfinished" in place of those two.
@@ -269,6 +286,7 @@ The short code shows under a visible "Pairing code" caption, large and bold, bot
 - `SessionStrip.test.tsx` and `SessionSheet.test.tsx`: the two chips (the open session always included), switching and the "…" chip, shape per status, the sheet's rows, row pick, list link, Esc and scrim, and the fallback time. `SessionHeader.test.tsx` and `SessionDetailsSheet.test.tsx` cover the header forms and the details sheet; the header-from-row-then-socket case is in `TerminalViewPage.test.tsx`.
 - `PromptDock.test.tsx`: each permission, plan and question control posts the right answer, a 409 notice, and a prompt answered elsewhere shown as allowed.
 - `AppShell.test.tsx`: the tab bar is hidden on a phone inside a conversation only.
+- `ViewTabs`, `ChangesView`, `ToolCard`, `MessageBox`, `useSessionChanges` and `editDiff` have their own tests: the tabs by width, the changes states and the fill request.
 - `conversation.test.ts`: pairing, date breaks, a failed command open from live events and from saved `is_error`, and the cleared marker.
 - `DevicesPage.test.tsx`: the PC view, the paired-device view, pairing, and the accessible names (Revoke buttons, "Pairing code" figure, "Device name" label).
 - `Nav.test.tsx` and `LiveControl.test.tsx`: the nav entry, the open-terminal button and the Resume button.
