@@ -38,4 +38,4 @@
 
 ## 7. Tests
 
-- [ ] 7.1 Run `cd web; npm test` (full run), then `cd web; npm run build`, one after the other and with no other suite running.
+- [x] 7.1 Run `cd web; npm test` (full run), then `cd web; npm run build`, one after the other and with no other suite running.
