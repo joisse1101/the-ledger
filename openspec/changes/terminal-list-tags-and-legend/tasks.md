@@ -15,9 +15,9 @@
 
 ## 3. Frontend: types, row model and crashed status
 
-- [ ] 3.1 Add `model: string | null` and `task_count: number` to `PortalTerminalRow` and `ExternalTerminalRow` in `web/src/api/types.ts`.
-- [ ] 3.2 In `web/src/lib/terminalRows.ts`, add `crashed` to `SessionStatus`, `model` and `taskCount` to `SessionRow`, and set them in `buildSessionRows` (crashed from change 3's `ended_by`; taskCount 0 for ended and crashed). Make `activityOf` say "Crashed" for a crashed row.
-- [ ] 3.3 Tests in `web/src/lib/terminalRows.test.ts`: the model and task fields, crashed versus ended, an ended row with no `ended_by`, a starting row in "Working".
+- [x] 3.1 Add `model: string | null` and `task_count: number` to `PortalTerminalRow` and `ExternalTerminalRow` in `web/src/api/types.ts`.
+- [x] 3.2 In `web/src/lib/terminalRows.ts`, add `crashed` to `SessionStatus`, `model` and `taskCount` to `SessionRow`, and set them in `buildSessionRows` (crashed from change 3's `ended_by`; taskCount 0 for ended and crashed). Make `activityOf` say "Crashed" for a crashed row.
+- [x] 3.3 Tests in `web/src/lib/terminalRows.test.ts`: the model and task fields, crashed versus ended, an ended row with no `ended_by`, a starting row in "Working".
 
 ## 4. Frontend: tags, shapes and groups
 

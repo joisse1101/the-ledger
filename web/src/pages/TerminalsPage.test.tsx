@@ -158,6 +158,7 @@ const running: PortalTerminalRow = {
   crash_tool: null,
   permission_mode: null,
   model: null,
+  task_count: 0,
   worktree: null,
   changes: null,
 };
@@ -181,6 +182,8 @@ const outside: ExternalTerminalRow = {
   started_at: "2026-11-23T11:00:00",
   ended_at: null,
   folder_exists: true,
+  model: null,
+  task_count: 0,
   changes: null,
 };
 const outsideEnded: ExternalTerminalRow = {

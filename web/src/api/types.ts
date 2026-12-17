@@ -671,6 +671,8 @@ export interface PortalTerminalRow extends TerminalSession {
   /** The session's permission mode as the host reports it; null until known. */
   permission_mode: string | null;
   model: string | null;
+  /** Tasks running or waiting; 0 once the session has ended. */
+  task_count: number;
   worktree: string | null;
   changes: TerminalChanges | null;
 }
@@ -690,6 +692,9 @@ export interface ExternalTerminalRow {
   folder_exists: boolean;
   /** Terminal rows have no mode. */
   permission_mode?: undefined;
+  /** The portal does not know a terminal's model or tasks. */
+  model: string | null;
+  task_count: number;
   changes: TerminalChanges | null;
 }
 

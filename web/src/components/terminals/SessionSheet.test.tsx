@@ -14,6 +14,8 @@ function row(overrides: Partial<SessionRow>): SessionRow {
     age: "--",
     branch: "",
     mode: null,
+    model: null,
+    taskCount: 0,
     onPc: true,
     autoApprove: false,
     changes: null,

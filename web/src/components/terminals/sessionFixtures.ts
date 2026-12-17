@@ -20,6 +20,7 @@ export function portalRow(id: string, label: string, overrides: Partial<PortalTe
     folder_exists: true,
     permission_mode: null,
     model: null,
+    task_count: 0,
     worktree: null,
     changes: null,
     ...overrides,
