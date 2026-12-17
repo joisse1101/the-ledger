@@ -3,6 +3,7 @@ import { useParams } from "react-router-dom";
 import { useEndTerminal, useLive, useMeta, usePendingDecision, useTerminals } from "../api/queries";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { AutoApproveControl } from "../components/sessions/AutoApproveControl";
+import { ChangesView } from "../components/terminals/ChangesView";
 import { ConnectionBar } from "../components/terminals/ConnectionBar";
 import { ConversationView } from "../components/terminals/ConversationView";
 import { modeLabel } from "../components/terminals/ModePicker";
@@ -16,13 +17,17 @@ import { SessionStrip } from "../components/terminals/SessionStrip";
 import { TaskBar } from "../components/terminals/TaskBar";
 import { rowState } from "../components/terminals/TaskList";
 import { TaskView } from "../components/terminals/TaskView";
+import { type SessionView, ViewTabs } from "../components/terminals/ViewTabs";
 import { type Connection, useTerminalSession } from "../hooks/useTerminalSession";
 import { useSessionHistory } from "../hooks/useSessionHistory";
 import { useTerminalAccess } from "../hooks/useTerminalAccess";
+import { useSessionChanges } from "../hooks/useSessionChanges";
 import { useViewportClass } from "../hooks/useViewportClass";
 import { buildTimeline, mergeEntries } from "../lib/conversation";
 import { buildSessionRows, countWaiting } from "../lib/terminalRows";
 import styles from "./TerminalView.module.css";
+
+const EDIT_TOOLS: ReadonlySet<string> = new Set(["Edit", "MultiEdit", "Write"]);
 
 function connectionText(connection: Connection): string {
   switch (connection.kind) {
@@ -63,7 +68,9 @@ export function TerminalViewPage() {
   const { id = "" } = useParams();
   const access = useTerminalAccess();
   const ready = access === "ready";
-  const narrow = useViewportClass() === "narrow";
+  const viewportClass = useViewportClass();
+  const narrow = viewportClass === "narrow";
+  const wide = viewportClass === "wide";
   // "Auto-approve" is offered only on the PC running the Ledger; the relay refuses it from elsewhere too.
   const onPc = useMeta().data?.is_local === true;
   const sessions = useTerminals(ready);
@@ -84,9 +91,14 @@ export function TerminalViewPage() {
   // An ended or closed session needs no reconnect, so its link state is not shown.
   const linkShown = connection.kind === "open" || connection.kind === "connecting";
   const link = linkShown ? terminal.link : "live";
-  const lastSeen = link === "unreachable" && terminal.lastSeenAt !== null ? clockTime(new Date(terminal.lastSeenAt).toISOString()) : null;
+  const lastSeen =
+    link === "unreachable" && terminal.lastSeenAt !== null
+      ? clockTime(new Date(terminal.lastSeenAt).toISOString())
+      : null;
   const statusWord =
-    link === "unreachable" ? `Offline${lastSeen === null ? "" : ` · Last seen ${lastSeen}`}` : connectionText(connection);
+    link === "unreachable"
+      ? `Offline${lastSeen === null ? "" : ` · Last seen ${lastSeen}`}`
+      : connectionText(connection);
   const usable = connection.kind === "open" && session.state !== "exited";
   // The session is open but its link is not live: prompts stay on screen, disabled, instead of vanishing.
   const sessionOpen = (connection.kind === "open" || connection.kind === "connecting") && session.state !== "exited";
@@ -123,7 +135,10 @@ export function TerminalViewPage() {
     exited === null
       ? null
       : `${crashed ? "Crashed" : "Ended"}${endedTime === null ? "" : ` ${endedTime}`}${exited.code === null ? "" : `, exit code ${exited.code}`}`;
-  const [reveal, setReveal] = useState<{ toolId: string; count: number } | null>(null);
+  const [reveal, setReveal] = useState<{
+    toolId: string;
+    count: number;
+  } | null>(null);
   function showLastError() {
     const toolId = exited?.crashTool?.tool_use_id;
     if (toolId) setReveal((previous) => ({ toolId, count: (previous?.count ?? 0) + 1 }));
@@ -138,6 +153,37 @@ export function TerminalViewPage() {
 
   // The same query PromptDock reads (one cache entry): says whether a prompt waits in the main conversation.
   const waitingForYou = usePendingDecision(claudeSessionId).data?.pending_decision != null;
+
+  // The selected view is page state held per open session; another session starts at the default again.
+  // Split stays stored when the window narrows (Chat shows instead), so widening returns to it.
+  const [chosenView, setChosenView] = useState<{
+    id: string;
+    view: SessionView;
+  } | null>(null);
+  const storedView: SessionView = chosenView?.id === id ? chosenView.view : wide ? "split" : "chat";
+  const view: SessionView = storedView === "split" && !wide ? "chat" : storedView;
+  function chooseView(next: SessionView) {
+    setChosenView({ id, view: next });
+    setOpenTaskId(null);
+  }
+  const changesShown = view !== "chat";
+  const finishedEditCount = useMemo(
+    () =>
+      timeline.filter((item) => {
+        if (item.type !== "entry" || item.entry.type !== "tool") return false;
+        return EDIT_TOOLS.has(item.entry.name) && item.entry.result !== null;
+      }).length,
+    [timeline],
+  );
+  const changes = useSessionChanges({
+    portalId: ready ? id : null,
+    shown: changesShown,
+    ended: sessionEnded,
+    state: session.state,
+    finishedEditCount,
+  });
+  const changedCount = changes.data?.files.length ?? 0;
+  const chatHidden = view === "changes";
 
   const [sheetOpen, setSheetOpen] = useState(false);
   const sessionRows = useMemo(
@@ -180,7 +226,9 @@ export function TerminalViewPage() {
         </div>
       )}
       {narrow && sessionRows.length > 1 && <SessionStrip rows={sessionRows} currentId={id} />}
-      {narrow && <SessionSheet open={sheetOpen} rows={sessionRows} currentId={id} onClose={() => setSheetOpen(false)} />}
+      {narrow && (
+        <SessionSheet open={sheetOpen} rows={sessionRows} currentId={id} onClose={() => setSheetOpen(false)} />
+      )}
 
       <ConnectionBar link={link} caughtUp={linkShown && terminal.caughtUp} onRetry={terminal.retryNow} />
 
@@ -203,6 +251,8 @@ export function TerminalViewPage() {
         </p>
       )}
 
+      <ViewTabs view={view} wide={wide} count={changedCount} onChange={chooseView} />
+
       <TaskBar
         tasks={terminal.tasks}
         omitted={terminal.omitted}
@@ -220,64 +270,93 @@ export function TerminalViewPage() {
           Claude is waiting for you in the main conversation.
         </p>
       )}
-
-      {/* Kept mounted (hidden) while a task is viewed, so going back finds the conversation as it was. */}
-      <div className={styles.main} hidden={openTask !== null}>
-        <ConversationView
-          items={timeline}
-          hasEarlier={history.hasEarlier}
-          firstPageOnly={history.firstPageOnly}
-          loadingEarlier={history.loading}
-          onLoadEarlier={history.loadEarlier}
-          reveal={reveal}
-          crashToolId={exited?.crashTool?.tool_use_id ?? null}
-          online={usable && !offline}
-          onRetry={terminal.retry}
-        />
-      </div>
-
-      {exited !== null && openTask === null && (
-        <SessionEnded
-          endedBy={exited.endedBy}
-          endedTime={endedTime}
-          code={exited.code}
-          crashTool={exited.crashTool}
-          onShowLastError={showLastError}
-        />
+      {chatHidden && usable && waitingForYou && (
+        <p className={styles.notice} role="status">
+          <span>Claude is waiting for you in Chat.</span>
+          <button type="button" className="button" onClick={() => chooseView("chat")}>
+            Go to Chat
+          </button>
+        </p>
       )}
 
-      {/* Kept mounted (hidden) while a task is viewed, so a prompt is still answerable after Back to main. */}
-      {promptShown && (
-        <div hidden={openTask !== null}>
-          <PromptDock sessionId={claudeSessionId} offline={offline} />
+      <div className={openTask === null ? styles.body : `${styles.body} ${styles.bodyTask}`}>
+        {/* Kept mounted (hidden) in the Changes-only view, so the draft and the scroll position survive. */}
+        <div className={styles.chat} hidden={chatHidden}>
+          {/* Kept mounted (hidden) while a task is viewed, so going back finds the conversation as it was. */}
+          <div className={styles.main} hidden={openTask !== null}>
+            <ConversationView
+              items={timeline}
+              hasEarlier={history.hasEarlier}
+              firstPageOnly={history.firstPageOnly}
+              loadingEarlier={history.loading}
+              onLoadEarlier={history.loadEarlier}
+              reveal={reveal}
+              crashToolId={exited?.crashTool?.tool_use_id ?? null}
+              online={usable && !offline}
+              onRetry={terminal.retry}
+            />
+          </div>
+
+          {exited !== null && openTask === null && (
+            <SessionEnded
+              endedBy={exited.endedBy}
+              endedTime={endedTime}
+              code={exited.code}
+              crashTool={exited.crashTool}
+              onShowLastError={showLastError}
+            />
+          )}
+
+          {/* Kept mounted (hidden) while a task is viewed, so a prompt is still answerable after Back to main. */}
+          {promptShown && (
+            <div hidden={openTask !== null}>
+              <PromptDock sessionId={claudeSessionId} offline={offline} />
+            </div>
+          )}
+
+          <SessionDock
+            state={session.state}
+            permissionMode={session.permissionMode}
+            slashCommands={session.slashCommands}
+            usable={usable}
+            onSend={(text) => terminal.send(text, savedIds)}
+            onEnd={() => setEndOpen(true)}
+            onSetMode={terminal.setMode}
+            onPc={onPc}
+            crashed={crashed}
+            endedBar={<ResumeBar claudeSessionId={claudeSessionId} title={label} narrow={narrow} />}
+            task={
+              openTask === null || openTaskState === null
+                ? undefined
+                : {
+                    name: openTask.name,
+                    state: openTaskState,
+                    canEnd: usable && (openTaskState === "running" || openTaskState === "waiting"),
+                    ending: terminal.endingTaskIds.includes(openTask.id),
+                    endFailed: terminal.failedEndTaskIds.includes(openTask.id),
+                    onEnd: () => terminal.endTask(openTask.id),
+                    onBack: () => setOpenTaskId(null),
+                  }
+            }
+          />
         </div>
-      )}
 
-      <SessionDock
-        state={session.state}
-        permissionMode={session.permissionMode}
-        slashCommands={session.slashCommands}
-        usable={usable}
-        onSend={(text) => terminal.send(text, savedIds)}
-        onEnd={() => setEndOpen(true)}
-        onSetMode={terminal.setMode}
-        onPc={onPc}
-        crashed={crashed}
-        endedBar={<ResumeBar claudeSessionId={claudeSessionId} title={label} narrow={narrow} />}
-        task={
-          openTask === null || openTaskState === null
-            ? undefined
-            : {
-                name: openTask.name,
-                state: openTaskState,
-                canEnd: usable && (openTaskState === "running" || openTaskState === "waiting"),
-                ending: terminal.endingTaskIds.includes(openTask.id),
-                endFailed: terminal.failedEndTaskIds.includes(openTask.id),
-                onEnd: () => terminal.endTask(openTask.id),
-                onBack: () => setOpenTaskId(null),
-              }
-        }
-      />
+        {changesShown && openTask === null && (
+          <aside
+            className={`${styles.changes} ${view === "split" ? styles.changesSplit : styles.changesOnly}`}
+            aria-label="Changes Claude made"
+          >
+            <ChangesView
+              changes={changes}
+              portalId={id}
+              ended={sessionEnded}
+              canAsk={usable}
+              onAsk={() => chooseView(view === "changes" ? "chat" : view)}
+              focusPath={null}
+            />
+          </aside>
+        )}
+      </div>
 
       <ConfirmDialog
         open={endOpen}

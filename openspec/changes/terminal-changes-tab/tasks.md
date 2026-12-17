@@ -13,9 +13,9 @@
 
 ## 3. Tabs and Split
 
-- [ ] 3.1 Build from the design files in `.scratch/terminals-session-design/` (`Terminals.dc.html`, `SessionTablet.dc.html`, `TerminalPhone.dc.html`): add a `ViewTabs` component (Chat, Changes, and Split only on the wide class) with the file-count badge, reusing the design markup where it fits.
-- [ ] 3.2 In `TerminalViewPage.tsx` hold the selected view per session, default Split on wide and Chat elsewhere, show Chat when Split is selected below the wide class, and leave the task view when Changes is chosen.
-- [ ] 3.3 Lay out Split as Chat plus a 34 rem Changes column with a left border in `TerminalView.module.css`, and make the Changes-only view fill the width.
+- [x] 3.1 Build from the design files in `.scratch/terminals-session-design/` (`Terminals.dc.html`, `SessionTablet.dc.html`, `TerminalPhone.dc.html`): add a `ViewTabs` component (Chat, Changes, and Split only on the wide class) with the file-count badge, reusing the design markup where it fits.
+- [x] 3.2 In `TerminalViewPage.tsx` hold the selected view per session, default Split on wide and Chat elsewhere, show Chat when Split is selected below the wide class, and leave the task view when Changes is chosen.
+- [x] 3.3 Lay out Split as Chat plus a 34 rem Changes column with a left border in `TerminalView.module.css`, and make the Changes-only view fill the width.
 
 ## 4. The Changes view
 
