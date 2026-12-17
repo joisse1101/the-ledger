@@ -207,7 +207,7 @@ Every 1 or 2 hours (the `checkpoints.interval_hours` setting, 1 until set) the L
 
 ## Handover writer
 
-When a live session has been `your-turn` for `handover.after_minutes` (Settings, 20 until set, 5 to 240) the Ledger writes a handover: goal, done, open decisions, next step and files touched. The code is `api/app/handover_loop.py` (a timer that ticks once a minute), `api/app/services/handover_service.py` (the job) and the same `infra/claude_cli.py` wrapper, called with `--model sonnet`.
+When a live session has been `your-turn` for `handover.after_minutes` (Settings, 20 until set, 5 to 240) the Ledger writes a handover: goal, done, open decisions, next step and files touched. The code is `api/app/handover_loop.py` (a timer that ticks once a minute), `api/app/services/handover_service.py` (the job) and the same `api/app/infra/claude_cli.py` wrapper, called with `--model sonnet`.
 
 - **Who is due.** A live session whose status is `your-turn` (so nothing runs: a shell, a subagent or a prompt makes it another status), whose last change (`LiveSnapshot.last_change`) is old enough, that has no current handover and has no failed attempt since that change. At most 3 per tick.
 - **The call.** The whole transcript's user and assistant text (each message cut at 2,000 characters, the whole prompt at 60,000, newest kept) plus the latest good checkpoint. The answer is cut at 8,000 characters. Tests replace `handover_service.cli`; none starts `claude`.
@@ -219,4 +219,4 @@ When a live session has been `your-turn` for `handover.after_minutes` (Settings,
 
 ### Headless runs are left out
 
-The summariser's `claude -p` runs would otherwise appear as sessions. They run in `<data folder>/.ledger/summariser` (`core/headless.py`) with the environment variable `LEDGER_HEADLESS=1`. `claude_sessions.load_sessions` and the transcript scanner skip any session whose working folder is inside that folder, so they never reach Live, the Timeline, the lists or checkpointing. The relay, lineage and chime hooks exit at once when `LEDGER_HEADLESS` is set. See [Hooks](../Services/Hooks.md).
+The summariser's `claude -p` runs would otherwise appear as sessions. They run in `<data folder>/.ledger/summariser` (`api/app/core/headless.py`) with the environment variable `LEDGER_HEADLESS=1`. `claude_sessions.load_sessions` and the transcript scanner skip any session whose working folder is inside that folder, so they never reach Live, the Timeline, the lists or checkpointing. The relay, lineage and chime hooks exit at once when `LEDGER_HEADLESS` is set. See [Hooks](../Services/Hooks.md).
