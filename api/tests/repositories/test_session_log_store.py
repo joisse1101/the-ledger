@@ -96,3 +96,37 @@ def test_a_handover_failure_is_one_row_per_session_and_clears(isolated_db):
     assert failures["mock-s1"]["error"] == "second" and "mock-s2" not in failures
     store.clear_handover_failure("mock-s1")
     assert store.handover_failures(["mock-s1"]) == {} and store.handover_failures([]) == {}
+
+
+def _seed_log(session_id):
+    store.add_checkpoint(session_id, "2024-01-01T10:00:00+00:00", "s", "ledger", "ok", None, "")
+    store.add_handover(session_id, "2024-01-01T11:00:00+00:00", "p", "text")
+    store.record_handover_failure(session_id, "2024-01-01T12:00:00+00:00", "boom")
+    issue = store.create_issue("issue", "t", "d", "", "2024-01-01T10:00:00+00:00")
+    store.link_session(issue["id"], session_id, "found", "2024-01-01T10:00:00+00:00")
+    store.add_portal_start(issue["id"], session_id)
+    return issue["id"]
+
+
+def test_purge_session_removes_its_log_rows_and_only_unlinks_issues(isolated_db):
+    issue_id = _seed_log("mock-s1")
+    store.add_checkpoint("mock-s2", "2024-01-02T10:00:00+00:00", "other", "ledger", "ok", None, "")
+
+    deleted = store.purge_session("mock-s1")
+
+    assert deleted == {
+        "checkpoints": 1, "handovers": 1, "handover_failures": 1, "issue_sessions": 1, "issue_portal_starts": 1,
+    }
+    assert store.list_checkpoints("mock-s1") == []
+    assert store.latest_handover("mock-s1") is None
+    assert store.handover_failures(["mock-s1"]) == {}
+    assert store.issue_links([issue_id]) == {}
+    assert store.portal_starts() == []
+    assert store.get_issue(issue_id) is not None  # the flagged issue itself stays
+    assert len(store.list_checkpoints("mock-s2")) == 1  # another session is untouched
+
+
+def test_purge_session_with_no_rows_is_a_no_op(isolated_db):
+    assert store.purge_session("mock-none") == {
+        "checkpoints": 0, "handovers": 0, "handover_failures": 0, "issue_sessions": 0, "issue_portal_starts": 0,
+    }

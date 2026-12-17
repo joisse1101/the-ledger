@@ -57,7 +57,7 @@ This merge is the only thing that changed for callers. `claude_transcripts.py`, 
 - `issue_sessions` links an issue to a session, keyed by `(issue_id, session_id)`, with a `role` of `found` or `working`. A repeated link keeps the first.
 - `issue_portal_starts` holds `(issue_id, portal_id)` for a session started from an issue whose Claude session id was not known yet. `GET /api/issues` turns each into an `issue_sessions` link (role `working`) once the host knows the id, then deletes the row.
 
-The SQL is in `api/app/repositories/session_log_store.py`. Deleting a session does not delete its log rows; the Timeline starts from transcript rows, so such rows never show. The Timeline read is described in [API routes](API-Routes.md#timeline-and-session-log).
+The SQL is in `api/app/repositories/session_log_store.py`. Deleting a session purges its log rows: `purge_session()` deletes the session's `checkpoints`, `handovers`, `handover_failures` and `issue_sessions` rows, and any `issue_portal_starts` row whose `portal_id` is that session's id. The flagged issues themselves stay and are only unlinked. Deleting a whole project does not purge the log rows; the Timeline starts from transcript rows, so such rows never show. The Timeline read is described in [API routes](API-Routes.md#timeline-and-session-log).
 
 ## Correcting placement rows
 

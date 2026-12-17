@@ -14,7 +14,7 @@ from app.core.log_context import log_event
 from app.domain import lineage as lineage_domain
 from app.domain.context import detail, models, tail
 from app.infra.no_window import NO_WINDOW
-from app.repositories import claude_transcripts
+from app.repositories import claude_transcripts, session_log_store
 from app.repositories.db import queries
 from app.services.errors import Conflict, NotFound, OperationFailed
 
@@ -111,6 +111,7 @@ def delete_session(session_id: str) -> None:
             raise NotFound("unknown session")
         if not claude_transcripts.delete_transcript(session_id):
             raise OperationFailed("could not delete the transcript file")
+        session_log_store.purge_session(session_id)  # its checkpoints, handovers and issue links go too
     log_event(logger, logging.INFO, "session.delete", "A session's transcript was deleted", session=session_id, result="ok")
 
 

@@ -221,3 +221,20 @@ def open_flag_counts(session_ids: list[str]) -> dict[str, int]:
             session_ids,
         ).fetchall()
     return {row["session_id"]: row["n"] for row in rows}
+
+
+def purge_session(session_id: str) -> dict[str, int]:
+    """Delete one session's log rows: its checkpoints, handovers, last handover failure, issue
+    links and pending portal starts (where the id is the portal session's).
+
+    The flagged issues themselves stay; only their link to this session goes. Returns the rows
+    deleted per table.
+    """
+    deleted: dict[str, int] = {}
+    with connection.connect_history() as conn:
+        for table in ("checkpoints", "handovers", "handover_failures", "issue_sessions"):
+            deleted[table] = conn.execute(f"DELETE FROM {table} WHERE session_id = ?", (session_id,)).rowcount
+        deleted["issue_portal_starts"] = conn.execute(
+            "DELETE FROM issue_portal_starts WHERE portal_id = ?", (session_id,)
+        ).rowcount
+    return deleted
