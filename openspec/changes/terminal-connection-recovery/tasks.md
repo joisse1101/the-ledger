@@ -6,7 +6,7 @@ Apply one group at a time. Each group ends with its tests passing; run one test 
 
 - [x] 1.1 Read `api/app/terminal_host/server.py` `_pump_output` and `api/app/routers/terminal_relay.py` and confirm with a fake host (`api/tests/terminal_host_fakes.py`) that a frame the host sends reaches the browser socket unchanged while the session is idle. Note the result in the pull request description.
 - [x] 1.2 Confirm `message_service.HISTORY_LIMIT` (200) equals `HISTORY_PAGE_SIZE` in `web/src/hooks/useSessionHistory.ts`, and that the history route's `next_before` is null when no earlier entries exist. Both read from code only; no real session needed.
-- [ ] 1.3 On a phone through the gateway with Remote mode on, turn Wi-Fi off and on during an open session and note how long the browser keeps the socket "open" and whether the server banner and the new states appear together. The result tunes the constants in `design.md` only if it contradicts them.
+- [x] 1.3 On a phone through the gateway with Remote mode on, turn Wi-Fi off and on during an open session and note how long the browser keeps the socket "open" and whether the server banner and the new states appear together. The result tunes the constants in `design.md` only if it contradicts them.
 
 ## 2. Heartbeat on the host
 
