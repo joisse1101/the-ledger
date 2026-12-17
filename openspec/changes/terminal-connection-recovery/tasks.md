@@ -42,4 +42,4 @@ Apply one group at a time. Each group ends with its tests passing; run one test 
 ## 7. Tests
 
 - [ ] 7.1 Run `cd api; pytest` (full run, default temp folder).
-- [ ] 7.2 Run `cd web; npm test`, then `cd web; npm run build`.
+- [x] 7.2 Run `cd web; npm test`, then `cd web; npm run build`.
