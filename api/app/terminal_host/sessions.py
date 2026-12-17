@@ -246,6 +246,14 @@ class Session:
     def viewer_count(self) -> int:
         return len(self._viewers)
 
+    @property
+    def task_count(self) -> int:
+        """Listed tasks still running or waiting; 0 once the session has ended (they are then Unfinished)."""
+        if self.status != STATUS_RUNNING:
+            return 0
+        tasks, _omitted = self.task_book.snapshot()
+        return sum(1 for task in tasks if task["state"] in (STATE_RUNNING, STATE_WAITING))
+
     def record(self) -> dict:
         return {
             "id": self.id,
@@ -261,6 +269,7 @@ class Session:
             "state": self.state,
             "permission_mode": self.permission_mode,
             "model": self.model,
+            "task_count": self.task_count,
             "worktree": self.target.worktree,
             "base_commit": self.base_commit,
             "exit_code": self.exit_code,

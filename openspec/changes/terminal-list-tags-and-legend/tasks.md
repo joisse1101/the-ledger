@@ -7,11 +7,11 @@
 
 ## 2. Backend: model and task count on every row
 
-- [ ] 2.1 Add `task_count` to `Session.record()` in `api/app/terminal_host/sessions.py`: tasks running or waiting, 0 once the session has ended.
-- [ ] 2.2 In `api/app/services/terminal_service.py`, make `_terminal_row` set `model: None` and `task_count: 0`, and check `list_all_sessions` passes both through for portal rows.
-- [ ] 2.3 In `api/app/schemas/terminals.py`, make `session_row_json` default `model` to null and `task_count` to 0 on a row that lacks them.
-- [ ] 2.4 Tests in `api/tests/test_terminal_host_sessions.py`: `task_count` counts running and waiting, ignores finished tasks, and is 0 after the session ends.
-- [ ] 2.5 Tests in `api/tests/test_terminal_routes.py`: a portal row reports `model` and `task_count`; a row with no model reports null; a console terminal row reports null and 0; the list still returns when a folder is not a git work tree.
+- [x] 2.1 Add `task_count` to `Session.record()` in `api/app/terminal_host/sessions.py`: tasks running or waiting, 0 once the session has ended.
+- [x] 2.2 In `api/app/services/terminal_service.py`, make `_terminal_row` set `model: None` and `task_count: 0`, and check `list_all_sessions` passes both through for portal rows.
+- [x] 2.3 In `api/app/schemas/terminals.py`, make `session_row_json` default `model` to null and `task_count` to 0 on a row that lacks them.
+- [x] 2.4 Tests in `api/tests/test_terminal_host_sessions.py`: `task_count` counts running and waiting, ignores finished tasks, and is 0 after the session ends.
+- [x] 2.5 Tests in `api/tests/test_terminal_routes.py`: a portal row reports `model` and `task_count`; a row with no model reports null; a console terminal row reports null and 0; the list still returns when a folder is not a git work tree.
 
 ## 3. Frontend: types, row model and crashed status
 

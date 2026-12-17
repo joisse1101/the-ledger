@@ -101,9 +101,11 @@ class Changes(BaseModel):
 
 def session_row_json(row: dict) -> dict:
     """A row of the Terminals list as sent: the row's own fields (a portal row's `permission_mode`
-    included) with `changes` shaped as `{files, added, removed}` or `null`."""
+    included) with `changes` shaped as `{files, added, removed}` or `null`. A row without `model` or
+    `task_count` gets `null` and 0."""
     changes = row.get("changes")
-    return {**row, "changes": Changes(**changes).model_dump() if changes is not None else None}
+    return {**row, "model": row.get("model"), "task_count": row.get("task_count", 0),
+            "changes": Changes(**changes).model_dump() if changes is not None else None}
 
 
 def ticket_json(ticket: str, expires_at: float) -> dict:

@@ -184,7 +184,7 @@ def _terminal_row(
 ) -> dict[str, Any]:
     return {"id": session_id, "origin": ORIGIN_TERMINAL, "session_id": session_id, "label": label,
             "status": status, "started_at": started_at, "ended_at": ended_at, "folder_exists": _folder_exists(folder),
-            "changes": changes}
+            "changes": changes, "model": None, "task_count": 0}
 
 
 def _folder_exists(folder: Optional[str]) -> bool:

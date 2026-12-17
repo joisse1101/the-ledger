@@ -1326,6 +1326,44 @@ def test_a_viewer_gets_a_task_started_in_an_earlier_turn_before_the_turn_events(
     asyncio.run(scenario())
 
 
+def test_the_record_counts_running_and_waiting_tasks_and_ignores_finished_ones(factory, tmp_path):
+    async def scenario():
+        manager = make_manager(factory, tmp_path)
+        record = await manager.start(TARGET, "local")
+        assert record["task_count"] == 0
+        client = factory.clients[0]
+        client.feed(task_started_message("t1", CLAUDE_ID))
+        client.feed(task_started_message("t2", CLAUDE_ID))
+        client.feed(task_started_message("t3", CLAUDE_ID))
+        client.feed(task_notification_message("t3", CLAUDE_ID, status="completed"))
+        await settle()
+
+        session = manager.get(record["id"])
+        states = sorted(t["state"] for t in session.tasks_frame()["tasks"])
+        assert states == ["done", "running", "running"]
+        assert session.record()["task_count"] == 2
+
+    asyncio.run(scenario())
+
+
+def test_the_task_count_is_zero_after_the_session_ends(factory, tmp_path):
+    async def scenario():
+        manager = make_manager(factory, tmp_path)
+        record = await manager.start(TARGET, "local")
+        factory.clients[0].feed(task_started_message("t1", CLAUDE_ID))
+        await settle()
+        session = manager.get(record["id"])
+        assert session.record()["task_count"] == 1
+
+        await manager.end(record["id"])
+        await settle()
+
+        assert session.status != "running"
+        assert session.record()["task_count"] == 0
+
+    asyncio.run(scenario())
+
+
 def test_a_tasks_frame_goes_to_attached_viewers_on_each_change(factory, tmp_path):
     async def scenario():
         manager = make_manager(factory, tmp_path)
