@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createQueryClient } from "../../api/queryClient";
 import type { SessionHelpersResponse, SubagentNode, TranscriptItem } from "../../api/types";
+import { useSessionFilters } from "../../hooks/useSessionFilters";
 import { AllList } from "./AllList";
 
 // jsdom has no IndexedDB: a stand-in for the device key store (nothing paired), which the terminal
@@ -94,12 +95,16 @@ function stubApi(
   );
 }
 
+function ListWithFilters({ onSelect }: { onSelect: (session: TranscriptItem) => void }) {
+  return <AllList onSelect={onSelect} filterState={useSessionFilters()} />;
+}
+
 function renderList(onSelect: (session: TranscriptItem) => void = () => undefined) {
   render(
     <QueryClientProvider client={createQueryClient()}>
       <MemoryRouter>
         <Routes>
-          <Route path="/" element={<AllList onSelect={onSelect} />} />
+          <Route path="/" element={<ListWithFilters onSelect={onSelect} />} />
           <Route path="/terminals/:id" element={<div>terminal view</div>} />
         </Routes>
       </MemoryRouter>
@@ -175,10 +180,42 @@ describe("the All list's Worktree column", () => {
   it("filters by the chosen worktree", async () => {
     stubApi();
     renderList();
-    fireEvent.click(await screen.findByRole("button", { name: /^Worktree/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Filters/ }));
+    fireEvent.click(await screen.findByText("Worktree"));
     fireEvent.click(await screen.findByRole("checkbox", { name: "add-wiki-docs" }));
 
     await waitFor(() => expect(lastUrl().searchParams.getAll("worktree")).toEqual(["add-wiki-docs"]));
+  });
+});
+
+describe("the Status column", () => {
+  const typed = (id: string, status: TranscriptItem["status"], label: string, quiet: number | null = null) => ({
+    ...item(id, ""),
+    status,
+    status_label: label,
+    quiet_minutes: quiet,
+  });
+
+  it("badges each session with its typed status and leaves an ended session blank", async () => {
+    stubApi([typed("a", "working", "Working", 32), typed("b", "your-turn", "Your turn"), typed("c", "ended", "Ended")]);
+    renderList();
+
+    expect(await screen.findByText("Working")).toBeInTheDocument();
+    expect(screen.getByText("Your turn")).toBeInTheDocument();
+    expect(screen.getByText("Quiet for 32 min")).toBeInTheDocument();
+    expect(screen.queryByText("Ended")).toBeNull();
+  });
+
+  it("asks the API for the chosen status and flagged filters", async () => {
+    stubApi([typed("a", "working", "Working")]);
+    renderList();
+    fireEvent.click(await screen.findByRole("button", { name: /^Filters/ }));
+    fireEvent.click(await screen.findByRole("radio", { name: "Ongoing" }));
+    fireEvent.click(screen.getByRole("button", { name: "Flagged only" }));
+
+    await waitFor(() => expect(lastUrl().searchParams.get("flagged_only")).toBe("true"));
+    expect(lastUrl().searchParams.get("status")).toBe("ongoing");
+    expect(lastUrl().searchParams.has("range")).toBe(false);
   });
 });
 

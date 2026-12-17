@@ -1,7 +1,12 @@
 import { useCallback } from "react";
 import { useSearchParams } from "react-router-dom";
+import { IssuesView } from "../components/sessions/IssuesView";
 import { AllList } from "../components/sessions/AllList";
 import { SessionDialog } from "../components/sessions/SessionDialog";
+import { ReportView } from "../components/sessions/ReportView";
+import { SessionsHeader } from "../components/sessions/SessionsHeader";
+import { TimelineView } from "../components/sessions/TimelineView";
+import { useSessionFilters } from "../hooks/useSessionFilters";
 import type { TranscriptItem } from "../api/types";
 
 // The open session lives in the URL (?session=<id>) rather than component state, so a reload or
@@ -11,6 +16,7 @@ import type { TranscriptItem } from "../api/types";
 export function SessionsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const sessionId = searchParams.get("session");
+  const filterState = useSessionFilters();
 
   const openSession = useCallback(
     (id: string) => {
@@ -35,8 +41,16 @@ export function SessionsPage() {
 
   return (
     <section>
-      <h1>Manage Sessions</h1>
-      <AllList onSelect={handleSelectAll} />
+      <SessionsHeader view={filterState.view} onViewChange={filterState.setView} />
+      {filterState.view === "all" ? (
+        <AllList onSelect={handleSelectAll} filterState={filterState} />
+      ) : filterState.view === "timeline" && filterState.filters.groupBy === "project" ? (
+        <ReportView filterState={filterState} onOpenSession={openSession} />
+      ) : filterState.view === "timeline" ? (
+        <TimelineView filterState={filterState} onOpenSession={openSession} />
+      ) : (
+        <IssuesView filterState={filterState} onOpenSession={openSession} />
+      )}
       <SessionDialog sessionId={sessionId} onClose={closeSession} onOpenSession={openSession} />
     </section>
   );

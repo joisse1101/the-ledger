@@ -7,6 +7,7 @@ import { QUESTION_TOOL } from "../../api/types";
 import type { LiveSession } from "../../api/types";
 import { RemoteModeControl } from "./RemoteModeControl";
 import { Switch } from "../Switch";
+import { StatusBadge } from "./StatusBadge";
 
 /** Shown on a row whose session is blocked on a permission prompt or a question, so it's visible
  *  without opening the control view. */
@@ -27,7 +28,7 @@ const COMPACT_LABELS = { should: "Should compact", needs: "Needs compact" } as c
 function CompactBadge({ session }: { session: LiveSession }) {
   const state = session.compact?.state;
   if (state !== "should" && state !== "needs") return null;
-  const idle = session.status === "idle" ? " compact-badge-idle" : "";
+  const idle = session.status === "your-turn" || session.status === "handed-over" ? " compact-badge-idle" : "";
   return <span className={`compact-badge compact-badge-${state}${idle}`}>{COMPACT_LABELS[state]}</span>;
 }
 
@@ -79,8 +80,8 @@ const baseColumns: ListColumn<LiveSession>[] = [
     key: "status",
     header: "Status",
     priority: "high",
-    weight: 0.85,
-    render: (s) => formatText(s.status),
+    weight: 1.7,
+    render: (s) => <StatusBadge session={s} />,
   },
   {
     key: "kind",

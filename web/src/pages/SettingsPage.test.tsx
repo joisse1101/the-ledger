@@ -16,12 +16,15 @@ interface World {
   breakMinutes: number;
   remoteHours: number;
   terminalMaxSessions: number;
+  quietMinutes: number;
+  checkpointHours: number;
+  handoverMinutes: number;
   /** What the fake server answers to Open folder: a path on success, or a failure message. */
   openResult: { path: string } | { detail: string };
   /** Folders the fake server refuses, with its reason. */
   refused: Record<string, string>;
   /** The body of each save, as the server received it. */
-  puts: { worktree_folders?: string[]; scratch_folders?: string[]; widget?: { max_projects?: number; afk_minutes?: number; break_minutes?: number }; remote?: { duration_hours?: number }; terminals?: { max_sessions?: number } }[];
+  puts: { worktree_folders?: string[]; scratch_folders?: string[]; widget?: { max_projects?: number; afk_minutes?: number; break_minutes?: number }; remote?: { duration_hours?: number }; terminals?: { max_sessions?: number }; session_status?: { quiet_minutes?: number }; checkpoints?: { interval_hours?: number }; handover?: { after_minutes?: number } }[];
   /** How many times the folder was asked to open. */
   opens: number;
   /** The keys the fake server holds. */
@@ -48,6 +51,9 @@ function settingsBody(world: World) {
     widget: { max_projects: world.maxProjects, afk_minutes: world.afkMinutes, break_minutes: world.breakMinutes },
     remote: { duration_hours: world.remoteHours },
     terminals: { max_sessions: world.terminalMaxSessions },
+    session_status: { quiet_minutes: world.quietMinutes },
+    checkpoints: { interval_hours: world.checkpointHours },
+    handover: { after_minutes: world.handoverMinutes },
   };
 }
 
@@ -120,6 +126,21 @@ function stubServer(world: World) {
         if (maxSessions !== undefined && !(Number.isInteger(maxSessions) && maxSessions >= 1 && maxSessions <= 10)) {
           return json({ detail: "Must be a whole number from 1 to 10." }, 422);
         }
+        const quietMinutes = body.session_status?.quiet_minutes;
+        if (quietMinutes !== undefined && !(Number.isInteger(quietMinutes) && quietMinutes >= 1 && quietMinutes <= 240)) {
+          return json({ detail: "Must be a whole number from 1 to 240." }, 422);
+        }
+        if (quietMinutes !== undefined) world.quietMinutes = quietMinutes;
+        const checkpointHours = body.checkpoints?.interval_hours;
+        if (checkpointHours !== undefined && ![1, 2].includes(checkpointHours)) {
+          return json({ detail: "Must be 1 or 2 hours." }, 422);
+        }
+        if (checkpointHours !== undefined) world.checkpointHours = checkpointHours;
+        const handoverMinutes = body.handover?.after_minutes;
+        if (handoverMinutes !== undefined && !(Number.isInteger(handoverMinutes) && handoverMinutes >= 5 && handoverMinutes <= 240)) {
+          return json({ detail: "Must be a whole number from 5 to 240." }, 422);
+        }
+        if (handoverMinutes !== undefined) world.handoverMinutes = handoverMinutes;
         if (maxSessions !== undefined) world.terminalMaxSessions = maxSessions;
         if (remoteHours !== undefined) world.remoteHours = remoteHours;
         if (body.worktree_folders) world.userFolders = body.worktree_folders;
@@ -157,6 +178,9 @@ beforeEach(() => {
   world = {
     isLocal: true, userFolders: [], scratchFolders: [".scratch"], maxProjects: 5, afkMinutes: 30,
     breakMinutes: 60,
+    quietMinutes: 30,
+    checkpointHours: 1,
+    handoverMinutes: 20,
     remoteHours: 8,
     terminalMaxSessions: 4,
     openResult: { path: "C:/ledger/widget/workouts/mine" },
@@ -632,6 +656,68 @@ describe("SettingsPage", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("whole number from 1 to 10");
     expect(screen.getByLabelText("Sessions running at once (1 to 10)")).toHaveValue(Number(typed));
     expect(world.terminalMaxSessions).toBe(4);
+  });
+
+  it("shows Quiet after as 30 minutes until set, and saves a new number on its own", async () => {
+    renderPage(world);
+
+    const input = await screen.findByLabelText("Quiet after (1 to 240 minutes)");
+    await waitFor(() => expect(input).toHaveValue(30));
+    expect(screen.getByRole("heading", { name: "Session status" })).toBeInTheDocument();
+    fireEvent.change(input, { target: { value: "45" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save quiet after" }));
+
+    await waitFor(() => expect(world.quietMinutes).toBe(45));
+    expect(world.puts).toEqual([{ session_status: { quiet_minutes: 45 } }]);
+  });
+
+  it("shows the checkpoint interval as 1 h, states the plan-usage cost and saves 2 h on its own", async () => {
+    renderPage(world);
+
+    expect(await screen.findByRole("heading", { name: "Checkpoints" })).toBeInTheDocument();
+    expect(screen.getByText(/counts against your Claude plan usage/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("radio", { name: "1 h" })).toBeChecked());
+    fireEvent.click(screen.getByRole("radio", { name: "2 h" }));
+
+    await waitFor(() => expect(world.checkpointHours).toBe(2));
+    expect(world.puts).toEqual([{ checkpoints: { interval_hours: 2 } }]);
+  });
+
+  it("shows the handover wait as 20, states the plan-usage cost and saves a new value", async () => {
+    renderPage(world);
+
+    const input = await screen.findByLabelText("Write a handover after (5 to 240 minutes in Your turn)");
+    await waitFor(() => expect(input).toHaveValue(20));
+    expect(screen.getByText(/Uses your Claude plan: each handover sends the transcript to Sonnet/)).toBeInTheDocument();
+    fireEvent.change(input, { target: { value: "45" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save handover after" }));
+
+    await waitFor(() => expect(world.handoverMinutes).toBe(45));
+    expect(world.puts).toEqual([{ handover: { after_minutes: 45 } }]);
+  });
+
+  it("shows the server's reason for a handover wait that is too short", async () => {
+    renderPage(world);
+
+    const input = await screen.findByLabelText("Write a handover after (5 to 240 minutes in Your turn)");
+    await waitFor(() => expect(input).toHaveValue(20));
+    fireEvent.change(input, { target: { value: "3" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save handover after" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("whole number from 5 to 240");
+    expect(world.handoverMinutes).toBe(20);
+  });
+
+  it.each(["0", "241", "7.5"])("shows the server's reason for Quiet after %s", async (typed) => {
+    renderPage(world);
+
+    const input = await screen.findByLabelText("Quiet after (1 to 240 minutes)");
+    await waitFor(() => expect(input).toHaveValue(30));
+    fireEvent.change(input, { target: { value: typed } });
+    fireEvent.click(screen.getByRole("button", { name: "Save quiet after" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("whole number from 1 to 240");
+    expect(world.quietMinutes).toBe(30);
   });
 
   it("shows the personal folder's path and asks the server to open it", async () => {

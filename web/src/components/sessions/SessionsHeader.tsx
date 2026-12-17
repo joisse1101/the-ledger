@@ -1,0 +1,32 @@
+import { useOpenIssueCount } from "../../api/queries";
+import type { SessionsView } from "../../lib/sessionFilters";
+import { ButtonSelector } from "../ButtonSelector";
+
+export interface SessionsHeaderProps {
+  view: SessionsView;
+  onViewChange: (view: SessionsView) => void;
+}
+
+/** The shared header of Manage Sessions: the page title and the view switch (All sessions, Timeline,
+ *  Issues, with the open-issue count). Every view sits under it. */
+export function SessionsHeader({ view, onViewChange }: SessionsHeaderProps) {
+  const openIssues = useOpenIssueCount().data ?? 0;
+  const options = [
+    { value: "all" as const, label: "All sessions" },
+    { value: "timeline" as const, label: "Timeline" },
+    {
+      value: "issues" as const,
+      label: (
+        <>
+          Issues {openIssues > 0 && <span className="lgcount">{openIssues}</span>}
+        </>
+      ),
+    },
+  ];
+  return (
+    <div className="lg-pagehead">
+      <h1 className="lg-h1">Manage Sessions</h1>
+      <ButtonSelector label="Sessions view" hideLabel options={options} value={view} onChange={onViewChange} />
+    </div>
+  );
+}

@@ -11,7 +11,7 @@ import {
   useTerminalTargets,
   useTerminals,
 } from "../api/queries";
-import type { Device, PortalTerminalRow, StartMode, TerminalRow, TerminalTarget } from "../api/types";
+import type { Device, PortalTerminalRow, StartMode, TerminalRow } from "../api/types";
 import { ButtonSelector } from "../components/ButtonSelector";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { InfoIcon, PlusIcon } from "../components/icons";
@@ -23,6 +23,7 @@ import { useTerminalAccess } from "../hooks/useTerminalAccess";
 import { useViewportClass } from "../hooks/useViewportClass";
 import { formatDateTime } from "../lib/format";
 import { buildSessionRows } from "../lib/terminalRows";
+import { folderName, groupByProject } from "../lib/startTargets";
 import styles from "./Terminals.module.css";
 
 const LOCAL_STARTER = "local";
@@ -36,37 +37,8 @@ const MODE_OPTIONS: { value: StartMode; label: string }[] = [
   { value: "continue", label: "Continue" },
 ];
 
-interface Project {
-  path: string;
-  label: string;
-  /** The project's own folder, absent when only some of its worktrees are listed. */
-  main: TerminalTarget | null;
-  worktrees: TerminalTarget[];
-}
-
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : "Something went wrong.";
-}
-
-function folderName(path: string): string {
-  return path.split(/[\\/]/).filter(Boolean).pop() ?? path;
-}
-
-/** The targets grouped by project, in the order the server listed them. */
-function groupByProject(targets: TerminalTarget[]): Project[] {
-  const projects = new Map<string, Project>();
-  for (const target of targets) {
-    const project = projects.get(target.project_path) ?? {
-      path: target.project_path,
-      label: folderName(target.project_path),
-      main: null,
-      worktrees: [],
-    };
-    if (target.kind === "project") project.main = target;
-    else project.worktrees.push(target);
-    projects.set(target.project_path, project);
-  }
-  return [...projects.values()];
 }
 
 function startedBy(session: PortalTerminalRow, devices: Device[]): string {

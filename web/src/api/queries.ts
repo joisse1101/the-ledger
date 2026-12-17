@@ -7,6 +7,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { startDownload } from "../lib/download";
+import type { FilterApiParams } from "../lib/sessionFilters";
 import { apiFetch, withQuery } from "./client";
 import { deviceAuth } from "./deviceAuth";
 import { uploadFile } from "./upload";
@@ -35,10 +36,21 @@ import type {
   TerminalHistoryPage,
   TerminalSession,
   TerminalTargetsResponse,
+  FlagIssueRequest,
+  FlaggedIssue,
+  IssueDraft,
+  IssueStartRequest,
+  IssueStatus,
+  IssueWriteRequest,
   TerminalTicket,
   TerminalsResponse,
   TimeRange,
   TranscriptQuery,
+  TimelineResponse,
+  ProgressReport,
+  PullRequestOutcome,
+  Checkpoint,
+  Handover,
   TranscriptsResponse,
 } from "./types";
 
@@ -62,6 +74,8 @@ export const keys = {
   meta: ["meta"] as const,
   live: ["live"] as const,
   transcripts: ["transcripts"] as const,
+  timeline: ["timeline"] as const,
+  issues: ["issues"] as const,
   session: (id: string) => ["session", id] as const,
   // Always starts ["session-helpers"], so invalidating that covers every session's helpers and totals.
   helpers: (id: string) => ["session-helpers", id] as const,
@@ -157,6 +171,10 @@ export function useTranscripts(query: TranscriptQuery) {
           version: query.version,
           branch: query.branch,
           worktree: query.worktree,
+          range: query.range,
+          months: query.months,
+          status: query.status,
+          flagged_only: query.flagged_only ? "true" : undefined,
           sort: query.sort,
           dir: query.dir,
           limit,
@@ -169,6 +187,162 @@ export function useTranscripts(query: TranscriptQuery) {
       return loaded < last.total ? loaded : undefined;
     },
     placeholderData: keepPreviousData, // typing in the search box doesn't blank the list
+  });
+}
+
+const TIMELINE_POLL_MS = 15_000;
+
+/** The Timeline cards for the shared filters (`GET /api/timeline`), refreshed while the tab is visible. */
+export function useTimeline(params: FilterApiParams) {
+  return useQuery({
+    queryKey: [...keys.timeline, params],
+    queryFn: () =>
+      apiFetch<TimelineResponse>(
+        withQuery("/api/timeline", {
+          range: params.range,
+          months: params.months,
+          project: params.project,
+          status: params.status,
+          flagged_only: params.flagged_only ? "true" : undefined,
+        }),
+      ),
+    refetchInterval: TIMELINE_POLL_MS,
+    refetchIntervalInBackground: false,
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** The progress report for the shared filters (`GET /api/progress-report`), with what is still going. */
+export function useProgressReport(params: FilterApiParams) {
+  return useQuery({
+    queryKey: ["progress-report", params],
+    queryFn: () =>
+      apiFetch<ProgressReport>(
+        withQuery("/api/progress-report", {
+          range: params.range,
+          months: params.months,
+          project: params.project,
+          status: params.status,
+          flagged_only: params.flagged_only ? "true" : undefined,
+          include_ongoing: "true",
+        }),
+      ),
+    refetchInterval: TIMELINE_POLL_MS,
+    refetchIntervalInBackground: false,
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** The pull request of a finished session's branch (`GET /api/sessions/{id}/outcome`); asked for only when `enabled`. */
+export function useOutcome(sessionId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ["outcome", sessionId],
+    queryFn: () => apiFetch<{ outcome?: PullRequestOutcome | null }>(`/api/sessions/${encodeURIComponent(sessionId)}/outcome`),
+    select: (data) => data.outcome ?? null,
+    enabled,
+    // The server caches the lookup for 5 minutes (outcome_service.CACHE_TTL_SECONDS).
+    staleTime: PROJECT_REPOS_STALE_MS,
+  });
+}
+
+/** A session's checkpoints, newest first; asked for only while its card shows them. */
+export function useCheckpoints(sessionId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ["checkpoints", sessionId],
+    queryFn: () => apiFetch<{ checkpoints: Checkpoint[] }>(`/api/sessions/${encodeURIComponent(sessionId)}/checkpoints`),
+    select: (data) => data.checkpoints,
+    enabled,
+  });
+}
+
+/** A session's latest handover; asked for only while its card shows it. */
+export function useHandover(sessionId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ["handover", sessionId],
+    queryFn: () => apiFetch<Handover>(`/api/sessions/${encodeURIComponent(sessionId)}/handover`),
+    enabled,
+    retry: false,
+  });
+}
+
+/** Every flagged issue, newest first, with the sessions linked to each. */
+export function useIssues() {
+  return useQuery({
+    queryKey: keys.issues,
+    queryFn: () => apiFetch<{ issues: FlaggedIssue[] }>("/api/issues"),
+    select: (data) => data.issues,
+    refetchInterval: TERMINALS_POLL_MS,
+    refetchIntervalInBackground: false,
+  });
+}
+
+/** The number of flagged issues that are not resolved, for the Issues tab. */
+export function useOpenIssueCount() {
+  return useQuery({
+    queryKey: keys.issues,
+    queryFn: () => apiFetch<{ issues: FlaggedIssue[] }>("/api/issues"),
+    select: (data) => data.issues.filter((issue) => issue.status !== "closed").length,
+  });
+}
+
+function refreshIssues(client: ReturnType<typeof useQueryClient>) {
+  void client.invalidateQueries({ queryKey: keys.issues });
+  void client.invalidateQueries({ queryKey: keys.timeline });
+}
+
+/** Drafts the session prompt and the tracker issue from a note. Local requests only. */
+export function useDraftIssue() {
+  return useMutation({
+    mutationFn: (request: { note: string; session_id?: string }) =>
+      apiFetch<IssueDraft>("/api/issues/draft", { method: "POST", headers: JSON_HEADERS, body: JSON.stringify(request) }),
+  });
+}
+
+/** Saves a flag. Local requests only (403 elsewhere). */
+export function useFlagIssue() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (request: FlagIssueRequest) =>
+      apiFetch<FlaggedIssue>("/api/issues", { method: "POST", headers: JSON_HEADERS, body: JSON.stringify(request) }),
+    onSettled: () => refreshIssues(client),
+  });
+}
+
+/** Marks an issue resolved or open again. */
+export function useUpdateIssue() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, status }: { id: number; status: IssueStatus }) =>
+      apiFetch<FlaggedIssue>(`/api/issues/${id}`, { method: "PATCH", headers: JSON_HEADERS, body: JSON.stringify({ status }) }),
+    onSettled: () => refreshIssues(client),
+  });
+}
+
+/** Starts a new session seeded with a prompt for an issue. Local requests only; 409 at the session limit. */
+export function useStartIssueSession() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...request }: IssueStartRequest & { id: number }) =>
+      apiFetch<{ session: TerminalSession & { seeded: boolean }; issue: FlaggedIssue }>(`/api/issues/${id}/start-session`, {
+        method: "POST",
+        headers: JSON_HEADERS,
+        body: JSON.stringify(request),
+      }),
+    onSettled: () => {
+      refreshIssues(client);
+      void client.invalidateQueries({ queryKey: keys.terminals });
+      void client.invalidateQueries({ queryKey: keys.live });
+    },
+  });
+}
+
+/** Writes an issue to a repo with the GitHub CLI. Local requests only; 409 when `gh` fails or it was written already. */
+export function useWriteIssue() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...request }: IssueWriteRequest & { id: number }) =>
+      apiFetch<FlaggedIssue>(`/api/issues/${id}/write`, { method: "POST", headers: JSON_HEADERS, body: JSON.stringify(request) }),
+    onSettled: () => refreshIssues(client),
   });
 }
 
@@ -398,6 +572,15 @@ export function useOpenRepo(id: string) {
   });
 }
 
+/** Brings the VS Code window of a live session to the front on the PC running the app. The server
+ *  refuses (403) a remote device and answers 409 when no window could be found. */
+export function useFocusTerminal() {
+  return useMutation({
+    mutationFn: (id: string) =>
+      apiFetch<{ focused: string }>(`/api/sessions/${encodeURIComponent(id)}/focus-terminal`, { method: "POST" }),
+  });
+}
+
 /** The file-drop folder. Only asked for while Remote mode is on: with it off the server refuses. */
 export function useFiles(enabled: boolean) {
   return useQuery({
@@ -567,6 +750,98 @@ export function useSaveTerminalMaxSessions() {
         body: JSON.stringify({ terminals: { max_sessions: maxSessions } }),
       }),
     onSuccess: (settings) => client.setQueryData(keys.settings, settings),
+  });
+}
+
+/** Saves the minutes of transcript silence before a working session shows Quiet. Rejects with an ApiError
+ *  carrying the server's reason (422 for a value outside 1 to 240 or not a whole number). */
+export function useSaveQuietMinutes() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (quietMinutes: number) =>
+      apiFetch<Settings>("/api/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ session_status: { quiet_minutes: quietMinutes } }),
+      }),
+    onSuccess: (settings) => client.setQueryData(keys.settings, settings),
+  });
+}
+
+/** Saves the hours between the Ledger's checkpoint summaries (1 or 2). Rejects with an ApiError carrying
+ *  the server's reason (422 for any other value). */
+export function useSaveCheckpointHours() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (hours: number) =>
+      apiFetch<Settings>("/api/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ checkpoints: { interval_hours: hours } }),
+      }),
+    onSuccess: (settings) => client.setQueryData(keys.settings, settings),
+  });
+}
+
+/** Saves the minutes a session waits in Your turn before its handover is written. Rejects with an ApiError
+ *  carrying the server's reason (422 for a value outside 5 to 240 or not a whole number). */
+export function useSaveHandoverMinutes() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (minutes: number) =>
+      apiFetch<Settings>("/api/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ handover: { after_minutes: minutes } }),
+      }),
+    onSuccess: (settings) => client.setQueryData(keys.settings, settings),
+  });
+}
+
+/** Asks the Ledger to write a session's handover now, after a failed one. The server refuses (403) a remote
+ *  device and answers 409 with the reason when it fails or the session is not waiting for you. */
+export function useRetryHandover() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (sessionId: string) =>
+      apiFetch<Handover>(`/api/sessions/${encodeURIComponent(sessionId)}/handover/retry`, { method: "POST" }),
+    onSettled: (_data, _error, sessionId) => {
+      void client.invalidateQueries({ queryKey: ["handover", sessionId] });
+      void client.invalidateQueries({ queryKey: ["timeline"] });
+      void client.invalidateQueries({ queryKey: keys.live });
+    },
+  });
+}
+
+/** Starts a fresh session in the folder a session ran in, seeded with its handover. Local requests only
+ *  (403 elsewhere). Resolves to the new portal session, with `seeded` false when the handover could not be sent. */
+export function useResumeFromHandover() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (sessionId: string) =>
+      apiFetch<TerminalSession & { seeded: boolean }>(`/api/sessions/${encodeURIComponent(sessionId)}/resume-from-handover`, {
+        method: "POST",
+        headers: JSON_HEADERS,
+        body: JSON.stringify({}),
+      }),
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: keys.terminals });
+      void client.invalidateQueries({ queryKey: keys.live });
+    },
+  });
+}
+
+/** Asks the Ledger to write a session's summary now, after a failed one. The server refuses (403) a remote
+ *  device and answers 409 when the session has nothing new. The Timeline and the checkpoint list reload after. */
+export function useRetryCheckpoint() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (sessionId: string) =>
+      apiFetch<Checkpoint>(`/api/sessions/${encodeURIComponent(sessionId)}/checkpoints/retry`, { method: "POST" }),
+    onSettled: (_data, _error, sessionId) => {
+      void client.invalidateQueries({ queryKey: ["checkpoints", sessionId] });
+      void client.invalidateQueries({ queryKey: ["timeline"] });
+    },
   });
 }
 

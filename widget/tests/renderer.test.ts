@@ -12,7 +12,10 @@ const session = (over: Partial<LiveSession> = {}): LiveSession => ({
   git_branch: 'main',
   context: { label: '394k ▲ +2.1k ▁▂▃▅' },
   compact: null,
-  status: 'busy',
+  status: 'working',
+  status_label: 'Working',
+  status_raw: 'busy',
+  quiet_minutes: null,
   kind: 'interactive',
   pending_decision: null,
   auto_approve: false,
@@ -147,30 +150,60 @@ describe('pending row', () => {
 })
 
 describe('status tint', () => {
-  it('marks an idle session as done', () => {
+  it.each(['your-turn', 'handed-over'] as const)('marks a %s session as done', (status) => {
     const { push } = setup()
-    push({ state: 'online', relayHookSeen: false, sessions: [session({ status: 'idle' })] })
+    push({ state: 'online', relayHookSeen: false, sessions: [session({ status })] })
     expect(document.querySelector('.row.done')).not.toBeNull()
   })
 
-  it.each(['running', 'waiting', 'something-else'])('marks a %s session as an error', (status) => {
+  it('marks a session that needs you with the pending tint and its icon', () => {
     const { push } = setup()
-    push({ state: 'online', relayHookSeen: false, sessions: [session({ status })] })
-    expect(document.querySelector('.row.error')).not.toBeNull()
-    expect(document.querySelector('.row.done')).toBeNull()
+    push({ state: 'online', relayHookSeen: false, sessions: [session({ status: 'needs-you', status_label: 'Needs permission' })] })
+    expect(document.querySelector('.row.pending')).not.toBeNull()
+    expect(document.querySelector('.status-icon')!.getAttribute('aria-label')).toBe('Needs permission')
   })
 
-  it.each(['busy', 'unknown', ''])('leaves a session with status %j untinted', (status) => {
+  it.each(['working', 'unknown', 'ended'] as const)('leaves a %s session untinted, never red', (status) => {
     const { push } = setup()
     push({ state: 'online', relayHookSeen: false, sessions: [session({ status })] })
-    expect(document.querySelector('.row.done, .row.error, .row.pending')).toBeNull()
+    expect(document.querySelector('.row.done, .row.error, .row.pending, .row.quiet')).toBeNull()
   })
 
-  it.each(['idle', 'running'])('shows a pending prompt over a %s status', (status) => {
+  it('leaves a session working in the background untinted and gives it the layered icon', () => {
+    const { push } = setup()
+    push({
+      state: 'online', relayHookSeen: false,
+      sessions: [session({ status: 'working-in-background', status_label: 'Working in background', status_raw: 'shell' })],
+    })
+    expect(document.querySelector('.row.done, .row.error, .row.pending, .row.quiet')).toBeNull()
+    expect(document.querySelector('.status-icon')!.getAttribute('aria-label')).toBe('Working in background')
+    expect(document.querySelector('.kind-pill')).toBeNull()
+  })
+
+  it('shows the raw text of an unknown status', () => {
+    const { push } = setup()
+    push({ state: 'online', relayHookSeen: false, sessions: [session({ status: 'unknown', status_label: 'sleeping', status_raw: 'sleeping' })] })
+    expect(document.querySelector('.raw-status')!.textContent).toBe('sleeping')
+  })
+
+  it('tints a quiet session amber with the count and a warning icon, not red', () => {
+    const { push } = setup()
+    push({ state: 'online', relayHookSeen: false, sessions: [session({ quiet_minutes: 32 })] })
+    expect(document.querySelector('.row.quiet')).not.toBeNull()
+    expect(document.querySelector('.row.error')).toBeNull()
+    expect(document.querySelector('.quiet-words')!.textContent).toBe('Quiet 32 min')
+    expect(document.querySelector('.status-icon')!.getAttribute('aria-label')).toBe('Quiet for 32 min')
+  })
+
+  it.each(['your-turn', 'working'] as const)('shows a pending prompt over a %s status', (status) => {
     const { push } = setup()
     push({ state: 'online', relayHookSeen: false, sessions: [session({ status, pending_decision: { id: 'p' } })] })
     expect(document.querySelector('.row.pending')).not.toBeNull()
     expect(document.querySelector('.row.done, .row.error')).toBeNull()
+  })
+
+  it('has no red status styling', () => {
+    expect(readFileSync(resolve(__dirname, '../src/renderer/style.css'), 'utf8')).not.toMatch(/\.row\.error|--error-/)
   })
 })
 
@@ -189,7 +222,7 @@ describe('compact dot', () => {
 
   it('draws a hollow dot for an idle session', () => {
     const { push } = setup()
-    push({ state: 'online', relayHookSeen: false, sessions: [session({ status: 'idle', compact: grade('needs') })] })
+    push({ state: 'online', relayHookSeen: false, sessions: [session({ status: 'your-turn', compact: grade('needs') })] })
     expect(dot().classList.contains('compact-needs')).toBe(true)
     expect(dot().classList.contains('idle')).toBe(true)
   })
@@ -209,7 +242,7 @@ describe('compact dot', () => {
 })
 
 describe('row tints and transparency', () => {
-  it.each(['pending', 'done', 'error'])('lets the %s tint follow the window transparency', (tint) => {
+  it.each(['pending', 'done', 'quiet'])('lets the %s tint follow the window transparency', (tint) => {
     const css = readFileSync(resolve(__dirname, '../src/renderer/style.css'), 'utf8')
     const rule = css.split(/\r?\n/).find((line) => line.startsWith(`.row.${tint}, `))!
     expect(rule).toContain('var(--bg-alpha)')

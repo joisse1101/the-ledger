@@ -10,12 +10,16 @@ import { formatContext, formatCost, formatCount, formatDateTime, formatText } fr
 import { CostFigure } from "../CostFigure";
 import { ResponsiveList } from "../list/ResponsiveList";
 import type { ListColumn } from "../list/types";
+import type { SessionFiltersState } from "../../hooks/useSessionFilters";
+import { toApiParams } from "../../lib/sessionFilters";
 import { FilterMultiselect } from "./FilterMultiselect";
+import { SessionsFilterBar } from "./SessionsFilterBar";
+import { StatusBadge } from "./StatusBadge";
 import { ExpandToggle, ExpanderSpacer, HelperRows, hasHelpers, helperCountSummary } from "./SessionHelperRows";
 
 const columns: ListColumn<TranscriptItem>[] = [
   { key: "project", header: "Project", priority: "high", weight: 7, sortKey: "project", render: (t) => formatText(t.project) },
-  { key: "title", header: "Title", priority: "high", weight: 29.5, sortKey: "title", render: (t) => formatText(t.title) },
+  { key: "title", header: "Title", priority: "high", weight: 27.5, sortKey: "title", render: (t) => formatText(t.title) },
   {
     key: "updated_at",
     header: "Updated",
@@ -89,14 +93,23 @@ const columns: ListColumn<TranscriptItem>[] = [
   },
 ];
 
-/** "Live" while the session runs anywhere, "In Terminals" when the portal runs it; nothing otherwise. */
-function LiveBadges({ live, inTerminals }: { live: boolean; inTerminals: boolean }) {
-  if (!live && !inTerminals) return null;
+/** The row's typed status as a badge (nothing for an ended session, as in the design), with
+ *  "In Terminals" under it when the portal runs the session. A backend that sends no `status` gets
+ *  the old "Live" pill. */
+function StatusCell({ item, inTerminals }: { item: TranscriptItem; inTerminals: boolean }) {
+  const typed = item.status !== undefined;
+  const showBadge = typed ? item.status !== "ended" : item.live;
+  if (!showBadge && !inTerminals) return null;
   return (
-    <>
-      {live && <span className="live-badge">Live</span>}
-      {inTerminals && <span className="live-badge">In Terminals</span>}
-    </>
+    <span className="stcell">
+      {showBadge &&
+        (typed ? (
+          <StatusBadge session={{ status: item.status!, status_label: item.status_label ?? "", quiet_minutes: item.quiet_minutes }} />
+        ) : (
+          <span className="live-badge">Live</span>
+        ))}
+      {inTerminals && <span className="sub">In Terminals</span>}
+    </span>
   );
 }
 
@@ -105,9 +118,9 @@ function liveColumn(inTerminals: (sessionId: string) => boolean): ListColumn<Tra
     key: "live",
     header: "Status",
     priority: "high",
-    weight: 7,
+    weight: 9,
     cardPriority: "hidden",
-    render: (t) => <LiveBadges live={t.live} inTerminals={inTerminals(t.session_id)} />,
+    render: (t) => <StatusCell item={t} inTerminals={inTerminals(t.session_id)} />,
   };
 }
 
@@ -150,7 +163,7 @@ function actionsColumn(
     key: "actions",
     header: "Actions",
     priority: "high",
-    weight: 0.7,
+    weight: 5,
     cardPriority: "hidden",
     render: (t) => <span className="act" onClick={stopRowSelect} onKeyDown={stopRowSelect}>{controls(t)}</span>,
   };
@@ -186,16 +199,18 @@ function actionsColumn(
 
 export interface AllListProps {
   onSelect: (session: TranscriptItem) => void;
+  /** The shared view and filters (Project, Status, Flagged only); the page owns them. */
+  filterState: SessionFiltersState;
 }
 
 /** The Sessions page's "All" list: debounced search, Project/Version/Branch/Worktree filters, sortable
  *  columns (a "Sort by" select on narrow screens, since cards have no headers), and 50-at-a-time
  *  paging via "Load more". */
-export function AllList({ onSelect }: AllListProps) {
+export function AllList({ onSelect, filterState }: AllListProps) {
+  const { filters } = filterState;
   const viewport = useViewportClass();
   const [search, setSearch] = useState("");
   const debouncedSearch = useDebouncedValue(search, 300);
-  const [projects, setProjects] = useState<string[]>([]);
   const [versions, setVersions] = useState<string[]>([]);
   const [branches, setBranches] = useState<string[]>([]);
   const [worktrees, setWorktrees] = useState<string[]>([]);
@@ -207,14 +222,14 @@ export function AllList({ onSelect }: AllListProps) {
   const query = useMemo(
     () => ({
       q: debouncedSearch.trim() || undefined,
-      project: projects.length ? projects : undefined,
+      ...toApiParams(filters, "all"),
       version: versions.length ? versions : undefined,
       branch: branches.length ? branches : undefined,
       worktree: worktrees.length ? worktrees : undefined,
       sort: sortField,
       dir: sortDir,
     }),
-    [debouncedSearch, projects, versions, branches, worktrees, sortField, sortDir],
+    [debouncedSearch, filters, versions, branches, worktrees, sortField, sortDir],
   );
 
   const transcripts = useTranscripts(query);
@@ -244,6 +259,12 @@ export function AllList({ onSelect }: AllListProps) {
       ]
     : baseColumns;
 
+  const extraSummary = [
+    versions.length ? `Version: ${versions.join(", ")}` : "",
+    branches.length ? `Branch: ${branches.join(", ")}` : "",
+    worktrees.length ? `Worktree: ${worktrees.join(", ")}` : "",
+  ].filter(Boolean);
+
   const pages = transcripts.data?.pages ?? [];
   const rows = pages.flatMap((page) => page.items);
   // A subagent's cost is always an estimate, so showing one needs the note too.
@@ -272,22 +293,36 @@ export function AllList({ onSelect }: AllListProps) {
 
   return (
     <section aria-label="All sessions">
-      <div className="sessions-filters">
-        <input
-          type="search"
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-          placeholder="Search sessions" title="Search by session ID, last message or prompt"
-          aria-label="Search sessions"
-          className="field sessions-search"
-        />
-        <div className="filter-multiselect-container">
-          <FilterMultiselect label="Project" options={options.projects} selected={projects} onChange={setProjects} />
-          <FilterMultiselect label="Version" options={options.versions} selected={versions} onChange={setVersions} />
-          <FilterMultiselect label="Branch" options={options.branches} selected={branches} onChange={setBranches} />
-          <FilterMultiselect label="Worktree" options={options.worktrees} selected={worktrees} onChange={setWorktrees} />
-        </div>
-      </div>
+      <SessionsFilterBar
+        view={filterState.view}
+        filters={filters}
+        onChange={filterState.setFilters}
+        onClear={filterState.clear}
+        projectOptions={options.projects}
+        extraSummary={extraSummary}
+        onClearExtras={() => {
+          setVersions([]);
+          setBranches([]);
+          setWorktrees([]);
+        }}
+        multiselects={
+          <>
+            <FilterMultiselect label="Version" options={options.versions} selected={versions} onChange={setVersions} />
+            <FilterMultiselect label="Branch" options={options.branches} selected={branches} onChange={setBranches} />
+            <FilterMultiselect label="Worktree" options={options.worktrees} selected={worktrees} onChange={setWorktrees} />
+          </>
+        }
+        trailing={
+          <input
+            type="search"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Search sessions" title="Search by session ID, last message or prompt"
+            aria-label="Search sessions"
+            className="field sessions-search fl-search"
+          />
+        }
+      />
 
       {viewport === "narrow" && (
         <div className="sort-field">
@@ -317,11 +352,27 @@ export function AllList({ onSelect }: AllListProps) {
         rows={rows}
         rowId={(t) => t.session_id}
         onSelect={onSelect}
-        emptyMessage="No sessions match the current filters."
+        emptyMessage={
+          <>
+            No sessions match these filters.{" "}
+            <button
+              type="button"
+              className="lg-link"
+              onClick={() => {
+                filterState.clear();
+                setVersions([]);
+                setBranches([]);
+                setWorktrees([]);
+              }}
+            >
+              Show all sessions
+            </button>
+          </>
+        }
         ariaLabel="All sessions"
         sort={{ field: sortField, dir: sortDir, onChange: handleSortChange }}
         rowClassName={(t) => [t.live ? "row-live" : "", openIds.has(t.session_id) ? "row-open" : ""].filter(Boolean).join(" ") || undefined}
-        rowBadge={(t) => <LiveBadges live={t.live} inTerminals={portalIds.has(t.session_id)} />}
+        rowBadge={(t) => <StatusCell item={t} inTerminals={portalIds.has(t.session_id)} />}
         selectColumn="title"
         expandedIds={openIds}
         rowLeading={(t) =>

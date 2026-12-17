@@ -59,18 +59,73 @@ export function trimSparkline(label: string, max = SPARK_SEGMENTS): string {
   return label.slice(0, match.index) + match[0].slice(-max)
 }
 
-/** Statuses that leave a row untinted: the session is working, or the registry gave no status
- *  (the backend reports a missing one as `unknown`). */
-const UNTINTED_STATUSES: ReadonlySet<string> = new Set(['busy', 'unknown', ''])
+export type RowTint = 'pending' | 'done' | 'quiet'
 
-export type RowTint = 'pending' | 'done' | 'error'
-
-/** The tint for a row: a pending prompt wins, then idle is green, any status other than busy or
- *  none is red, and busy or no status keeps the default look. */
+/** The tint for a row, from the API's typed status: Needs you is warm, a Quiet running session is
+ *  amber, Your turn and Handed over are green, everything else keeps the default look. Nothing is red. */
 export function rowTint(session: LiveSession): RowTint | null {
-  if (session.pending_decision) return 'pending'
-  if (session.status === 'idle') return 'done'
-  return UNTINTED_STATUSES.has(session.status) ? null : 'error'
+  if (session.pending_decision || session.status === 'needs-you') return 'pending'
+  if (session.quiet_minutes !== null && session.quiet_minutes !== undefined) return 'quiet'
+  if (session.status === 'your-turn' || session.status === 'handed-over') return 'done'
+  return null
+}
+
+const SVG_NS = 'http://www.w3.org/2000/svg'
+
+/** Path data per icon (the session-status design's set), drawn 12 px, so colour is never the only cue. */
+const ICON_PATHS = {
+  background: ['m12 3 9 5-9 5-9-5 9-5z', 'm3 13 9 5 9-5'],
+  needs: ['M12 7v5l3 2'],
+  turn: ['M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z'],
+  quiet: ['M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z', 'M12 9v4M12 17h.01'],
+} as const
+
+type IconName = keyof typeof ICON_PATHS
+
+/** The small icon span beside a row's name; `label` is its hover text and accessible name. */
+function statusIcon(doc: Document, icon: IconName, label: string): HTMLElement {
+  const wrap = el(doc, 'span', 'status-icon')
+  wrap.title = label
+  wrap.setAttribute('role', 'img')
+  wrap.setAttribute('aria-label', label)
+  const svg = doc.createElementNS(SVG_NS, 'svg')
+  for (const [name, value] of Object.entries({
+    width: '12', height: '12', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
+    'stroke-width': '2.5', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true',
+  })) svg.setAttribute(name, value)
+  if (icon === 'needs') {
+    const circle = doc.createElementNS(SVG_NS, 'circle')
+    for (const [name, value] of Object.entries({ cx: '12', cy: '12', r: '9' })) circle.setAttribute(name, value)
+    svg.append(circle)
+  }
+  for (const d of ICON_PATHS[icon]) {
+    const path = doc.createElementNS(SVG_NS, 'path')
+    path.setAttribute('d', d)
+    svg.append(path)
+  }
+  wrap.append(svg)
+  return wrap
+}
+
+/** What a row adds after its name for the session's status: an icon for Needs you, Your turn,
+ *  Working in background and Quiet, the "Quiet N min" words, or the raw text of an unknown status.
+ *  Plain working rows add nothing. */
+function statusExtras(doc: Document, session: LiveSession): HTMLElement[] {
+  const extras: HTMLElement[] = []
+  const quiet = session.quiet_minutes
+  if (quiet !== null && quiet !== undefined) {
+    const text = `Quiet for ${quiet} min`
+    extras.push(statusIcon(doc, 'quiet', text), el(doc, 'span', 'quiet-words', `Quiet ${quiet} min`))
+  } else if (session.pending_decision || session.status === 'needs-you') {
+    extras.push(statusIcon(doc, 'needs', session.status_label || 'Needs you'))
+  } else if (session.status === 'working-in-background') {
+    extras.push(statusIcon(doc, 'background', session.status_label || 'Working in background'))
+  } else if (session.status === 'your-turn' || session.status === 'handed-over') {
+    extras.push(statusIcon(doc, 'turn', session.status_label || 'Your turn'))
+  } else if (session.status === 'unknown' && session.status_raw) {
+    extras.push(el(doc, 'span', 'raw-status', session.status_raw))
+  }
+  return extras
 }
 
 /** The dot left of a row: green, amber or red by the session's compact grade, hollow while the
@@ -79,7 +134,7 @@ function compactDot(doc: Document, session: LiveSession): HTMLElement {
   const dot = el(doc, 'span', 'compact-dot')
   const state = session.compact?.state
   dot.classList.add(state ? `compact-${state}` : 'compact-none')
-  if (state && session.status === 'idle') dot.classList.add('idle')
+  if (state && (session.status === 'your-turn' || session.status === 'handed-over')) dot.classList.add('idle')
   return dot
 }
 
@@ -130,7 +185,7 @@ function renderRow(doc: Document, session: LiveSession, showAutoApprove: boolean
   // The server's own label (size, growth marker, sparkline); only the sparkline is shortened. `--` when unknown.
   const context = el(doc, 'span', 'ctx', trimSparkline(session.context?.label || '--'))
 
-  open.append(compactDot(doc, session), name, context)
+  open.append(compactDot(doc, session), name, ...statusExtras(doc, session), context)
   open.addEventListener('click', () => actions.onOpen(session.session_id))
   row.append(open)
   if (showAutoApprove) {

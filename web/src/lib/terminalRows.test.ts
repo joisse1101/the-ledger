@@ -49,7 +49,7 @@ function liveItem(overrides: Partial<LiveSession> = {}): LiveSession {
     name: "billing live",
     project: "acme",
     title: "",
-    status: "idle",
+    status: "your-turn", status_label: "Your turn", status_raw: "idle", waiting_for: "", quiet_minutes: null,
     kind: "interactive",
     started_at: null,
     updated_at: AGO_48_S,
@@ -75,8 +75,23 @@ describe("buildSessionRows", () => {
   });
 
   it("marks a session working when its live status is busy", () => {
-    const [row] = buildSessionRows([portalRow()], [liveItem({ status: "busy" })], NOW);
+    const [row] = buildSessionRows([portalRow()], [liveItem({ status: "working" })], NOW);
     expect(row.status).toBe("working");
+  });
+
+  it("marks a session working while background work runs, never idle", () => {
+    const [row] = buildSessionRows([portalRow()], [liveItem({ status: "working-in-background" })], NOW);
+    expect(row.status).toBe("working");
+  });
+
+  it("marks a session that needs you from its status alone, without a relay prompt", () => {
+    const [row] = buildSessionRows([portalRow()], [liveItem({ status: "needs-you" })], NOW);
+    expect(row.status).toBe("needs-you");
+  });
+
+  it("shows an unknown status as idle, neither working nor an error", () => {
+    const [row] = buildSessionRows([portalRow()], [liveItem({ status: "unknown", status_raw: "sleeping" })], NOW);
+    expect(row.status).toBe("idle");
   });
 
   it("marks a live session that is not busy as idle", () => {
@@ -107,7 +122,7 @@ describe("buildSessionRows", () => {
   });
 
   it("joins a portal row by its terminal id when the session id is not known", () => {
-    const live = liveItem({ session_id: "other", terminal_id: "p1", status: "busy" });
+    const live = liveItem({ session_id: "other", terminal_id: "p1", status: "working" });
     const [row] = buildSessionRows([portalRow({ session_id: null })], [live], NOW);
     expect(row.status).toBe("working");
   });
@@ -144,7 +159,7 @@ describe("countWaiting", () => {
     const live = [
       liveItem({ session_id: "a", pending_decision: decision }),
       liveItem({ session_id: "b", pending_decision: decision }),
-      liveItem({ session_id: "c", status: "busy" }),
+      liveItem({ session_id: "c", status: "working" }),
     ];
     const rows = buildSessionRows(
       [

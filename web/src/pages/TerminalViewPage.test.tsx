@@ -46,7 +46,7 @@ let historyRequests: string[] = [];
 
 const liveRow = (): Partial<LiveSession> => ({
   session_id: "claude-1",
-  status: "idle",
+  status: "your-turn", status_label: "Your turn", status_raw: "idle", waiting_for: "", quiet_minutes: null,
   last_message: "",
   pending_decision: null,
   auto_approve: false,

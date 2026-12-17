@@ -610,7 +610,7 @@ describe("TerminalsPage", () => {
       name: "",
       project: "mock",
       title: "",
-      status: "idle",
+      status: "your-turn", status_label: "Your turn", status_raw: "idle", waiting_for: "", quiet_minutes: null,
       kind: "interactive",
       started_at: null,
       updated_at: "2026-11-23T10:00:00",
@@ -640,7 +640,7 @@ describe("TerminalsPage", () => {
           git_branch: "fix-tax-rounding",
           pending_decision: { id: "d1", tool_name: "Bash", tool_input: {} },
         }),
-        liveItem("s-work", { name: "field-notes", status: "busy", last_message: "Reading notes" }),
+        liveItem("s-work", { name: "field-notes", status: "working", last_message: "Reading notes" }),
         liveItem("s-idle", { name: "docs-site", git_branch: "main", last_message: "Fixed the install link" }),
       ];
     });

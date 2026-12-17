@@ -20,7 +20,7 @@ function session(lastAutoApproved: LiveSession["last_auto_approved"]): LiveSessi
     name: "n",
     project: "p",
     title: "t",
-    status: "idle",
+    status: "your-turn", status_label: "Your turn", status_raw: "idle", waiting_for: "", quiet_minutes: null,
     kind: "interactive",
     started_at: null,
     updated_at: null,

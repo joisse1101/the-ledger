@@ -5,6 +5,16 @@
 /** Time since the session started or was last compacted: `ok` under 45 min, `should` up to 55, `needs` beyond. */
 export type CompactState = 'ok' | 'should' | 'needs'
 
+/** The one set of session statuses, repeated here because the widget imports nothing from the web app. */
+export type SessionStatus =
+  | 'working'
+  | 'working-in-background'
+  | 'needs-you'
+  | 'your-turn'
+  | 'handed-over'
+  | 'ended'
+  | 'unknown'
+
 export interface LiveSession {
   session_id: string
   project: string
@@ -13,8 +23,14 @@ export interface LiveSession {
   context: { label: string } | null
   /** The server's compact grade; null when the session has no known start time. */
   compact: { state: CompactState; since: string } | null
-  /** The session registry's state: `busy` while running, `idle` once the turn has finished. */
-  status: string
+  /** The typed status the API computes (`api/app/domain/session_status.py`); never the registry's raw word. */
+  status: SessionStatus
+  /** The status as words, such as "Needs permission"; the raw text for an `unknown` status. */
+  status_label: string
+  /** The registry's own word; shown only for an `unknown` status. */
+  status_raw: string
+  /** Whole minutes of transcript silence on a working session past the Quiet threshold, else null. */
+  quiet_minutes: number | null
   /** How the session runs, from the registry: `bg` marks a background session with no window. */
   kind: string
   /** Only its presence matters; the widget never reads or shows the prompt itself. */
