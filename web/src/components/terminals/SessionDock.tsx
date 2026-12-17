@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import type { SessionStatus } from "../../lib/terminalRows";
 import type { PermissionMode, SessionState } from "../../api/types";
-import { MessageBox } from "./MessageBox";
+import { type FillRequest, MessageBox } from "./MessageBox";
 import { ModePicker } from "./ModePicker";
 import { StatusDot } from "./StatusDot";
 import { type RowState, STATE_WORD, StateMark } from "./TaskList";
@@ -44,12 +44,14 @@ interface Props {
   /** Set while a background task is viewed: the status line is the task's, with End task, and the
    *  message box is hidden (kept mounted, so a draft survives) under a line with Back to main. */
   task?: TaskDock;
+  /** Asks the message box to take this text (see MessageBox); `id` rises on each request. */
+  fillRequest?: FillRequest;
 }
 
 /** What sits under the conversation: the session's state with a quiet End session button while it
  *  has not exited, then the mode picker and the message box. An exited session shows `endedBar` in
  *  their place (replaced, not disabled). */
-export function SessionDock({ state, permissionMode, slashCommands, usable, onPc = false, onSend, onEnd, onSetMode, crashed = false, endedBar, task }: Props) {
+export function SessionDock({ state, permissionMode, slashCommands, usable, onPc = false, onSend, onEnd, onSetMode, crashed = false, endedBar, task, fillRequest }: Props) {
   const status = crashed && state === "exited" ? "crashed" : state === null ? null : STATE_STATUS[state];
   const word = crashed && state === "exited" ? "Crashed" : state === null ? "Connecting…" : STATE_TEXT[state];
   return (
@@ -101,6 +103,7 @@ export function SessionDock({ state, permissionMode, slashCommands, usable, onPc
             showQuickReplies={state === "idle"}
             commands={slashCommands}
             onSend={onSend}
+            fillRequest={fillRequest}
             leading={<ModePicker mode={permissionMode} disabled={!usable} onPc={onPc} onPick={onSetMode} />}
           />
         )}

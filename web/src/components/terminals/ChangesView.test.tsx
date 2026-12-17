@@ -211,4 +211,38 @@ describe("ChangesView", () => {
     expect(refresh).toHaveBeenCalledTimes(1);
     await screen.findByText("old line");
   });
+
+  it("opens the focused entry once a refresh brings the missing file", async () => {
+    stubDiff(diffOf());
+    const refresh = vi.fn();
+    const before = query({ data: list([file("a.py")]) }) as Query;
+    before.refresh = refresh;
+    const view = render(ui(before, { focusPath: "b.py" }));
+    fireEvent.click(screen.getByRole("button", { name: /a\.py/ }));
+
+    const after = query({ data: list([file("a.py"), file("b.py")]) }) as Query;
+    after.refresh = refresh;
+    view.rerender(ui(after, { focusPath: "b.py" }));
+
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: /b\.py/ })).toHaveAttribute("aria-expanded", "true");
+    await screen.findByText("old line");
+  });
+
+  it("opens and scrolls to the same file again when the focus count rises", async () => {
+    stubDiff(diffOf());
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    const changes = query({ data: list([file("a.py")]) });
+    const view = render(ui(changes, { focusPath: "a.py", focusCount: 1 }));
+    await screen.findByText("old line");
+    fireEvent.click(screen.getByRole("button", { name: /a\.py/ }));
+    expect(screen.getByRole("button", { name: /a\.py/ })).toHaveAttribute("aria-expanded", "false");
+
+    view.rerender(ui(changes, { focusPath: "a.py", focusCount: 2 }));
+
+    expect(screen.getByRole("button", { name: /a\.py/ })).toHaveAttribute("aria-expanded", "true");
+    expect(scroll).toHaveBeenCalledTimes(2);
+    await screen.findByText("old line");
+  });
 });

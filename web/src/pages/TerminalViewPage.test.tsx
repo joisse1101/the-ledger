@@ -107,6 +107,12 @@ function stubEnvironment(narrow: boolean) {
       if (input === "/api/terminals/s1/changes") {
         return json({ available: true, reason: null, base_commit_short: null, files: changedFiles, truncated: false });
       }
+      if (input.startsWith("/api/terminals/s1/changes/diff?")) {
+        return json({
+          available: true, reason: null, path: "src/app.py", binary: false, truncated: false,
+          hunks: [[{ kind: "added", old_no: null, new_no: 1, text: "added line" }]],
+        });
+      }
       if (input.endsWith("/pending-decision")) return json({ pending_decision: pendingDecision });
       if (input === "/api/sessions/claude-1/auto-approve") return json({ detail: "Remote mode is not ready" }, 403);
       if (input === "/api/terminals/s1/ticket") {
@@ -1375,5 +1381,87 @@ describe("TerminalViewPage view tabs", () => {
 
     expect(screen.queryByText(/Viewing/)).not.toBeInTheDocument();
     expect(tab("Changes")).toHaveAttribute("aria-selected", "true");
+  });
+
+  describe("Ask Claude and Review in Changes", () => {
+    const box = () => screen.getByRole("textbox", { name: "Message Claude", hidden: true }) as HTMLTextAreaElement;
+    const editCall = (socket: FakeSocket) =>
+      act(() =>
+        socket.receive(
+          event(1, {
+            kind: "AssistantMessage",
+            content: [{ id: "e", name: "Edit", input: { file_path: "src/app.py", old_string: "old", new_string: "new" } }],
+          }),
+        ),
+      );
+
+    it("goes from Changes to Chat and puts the file in the message box", async () => {
+      changedFiles = [changedFile("src/app.py")];
+      renderView(true);
+      const socket = await openSocket();
+      act(() => socket.receive(status()));
+      fireEvent.click(tab("Changes"));
+
+      fireEvent.click(await screen.findByRole("button", { name: "Ask Claude" }));
+
+      expect(tab("Chat")).toHaveAttribute("aria-selected", "true");
+      expect(box()).toBeVisible();
+      expect(box()).toHaveValue("About src/app.py: ");
+      expect(box()).toHaveFocus();
+    });
+
+    it("keeps a draft and adds the file on a new line", async () => {
+      changedFiles = [changedFile("src/app.py")];
+      renderView(true);
+      const socket = await openSocket();
+      act(() => socket.receive(status()));
+      fireEvent.change(box(), { target: { value: "Please check" } });
+      fireEvent.click(tab("Changes"));
+
+      fireEvent.click(await screen.findByRole("button", { name: "Ask Claude" }));
+
+      expect(box()).toHaveValue("Please check\nAbout src/app.py: ");
+    });
+
+    it("hides Ask Claude once the session ended", async () => {
+      changedFiles = [changedFile("src/app.py")];
+      renderView(true);
+      const socket = await openSocket();
+      act(() => socket.receive(status("exited")));
+      fireEvent.click(tab("Changes"));
+
+      await screen.findByTestId("changes-view");
+      expect(screen.queryByRole("button", { name: "Ask Claude" })).not.toBeInTheDocument();
+    });
+
+    it("opens Changes with the edited file's entry from an edit card on a phone", async () => {
+      changedFiles = [changedFile("src/app.py"), changedFile("src/other.py")];
+      renderView(true);
+      const socket = await openSocket();
+      act(() => socket.receive(status()));
+      editCall(socket);
+      fireEvent.click(screen.getByRole("button", { name: /^Edit/ }));
+
+      fireEvent.click(screen.getByRole("button", { name: "Review in Changes" }));
+
+      expect(tab("Changes")).toHaveAttribute("aria-selected", "true");
+      expect(await screen.findByRole("button", { name: /src\/app\.py/ })).toHaveAttribute("aria-expanded", "true");
+      expect((await screen.findAllByText("added line")).length).toBeGreaterThan(0);
+    });
+
+    it("opens Split from an edit card on a wide screen, and refreshes the list for a file it lacks", async () => {
+      changedFiles = [];
+      renderView();
+      const socket = await openSocket();
+      act(() => socket.receive(status()));
+      editCall(socket);
+      fireEvent.click(screen.getByRole("button", { name: /^Edit/ }));
+      changedFiles = [changedFile("src/app.py")];
+
+      fireEvent.click(screen.getByRole("button", { name: "Review in Changes" }));
+
+      expect(tab("Split")).toHaveAttribute("aria-selected", "true");
+      expect(await screen.findByRole("button", { name: /src\/app\.py/ })).toHaveAttribute("aria-expanded", "true");
+    });
   });
 });

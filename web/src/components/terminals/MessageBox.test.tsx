@@ -96,3 +96,47 @@ describe("a not-sent message", () => {
     expect(screen.queryByText("Not sent. The connection dropped.")).toBeNull();
   });
 });
+
+describe("a fill request", () => {
+  const filled = (id: number, text: string) => (
+    <MessageBox disabled={false} showQuickReplies={false} commands={[]} onSend={() => true} fillRequest={{ id, text }} />
+  );
+
+  it("replaces an empty draft with the text, focuses the box and puts the cursor at the end", () => {
+    render(filled(1, "About a.py: "));
+
+    const field = screen.getByLabelText("Message Claude") as HTMLTextAreaElement;
+    expect(field).toHaveValue("About a.py: ");
+    expect(field).toHaveFocus();
+    expect(field.selectionStart).toBe(12);
+    expect(field.selectionEnd).toBe(12);
+  });
+
+  it("replaces a draft that is only spaces", () => {
+    const view = render(box(() => true));
+    fireEvent.change(screen.getByLabelText("Message Claude"), { target: { value: "  \n" } });
+
+    view.rerender(filled(1, "About a.py: "));
+
+    expect(screen.getByLabelText("Message Claude")).toHaveValue("About a.py: ");
+  });
+
+  it("adds the text on a new line under a draft", () => {
+    const view = render(box(() => true));
+    fireEvent.change(screen.getByLabelText("Message Claude"), { target: { value: "Fix this" } });
+
+    view.rerender(filled(1, "About a.py: "));
+
+    expect(screen.getByLabelText("Message Claude")).toHaveValue("Fix this\nAbout a.py: ");
+  });
+
+  it("does not add the same request again on a rerender, but adds a new one", () => {
+    const view = render(filled(1, "About a.py: "));
+    view.rerender(filled(1, "About a.py: "));
+    expect(screen.getByLabelText("Message Claude")).toHaveValue("About a.py: ");
+
+    view.rerender(filled(2, "About b.py: "));
+
+    expect(screen.getByLabelText("Message Claude")).toHaveValue("About a.py: \nAbout b.py: ");
+  });
+});

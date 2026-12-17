@@ -24,6 +24,8 @@ interface Props {
   onAsk: (path: string) => void;
   /** The file whose entry should open and scroll into view. */
   focusPath?: string | null;
+  /** Rises on each request for the same file, so asking again opens and scrolls to it again. */
+  focusCount?: number;
 }
 
 const MARKS: Record<TerminalDiffLine["kind"], string> = { added: "+", removed: "-", context: " " };
@@ -129,11 +131,13 @@ function ChangedFile({ file, portalId, open, canAsk, onToggle, onAsk, registerEl
 }
 
 /** The files Claude changed in this session, each as a diff that opens and closes. */
-export function ChangesView({ changes, portalId, canAsk, onAsk, focusPath }: Props) {
+export function ChangesView({ changes, portalId, canAsk, onAsk, focusPath, focusCount = 0 }: Props) {
   // Keyed by path and held here, not in the query data, so a refresh keeps what the user closed.
   const [openByPath, setOpenByPath] = useState<Record<string, boolean>>({});
   const elements = useRef(new Map<string, HTMLElement>());
   const handledFocus = useRef<string | null>(null);
+  const focusDone = useRef(false);
+  const refreshAsked = useRef(false);
   const files = changes.data?.available ? changes.data.files : null;
 
   useEffect(() => {
@@ -141,22 +145,33 @@ export function ChangesView({ changes, portalId, canAsk, onAsk, focusPath }: Pro
       handledFocus.current = null;
       return;
     }
-    if (files === null || handledFocus.current === focusPath) return;
-    handledFocus.current = focusPath;
+    if (files === null) return;
+    const request = `${focusCount}:${focusPath}`;
+    if (handledFocus.current !== request) {
+      handledFocus.current = request;
+      focusDone.current = false;
+      refreshAsked.current = false;
+    }
+    if (focusDone.current) return;
     if (!files.some((file) => file.path === focusPath)) {
-      changes.refresh?.();
+      // The list may not hold the file yet: reload it once, and open the entry when it arrives.
+      if (!refreshAsked.current) {
+        refreshAsked.current = true;
+        changes.refresh?.();
+      }
       return;
     }
+    focusDone.current = true;
     setOpenByPath((current) => ({ ...current, [focusPath]: true }));
     elements.current.get(focusPath)?.scrollIntoView?.({ block: "nearest" });
     // `changes.refresh` is read only at this moment; a new function must not rerun the effect.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [focusPath, files]);
+  }, [focusPath, focusCount, files]);
 
-  if (changes.isPending) return <p className={styles.state}>Loading changes</p>;
+  if (changes.isPending) return <p className={styles.state} data-testid="changes-view">Loading changes</p>;
   if (changes.isError) {
     return (
-      <div className={styles.state}>
+      <div className={styles.state} data-testid="changes-view">
         <p>Couldn't load the changes.</p>
         <button type="button" className={styles.link} onClick={() => void changes.refetch()}>
           Try again
@@ -167,7 +182,7 @@ export function ChangesView({ changes, portalId, canAsk, onAsk, focusPath }: Pro
   const data = changes.data;
   if (!data.available) {
     return (
-      <div className={styles.state}>
+      <div className={styles.state} data-testid="changes-view">
         <h3 className={styles.heading}>Files unavailable</h3>
         <p>{data.reason ? UNAVAILABLE_TEXT[data.reason] : UNAVAILABLE_TEXT.git_failed}</p>
       </div>
@@ -175,7 +190,7 @@ export function ChangesView({ changes, portalId, canAsk, onAsk, focusPath }: Pro
   }
   if (data.files.length === 0) {
     return (
-      <div className={styles.state}>
+      <div className={styles.state} data-testid="changes-view">
         <h3 className={styles.heading}>No changes yet</h3>
         <p>Files Claude edits will show up here as a diff.</p>
       </div>

@@ -26,10 +26,10 @@
 
 ## 5. Chat links
 
-- [ ] 5.1 In `ToolCard.tsx` show `editDiff` lines with "+" and "-" marks for edit cards, keep the raw input as the fallback, and add the "Review in Changes" button (shown whether or not the diff built).
-- [ ] 5.2 Wire "Review in Changes" in the page: switch to Changes (Split on wide), open the file's entry, refresh the list if the file is missing, and scroll it into view.
-- [ ] 5.3 Add the fill request prop to `SessionDock.tsx` and `MessageBox.tsx` (replace an empty draft, otherwise add on a new line, focus with the cursor at the end) and the "Ask Claude" button on each file, hidden when there is no message box.
-- [ ] 5.4 Tests: `ToolCard.test.tsx` (diff marks, fallback, button), `MessageBox` fill request (empty, with draft), `TerminalViewPage.test.tsx` for Ask Claude and Review in Changes end to end with mocked sockets and fetch.
+- [x] 5.1 In `ToolCard.tsx` show `editDiff` lines with "+" and "-" marks for edit cards, keep the raw input as the fallback, and add the "Review in Changes" button (shown whether or not the diff built).
+- [x] 5.2 Wire "Review in Changes" in the page: switch to Changes (Split on wide), open the file's entry, refresh the list if the file is missing, and scroll it into view.
+- [x] 5.3 Add the fill request prop to `SessionDock.tsx` and `MessageBox.tsx` (replace an empty draft, otherwise add on a new line, focus with the cursor at the end) and the "Ask Claude" button on each file, hidden when there is no message box.
+- [x] 5.4 Tests: `ToolCard.test.tsx` (diff marks, fallback, button), `MessageBox` fill request (empty, with draft), `TerminalViewPage.test.tsx` for Ask Claude and Review in Changes end to end with mocked sockets and fetch.
 
 ## 6. Docs and review
 

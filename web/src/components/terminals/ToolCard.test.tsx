@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { DisplayEntry } from "../../lib/conversation";
 import { ToolCard } from "./ToolCard";
 
@@ -72,5 +72,95 @@ describe("ToolCard", () => {
 
     expect(screen.getByText("Failed")).toBeInTheDocument();
     expect(screen.queryByText("Running")).not.toBeInTheDocument();
+  });
+
+  const open = (name: string) => fireEvent.click(screen.getByRole("button", { name: new RegExp(name) }));
+
+  it("shows an Edit as marked lines in place of the raw input", () => {
+    const input = JSON.stringify({ file_path: "src/a.ts", old_string: "one\ntwo", new_string: "three" });
+    render(<ToolCard tool={tool({ input })} />);
+    open("Edit");
+
+    const group = screen.getByRole("group", { name: "Edit of src/a.ts" });
+    expect(Array.from(group.children).map((line) => line.textContent)).toEqual(["-one", "-two", "+three"]);
+    expect(screen.queryByText("Input")).not.toBeInTheDocument();
+    expect(screen.getByText("edited")).toBeInTheDocument();
+  });
+
+  it("shows a MultiEdit's edits one after another", () => {
+    const input = JSON.stringify({
+      file_path: "src/a.ts",
+      edits: [{ old_string: "a", new_string: "b" }, { old_string: "c", new_string: "d" }],
+    });
+    render(<ToolCard tool={tool({ name: "MultiEdit", input })} />);
+    open("MultiEdit");
+
+    const group = screen.getByRole("group", { name: "Edit of src/a.ts" });
+    expect(Array.from(group.children).map((line) => line.textContent)).toEqual(["-a", "+b", "-c", "+d"]);
+  });
+
+  it("shows a Write as added lines, as text and not as HTML", () => {
+    const input = JSON.stringify({ file_path: "new.html", content: "<b>hi</b>" });
+    render(<ToolCard tool={tool({ name: "Write", input })} />);
+    open("Write");
+
+    expect(screen.getByText("<b>hi</b>")).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Edit of new.html" }).querySelector("b")).toBeNull();
+  });
+
+  it("counts the lines it does not draw in a very long diff", () => {
+    const content = Array.from({ length: 250 }, (_, n) => `line ${n}`).join("\n");
+    render(<ToolCard tool={tool({ name: "Write", input: JSON.stringify({ file_path: "big.txt", content }) })} />);
+    open("Write");
+
+    expect(screen.getByRole("group", { name: "Edit of big.txt" }).children).toHaveLength(200);
+    expect(screen.getByText("50 more lines")).toBeInTheDocument();
+  });
+
+  it("falls back to the raw input when the diff cannot be built", () => {
+    render(<ToolCard tool={tool({ input: "not json" })} />);
+    open("Edit");
+
+    expect(screen.getByText("not json")).toBeInTheDocument();
+    expect(screen.queryByRole("group")).not.toBeInTheDocument();
+  });
+
+  it("calls onReview with the file's path from the Review in Changes button", () => {
+    const onReview = vi.fn();
+    const input = JSON.stringify({ file_path: "src/a.ts", old_string: "a", new_string: "b" });
+    render(<ToolCard tool={tool({ input })} onReview={onReview} />);
+    open("Edit");
+
+    fireEvent.click(screen.getByRole("button", { name: "Review in Changes" }));
+
+    expect(onReview).toHaveBeenCalledWith("src/a.ts");
+  });
+
+  it("still offers the button for unfamiliar input that holds a file_path", () => {
+    const onReview = vi.fn();
+    render(<ToolCard tool={tool({ input: '{"file_path":"src/total.ts","other":1}' })} onReview={onReview} />);
+    open("Edit");
+
+    fireEvent.click(screen.getByRole("button", { name: "Review in Changes" }));
+
+    expect(onReview).toHaveBeenCalledWith("src/total.ts");
+    expect(screen.getByText(/"other":1/)).toBeInTheDocument();
+  });
+
+  it("offers no button without a file path, or on a Read card, or without onReview", () => {
+    const view = render(<ToolCard tool={tool({ input: "{}" })} onReview={vi.fn()} />);
+    open("Edit");
+    expect(screen.queryByRole("button", { name: "Review in Changes" })).not.toBeInTheDocument();
+    view.unmount();
+
+    const read = tool({ name: "Read", input: '{"file_path":"src/a.ts"}' });
+    const second = render(<ToolCard tool={read} onReview={vi.fn()} />);
+    open("Read");
+    expect(screen.queryByRole("button", { name: "Review in Changes" })).not.toBeInTheDocument();
+    second.unmount();
+
+    render(<ToolCard tool={tool()} />);
+    open("Edit");
+    expect(screen.queryByRole("button", { name: "Review in Changes" })).not.toBeInTheDocument();
   });
 });

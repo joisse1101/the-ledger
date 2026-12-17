@@ -23,6 +23,8 @@ interface Props {
   /** The connection is open, so a not-sent message can be sent again. */
   online?: boolean;
   onRetry?: (messageId: string) => void;
+  /** Opens an edited file in Changes (the "Review in Changes" button of an edit card). */
+  onReview?: (path: string) => void;
 }
 
 /** The conversation as a scrolling log: newest at the bottom, earlier entries loaded when the user
@@ -38,6 +40,7 @@ export function ConversationView({
   crashToolId = null,
   online = true,
   onRetry,
+  onReview,
 }: Props) {
   const feedRef = useRef<HTMLDivElement>(null);
   const followNewest = useRef(true);
@@ -92,6 +95,7 @@ export function ConversationView({
               interrupted={item.entry.type === "tool" && crashToolId !== null && item.entry.toolId === crashToolId}
               online={online}
               onRetry={onRetry}
+              onReview={onReview}
             />
           ),
         )}

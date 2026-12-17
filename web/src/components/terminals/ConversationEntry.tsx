@@ -71,6 +71,7 @@ export function ConversationEntry({
   interrupted = false,
   online = true,
   onRetry,
+  onReview,
 }: {
   entry: DisplayEntry;
   revealCount?: number;
@@ -80,6 +81,8 @@ export function ConversationEntry({
   online?: boolean;
   /** Sends a not-sent message again, by its id. */
   onRetry?: (messageId: string) => void;
+  /** A tool card only: opens the edited file in Changes. */
+  onReview?: (path: string) => void;
 }) {
   switch (entry.type) {
     case "text":
@@ -110,7 +113,7 @@ export function ConversationEntry({
         </div>
       );
     case "tool":
-      return <ToolCard tool={entry} revealCount={revealCount} interrupted={interrupted} />;
+      return <ToolCard tool={entry} revealCount={revealCount} interrupted={interrupted} onReview={onReview} />;
     case "cleared":
       return (
         <div className={styles.sep}>

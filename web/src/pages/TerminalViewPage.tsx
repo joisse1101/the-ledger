@@ -182,6 +182,22 @@ export function TerminalViewPage() {
     state: session.state,
     finishedEditCount,
   });
+  // "Review in Changes" names a file to open; `count` rises on each request so a repeat scrolls again.
+  const [focus, setFocus] = useState<{ path: string; count: number } | null>(null);
+  // Leaving Changes forgets the request, so coming back later does not jump to an old file.
+  useEffect(() => {
+    if (!changesShown) setFocus(null);
+  }, [changesShown]);
+  function reviewInChanges(path: string) {
+    chooseView(wide ? "split" : "changes");
+    setFocus((previous) => ({ path, count: (previous?.count ?? 0) + 1 }));
+  }
+  // "Ask Claude" puts text in the message box; `id` rises on each request.
+  const [fill, setFill] = useState<{ id: number; text: string } | null>(null);
+  function askAboutFile(path: string) {
+    if (view === "changes") chooseView("chat");
+    setFill((previous) => ({ id: (previous?.id ?? 0) + 1, text: `About ${path}: ` }));
+  }
   const changedCount = changes.data?.files.length ?? 0;
   const chatHidden = view === "changes";
 
@@ -294,6 +310,7 @@ export function TerminalViewPage() {
               crashToolId={exited?.crashTool?.tool_use_id ?? null}
               online={usable && !offline}
               onRetry={terminal.retry}
+              onReview={reviewInChanges}
             />
           </div>
 
@@ -320,6 +337,7 @@ export function TerminalViewPage() {
             slashCommands={session.slashCommands}
             usable={usable}
             onSend={(text) => terminal.send(text, savedIds)}
+            fillRequest={fill ?? undefined}
             onEnd={() => setEndOpen(true)}
             onSetMode={terminal.setMode}
             onPc={onPc}
@@ -351,8 +369,9 @@ export function TerminalViewPage() {
               portalId={id}
               ended={sessionEnded}
               canAsk={usable}
-              onAsk={() => chooseView(view === "changes" ? "chat" : view)}
-              focusPath={null}
+              onAsk={askAboutFile}
+              focusPath={focus?.path ?? null}
+              focusCount={focus?.count ?? 0}
             />
           </aside>
         )}
