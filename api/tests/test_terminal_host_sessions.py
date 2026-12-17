@@ -1346,6 +1346,24 @@ def test_the_record_counts_running_and_waiting_tasks_and_ignores_finished_ones(f
     asyncio.run(scenario())
 
 
+def test_the_task_count_ignores_tasks_marked_unfinished(factory, tmp_path):
+    async def scenario():
+        manager = make_manager(factory, tmp_path)
+        record = await manager.start(TARGET, "local")
+        factory.clients[0].feed(task_started_message("t1", CLAUDE_ID))
+        factory.clients[0].feed(task_started_message("t2", CLAUDE_ID))
+        await settle()
+        session = manager.get(record["id"])
+        assert session.record()["task_count"] == 2
+
+        session.task_book.mark_unfinished()
+
+        assert session.status == "running"
+        assert session.record()["task_count"] == 0
+
+    asyncio.run(scenario())
+
+
 def test_the_task_count_is_zero_after_the_session_ends(factory, tmp_path):
     async def scenario():
         manager = make_manager(factory, tmp_path)

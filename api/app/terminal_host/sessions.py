@@ -248,11 +248,11 @@ class Session:
 
     @property
     def task_count(self) -> int:
-        """Listed tasks still running or waiting; 0 once the session has ended (they are then Unfinished)."""
+        """Listed tasks still running or waiting and not marked Unfinished; 0 once the session has ended."""
         if self.status != STATUS_RUNNING:
             return 0
         tasks, _omitted = self.task_book.snapshot()
-        return sum(1 for task in tasks if task["state"] in (STATE_RUNNING, STATE_WAITING))
+        return sum(1 for task in tasks if task["state"] in (STATE_RUNNING, STATE_WAITING) and not task["unfinished"])
 
     def record(self) -> dict:
         return {
