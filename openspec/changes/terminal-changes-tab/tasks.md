@@ -19,10 +19,10 @@
 
 ## 4. The Changes view
 
-- [ ] 4.1 Add `ChangesView` (`web/src/components/terminals/ChangesView.tsx` and CSS): summary line "N files changed, +A -D", one `ChangedFile` entry per file with path, counts, "Committed" or "Not committed", open/close, and a diff with line numbers and +/- marks.
-- [ ] 4.2 Load a file's diff only while its entry is open; keep open/closed state keyed by path so a refresh does not reset it.
-- [ ] 4.3 Add the empty state ("No changes yet", "Files Claude edits will show up here as a diff."), the "Files unavailable" state, the one-sentence error with "Try again", and the one-line explanation for binary and too-large files.
-- [ ] 4.4 Tests: `ChangesView.test.tsx` for the summary, committed labels, closing an entry, refresh keeping state, each empty/error state and the binary file line.
+- [x] 4.1 Add `ChangesView` (`web/src/components/terminals/ChangesView.tsx` and CSS): summary line "N files changed, +A -D", one `ChangedFile` entry per file with path, counts, "Committed" or "Not committed", open/close, and a diff with line numbers and +/- marks.
+- [x] 4.2 Load a file's diff only while its entry is open; keep open/closed state keyed by path so a refresh does not reset it.
+- [x] 4.3 Add the empty state ("No changes yet", "Files Claude edits will show up here as a diff."), the "Files unavailable" state, the one-sentence error with "Try again", and the one-line explanation for binary and too-large files.
+- [x] 4.4 Tests: `ChangesView.test.tsx` for the summary, committed labels, closing an entry, refresh keeping state, each empty/error state and the binary file line.
 
 ## 5. Chat links
 
