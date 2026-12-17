@@ -16,7 +16,7 @@ This page explains how the Terminals pages are built: the session list, the term
 - `web/src/api/terminalSocket.ts` builds the WebSocket address and parses status frames.
 - `web/src/hooks/useTerminalAccess.ts` says whether this browser may use terminals.
 - `web/src/api/terminalSocket.ts`, `web/src/hooks/useTerminalSession.ts`, `web/src/hooks/useSessionHistory.ts` and `web/src/lib/conversation.ts` are the socket, the history and the conversation list.
-- `web/src/components/terminals/` holds `ConversationView`, `ConversationEntry`, `ToolCard`, `SessionDock`, `MessageBox`, `ModePicker`, `PromptDock`, `SessionHeader`, `SessionDetailsSheet`, `SessionStrip`, `SessionSheet`, `StatusDot`, `TaskBar`, `TaskList`, `TasksSheet`, `TaskView`, `PhoneSessionList`, `IconLegend`, `ModeIcon`, `NewSessionSheet`, and the shell pieces `SessionsRail`, `SessionStripRail`, `SessionsDrawer`, `TerminalsEmptyState`, `PickSession`, `AccessScreen` and `NewSessionProvider`.
+- `web/src/components/terminals/` holds `ConversationView`, `ConversationEntry`, `ToolCard`, `ConnectionBar`, `SessionDock`, `MessageBox`, `ModePicker`, `PromptDock`, `SessionHeader`, `SessionDetailsSheet`, `SessionStrip`, `SessionSheet`, `StatusDot`, `TaskBar`, `TaskList`, `TasksSheet`, `TaskView`, `PhoneSessionList`, `IconLegend`, `ModeIcon`, `NewSessionSheet`, and the shell pieces `SessionsRail`, `SessionStripRail`, `SessionsDrawer`, `TerminalsEmptyState`, `PickSession`, `AccessScreen` and `NewSessionProvider`.
 
 ## Who may see what
 
@@ -146,10 +146,10 @@ The transfer dialog is the shared `ConfirmDialog`, extended with `confirmTone`, 
 
 The view shows one portal session as a conversation, not a terminal screen. Its pieces are:
 
-- `useTerminalSession(id, ready, attempt)` fetches a single-use ticket (`POST /api/terminals/{id}/ticket`), opens `ws(s)://<page host>/api/terminals/{id}/ws?ticket=` and turns the frames into connection state, session status and live entries.
-- `useSessionHistory(id, ready, reload)` fetches the saved conversation, newest 200 entries first, and older pages on `loadEarlier` (`GET /api/terminals/{id}/history`).
+- `useTerminalSession(id, ready, attempt, historyReady)` fetches a single-use ticket (`POST /api/terminals/{id}/ticket`), opens `ws(s)://<page host>/api/terminals/{id}/ws?ticket=` and turns the frames into connection state, the link to the PC (see [Connection states](#connection-states)), session status and live entries.
+- `useSessionHistory(id, ready, reload)` fetches the saved conversation, newest 200 entries (`HISTORY_PAGE_SIZE`) first, and older pages on `loadEarlier` (`GET /api/terminals/{id}/history`). It loads the newest page again whenever `reload` changes.
 - `web/src/lib/conversation.ts` turns both into one list: `entriesFromHistory` and `entriesFromEvent` make entries, `mergeEntries` puts history first and drops a live entry whose `uuid` history already holds, and `buildTimeline` pairs each tool call with its result, adds date breaks and opens a failed shell card.
-- `ConversationView` is the scrolling log. It follows the newest entry until the user scrolls up, loads earlier entries at the top and keeps its place when they arrive.
+- `ConversationView` is the scrolling log. It follows the newest entry until the user scrolls up, loads earlier entries at the top and keeps its place when they arrive. While only the newest page is loaded it shows the line "Showing the last 200 messages" above a "Load earlier" button (it reads "Loading earlier messages…" while a page is fetched). Once an earlier page has loaded, the line goes.
 - `ConversationEntry` and `ToolCard` draw a message, Claude's reasoning, a tool card or a "Conversation cleared" marker. A tool card is collapsed unless it is a shell command that failed. Saved history carries `is_error` on a failed tool result, so a failed command is open there too, and `tool_use_id` on a call and its result, so results pair by id and "Show the last error" finds the card in a session opened from history. The card of the call that was running at a crash reads Failed, not Running.
 - `SessionDock` holds the status word, a quiet End session button, the permission-mode picker, the message box and the slash-command chips. There is no Stop button and no `interrupt` frame: End session is the only way to stop Claude. The picker offers Ask each time, Accept edits and Plan only everywhere, and adds Auto-approve (`bypassPermissions`, shown as "Ask nothing" before it was renamed) on the PC only. It is a different thing from the header's Auto-approve switch (see [Prompts](#prompts)): the mode makes Claude Code stop asking at all, while the switch answers the prompts that are asked.
 
@@ -161,8 +161,26 @@ The socket frames and what the view does with them:
 - `tasks` carries the host's whole task list. `parseTerminalFrame` drops items with no id or an unknown state, and `useTerminalSession` replaces its `tasks` and `omitted` whole on each frame, so a replay cannot double a task. The log still hides the SDK task messages.
 - `event` adds entries once per sequence number, because a reconnect replays the current turn.
 - `error` shows the host's refusal in a `role="alert"` notice.
-- `exit` carries `code`, `ended_at`, `ended_by` (`user`, `crash` or `null`) and `crash_tool` (`{tool_use_id, name, summary}` or `null`). The dock then drops the mode picker and message box and shows the Resume bar (below), and the page shows the ended or crashed screen. The `status` frame carries `ended_by` and `crash_tool` too, so a viewer that joins late gets them. `closed` shows the server's reason with a Reconnect button, and a bare drop says "The connection was lost."
+- `exit` carries `code`, `ended_at`, `ended_by` (`user`, `crash` or `null`) and `crash_tool` (`{tool_use_id, name, summary}` or `null`). The dock then drops the mode picker and message box and shows the Resume bar (below), and the page shows the ended or crashed screen. The `status` frame carries `ended_by` and `crash_tool` too, so a viewer that joins late gets them. `closed` shows "Disconnected: <the server's reason>" with a Reconnect button, which raises `attempt` and so starts over with a fresh ticket, a cleared screen and a history reload. A bare drop from a host that has sent no heartbeat says "The connection was lost." in the same notice.
+- `heartbeat` carries nothing. The host sends it to an idle viewer (see [Backend: live sessions and prompts](../Backend/Live-Sessions-And-Prompts.md)). Any frame, a heartbeat included, proves the link is alive, and the first heartbeat switches the link tracking on.
 - `cleared` (after `/clear`) adds a "Conversation cleared" marker and switches the Claude session id, so prompts and the auto-approve switch follow the new session.
+
+### Connection states
+
+The hook judges the link to the PC from the time since the last frame, and `ConnectionBar` (between the header and the conversation) shows it. This is separate from the server's own banner: the `closed` frame and its Reconnect notice (above) mean the host or the server ended the connection on purpose, while these states mean the frames simply stopped arriving. The conversation and message box stay on screen in every state.
+
+No state is shown until the first heartbeat has been seen (`sawHeartbeat`), so `link` stays `live` before that. A host without heartbeats cannot be told apart from a quiet one, so it keeps the old behaviour: a bare drop shows "Disconnected" with Reconnect and nothing retries by itself. The thresholds are constants in `useTerminalSession.ts`:
+
+- **Live** (under `RECONNECTING_AFTER_MS`, 5 s of silence): the bar shows nothing.
+- **Reconnecting** (5 s or more): "Reconnecting…" with a working dot, and "Claude keeps working on the PC meanwhile."
+- **Can't reach this PC** (`UNREACHABLE_AFTER_MS`, 60 s or more): a warning panel with a Retry button, "It may be asleep or turned off.", and the header's status word reads "Offline · Last seen HH:MM" (the time of the last frame).
+- **Caught up** (`CAUGHT_UP_SHOW_MS`, 3 s): "Reconnected. Caught up." after the link came back.
+
+The hook retries by itself. A bare socket close retries at once, and a down link (silence of 5 s or more, or a ticket request that failed for any reason except a refusal) retries every `RETRY_EVERY_MS` (15 s); a socket that closes straight after an attempt waits for that gap too. Retrying fetches a new ticket and opens a new socket while the entries on screen stay, so nothing flashes; the host replays its status and current turn, and entries are added once by key. A ticket refused with 401, 403 or 404, or a `closed` or `exit` frame is not retried. History reloads on a recovery keep any earlier pages already loaded with Load earlier. Retry (`retryNow`) tries again at once, and also restarts after one of those stops. Opening a different session or raising `attempt` (the Reconnect button) is not a recovery: it clears the screen and starts over.
+
+History reloads when a recovery socket's first frame arrives (`reconnects` rises, and the page passes `attempt + reconnects` as `useSessionHistory`'s `reload`), so what was written while the viewer was away appears. "Caught up" shows only once the recovered socket's first status frame is in and the newest history page has loaded (`historyReady`, from `firstPageLoaded`).
+
+The link bar and the offline status word are not shown once the connection is `exited` or `closed`, because those need no reconnect. The link is only tracked for `connecting` and `open`.
 
 ### Task bar
 
@@ -235,6 +253,7 @@ The short code shows under a visible "Pairing code" caption, large and bold, bot
 - `TerminalsLayout.test.tsx`, `SessionsRail.test.tsx`, `TerminalsEmptyState.test.tsx` and `PickSession.test.tsx`: the shell by width, the rail's groups and Resume rows, the empty state, Pick a session and the access screens.
 - `TerminalsPage.test.tsx`: list, the start form (the Ask before choice and the request body, new-worktree fields, git messages; run on a wide window and again on a phone, where the form is in the New session sheet), `NewSessionProvider.test.tsx` (the "Starting…" row, Cancel, the reopen with Try again and each failure reason) and `useStartForm.test.tsx`, the phone cards (groups, dot shapes, tags and their names, no +/- tag without changes, Resume), the icon legend toggle and the sheet's Cancel, terminal and ended rows, Resume and the transfer dialog (a mocked running-then-ended state sequence, Check again, Cancel, folder gone, limit), end, access states.
 - `TerminalViewPage.test.tsx`: fake WebSocket. Connection states, history paging, live replies and dedupe, tool cards, the message box, End session and its confirmation, the ended and crashed screens with the Resume bar, the mode picker, the back arrow on a phone, the `/clear` marker and session id, and the header's auto-approve switch.
+- `useTerminalSession.test.ts` and `ConnectionBar.test.tsx`: the link states and their timings, the retry rule, the heartbeat guard, the history reload on a recovered socket, "Caught up", and the bar's three forms.
 - `SessionStrip.test.tsx` and `SessionSheet.test.tsx`: the two chips (the open session always included), switching and the "…" chip, shape per status, the sheet's rows, row pick, list link, Esc and scrim, and the fallback time. `SessionHeader.test.tsx` and `SessionDetailsSheet.test.tsx` cover the header forms and the details sheet; the header-from-row-then-socket case is in `TerminalViewPage.test.tsx`.
 - `PromptDock.test.tsx`: each permission, plan and question control posts the right answer, a 409 notice, and a prompt answered elsewhere shown as allowed.
 - `AppShell.test.tsx`: the tab bar is hidden on a phone inside a conversation only.

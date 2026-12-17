@@ -9,19 +9,32 @@ export interface SessionHistory {
   /** Oldest to newest. */
   entries: RawEntry[];
   hasEarlier: boolean;
+  /** True while only the newest page is loaded (no "Load earlier" has succeeded since it opened). */
+  firstPageOnly: boolean;
+  /** True once the newest page of the current load has settled (loaded or failed). */
+  firstPageLoaded: boolean;
   loading: boolean;
   error: string | null;
   loadEarlier: () => void;
 }
 
+const NEWEST_PAGE = "newest";
+
 /** A portal session's saved conversation: the newest page when `ready` (and again whenever `reload`
- *  changes, so a reconnect picks up what was written while the viewer was away), older pages on
- *  `loadEarlier`. */
-export function useSessionHistory(id: string, ready: boolean, reload: number): SessionHistory {
+ *  changes, so a manual reconnect starts over), older pages on `loadEarlier`. When only `recovery`
+ *  changes, the newest page is fetched again and replaces the old newest page in place: earlier pages
+ *  the viewer loaded, their cursor and `firstPageOnly` stay as they were. */
+export function useSessionHistory(id: string, ready: boolean, reload: number, recovery = 0): SessionHistory {
   const [entries, setEntries] = useState<RawEntry[]>([]);
   const [cursor, setCursor] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [firstPageOnly, setFirstPageOnly] = useState(true);
+  // The reload key whose newest page has settled; compared in render so a new key reads as not loaded at once.
+  const [loadedFor, setLoadedFor] = useState<string | null>(null);
+  const loadKey = `${id}:${reload}:${recovery}`;
+  const lastStartKey = useRef<string | null>(null);
+  const firstPageOnlyRef = useRef(true);
   // Ignores a page that arrives after the session changed or an older page is already loading.
   const generation = useRef(0);
   const busy = useRef(false);
@@ -31,12 +44,25 @@ export function useSessionHistory(id: string, ready: boolean, reload: number): S
     generation.current += 1;
     const mine = generation.current;
     busy.current = true;
+    const startKey = `${id}:${reload}`;
+    const recovering = lastStartKey.current === startKey;
+    lastStartKey.current = startKey;
     setLoading(true);
     setError(null);
+    if (!recovering) {
+      firstPageOnlyRef.current = true;
+      setFirstPageOnly(true);
+    }
     fetchTerminalHistory(id, null, HISTORY_PAGE_SIZE)
       .then((page) => {
         if (mine !== generation.current) return;
-        setEntries(entriesFromHistory(page.entries, "newest"));
+        const newest = entriesFromHistory(page.entries, NEWEST_PAGE);
+        if (recovering) {
+          setEntries((current) => [...current.filter((entry) => !entry.key.startsWith(`history:${NEWEST_PAGE}:`)), ...newest]);
+          if (firstPageOnlyRef.current) setCursor(page.next_before);
+          return;
+        }
+        setEntries(newest);
         setCursor(page.next_before);
       })
       .catch((failure: unknown) => {
@@ -46,11 +72,12 @@ export function useSessionHistory(id: string, ready: boolean, reload: number): S
         if (mine !== generation.current) return;
         busy.current = false;
         setLoading(false);
+        setLoadedFor(loadKey);
       });
     return () => {
       generation.current += 1;
     };
-  }, [id, ready, reload]);
+  }, [id, ready, reload, recovery]);
 
   const loadEarlier = useCallback(() => {
     if (cursor === null || busy.current) return;
@@ -62,6 +89,8 @@ export function useSessionHistory(id: string, ready: boolean, reload: number): S
         if (mine !== generation.current) return;
         setEntries((current) => [...entriesFromHistory(page.entries, String(cursor)), ...current]);
         setCursor(page.next_before);
+        firstPageOnlyRef.current = false;
+        setFirstPageOnly(false);
       })
       .catch((failure: unknown) => {
         if (mine === generation.current) setError(failure instanceof Error ? failure.message : "History could not load.");
@@ -73,5 +102,5 @@ export function useSessionHistory(id: string, ready: boolean, reload: number): S
       });
   }, [id, cursor]);
 
-  return { entries, hasEarlier: cursor !== null, loading, error, loadEarlier };
+  return { entries, hasEarlier: cursor !== null, firstPageOnly, firstPageLoaded: loadedFor === loadKey, loading, error, loadEarlier };
 }

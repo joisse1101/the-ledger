@@ -771,7 +771,8 @@ export type TerminalFrame =
   | { type: "error"; message: string }
   | { type: "exit"; code: number | null; ended_at: string; ended_by: EndedBy | null; crash_tool: CrashTool | null }
   | { type: "tasks"; tasks: BackgroundTask[]; omitted: number }
-  | { type: "closed"; reason: string };
+  | { type: "closed"; reason: string }
+  | { type: "heartbeat" };
 
 /** Where a background task stands: `waiting` is a task that is blocked on something. */
 export type TaskState = "running" | "waiting" | "done" | "failed";

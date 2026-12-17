@@ -142,6 +142,11 @@ describe("parseTerminalFrame", () => {
     });
   });
 
+  it("parses a heartbeat frame and ignores anything it carries", () => {
+    expect(frame({ type: "heartbeat" })).toEqual({ type: "heartbeat" });
+    expect(frame({ type: "heartbeat", extra: 1 })).toEqual({ type: "heartbeat" });
+  });
+
   it("parses a tasks frame with its list and omitted count", () => {
     const task = {
       id: "t1", name: "Run tests", description: "npm test", state: "running", end_status: null,

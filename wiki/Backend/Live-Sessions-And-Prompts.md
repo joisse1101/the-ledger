@@ -199,6 +199,10 @@ The host keeps each portal session's background tasks (shell commands, sub-agent
 - The list holds at most 20 (`MAX_BACKGROUND_TASKS`). Finished tasks stay until the session ends. When a 21st starts, the oldest done task goes, else the oldest failed one. If all 20 are still running or waiting, the new task is not listed and is counted in `omitted`.
 - `Session.mark_exited()` marks running and waiting tasks `unfinished: true` and sends the frame before the exit. End session and a crash both go through it.
 
+### Heartbeat frame
+
+The host sends `{"type": "heartbeat"}` to a viewer after `HEARTBEAT_INTERVAL_S` (2 seconds, in `api/app/terminal_host/server.py`) with no other frame to that viewer, so a quiet session still shows a live link. A viewer that keeps receiving frames gets none. The socket relay passes it through unchanged, and the page treats any frame, heartbeat included, as proof the link is alive. The frame is additive, so `HOST_PROTOCOL` stays 2.
+
 ### Linking a terminal to its Live entry
 
 The Live list adds `terminal_id` (the portal session's id) to an item a portal terminal runs. `terminal_service.link_terminals` decides this once for both the Live router and the terminals list, by id equality: a Live item belongs to a running portal session whose `claude_session_id` equals the item's `session_id`. A new, resumed or continued session is linked the same way, because the host knows the Claude session id. There is no process matching.

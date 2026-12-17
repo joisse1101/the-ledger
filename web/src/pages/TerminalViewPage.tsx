@@ -3,6 +3,7 @@ import { useParams } from "react-router-dom";
 import { useEndTerminal, useLive, useMeta, usePendingDecision, useTerminals } from "../api/queries";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { AutoApproveControl } from "../components/sessions/AutoApproveControl";
+import { ConnectionBar } from "../components/terminals/ConnectionBar";
 import { ConversationView } from "../components/terminals/ConversationView";
 import { modeLabel } from "../components/terminals/ModePicker";
 import { PromptDock } from "../components/terminals/PromptDock";
@@ -72,9 +73,20 @@ export function TerminalViewPage() {
   const live = useLive({ auto: true, enabled: ready });
   const [attempt, setAttempt] = useState(0);
   const keyboardInset = useKeyboardInset();
-  const terminal = useTerminalSession(id, ready, attempt);
-  const history = useSessionHistory(id, ready, attempt);
+  // History reloads on a manual reconnect and whenever a recovery socket delivers its first frame. The two
+  // hooks need each other's output, so the history flag is carried one pass behind and corrected in render
+  // (before anything commits), which keeps "caught up" from showing while the reload runs.
+  const [historyReady, setHistoryReady] = useState(false);
+  const terminal = useTerminalSession(id, ready, attempt, historyReady);
+  const history = useSessionHistory(id, ready, attempt, terminal.reconnects);
+  if (history.firstPageLoaded !== historyReady) setHistoryReady(history.firstPageLoaded);
   const { connection, session } = terminal;
+  // An ended or closed session needs no reconnect, so its link state is not shown.
+  const linkShown = connection.kind === "open" || connection.kind === "connecting";
+  const link = linkShown ? terminal.link : "live";
+  const lastSeen = link === "unreachable" && terminal.lastSeenAt !== null ? clockTime(new Date(terminal.lastSeenAt).toISOString()) : null;
+  const statusWord =
+    link === "unreachable" ? `Offline${lastSeen === null ? "" : ` · Last seen ${lastSeen}`}` : connectionText(connection);
   const usable = connection.kind === "open" && session.state !== "exited";
   // The socket names the Claude session (and its new id after /clear); the row does once known.
   // The control and prompts show only for a session that is live.
@@ -145,7 +157,7 @@ export function TerminalViewPage() {
         startedAt={portalRow?.started_at ?? null}
         askBefore={mode === null ? null : modeLabel(mode)}
         endedText={endedText}
-        stateText={`${connectionText(connection)}${mode === null ? "" : ` · ${modeLabel(mode)}`}`}
+        stateText={`${statusWord}${mode === null ? "" : ` · ${modeLabel(mode)}`}`}
         waiting={waiting}
         onSwitch={() => setSheetOpen(true)}
         aside={<AutoApproveControl session={liveSession} />}
@@ -160,6 +172,8 @@ export function TerminalViewPage() {
       )}
       {narrow && sessionRows.length > 1 && <SessionStrip rows={sessionRows} currentId={id} />}
       {narrow && <SessionSheet open={sheetOpen} rows={sessionRows} currentId={id} onClose={() => setSheetOpen(false)} />}
+
+      <ConnectionBar link={link} caughtUp={linkShown && terminal.caughtUp} onRetry={terminal.retryNow} />
 
       {connection.kind === "closed" && (
         <p className={styles.notice} role="alert">
@@ -203,6 +217,7 @@ export function TerminalViewPage() {
         <ConversationView
           items={timeline}
           hasEarlier={history.hasEarlier}
+          firstPageOnly={history.firstPageOnly}
           loadingEarlier={history.loading}
           onLoadEarlier={history.loadEarlier}
           reveal={reveal}

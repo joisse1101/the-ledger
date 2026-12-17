@@ -116,6 +116,8 @@ export function parseTerminalFrame(text: string): TerminalFrame | null {
     }
     case "closed":
       return { type: "closed", reason: textOrNull(frame.reason) ?? "" };
+    case "heartbeat":
+      return { type: "heartbeat" };
     default:
       return null;
   }

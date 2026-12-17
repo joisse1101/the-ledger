@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { ApiError } from "../api/client";
 import { END_TASK_TIMEOUT_MS, fetchTerminalTicket } from "../api/queries";
 import { parseTerminalFrame, terminalSocketUrl } from "../api/terminalSocket";
 import type { BackgroundTask, CrashTool, EndedBy, PermissionMode, SessionState, TerminalClientFrame, TerminalFrame } from "../api/types";
@@ -24,8 +25,33 @@ export interface SessionInfo {
   worktree: string | null;
 }
 
+/** How healthy the link to the host looks, from the time since its last frame. */
+export type Link = "live" | "reconnecting" | "unreachable";
+
+/** No frame for this long shows "Reconnecting...". */
+export const RECONNECTING_AFTER_MS = 5000;
+/** No frame for this long shows "Can't reach this PC". */
+export const UNREACHABLE_AFTER_MS = 60000;
+/** Ticket answers that mean "no", which retrying cannot change; any other failure is a lost link. */
+const TICKET_REFUSALS = [401, 403, 404];
+/** The gap between automatic reconnect attempts. */
+export const RETRY_EVERY_MS = 15000;
+/** How long "Reconnected. Caught up." stays. */
+export const CAUGHT_UP_SHOW_MS = 3000;
+const LINK_CHECK_EVERY_MS = 1000;
+
 export interface TerminalSession {
   connection: Connection;
+  /** Stays `live` until the host's first heartbeat has been seen, so an older host is never called lost. */
+  link: Link;
+  /** When the last frame arrived (epoch ms); null before any. */
+  lastSeenAt: number | null;
+  /** True for `CAUGHT_UP_SHOW_MS` after a recovered socket's first status frame, once history has reloaded. */
+  caughtUp: boolean;
+  /** Reconnects now instead of waiting for the next automatic attempt. */
+  retryNow: () => void;
+  /** Rises each time a recovery socket delivers its first frame; the page reloads history on it. */
+  reconnects: number;
   session: SessionInfo;
   /** The entries live events (and the user's own sent messages) added since this connection opened. */
   live: RawEntry[];
@@ -59,9 +85,30 @@ interface TaskSnapshot {
 /** One portal session's WebSocket. Fetches a single-use ticket, opens the socket, and turns its
  *  frames into connection state, session status and live conversation entries. A viewer that
  *  connects first receives the status and the current turn's events again, so the screen comes back.
- *  Raise `attempt` to reconnect. */
-export function useTerminalSession(id: string, ready: boolean, attempt: number): TerminalSession {
+ *  Raise `attempt` to reconnect from scratch. Once the host's heartbeat has been seen, a lost link
+ *  (a bare close, or silence) is retried by the hook itself, keeping the entries already on screen.
+ *  `historyReady` is false while the page reloads history after a reconnect. */
+export function useTerminalSession(id: string, ready: boolean, attempt: number, historyReady = true): TerminalSession {
   const [connection, setConnection] = useState<Connection>({ kind: "connecting" });
+  const [link, setLink] = useState<Link>("live");
+  const [lastSeenAt, setLastSeenAt] = useState<number | null>(null);
+  const [caughtUp, setCaughtUp] = useState(false);
+  const [statusArrived, setStatusArrived] = useState(false);
+  // Raised by the recovery loop; the effect below rebuilds the socket whenever it changes.
+  const [retry, setRetry] = useState(0);
+  const lastFrameAt = useRef<number | null>(null);
+  const sawHeartbeat = useRef(false);
+  // Set by a closed or exit frame, or by a ticket refusal that retrying cannot fix.
+  const stopped = useRef(false);
+  const lost = useRef(false);
+  const nextRetryAt = useRef<number | null>(null);
+  const lastAttemptAt = useRef(0);
+  const awaitingCatchUp = useRef(false);
+  // True from a recovery attempt starting until its socket delivers a first frame.
+  const recoveryFramePending = useRef(false);
+  const [reconnects, setReconnects] = useState(0);
+  const lastRunKey = useRef<string | null>(null);
+  const caughtUpTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [session, setSession] = useState<SessionInfo>(NO_SESSION);
   const [live, setLive] = useState<RawEntry[]>([]);
   const [taskSnapshot, setTaskSnapshot] = useState<TaskSnapshot>(NO_TASKS);
@@ -85,16 +132,52 @@ export function useTerminalSession(id: string, ready: boolean, attempt: number):
   useEffect(() => {
     if (!ready) return;
     let disposed = false;
-    setConnection({ kind: "connecting" });
-    setSession(NO_SESSION);
-    setLive([]);
-    setTaskSnapshot(NO_TASKS);
-    setError(null);
-    stopEnding([...endTimers.current.keys()]);
-    setFailedEndTaskIds([]);
+    const key = `${id}:${attempt}`;
+    // Only the recovery loop changed: keep what is on screen (the user's own sent messages included)
+    // so nothing flashes; the host replays its events and entries are de-duplicated by key.
+    const recovering = lastRunKey.current === key && sawHeartbeat.current;
+    lastRunKey.current = key;
+    stopped.current = false;
+    if (recovering) {
+      lastAttemptAt.current = Date.now();
+      awaitingCatchUp.current = true;
+      recoveryFramePending.current = true;
+      setStatusArrived(false);
+    } else {
+      lastAttemptAt.current = 0;
+      sawHeartbeat.current = false;
+      recoveryFramePending.current = false;
+      lastFrameAt.current = null;
+      lost.current = false;
+      nextRetryAt.current = null;
+      awaitingCatchUp.current = false;
+      setLink("live");
+      setLastSeenAt(null);
+      setStatusArrived(false);
+      setConnection({ kind: "connecting" });
+      setSession(NO_SESSION);
+      setLive([]);
+      setTaskSnapshot(NO_TASKS);
+      setError(null);
+      stopEnding([...endTimers.current.keys()]);
+      setFailedEndTaskIds([]);
+    }
 
     function handle(frame: TerminalFrame) {
+      const now = Date.now();
+      lastFrameAt.current = now;
+      lost.current = false;
+      nextRetryAt.current = null;
+      setLastSeenAt(now);
+      setLink("live");
+      if (recoveryFramePending.current) {
+        recoveryFramePending.current = false;
+        setReconnects((count) => count + 1);
+      }
       switch (frame.type) {
+        case "heartbeat":
+          sawHeartbeat.current = true;
+          return;
         case "event": {
           const added = entriesFromEvent(frame.seq, frame.message, new Date().toISOString());
           // The replay on connect repeats events already held, so an entry is added once.
@@ -102,6 +185,7 @@ export function useTerminalSession(id: string, ready: boolean, attempt: number):
           return;
         }
         case "status":
+          if (awaitingCatchUp.current) setStatusArrived(true);
           setSession({
             state: frame.state,
             permissionMode: frame.permission_mode,
@@ -127,6 +211,8 @@ export function useTerminalSession(id: string, ready: boolean, attempt: number):
           stopEnding([...endTimers.current.keys()]);
           return;
         case "exit":
+          stopped.current = true;
+          awaitingCatchUp.current = false;
           setSession((current) => ({ ...current, state: "exited" }));
           setConnection({
             kind: "exited",
@@ -137,6 +223,8 @@ export function useTerminalSession(id: string, ready: boolean, attempt: number):
           });
           return;
         case "closed":
+          stopped.current = true;
+          awaitingCatchUp.current = false;
           setConnection({ kind: "closed", reason: frame.reason || LOST_MESSAGE });
           return;
         case "cleared": {
@@ -159,11 +247,27 @@ export function useTerminalSession(id: string, ready: boolean, attempt: number):
         const opened = new WebSocket(terminalSocketUrl(id, ticket));
         opened.onopen = () => setConnection({ kind: "open" });
         opened.onmessage = (event: MessageEvent<unknown>) => {
+          if (disposed) return;
           const frame = typeof event.data === "string" ? parseTerminalFrame(event.data) : null;
           if (frame !== null) handle(frame);
         };
         opened.onclose = () => {
-          // A frame already said why; only a bare drop gets the generic message.
+          if (disposed || stopped.current) return;
+          if (sawHeartbeat.current) {
+            // A bare drop: try again at once, unless the last attempt was under a gap ago; then the timer
+            // tries when that gap is up, so a host that is down is not hammered.
+            lost.current = true;
+            const now = Date.now();
+            const dueAt = lastAttemptAt.current + RETRY_EVERY_MS;
+            if (now < dueAt) {
+              nextRetryAt.current = dueAt;
+              return;
+            }
+            nextRetryAt.current = now + RETRY_EVERY_MS;
+            setRetry((count) => count + 1);
+            return;
+          }
+          // A host that sends no heartbeat cannot be told apart from a quiet one; show the old message.
           setConnection((current) =>
             current.kind === "open" || current.kind === "connecting" ? { kind: "closed", reason: LOST_MESSAGE } : current,
           );
@@ -172,6 +276,13 @@ export function useTerminalSession(id: string, ready: boolean, attempt: number):
       })
       .catch((failure: unknown) => {
         if (disposed) return;
+        const refused = failure instanceof ApiError && TICKET_REFUSALS.includes(failure.status);
+        if (!refused && sawHeartbeat.current) {
+          // The network or the gateway is down, not refusing: the loop's timer tries again.
+          lost.current = true;
+          return;
+        }
+        stopped.current = true;
         setConnection({ kind: "closed", reason: failure instanceof Error ? failure.message : LOST_MESSAGE });
       });
 
@@ -180,7 +291,47 @@ export function useTerminalSession(id: string, ready: boolean, attempt: number):
       socketRef.current?.close();
       socketRef.current = null;
     };
-  }, [id, ready, attempt, stopEnding]);
+  }, [id, ready, attempt, retry, stopEnding]);
+
+  // Judge the link from the time since the last frame, and retry while it is down.
+  useEffect(() => {
+    const timer = setInterval(() => {
+      const last = lastFrameAt.current;
+      if (!sawHeartbeat.current || last === null || stopped.current) return;
+      const now = Date.now();
+      const silentFor = now - last;
+      if (silentFor >= UNREACHABLE_AFTER_MS) setLink("unreachable");
+      else if (silentFor >= RECONNECTING_AFTER_MS) setLink("reconnecting");
+      if (silentFor < RECONNECTING_AFTER_MS && !lost.current) return;
+      if (nextRetryAt.current !== null && now < nextRetryAt.current) return;
+      nextRetryAt.current = now + RETRY_EVERY_MS;
+      setRetry((count) => count + 1);
+    }, LINK_CHECK_EVERY_MS);
+    return () => clearInterval(timer);
+  }, []);
+
+  const retryNow = useCallback(() => {
+    stopped.current = false;
+    nextRetryAt.current = Date.now() + RETRY_EVERY_MS;
+    setRetry((count) => count + 1);
+  }, []);
+
+  // "Caught up" is true only once the first status frame is in and history has reloaded.
+  useEffect(() => {
+    if (!statusArrived || !historyReady) return;
+    awaitingCatchUp.current = false;
+    setStatusArrived(false);
+    setCaughtUp(true);
+    if (caughtUpTimer.current !== null) clearTimeout(caughtUpTimer.current);
+    caughtUpTimer.current = setTimeout(() => setCaughtUp(false), CAUGHT_UP_SHOW_MS);
+  }, [statusArrived, historyReady]);
+
+  useEffect(
+    () => () => {
+      if (caughtUpTimer.current !== null) clearTimeout(caughtUpTimer.current);
+    },
+    [],
+  );
 
   // Timers must not outlive the page.
   useEffect(() => {
@@ -235,7 +386,7 @@ export function useTerminalSession(id: string, ready: boolean, attempt: number):
   );
 
   return {
-    connection, session, live, tasks: taskSnapshot.tasks, omitted: taskSnapshot.omitted, error, send, setMode,
+    connection, link, lastSeenAt, caughtUp, retryNow, reconnects, session, live, tasks: taskSnapshot.tasks, omitted: taskSnapshot.omitted, error, send, setMode,
     endTask, endingTaskIds, failedEndTaskIds,
   };
 }
