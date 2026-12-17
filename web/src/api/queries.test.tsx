@@ -35,6 +35,8 @@ import {
   useSetRemoteMode,
   useSettings,
   useStartTerminal,
+  useTerminalChanges,
+  useTerminalFileDiff,
   useTerminals,
   useTranscripts,
 } from "./queries";
@@ -1148,6 +1150,105 @@ describe("the terminals list query", () => {
     expect(result.current.data?.running).toBe(2);
     expect(result.current.data?.max_running).toBe(4);
     expect(result.current.data?.sessions).toHaveLength(1);
+    client.clear();
+  });
+});
+
+describe("the terminal changes queries", () => {
+  function wrapper(client: ReturnType<typeof createQueryClient>) {
+    return ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+  }
+
+  async function pairDevice() {
+    const key = (await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, [
+      "sign",
+      "verify",
+    ])) as CryptoKeyPair;
+    deviceStore.current = { key, deviceId: "dev1" };
+  }
+
+  function pairedFetch(body: unknown) {
+    return vi.fn(async (url: string) => {
+      if (url === "/api/devices/challenge") return jsonResponse({ nonce: "n1", expires_at: 9999999999 });
+      if (url === "/api/devices/proof") return jsonResponse({ credential: "cred-1", expires_at: 9999999999 });
+      return jsonResponse(body);
+    });
+  }
+
+  const changes = {
+    available: true,
+    reason: null,
+    base_commit_short: "abc1234",
+    files: [{ path: "src/a.py", added: 3, deleted: 1, binary: false, committed: false }],
+    truncated: false,
+  };
+
+  it("asks the changes route with the device header and returns the list", async () => {
+    await pairDevice();
+    const fetchMock = pairedFetch(changes);
+    vi.stubGlobal("fetch", fetchMock);
+    const client = createQueryClient();
+
+    const { result } = renderHook(() => useTerminalChanges("mock-1", true), { wrapper: wrapper(client) });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+    const call = fetchMock.mock.calls.find(([url]) => url === "/api/terminals/mock-1/changes") as unknown as [
+      string,
+      RequestInit,
+    ];
+    expect(new Headers(call[1].headers).get(DEVICE_HEADER)).toBe("cred-1");
+    expect(result.current.data).toEqual(changes);
+    client.clear();
+  });
+
+  it("asks the diff route with the device header and an encoded path", async () => {
+    await pairDevice();
+    const diff = { available: true, reason: null, path: "my dir/a&b.txt", binary: false, hunks: [], truncated: false };
+    const fetchMock = pairedFetch(diff);
+    vi.stubGlobal("fetch", fetchMock);
+    const client = createQueryClient();
+
+    const { result } = renderHook(() => useTerminalFileDiff("mock-1", "my dir/a&b.txt", true), {
+      wrapper: wrapper(client),
+    });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+    const url = "/api/terminals/mock-1/changes/diff?path=my%20dir%2Fa%26b.txt";
+    const call = fetchMock.mock.calls.find(([u]) => u === url) as unknown as [string, RequestInit];
+    expect(call).toBeDefined();
+    expect(new Headers(call[1].headers).get(DEVICE_HEADER)).toBe("cred-1");
+    expect(result.current.data).toEqual(diff);
+    client.clear();
+  });
+
+  it("sends nothing while disabled", async () => {
+    const fetchMock = vi.fn().mockImplementation(async () => jsonResponse(changes));
+    vi.stubGlobal("fetch", fetchMock);
+    const client = createQueryClient();
+
+    const list = renderHook(() => useTerminalChanges("mock-1", false), { wrapper: wrapper(client) });
+    const diff = renderHook(() => useTerminalFileDiff("mock-1", "a.py", false), { wrapper: wrapper(client) });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(list.result.current.fetchStatus).toBe("idle");
+    expect(diff.result.current.fetchStatus).toBe("idle");
+    client.clear();
+  });
+
+  it("returns an unavailable answer as data and does not throw", async () => {
+    const body = { available: false, reason: "no_baseline", base_commit_short: null, files: [], truncated: false };
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(async () => jsonResponse(body)));
+    const client = createQueryClient();
+
+    const { result } = renderHook(() => useTerminalChanges("mock-1", true), { wrapper: wrapper(client) });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+    expect(result.current.isError).toBe(false);
+    expect(result.current.data?.available).toBe(false);
+    expect(result.current.data?.reason).toBe("no_baseline");
     client.clear();
   });
 });

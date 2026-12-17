@@ -346,6 +346,35 @@ def test_the_record_and_the_status_frame_carry_the_model_and_the_worktree(factor
     asyncio.run(scenario())
 
 
+def test_the_record_carries_the_base_commit_and_absent_means_null(factory, tmp_path):
+    async def scenario():
+        manager = make_manager(factory, tmp_path)
+        with_base = await manager.start(TARGET, "local", base_commit="c" * 40)
+        without = await manager.start(TARGET, "local")
+        assert with_base["base_commit"] == "c" * 40
+        assert manager.get(with_base["id"]).record()["base_commit"] == "c" * 40
+        assert without["base_commit"] is None
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("value", ["-x", "C" * 40, "c" * 41, "c" * 64 + "0", "", 5])
+def test_a_base_commit_that_is_not_a_full_lowercase_hex_hash_is_dropped(factory, tmp_path, value):
+    async def scenario():
+        record = await make_manager(factory, tmp_path).start(TARGET, "local", base_commit=value)
+        assert record["base_commit"] is None
+
+    asyncio.run(scenario())
+
+
+def test_a_sha256_base_commit_is_kept(factory, tmp_path):
+    async def scenario():
+        record = await make_manager(factory, tmp_path).start(TARGET, "local", base_commit="d" * 64)
+        assert record["base_commit"] == "d" * 64
+
+    asyncio.run(scenario())
+
+
 def test_a_project_target_has_no_worktree_in_the_record(factory, tmp_path):
     async def scenario():
         record = await make_manager(factory, tmp_path).start(TARGET, "local")

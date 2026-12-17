@@ -203,6 +203,12 @@ The host keeps each portal session's background tasks (shell commands, sub-agent
 
 The host sends `{"type": "heartbeat"}` to a viewer after `HEARTBEAT_INTERVAL_S` (2 seconds, in `api/app/terminal_host/server.py`) with no other frame to that viewer, so a quiet session still shows a live link. A viewer that keeps receiving frames gets none. The socket relay passes it through unchanged, and the page treats any frame, heartbeat included, as proof the link is alive. The frame is additive, so `HOST_PROTOCOL` stays 2.
 
+### Changes baseline
+
+When a portal session starts, `terminal_service._start_in` reads the folder's `HEAD` commit (`rev_parse_head` in `api/app/infra/git_changes.py`, run in a thread) and sends it to the host as the optional `base_commit` of the start request. The host keeps it on the session record. A new, continue and resume start all do this, and a resume takes a fresh baseline: the changes of the earlier run are not counted again. The field is additive, so `HOST_PROTOCOL` stays 2. A folder with no commit, or that is not a repository, gives no baseline and the start still succeeds.
+
+A session started before this was recorded has no `base_commit`, so its changes answer `no_baseline`. The routes that read it are `GET /api/terminals/{id}/changes` and its diff route in [API routes](API-Routes.md#get-apiterminalsidchanges).
+
 ### Linking a terminal to its Live entry
 
 The Live list adds `terminal_id` (the portal session's id) to an item a portal terminal runs. `terminal_service.link_terminals` decides this once for both the Live router and the terminals list, by id equality: a Live item belongs to a running portal session whose `claude_session_id` equals the item's `session_id`. A new, resumed or continued session is linked the same way, because the host knows the Claude session id. There is no process matching.

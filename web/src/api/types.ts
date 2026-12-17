@@ -833,6 +833,48 @@ export interface TerminalHistoryPage {
   next_before: number | null;
 }
 
+/** Why a session's changes cannot be shown. The server answers 200 with `available: false`. */
+export type TerminalChangesReason = "folder_missing" | "not_a_repository" | "no_baseline" | "git_failed";
+
+export interface TerminalChangesFile {
+  path: string;
+  /** Null for a binary file. */
+  added: number | null;
+  deleted: number | null;
+  binary: boolean;
+  committed: boolean;
+}
+
+/** The files a session changed since it started. `reason` is null when `available`. */
+export interface TerminalChangesResponse {
+  available: boolean;
+  reason: TerminalChangesReason | null;
+  base_commit_short: string | null;
+  files: TerminalChangesFile[];
+  truncated: boolean;
+}
+
+export interface TerminalDiffLine {
+  kind: "context" | "added" | "removed";
+  /** Null for an added line. */
+  old_no: number | null;
+  /** Null for a removed line. */
+  new_no: number | null;
+  text: string;
+}
+
+export type TerminalDiffHunk = TerminalDiffLine[];
+
+/** One file's diff as hunks of lines. `reason` is null when `available`. */
+export interface TerminalFileDiff {
+  available: boolean;
+  reason: TerminalChangesReason | null;
+  path: string;
+  binary: boolean;
+  hunks: TerminalDiffHunk[];
+  truncated: boolean;
+}
+
 export type PairStatus = "pending" | "approved" | "rejected";
 
 export interface PairRequest {
