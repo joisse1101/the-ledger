@@ -364,6 +364,23 @@ describe("TerminalViewPage conversation", () => {
     expect(text.indexOf("first live")).toBeLessThan(text.indexOf("second live"));
   });
 
+  it("shows a message that repeats one saved a moment ago", async () => {
+    historyPages.newest = {
+      entries: [{ role: "user", kind: "text", text: "continue", timestamp: new Date(Date.now() - 60_000).toISOString(), uuid: "u1" }],
+      next_before: null,
+    };
+    renderView();
+    const socket = await openSocket();
+    act(() => socket.receive(status()));
+    await within(feed()).findByText("continue");
+
+    const box = screen.getByRole("textbox");
+    fireEvent.change(box, { target: { value: "continue" } });
+    fireEvent.keyDown(box, { key: "Enter", ctrlKey: true });
+
+    expect(within(feed()).getAllByText("continue")).toHaveLength(2);
+  });
+
   it("shows the task bar when a tasks frame arrives, and none for an empty list", async () => {
     renderView();
     const socket = await openSocket();

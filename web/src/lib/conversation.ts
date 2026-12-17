@@ -25,6 +25,9 @@ export interface RawEntry {
   truncated: boolean;
   /** Only on a message this page sent: the id it went out under (the host's acknowledgement names it). */
   messageId?: string;
+  /** Only on a message this page sent: the uuids of the saved messages already on the page when it was
+   *  sent. None of them can be its saved copy, whatever the clocks say. */
+  savedBefore?: ReadonlySet<string>;
   /** Only on a message this page sent: whether the host has said it accepted it. */
   delivery?: Delivery;
   /** Only on a failed message: the reason the host gave, when it named this message in an error. */
@@ -164,14 +167,21 @@ function notBefore(savedAt: string | null, sentAt: string | null): boolean {
 /** History first (oldest to newest), then live entries in arrival order. A live entry whose uuid
  *  history already holds is left out, so the saved copy is the one shown. A message this page sent
  *  is left out too once history holds a user message with the same text saved at or after the send
- *  time (less `CLOCK_SKEW_MS`, for clocks that differ); each saved message accounts for one local copy, so a message sent twice keeps its second copy. */
+ *  time (less `CLOCK_SKEW_MS`, for clocks that differ), unless that saved message was already on the
+ *  page when this one was sent; each saved message accounts for one local copy, so a message sent
+ *  twice keeps its second copy. */
 export function mergeEntries(history: RawEntry[], live: RawEntry[]): RawEntry[] {
   const saved = new Set(history.flatMap((entry) => (entry.uuid === null ? [] : [entry.uuid])));
   const unclaimed = history.filter((entry) => entry.role === "user" && entry.kind === "text");
   const keep = (entry: RawEntry): boolean => {
     if (entry.uuid !== null && saved.has(entry.uuid)) return false;
     if (entry.messageId === undefined) return true;
-    const match = unclaimed.findIndex((h) => h.text === entry.text && notBefore(h.timestamp, entry.timestamp));
+    const match = unclaimed.findIndex(
+      (h) =>
+        h.text === entry.text &&
+        !(h.uuid !== null && entry.savedBefore?.has(h.uuid)) &&
+        notBefore(h.timestamp, entry.timestamp),
+    );
     if (match === -1) return true;
     unclaimed.splice(match, 1);
     return false;

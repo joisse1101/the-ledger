@@ -64,8 +64,9 @@ export interface TerminalSession {
   /** The last `error` frame's message: the session host refused something the viewer sent. */
   error: string | null;
   /** False when nothing was sent because the connection is not open (the caller keeps the draft).
-   *  Otherwise the message joins `live` with a `messageId` and a `delivery` state. */
-  send: (text: string) => boolean;
+   *  Otherwise the message joins `live` with a `messageId` and a `delivery` state. `savedBefore` holds
+   *  the uuids of the saved messages on the page now, so none is later taken for this one's copy. */
+  send: (text: string, savedBefore?: ReadonlySet<string>) => boolean;
   /** Sends a failed message again under its first id, so the host can tell a repeat. False when the
    *  id is unknown, the message is not failed, or the connection is not open. */
   retry: (messageId: string) => boolean;
@@ -415,7 +416,7 @@ export function useTerminalSession(id: string, ready: boolean, attempt: number, 
   );
 
   const send = useCallback(
-    (text: string): boolean => {
+    (text: string, savedBefore?: ReadonlySet<string>): boolean => {
       sentCount.current += 1;
       // Letters, digits and "-" only, at most 64 characters: the host refuses any other id.
       const messageId = `m${sentCount.current}-${Math.random().toString(36).slice(2, 10)}`;
@@ -429,7 +430,7 @@ export function useTerminalSession(id: string, ready: boolean, attempt: number, 
       // The host does not echo the user's message, so it is added here; saved history shows it later.
       const entry: RawEntry = {
         key: `local:${sentCount.current}`, uuid: null, role: "user", kind: "text", timestamp: new Date().toISOString(),
-        text, name: "", input: "", toolId: null, isError: false, truncated: false, messageId, delivery: "pending",
+        text, name: "", input: "", toolId: null, isError: false, truncated: false, messageId, savedBefore, delivery: "pending",
       };
       setLive((current) => [...current, entry]);
       return true;

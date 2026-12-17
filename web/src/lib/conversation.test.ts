@@ -237,6 +237,16 @@ describe("mergeEntries", () => {
       expect(merged.map((entry) => entry.key)).toEqual(["history:newest:0", "local:m1-x"]);
     });
 
+    it("stays when the same text was already on the page a moment before it was sent", () => {
+      const history = saved("continue", "2026-12-07T13:04:00");
+      const sent = { ...local("continue", "2026-12-07T13:05:00"), savedBefore: new Set(["u-2026-12-07T13:04:00"]) };
+
+      expect(mergeEntries(history, [sent]).map((entry) => entry.key)).toEqual(["history:newest:0", "local:m1-x"]);
+
+      const caughtUp = [...history, ...saved("continue", "2026-12-07T13:05:01")];
+      expect(mergeEntries(caughtUp, [sent])).toEqual(caughtUp);
+    });
+
     it("stays when history holds different text", () => {
       const merged = mergeEntries(saved("other", "2026-12-07T13:05:01"), [local("fix it", "2026-12-07T13:05:00")]);
 

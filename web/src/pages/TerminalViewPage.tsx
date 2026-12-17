@@ -103,6 +103,11 @@ export function TerminalViewPage() {
     [history.entries, terminal.live],
   );
 
+  const savedIds = useMemo(
+    () => new Set(history.entries.flatMap((entry) => (entry.uuid === null ? [] : [entry.uuid]))),
+    [history.entries],
+  );
+
   const end = useEndTerminal();
   const [endOpen, setEndOpen] = useState(false);
   const endError = end.error instanceof Error ? end.error.message : "Couldn't end the session.";
@@ -253,7 +258,7 @@ export function TerminalViewPage() {
         permissionMode={session.permissionMode}
         slashCommands={session.slashCommands}
         usable={usable}
-        onSend={terminal.send}
+        onSend={(text) => terminal.send(text, savedIds)}
         onEnd={() => setEndOpen(true)}
         onSetMode={terminal.setMode}
         onPc={onPc}
