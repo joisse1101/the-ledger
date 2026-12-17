@@ -1,5 +1,6 @@
 import json
 import os
+import stat
 import subprocess
 
 import pytest
@@ -122,6 +123,9 @@ def test_output_that_is_not_a_hash_gives_none(repo):
 
 def test_every_git_call_is_hardened_against_the_folders_own_config(repo, monkeypatch):
     monkeypatch.setenv("GIT_EXTERNAL_DIFF", "evil")
+    monkeypatch.setenv("GIT_DIR", "elsewhere")
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+    monkeypatch.setenv("GIT_CONFIG_KEY_0", "core.pager")
     seen = {}
 
     def spy(command, **kwargs):
@@ -138,9 +142,46 @@ def test_every_git_call_is_hardened_against_the_folders_own_config(repo, monkeyp
         assert option in command
     assert command[-1] == "status"
     env = seen["env"]
-    assert "GIT_EXTERNAL_DIFF" not in env
+    assert f"core.attributesFile={os.devnull}" in command
+    for name in ("GIT_EXTERNAL_DIFF", "GIT_DIR", "GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0"):
+        assert name not in env
     assert (env["GIT_OPTIONAL_LOCKS"], env["GIT_TERMINAL_PROMPT"], env["GIT_PAGER"]) == ("0", "0", "cat")
+    assert (env["GIT_CONFIG_NOSYSTEM"], env["GIT_CONFIG_GLOBAL"], env["GIT_ATTR_NOSYSTEM"]) == ("1", os.devnull, "1")
     assert seen["text"] is False and seen["capture_output"] is True and seen["timeout"] == 5
+
+
+def test_a_git_dir_in_the_parent_environment_does_not_redirect_the_reads(repo, tmp_path, monkeypatch):
+    other = tmp_path / "other"
+    other.mkdir()
+    _run_git(other, "init")
+    (other / "x.txt").write_text("x\n")
+    _run_git(other, "add", ".")
+    _run_git(other, "commit", "-m", "other")
+    head = _head(repo)
+    (repo / "new.txt").write_text("n\n")
+    monkeypatch.setenv("GIT_DIR", str(other / ".git"))
+    monkeypatch.setenv("GIT_WORK_TREE", str(other))
+
+    assert rev_parse_head(str(repo)) == head
+    result = changed_files(str(repo), head)
+    assert [f.path for f in result.files] == ["new.txt"]
+
+
+def test_a_handle_that_is_not_a_regular_file_is_not_read(tmp_path, monkeypatch):
+    target = tmp_path / "f.txt"
+    target.write_bytes(b"secret\n")
+    real_fstat = os.fstat
+
+    def fake_fstat(fd):
+        info = real_fstat(fd)
+        return os.stat_result((stat.S_IFIFO | 0o600, *tuple(info)[1:]))
+
+    monkeypatch.setattr(os, "fstat", fake_fstat)
+
+    with pytest.raises(OSError):
+        git_changes._read_prefix(target, 100)
+    entry = git_changes._untracked_entry(str(tmp_path), "f.txt", False)
+    assert entry.binary is True and entry.added is None
 
 
 def test_a_repo_hook_config_cannot_run_through_the_hardened_call(repo, tmp_path):

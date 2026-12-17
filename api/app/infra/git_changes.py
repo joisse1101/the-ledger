@@ -35,6 +35,12 @@ KIND_REMOVED = "removed"
 # git's empty tree: reading attributes from it ignores the repository's `.gitattributes` (custom diff drivers).
 EMPTY_TREE = "4b825dc642cb6eb9a414a2c4b2c8d17dcb7d5c11"
 
+# Variables from the parent that could point git at another repository or program.
+_DROPPED_ENV = frozenset({
+    "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_COMMON_DIR", "GIT_EXTERNAL_DIFF", "GIT_ATTR_SOURCE",
+})
+
 
 def _git(
     folder: str, args: list[str], run: Callable[..., subprocess.CompletedProcess] = subprocess.run
@@ -44,13 +50,24 @@ def _git(
     The folder's config and attributes are not trusted: no pager, no fsmonitor, no hooks, no external diff,
     no attributes from the work tree, literal paths, no optional locks and no prompts. Output is bytes so
     the caller can decode it as UTF-8 and parse `-z` records."""
+    # Accepted limits: `$GIT_DIR/info/attributes` and `.git/config` filters (`filter.<n>.clean`) are not
+    # neutralised, since planting them needs write access to `.git`, which already equals code execution
+    # (hooks). A path that is not UTF-8 is shown with replacement characters and then is not found (listed,
+    # but its diff answers not listed). Git output is buffered under the timeout; only the final result is capped.
     command = [
         "git", "--no-pager", "-C", folder,
         "-c", "core.fsmonitor=false", "-c", f"core.hooksPath={os.devnull}", "-c", "diff.external=",
+        "-c", f"core.attributesFile={os.devnull}",
         f"--attr-source={EMPTY_TREE}", "--literal-pathspecs", *args,
     ]
-    env = {k: v for k, v in os.environ.items() if k != "GIT_EXTERNAL_DIFF"}
-    env.update({"GIT_OPTIONAL_LOCKS": "0", "GIT_TERMINAL_PROMPT": "0", "GIT_PAGER": "cat"})
+    env = {
+        k: v for k, v in os.environ.items()
+        if k not in _DROPPED_ENV and not k.startswith("GIT_CONFIG_")
+    }
+    env.update({
+        "GIT_OPTIONAL_LOCKS": "0", "GIT_TERMINAL_PROMPT": "0", "GIT_PAGER": "cat",
+        "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_ATTR_NOSYSTEM": "1",
+    })
     try:
         result = run(
             command, capture_output=True, text=False, timeout=GIT_CHANGES_TIMEOUT_SECONDS, env=env,
@@ -171,9 +188,22 @@ def _worktree_kind(full: Path) -> str:
 
 
 def _read_prefix(full: Path, limit: int) -> bytes:
-    """At most `limit` bytes of a regular file, refusing a link where the platform can."""
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
-    with os.fdopen(os.open(full, flags), "rb") as handle:
+    """At most `limit` bytes of a regular file, refusing a link where the platform can. The opened handle is
+    checked again, so a file swapped for a pipe, device or reparse point after the first look is not read:
+    that raises `OSError`, which the callers treat as binary."""
+    flags = (
+        os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+    )
+    fd = os.open(full, flags)
+    try:
+        info = os.fstat(fd)
+        reparse = (getattr(info, "st_file_attributes", 0) or 0) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
+        if not stat.S_ISREG(info.st_mode) or reparse:
+            raise OSError("not a plain regular file")
+    except OSError:
+        os.close(fd)
+        raise
+    with os.fdopen(fd, "rb") as handle:
         return handle.read(limit)
 
 
