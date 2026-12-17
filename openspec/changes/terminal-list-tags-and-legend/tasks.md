@@ -40,7 +40,7 @@
 
 ## 7. Review and tests
 
-- [ ] 7.1 Run the `ui-reviewer` agent against the files in `.scratch/terminals-session-design/` at the widths this change touches (a phone width, a tablet width and a desktop width for the rail) and fix what it finds.
+- [x] 7.1 Run the `ui-reviewer` agent against the files in `.scratch/terminals-session-design/` at the widths this change touches (a phone width, a tablet width and a desktop width for the rail) and fix what it finds.
 - [ ] 7.2 Run the Python tests: `cd api; pytest` (full run, default temp folder).
 - [ ] 7.3 Then run the web tests: `cd web; npm test`.
 - [ ] 7.4 Then run the build: `cd web; npm run build`.

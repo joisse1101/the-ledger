@@ -676,14 +676,14 @@ describe("TerminalsPage", () => {
     it("shows the model and task tags and a Crashed row with Resume", async () => {
       world.narrow = false;
       world.sessions = [
-        { ...running, id: "p1", label: "acme-billing", session_id: "s-need", model: "Opus 5.5", task_count: 2 },
+        { ...running, id: "p1", label: "acme-billing", session_id: "s-need", model: "claude-opus-4-5", task_count: 2 },
         { ...exited, id: "p4", label: "weather-cli", session_id: "s-end", ended_by: "crash", exit_code: 1, task_count: 2 },
       ];
       renderPage(world);
 
       const scope = within(await screen.findByRole("complementary", { name: "Terminals" }));
       const acme = (await scope.findByText("acme-billing")).closest("a") as HTMLElement;
-      expect(within(acme).getByRole("img", { name: "Model Opus 5.5" })).toBeInTheDocument();
+      expect(within(acme).getByRole("img", { name: "Model Opus 4.5" })).toBeInTheDocument();
       expect(within(acme).getByRole("img", { name: "2 background tasks" })).toHaveTextContent("2 tasks");
       const crashed = scope.getByText("weather-cli").closest("a") as HTMLElement;
       expect(crashed).toHaveTextContent("Crashed");

@@ -36,26 +36,25 @@ function CardBody({ row }: { row: SessionRow }) {
 function Card({ card }: { card: PhoneCard }) {
   const { row, openable, resume } = card;
   const className = row.status === "needs-you" ? `${styles.card} ${styles.hot}` : styles.card;
-  const resumeAction = resume && (
-    <>
-      <button
-        type="button"
-        className={`button ${styles.resume}`}
-        disabled={resume.disabled}
-        title={resume.reason ?? undefined}
-        onClick={resume.onResume}
-      >
-        Resume
-      </button>
-      {resume.reason && <span className={styles.reason}>{resume.reason}</span>}
-    </>
+  const resumeButton = resume && (
+    <button
+      type="button"
+      className={`button ${styles.resume}`}
+      disabled={resume.disabled}
+      title={resume.reason ?? undefined}
+      onClick={resume.onResume}
+    >
+      Resume
+    </button>
   );
+  const resumeReason = resume?.reason ? <span className={styles.reason}>{resume.reason}</span> : null;
   if (!openable) {
     return (
       <li>
         <div className={className}>
           <CardBody row={row} />
-          {resumeAction}
+          {resumeButton}
+          {resumeReason}
         </div>
       </li>
     );
@@ -65,8 +64,18 @@ function Card({ card }: { card: PhoneCard }) {
       <CardBody row={row} />
     </Link>
   );
-  // A button cannot sit inside a link, so an ended session's Resume goes beside it.
-  return <li>{resumeAction ? <div className={styles.withAction}>{link}{resumeAction}</div> : link}</li>;
+  if (!resumeButton) return <li>{link}</li>;
+  // A button cannot sit inside a link, so an ended session's Resume goes beside it, with the
+  // reason under the pair.
+  return (
+    <li className={styles.withAction}>
+      <div className={styles.pair}>
+        {link}
+        {resumeButton}
+      </div>
+      {resumeReason}
+    </li>
+  );
 }
 
 /** The phone Terminals list: cards grouped under "Needs you", "Working" and "Idle and ended". A

@@ -24,9 +24,28 @@ function row(overrides: Partial<SessionRow> = {}): SessionRow {
 
 describe("SessionTags", () => {
   it("shows the model as a tag named for a screen reader once it is known", () => {
-    render(<SessionTags row={row({ model: "Opus 5.5" })} />);
+    render(<SessionTags row={row({ model: "claude-opus-4-5" })} />);
 
-    expect(screen.getByRole("img", { name: "Model Opus 5.5" })).toHaveTextContent("Opus 5.5");
+    const tag = screen.getByRole("img", { name: "Model Opus 4.5" });
+    expect(tag).toHaveTextContent("Opus 4.5");
+    expect(tag).toHaveAttribute("title", "claude-opus-4-5");
+  });
+
+  it("shows an unknown model id as sent", () => {
+    render(<SessionTags row={row({ model: "mystery-model" })} />);
+
+    expect(screen.getByRole("img", { name: "Model mystery-model" })).toHaveTextContent("mystery-model");
+  });
+
+  it("shows no model tag when the model key is missing or empty", () => {
+    const { rerender } = render(<SessionTags row={{ ...row(), model: undefined } as unknown as SessionRow} />);
+
+    expect(screen.queryByRole("img", { name: /^Model/ })).toBeNull();
+    expect(screen.queryByText(/undefined/)).toBeNull();
+
+    rerender(<SessionTags row={row({ model: "" })} />);
+
+    expect(screen.queryByRole("img", { name: /^Model/ })).toBeNull();
   });
 
   it("shows no model tag and no placeholder while the model is unknown", () => {

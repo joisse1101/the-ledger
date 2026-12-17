@@ -171,7 +171,7 @@ describe("SessionsRail", () => {
     setWorld(
       [
         portalRow("p1", "docs-site", {
-          model: "Opus 5.5",
+          model: "claude-opus-4-5",
           task_count: 1,
           permission_mode: "acceptEdits",
           changes: { files: 1, added: 1, removed: 1 },
@@ -181,7 +181,7 @@ describe("SessionsRail", () => {
     );
     renderRail();
 
-    expect(screen.getByRole("img", { name: "Model Opus 5.5" })).toHaveTextContent("Opus 5.5");
+    expect(screen.getByRole("img", { name: "Model Opus 4.5" })).toHaveTextContent("Opus 4.5");
     expect(screen.getByRole("img", { name: "1 background task" })).toHaveTextContent("1 task");
     expect(screen.getByRole("img", { name: "Branch main" })).toHaveTextContent("main");
     expect(screen.getByRole("img", { name: "1 line added, 1 removed" })).toHaveTextContent("+1−1");

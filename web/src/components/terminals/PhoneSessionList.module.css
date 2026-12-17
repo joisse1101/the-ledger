@@ -102,8 +102,21 @@
   gap: 0.5rem;
 }
 
+.pair {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.pair .card {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+}
+
 .resume {
-  align-self: flex-start;
+  flex: none;
+  align-self: center;
   min-height: var(--tap);
 }
 

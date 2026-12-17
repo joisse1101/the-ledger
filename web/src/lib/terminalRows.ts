@@ -111,7 +111,7 @@ export function buildSessionRows(rows: TerminalRow[], live: LiveSession[], now: 
       age: formatAge(activityAt, now),
       branch: match?.git_branch ?? "",
       mode: row.permission_mode ?? null,
-      model: row.model,
+      model: row.model ?? null,
       taskCount: isOver(status) ? 0 : row.task_count,
       onPc: !isOver(status),
       autoApprove: match?.auto_approve ?? false,
