@@ -770,7 +770,27 @@ export type TerminalFrame =
   | { type: "cleared"; claude_session_id: string | null }
   | { type: "error"; message: string }
   | { type: "exit"; code: number | null; ended_at: string; ended_by: EndedBy | null; crash_tool: CrashTool | null }
+  | { type: "tasks"; tasks: BackgroundTask[]; omitted: number }
   | { type: "closed"; reason: string };
+
+/** Where a background task stands: `waiting` is a task that is blocked on something. */
+export type TaskState = "running" | "waiting" | "done" | "failed";
+
+/** One background task of a session, as the host's `tasks` frame lists it. Times are epoch seconds. */
+export interface BackgroundTask {
+  id: string;
+  name: string;
+  description: string;
+  state: TaskState;
+  end_status: string | null;
+  started_at: number | null;
+  ended_at: number | null;
+  last_tool: string | null;
+  summary: string | null;
+  output_file: string | null;
+  /** True when the session ended while the task was still running or waiting. */
+  unfinished: boolean;
+}
 
 /** What a viewer sends to the session host. */
 export type TerminalClientFrame =

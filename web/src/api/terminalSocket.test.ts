@@ -142,6 +142,25 @@ describe("parseTerminalFrame", () => {
     });
   });
 
+  it("parses a tasks frame with its list and omitted count", () => {
+    const task = {
+      id: "t1", name: "Run tests", description: "npm test", state: "running", end_status: null,
+      started_at: 100, ended_at: null, last_tool: "Bash", summary: null, output_file: null, unfinished: false,
+    };
+
+    expect(frame({ type: "tasks", tasks: [task], omitted: 2 })).toEqual({ type: "tasks", tasks: [task], omitted: 2 });
+  });
+
+  it("drops a task without an id or with an unknown state and defaults omitted to 0", () => {
+    const parsed = frame({
+      type: "tasks",
+      tasks: [{ name: "no id", state: "running" }, { id: "t2", state: "sleeping" }, { id: "t3", state: "failed" }, 7],
+    });
+
+    expect(parsed).toMatchObject({ type: "tasks", omitted: 0, tasks: [{ id: "t3", state: "failed", name: "", unfinished: false }] });
+    expect(parsed?.type === "tasks" && parsed.tasks).toHaveLength(1);
+  });
+
   it("returns null for text that is not JSON, not an object or of an unknown type", () => {
     expect(parseTerminalFrame("not json")).toBeNull();
     expect(parseTerminalFrame("[1]")).toBeNull();

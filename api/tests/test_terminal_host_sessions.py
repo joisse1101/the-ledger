@@ -30,10 +30,14 @@ from terminal_host_fakes import (
     FakeClock,
     FakeKiller,
     FakeSdkFactory,
+    agent_tool_use_message,
     init_message,
     pid_of,
     reset_message,
     result_message,
+    task_notification_message,
+    task_progress_message,
+    task_started_message,
     text_message,
     tool_result_message,
     tool_use_message,
@@ -542,10 +546,10 @@ def test_a_new_viewer_gets_the_status_then_only_the_events_since_the_last_result
 
         viewer = manager.attach(record["id"])
 
-        assert frame_types(viewer.initial) == ["status", "event", "event"]
-        texts = [f["message"]["content"][0]["text"] for f in viewer.initial[1:]]
+        assert frame_types(viewer.initial) == ["status", "tasks", "event", "event"]
+        texts = [f["message"]["content"][0]["text"] for f in viewer.initial[2:]]
         assert texts == ["turn two a", "turn two b"]
-        assert [f["seq"] for f in viewer.initial[1:]] == [3, 4]
+        assert [f["seq"] for f in viewer.initial[2:]] == [3, 4]
 
     asyncio.run(scenario())
 
@@ -1164,3 +1168,135 @@ def test_logs_name_the_ids_but_never_message_text(factory, tmp_path, logged):
     sent = [attributes for name, _, attributes in events(logged) if name == "terminal.input"]
     assert [(a["op"], a["result"]) for a in sent] == [("send", "ok")]
     assert "secret" not in json.dumps(logged)
+
+
+# ------------------------------------------------------------------ background tasks
+
+
+def tasks_frames(items) -> list[dict]:
+    return [f for f in items if isinstance(f, dict) and f["type"] == "tasks"]
+
+
+def test_a_viewer_gets_a_tasks_frame_with_an_empty_list_right_after_the_status(factory, tmp_path):
+    async def scenario():
+        manager = make_manager(factory, tmp_path)
+        record = await manager.start(TARGET, "local")
+
+        viewer = manager.attach(record["id"])
+
+        assert frame_types(viewer.initial) == ["status", "tasks"]
+        assert viewer.initial[1] == {"type": "tasks", "tasks": [], "omitted": 0}
+
+    asyncio.run(scenario())
+
+
+def test_a_viewer_gets_a_task_started_in_an_earlier_turn_before_the_turn_events(factory, tmp_path):
+    async def scenario():
+        manager = make_manager(factory, tmp_path)
+        record = await manager.start(TARGET, "local")
+        client = factory.clients[0]
+        client.feed(task_started_message("t1", CLAUDE_ID, description="Watch the build"))
+        client.feed(result_message(CLAUDE_ID))
+        client.feed(text_message("turn two", CLAUDE_ID))
+        await settle()
+
+        viewer = manager.attach(record["id"])
+
+        assert frame_types(viewer.initial) == ["status", "tasks", "event"]
+        tasks = viewer.initial[1]["tasks"]
+        assert [(t["id"], t["state"], t["description"]) for t in tasks] == [("t1", "running", "Watch the build")]
+
+    asyncio.run(scenario())
+
+
+def test_a_tasks_frame_goes_to_attached_viewers_on_each_change(factory, tmp_path):
+    async def scenario():
+        manager = make_manager(factory, tmp_path)
+        record = await manager.start(TARGET, "local")
+        viewer = manager.attach(record["id"])
+        drain(viewer)
+        client = factory.clients[0]
+
+        client.feed(task_started_message("t1", CLAUDE_ID))
+        await settle()
+        started = tasks_frames(drain(viewer))
+        client.feed(task_notification_message("t1", CLAUDE_ID, status="completed"))
+        await settle()
+        ended = tasks_frames(drain(viewer))
+
+        assert [t["state"] for f in started for t in f["tasks"]] == ["running"]
+        assert [(t["state"], t["end_status"]) for f in ended for t in f["tasks"]] == [("done", "completed")]
+
+    asyncio.run(scenario())
+
+
+def test_a_progress_message_that_changes_nothing_sends_no_tasks_frame(factory, tmp_path):
+    async def scenario():
+        manager = make_manager(factory, tmp_path)
+        record = await manager.start(TARGET, "local")
+        client = factory.clients[0]
+        client.feed(task_started_message("t1", CLAUDE_ID))
+        client.feed(task_progress_message("t1", CLAUDE_ID, last_tool_name="Bash"))
+        await settle()
+        viewer = manager.attach(record["id"])
+        drain(viewer)
+
+        client.feed(task_progress_message("t1", CLAUDE_ID, last_tool_name="Bash"))
+        await settle()
+
+        assert frame_types(drain(viewer)) == ["event"]
+
+    asyncio.run(scenario())
+
+
+def test_an_agent_tool_call_names_the_task_it_starts(factory, tmp_path):
+    async def scenario():
+        manager = make_manager(factory, tmp_path)
+        record = await manager.start(TARGET, "local")
+        client = factory.clients[0]
+        client.feed(agent_tool_use_message("call-1", CLAUDE_ID, subagent_type="mock-agent"))
+        client.feed(task_started_message("t1", CLAUDE_ID, tool_use_id="call-1", task_type="local_agent"))
+        await settle()
+
+        viewer = manager.attach(record["id"])
+
+        assert [t["name"] for t in viewer.initial[1]["tasks"]] == ["mock-agent"]
+
+    asyncio.run(scenario())
+
+
+def test_the_unfinished_tasks_frame_comes_before_the_exit_when_the_user_ends_the_session(factory, tmp_path):
+    async def scenario():
+        manager = make_manager(factory, tmp_path)
+        record = await manager.start(TARGET, "local")
+        factory.clients[0].feed(task_started_message("t1", CLAUDE_ID))
+        await settle()
+        viewer = manager.attach(record["id"])
+        drain(viewer)
+
+        await manager.end(record["id"])
+        items = drain(viewer)
+
+        assert frame_types(items) == ["status", "tasks", "exit"]
+        assert [t["unfinished"] for t in items[1]["tasks"]] == [True]
+
+    asyncio.run(scenario())
+
+
+def test_the_unfinished_tasks_frame_comes_before_the_exit_when_the_session_crashes(factory, tmp_path):
+    async def scenario():
+        manager = make_manager(factory, tmp_path)
+        record = await manager.start(TARGET, "local")
+        factory.clients[0].feed(task_started_message("t1", CLAUDE_ID))
+        await settle()
+        viewer = manager.attach(record["id"])
+        drain(viewer)
+
+        factory.clients[0].crash(ProcessError("died", exit_code=3))
+        await settle()
+        items = drain(viewer)
+
+        assert frame_types(items) == ["status", "tasks", "exit"]
+        assert [t["unfinished"] for t in items[1]["tasks"]] == [True]
+
+    asyncio.run(scenario())

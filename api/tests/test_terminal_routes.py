@@ -27,7 +27,8 @@ from app.repositories import claude_transcripts, settings_store
 from app.repositories import claude_sessions
 from app.repositories.claude_sessions import ClaudeSession
 from app.repositories.device_store import Device
-from app.services import device_service, session_service, settings_service, terminal_service, terminal_target_service
+from app.services.errors import RunningElsewhere
+from app.services import device_service,session_service, settings_service, terminal_service, terminal_target_service
 from log_events import events, named
 from tests.test_device_pairing import Clock
 
@@ -895,6 +896,26 @@ def test_a_failed_start_keeps_the_worktree_and_names_its_path(host, repo_target)
     assert response.status_code == 409
     assert str(worktree) in response.json()["detail"]
     assert worktree.is_dir()
+
+
+def test_a_running_elsewhere_start_in_a_new_worktree_keeps_its_fields_and_names_the_kept_worktree(
+    host, repo_target, monkeypatch
+):
+    project, git = repo_target
+
+    async def refusing_begin(*args, **kwargs):
+        raise RunningElsewhere("That session runs elsewhere.", "sess-1")
+
+    monkeypatch.setattr(terminal_service, "_begin", refusing_begin)
+
+    response = local().post("/api/terminals", json=_new_worktree_body(project))
+
+    worktree = Path(project.path) / ".trees" / "stop-print"
+    body = response.json()
+    assert response.status_code == 409
+    assert "That session runs elsewhere." in body["detail"]
+    assert f"The new worktree was kept at {worktree}." in body["detail"]
+    assert body["state"] == "running_elsewhere" and body["session_id"] == "sess-1"
 
 
 def test_a_worktree_request_is_refused_for_an_unknown_project_and_for_an_unrecognised_folder(

@@ -11,6 +11,10 @@ from claude_agent_sdk import (
     ConversationResetMessage,
     ResultMessage,
     SystemMessage,
+    TaskNotificationMessage,
+    TaskProgressMessage,
+    TaskStartedMessage,
+    TaskUpdatedMessage,
     TextBlock,
     ToolResultBlock,
     ToolUseBlock,
@@ -166,14 +170,84 @@ def text_message(
     )
 
 
-def tool_use_message(tool_id: str, name: str, tool_input: dict, session_id: str) -> AssistantMessage:
+def tool_use_message(
+    tool_id: str, name: str, tool_input: dict, session_id: str, parent_tool_use_id: str | None = None
+) -> AssistantMessage:
     return AssistantMessage(
-        content=[ToolUseBlock(id=tool_id, name=name, input=tool_input)], model="m", session_id=session_id
+        content=[ToolUseBlock(id=tool_id, name=name, input=tool_input)], model="m", session_id=session_id,
+        parent_tool_use_id=parent_tool_use_id,
     )
 
 
 def tool_result_message(tool_id: str) -> UserMessage:
     return UserMessage(content=[ToolResultBlock(tool_use_id=tool_id, content="done")])
+
+
+def task_started_message(
+    task_id: str,
+    session_id: str,
+    description: str = "Mock task",
+    tool_use_id: str | None = None,
+    task_type: str | None = "local_bash",
+    subagent_type: str | None = None,
+) -> TaskStartedMessage:
+    data: dict[str, Any] = {
+        "type": "system", "subtype": "task_started", "task_id": task_id, "description": description,
+        "uuid": f"u-{task_id}-start", "session_id": session_id, "tool_use_id": tool_use_id, "task_type": task_type,
+    }
+    if subagent_type is not None:
+        data["subagent_type"] = subagent_type  # the CLI sends it for sub-agents; the SDK class drops it
+    return TaskStartedMessage(
+        subtype="task_started", data=data, task_id=task_id, description=description, uuid=data["uuid"],
+        session_id=session_id, tool_use_id=tool_use_id, task_type=task_type,
+    )
+
+
+def task_progress_message(
+    task_id: str, session_id: str, description: str = "Mock task", last_tool_name: str | None = None
+) -> TaskProgressMessage:
+    usage = {"total_tokens": 10, "tool_uses": 1, "duration_ms": 100}
+    data: dict[str, Any] = {
+        "type": "system", "subtype": "task_progress", "task_id": task_id, "description": description,
+        "usage": usage, "uuid": f"u-{task_id}-progress", "session_id": session_id, "last_tool_name": last_tool_name,
+    }
+    return TaskProgressMessage(
+        subtype="task_progress", data=data, task_id=task_id, description=description, usage=usage,
+        uuid=data["uuid"], session_id=session_id, last_tool_name=last_tool_name,
+    )
+
+
+def task_notification_message(
+    task_id: str, session_id: str, status: str = "completed", summary: str = "Mock summary",
+    output_file: str = "/mock/out/t1.log",
+) -> TaskNotificationMessage:
+    data: dict[str, Any] = {
+        "type": "system", "subtype": "task_notification", "task_id": task_id, "status": status,
+        "output_file": output_file, "summary": summary, "uuid": f"u-{task_id}-end", "session_id": session_id,
+    }
+    return TaskNotificationMessage(
+        subtype="task_notification", data=data, task_id=task_id, status=status, output_file=output_file,
+        summary=summary, uuid=data["uuid"], session_id=session_id,
+    )
+
+
+def task_updated_message(task_id: str, session_id: str, status: str | None = None) -> TaskUpdatedMessage:
+    """Built as the SDK parser builds it: `status` is a copy of `patch["status"]`."""
+    patch: dict[str, Any] = {} if status is None else {"status": status}
+    data = {"type": "system", "subtype": "task_updated", "task_id": task_id, "patch": patch, "session_id": session_id}
+    return TaskUpdatedMessage(
+        subtype="task_updated", data=data, task_id=task_id, patch=patch, status=status, session_id=session_id,
+        uuid=None,
+    )
+
+
+def agent_tool_use_message(
+    tool_id: str, session_id: str, subagent_type: str = "mock-agent", tool_name: str = "Agent"
+) -> AssistantMessage:
+    return tool_use_message(
+        tool_id, tool_name, {"subagent_type": subagent_type, "description": "Mock job", "prompt": "Mock prompt"},
+        session_id,
+    )
 
 
 def result_message(session_id: str) -> ResultMessage:

@@ -93,6 +93,38 @@ describe("useTerminalSession status frames", () => {
     });
   });
 
+  const mockTask = (id: string, state: string) => ({ id, name: id, description: "", state });
+
+  it("starts with no tasks", async () => {
+    const { hook } = await connect();
+
+    expect(hook.result.current.tasks).toEqual([]);
+    expect(hook.result.current.omitted).toBe(0);
+  });
+
+  it("replaces the task list whole on each tasks frame", async () => {
+    const { hook, socket } = await connect();
+    act(() => socket.receive({ type: "tasks", tasks: [mockTask("a", "running"), mockTask("b", "done")], omitted: 1 }));
+
+    act(() => socket.receive({ type: "tasks", tasks: [mockTask("a", "done")], omitted: 0 }));
+
+    expect(hook.result.current.tasks.map((t) => `${t.id}:${t.state}`)).toEqual(["a:done"]);
+    expect(hook.result.current.omitted).toBe(0);
+  });
+
+  it("empties the task list when the attempt changes", async () => {
+    let attempt = 0;
+    const hook = renderHook(() => useTerminalSession("mock-1", true, attempt));
+    await waitFor(() => expect(FakeSocket.last).not.toBeNull());
+    act(() => FakeSocket.last?.receive({ type: "tasks", tasks: [mockTask("a", "running")], omitted: 0 }));
+    expect(hook.result.current.tasks).toHaveLength(1);
+
+    attempt = 1;
+    hook.rerender();
+
+    await waitFor(() => expect(hook.result.current.tasks).toEqual([]));
+  });
+
   it("has no interrupt function", async () => {
     const { hook } = await connect();
 

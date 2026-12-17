@@ -54,6 +54,12 @@ IDLE_EXIT_SECONDS = 600.0
 # Ending a session interrupts and disconnects its client, then waits this long per step before
 # stopping the process tree.
 EXIT_GRACE_SECONDS = 5.0
+# Background tasks listed per session. A design choice, not an SDK limit: a 21st task replaces the oldest
+# done (else failed) one, and is counted as left out when all 20 are still active.
+MAX_BACKGROUND_TASKS = 20
+# Tool names that start a sub-agent, and how many of their calls the host remembers to name tasks.
+SUBAGENT_TOOL_NAMES = frozenset({"Agent", "Task"})
+MAX_REMEMBERED_AGENT_CALLS = 100
 # A `send` message is refused above this many UTF-8 bytes.
 MAX_MESSAGE_BYTES = 100 * 1024
 # Permission modes a viewer may pick. Bypass skips every question, so only a viewer on this PC may

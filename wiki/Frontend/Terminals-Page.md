@@ -16,7 +16,7 @@ This page explains how the Terminals pages are built: the session list, the term
 - `web/src/api/terminalSocket.ts` builds the WebSocket address and parses status frames.
 - `web/src/hooks/useTerminalAccess.ts` says whether this browser may use terminals.
 - `web/src/api/terminalSocket.ts`, `web/src/hooks/useTerminalSession.ts`, `web/src/hooks/useSessionHistory.ts` and `web/src/lib/conversation.ts` are the socket, the history and the conversation list.
-- `web/src/components/terminals/` holds `ConversationView`, `ConversationEntry`, `ToolCard`, `SessionDock`, `MessageBox`, `ModePicker`, `PromptDock`, `SessionHeader`, `SessionDetailsSheet`, `SessionStrip`, `SessionSheet`, `StatusDot`, `PhoneSessionList`, `IconLegend`, `ModeIcon`, `NewSessionSheet`, and the shell pieces `SessionsRail`, `SessionStripRail`, `SessionsDrawer`, `TerminalsEmptyState`, `PickSession`, `AccessScreen` and `NewSessionProvider`.
+- `web/src/components/terminals/` holds `ConversationView`, `ConversationEntry`, `ToolCard`, `SessionDock`, `MessageBox`, `ModePicker`, `PromptDock`, `SessionHeader`, `SessionDetailsSheet`, `SessionStrip`, `SessionSheet`, `StatusDot`, `TaskBar`, `PhoneSessionList`, `IconLegend`, `ModeIcon`, `NewSessionSheet`, and the shell pieces `SessionsRail`, `SessionStripRail`, `SessionsDrawer`, `TerminalsEmptyState`, `PickSession`, `AccessScreen` and `NewSessionProvider`.
 
 ## Who may see what
 
@@ -158,10 +158,17 @@ The view shows one portal session as a conversation, not a terminal screen. Its 
 The socket frames and what the view does with them:
 
 - `status` sets the state, permission mode, command list, Claude session id, model and worktree name. The model is `null` until the session's first reply, and a status frame is sent for it only when it changes. The worktree name is fixed when the session starts and is `null` in the project's own folder. A terminals row carries the same two fields, so the header can show them before the socket connects.
+- `tasks` carries the host's whole task list. `parseTerminalFrame` drops items with no id or an unknown state, and `useTerminalSession` replaces its `tasks` and `omitted` whole on each frame, so a replay cannot double a task. The log still hides the SDK task messages.
 - `event` adds entries once per sequence number, because a reconnect replays the current turn.
 - `error` shows the host's refusal in a `role="alert"` notice.
 - `exit` carries `code`, `ended_at`, `ended_by` (`user`, `crash` or `null`) and `crash_tool` (`{tool_use_id, name, summary}` or `null`). The dock then drops the mode picker and message box and shows the Resume bar (below), and the page shows the ended or crashed screen. The `status` frame carries `ended_by` and `crash_tool` too, so a viewer that joins late gets them. `closed` shows the server's reason with a Reconnect button, and a bare drop says "The connection was lost."
 - `cleared` (after `/clear`) adds a "Conversation cleared" marker and switches the Claude session id, so prompts and the auto-approve switch follow the new session.
+
+### Task bar
+
+`TaskBar` (`web/src/components/terminals/TaskBar.tsx`) sits above `ConversationView` in `TerminalViewPage` and renders nothing while there are no tasks. The bar reads "N background tasks" ("1 background task"), then the non-zero counts joined by dots in the order failed, running, waiting, done, for example "1 failed · 1 running · 1 done" (`summarizeTasks` in `web/src/lib/taskSummary.ts`). Once the session has ended, a task that was running or waiting counts as "unfinished" in place of those two.
+
+The bar is a button (`aria-expanded`) that opens a read-only list under it at every width, because the phone sheet and picking a task belong to a later change. The first row is Main, then one row per task in start order: a mark, the name, the start time, the state word and the description. A failed task has a cross and the word Failed, a done task a tick, and an unfinished one the word Unfinished, so no state is colour alone. When the host left tasks out, a last line reads "N more tasks are running and not listed".
 
 The view sends `send` and `set_mode` frames. The user's own message is added to the log when sent, because the host does not echo it.
 

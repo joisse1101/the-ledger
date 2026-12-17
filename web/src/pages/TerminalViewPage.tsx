@@ -12,6 +12,7 @@ import { SessionEnded } from "../components/terminals/SessionEnded";
 import { SessionDock } from "../components/terminals/SessionDock";
 import { SessionSheet } from "../components/terminals/SessionSheet";
 import { SessionStrip } from "../components/terminals/SessionStrip";
+import { TaskBar } from "../components/terminals/TaskBar";
 import { type Connection, useTerminalSession } from "../hooks/useTerminalSession";
 import { useSessionHistory } from "../hooks/useSessionHistory";
 import { useTerminalAccess } from "../hooks/useTerminalAccess";
@@ -166,6 +167,8 @@ export function TerminalViewPage() {
           {history.error}
         </p>
       )}
+
+      <TaskBar tasks={terminal.tasks} omitted={terminal.omitted} ended={exited !== null || session.state === "exited"} />
 
       <ConversationView
         items={timeline}

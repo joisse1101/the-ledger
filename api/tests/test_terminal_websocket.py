@@ -136,6 +136,18 @@ def test_a_local_viewer_gets_the_output_and_its_keystrokes_reach_the_session(hos
     assert host.connections[0].closed
 
 
+def test_the_relay_passes_a_tasks_frame_from_the_host_unchanged(host):
+    tasks_frame = json.dumps({
+        "type": "tasks", "omitted": 0,
+        "tasks": [{"id": "t1", "name": "mock-agent", "description": "Mock task", "state": "running", "unfinished": False}],
+    })
+    host.frames = [tasks_frame]
+    url = f"/api/terminals/s1/ws?ticket={local_ticket()}"
+
+    with local().websocket_connect(url, headers=LOCAL_HEADERS) as socket:
+        assert socket.receive_text() == tasks_frame
+
+
 def test_the_relay_passes_the_exit_frame_with_how_it_ended_and_the_host_error_for_an_interrupt_frame(host):
     exit_frame = json.dumps({
         "type": "exit", "code": 2, "ended_at": "t", "ended_by": "crash",

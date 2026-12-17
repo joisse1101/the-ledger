@@ -232,8 +232,10 @@ async def start_session(
     try:
         return await _begin(target, caller, cols, rows, mode, permission_mode)
     except ServiceError as err:
-        kept = type(err)(f"{err} The new worktree was kept at {target.path}.")
-        kept.fields = err.fields
+        # Not rebuilt or copy.copy'd: both call the constructor, whose arguments differ per error class.
+        kept = type(err).__new__(type(err))
+        kept.__dict__.update(err.__dict__)
+        kept.args = (f"{err} The new worktree was kept at {target.path}.",)
         raise kept from err
 
 

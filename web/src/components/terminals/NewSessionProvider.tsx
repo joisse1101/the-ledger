@@ -112,7 +112,8 @@ export function NewSessionProvider({ children }: { children: ReactNode }) {
       (error: unknown) => {
         if (cancelled.current.delete(id)) return;
         setPending(null);
-        setDialog({ draft, notice: startFailureSentence(error) });
+        // A dialog the user opened while this start was in flight stays as it is: it holds their newer draft.
+        setDialog((current) => current ?? { draft, notice: startFailureSentence(error) });
       },
     );
   }
