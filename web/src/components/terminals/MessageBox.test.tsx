@@ -102,6 +102,26 @@ describe("a fill request", () => {
     <MessageBox disabled={false} showQuickReplies={false} commands={[]} onSend={() => true} fillRequest={{ id, text }} />
   );
 
+  it("tells the page once it has taken a request, and not again on a rerender", () => {
+    const handled = vi.fn();
+    const box = (id: number) => (
+      <MessageBox
+        disabled={false}
+        showQuickReplies={false}
+        commands={[]}
+        onSend={() => true}
+        fillRequest={{ id, text: "About a.py: " }}
+        onFillHandled={handled}
+      />
+    );
+    const { rerender } = render(box(1));
+    expect(handled).toHaveBeenCalledTimes(1);
+
+    rerender(box(1));
+
+    expect(handled).toHaveBeenCalledTimes(1);
+  });
+
   it("replaces an empty draft with the text, focuses the box and puts the cursor at the end", () => {
     render(filled(1, "About a.py: "));
 

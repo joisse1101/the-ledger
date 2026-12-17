@@ -1,4 +1,4 @@
-import { type CSSProperties, useEffect, useMemo, useState } from "react";
+import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 import { useEndTerminal, useLive, useMeta, usePendingDecision, useTerminals } from "../api/queries";
 import { ConfirmDialog } from "../components/ConfirmDialog";
@@ -24,6 +24,7 @@ import { useTerminalAccess } from "../hooks/useTerminalAccess";
 import { useSessionChanges } from "../hooks/useSessionChanges";
 import { useViewportClass } from "../hooks/useViewportClass";
 import { buildTimeline, mergeEntries } from "../lib/conversation";
+import { repoRelativePath } from "../lib/repoPath";
 import { buildSessionRows, countWaiting } from "../lib/terminalRows";
 import styles from "./TerminalView.module.css";
 
@@ -183,20 +184,27 @@ export function TerminalViewPage() {
     finishedEditCount,
   });
   // "Review in Changes" names a file to open; `count` rises on each request so a repeat scrolls again.
-  const [focus, setFocus] = useState<{ path: string; count: number } | null>(null);
+  // Held per session id, like the chosen view: another session starts with no request.
+  const [storedFocus, setFocus] = useState<{ sessionId: string; path: string; count: number } | null>(null);
+  const focus = storedFocus?.sessionId === id ? storedFocus : null;
   // Leaving Changes forgets the request, so coming back later does not jump to an old file.
   useEffect(() => {
     if (!changesShown) setFocus(null);
   }, [changesShown]);
   function reviewInChanges(path: string) {
     chooseView(wide ? "split" : "changes");
-    setFocus((previous) => ({ path, count: (previous?.count ?? 0) + 1 }));
+    // Claude usually names the file by absolute path; the list holds paths relative to the folder.
+    const listPath = repoRelativePath(path, portalRow?.cwd ?? null);
+    setFocus((previous) => ({ sessionId: id, path: listPath, count: (previous?.count ?? 0) + 1 }));
   }
-  // "Ask Claude" puts text in the message box; `id` rises on each request.
-  const [fill, setFill] = useState<{ id: number; text: string } | null>(null);
+  // "Ask Claude" puts text in the message box; `id` rises on each request and the box clears it once taken.
+  const [storedFill, setFill] = useState<{ sessionId: string; id: number; text: string } | null>(null);
+  const fill = storedFill?.sessionId === id ? storedFill : null;
+  const fillCounter = useRef(0);
   function askAboutFile(path: string) {
     if (view === "changes") chooseView("chat");
-    setFill((previous) => ({ id: (previous?.id ?? 0) + 1, text: `About ${path}: ` }));
+    fillCounter.current += 1;
+    setFill({ sessionId: id, id: fillCounter.current, text: `About ${path}: ` });
   }
   const changedCount = changes.data?.files.length ?? 0;
   const chatHidden = view === "changes";
@@ -338,6 +346,7 @@ export function TerminalViewPage() {
             usable={usable}
             onSend={(text) => terminal.send(text, savedIds)}
             fillRequest={fill ?? undefined}
+            onFillHandled={() => setFill(null)}
             onEnd={() => setEndOpen(true)}
             onSetMode={terminal.setMode}
             onPc={onPc}
@@ -367,7 +376,6 @@ export function TerminalViewPage() {
             <ChangesView
               changes={changes}
               portalId={id}
-              ended={sessionEnded}
               canAsk={usable}
               onAsk={askAboutFile}
               focusPath={focus?.path ?? null}

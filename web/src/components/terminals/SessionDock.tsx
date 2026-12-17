@@ -46,12 +46,14 @@ interface Props {
   task?: TaskDock;
   /** Asks the message box to take this text (see MessageBox); `id` rises on each request. */
   fillRequest?: FillRequest;
+  /** The message box took the fill request, so the page can drop it. */
+  onFillHandled?: () => void;
 }
 
 /** What sits under the conversation: the session's state with a quiet End session button while it
  *  has not exited, then the mode picker and the message box. An exited session shows `endedBar` in
  *  their place (replaced, not disabled). */
-export function SessionDock({ state, permissionMode, slashCommands, usable, onPc = false, onSend, onEnd, onSetMode, crashed = false, endedBar, task, fillRequest }: Props) {
+export function SessionDock({ state, permissionMode, slashCommands, usable, onPc = false, onSend, onEnd, onSetMode, crashed = false, endedBar, task, fillRequest, onFillHandled }: Props) {
   const status = crashed && state === "exited" ? "crashed" : state === null ? null : STATE_STATUS[state];
   const word = crashed && state === "exited" ? "Crashed" : state === null ? "Connecting…" : STATE_TEXT[state];
   return (
@@ -104,6 +106,7 @@ export function SessionDock({ state, permissionMode, slashCommands, usable, onPc
             commands={slashCommands}
             onSend={onSend}
             fillRequest={fillRequest}
+            onFillHandled={onFillHandled}
             leading={<ModePicker mode={permissionMode} disabled={!usable} onPc={onPc} onPick={onSetMode} />}
           />
         )}

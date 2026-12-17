@@ -1449,6 +1449,42 @@ describe("TerminalViewPage view tabs", () => {
       expect((await screen.findAllByText("added line")).length).toBeGreaterThan(0);
     });
 
+    it("opens the entry for an edit card whose file_path is absolute under the session folder", async () => {
+      ownRowFields = { origin: "portal", cwd: "C:\\Users\\alice\\mock-billing" };
+      changedFiles = [changedFile("src/app.py"), changedFile("src/other.py")];
+      renderView(true);
+      const socket = await openSocket();
+      act(() => socket.receive(status()));
+      act(() =>
+        socket.receive(
+          event(1, {
+            kind: "AssistantMessage",
+            content: [
+              {
+                id: "e",
+                name: "Edit",
+                input: { file_path: "c:\\users\\alice\\mock-billing\\src\\app.py", old_string: "old", new_string: "new" },
+              },
+            ],
+          }),
+        ),
+      );
+      fireEvent.click(screen.getByRole("button", { name: /^Edit/ }));
+      // Entries start open, so a match shows as the page scrolling that entry into view.
+      const scrolled: Element[] = [];
+      Element.prototype.scrollIntoView = function scrollIntoView(this: Element) {
+        scrolled.push(this);
+      };
+      try {
+        fireEvent.click(screen.getByRole("button", { name: "Review in Changes" }));
+        await screen.findByRole("button", { name: /src\/app\.py/ });
+
+        await waitFor(() => expect(scrolled.map((el) => el.getAttribute("data-path"))).toEqual(["src/app.py"]));
+      } finally {
+        delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+      }
+    });
+
     it("opens Split from an edit card on a wide screen, and refreshes the list for a file it lacks", async () => {
       changedFiles = [];
       renderView();

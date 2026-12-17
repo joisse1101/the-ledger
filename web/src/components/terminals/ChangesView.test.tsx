@@ -47,7 +47,7 @@ function query(partial: Partial<UseQueryResult<TerminalChangesResponse>>): Query
 function ui(changes: Query, extra: Partial<Parameters<typeof ChangesView>[0]> = {}) {
   return (
     <QueryClientProvider client={createQueryClient()}>
-      <ChangesView changes={changes} portalId="mock-1" ended={false} canAsk={false} onAsk={() => {}} {...extra} />
+      <ChangesView changes={changes} portalId="mock-1" canAsk={false} onAsk={() => {}} {...extra} />
     </QueryClientProvider>
   );
 }
@@ -57,6 +57,42 @@ afterEach(() => {
 });
 
 describe("ChangesView", () => {
+  it("requests an open entry's diff again when the list changes its counts", async () => {
+    stubDiff(diffOf());
+    const client = createQueryClient();
+    const view = (files: TerminalChangesFile[]) => (
+      <QueryClientProvider client={client}>
+        <ChangesView changes={query({ data: list(files) })} portalId="mock-1" canAsk={false} onAsk={() => {}} />
+      </QueryClientProvider>
+    );
+    const { rerender } = render(view([file("a.py")]));
+    await screen.findByText("old line");
+    const diffCalls = () => (fetch as unknown as ReturnType<typeof vi.fn>).mock.calls.length;
+    const before = diffCalls();
+
+    rerender(view([file("a.py", { added: 9 })]));
+
+    await vi.waitFor(() => expect(diffCalls()).toBe(before + 1));
+  });
+
+  it("does not request the diff again when the list is unchanged", async () => {
+    stubDiff(diffOf());
+    const client = createQueryClient();
+    const view = (files: TerminalChangesFile[]) => (
+      <QueryClientProvider client={client}>
+        <ChangesView changes={query({ data: list(files) })} portalId="mock-1" canAsk={false} onAsk={() => {}} />
+      </QueryClientProvider>
+    );
+    const { rerender } = render(view([file("a.py")]));
+    await screen.findByText("old line");
+    const before = (fetch as unknown as ReturnType<typeof vi.fn>).mock.calls.length;
+
+    rerender(view([file("a.py")]));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+
+    expect((fetch as unknown as ReturnType<typeof vi.fn>).mock.calls.length).toBe(before);
+  });
+
   it("shows the summary with summed counts and the committed labels", async () => {
     stubDiff(diffOf());
     render(ui(query({ data: list([file("a.py", { committed: true }), file("b.py", { added: 5, deleted: 0 })]) })));

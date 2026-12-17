@@ -1,6 +1,6 @@
-import type { UseQueryResult } from "@tanstack/react-query";
+import { type UseQueryResult, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type RefObject } from "react";
-import { useTerminalFileDiff } from "../../api/queries";
+import { keys, useTerminalFileDiff } from "../../api/queries";
 import { ApiError } from "../../api/client";
 import type {
   TerminalChangesFile,
@@ -18,7 +18,6 @@ type ChangesQuery = UseQueryResult<TerminalChangesResponse> & {
 interface Props {
   changes: ChangesQuery;
   portalId: string;
-  ended: boolean;
   /** A message box is on screen, so "Ask Claude" has somewhere to put text. */
   canAsk: boolean;
   onAsk: (path: string) => void;
@@ -42,6 +41,10 @@ function summarize(files: TerminalChangesFile[]): string {
   const deleted = files.reduce((sum, file) => sum + (file.deleted ?? 0), 0);
   const noun = files.length === 1 ? "file" : "files";
   return `${files.length} ${noun} changed, +${added} -${deleted}`;
+}
+
+function sameCounts(a: TerminalChangesFile, b: TerminalChangesFile): boolean {
+  return a.added === b.added && a.deleted === b.deleted && a.binary === b.binary && a.committed === b.committed;
 }
 
 const NEAR_VIEWPORT_MARGIN = "200px";
@@ -163,6 +166,22 @@ export function ChangesView({ changes, portalId, canAsk, onAsk, focusPath, focus
   const focusDone = useRef(false);
   const refreshAsked = useRef(false);
   const files = changes.data?.available ? changes.data.files : null;
+  const queryClient = useQueryClient();
+  const previousFiles = useRef<TerminalChangesFile[] | null>(null);
+
+  // A file whose counts changed has a new diff: drop the cached one so an open entry loads it again.
+  useEffect(() => {
+    const before = previousFiles.current;
+    previousFiles.current = files;
+    if (before === null || files === null) return;
+    const byPath = new Map(before.map((file) => [file.path, file]));
+    for (const file of files) {
+      const old = byPath.get(file.path);
+      if (old !== undefined && !sameCounts(old, file)) {
+        void queryClient.invalidateQueries({ queryKey: keys.terminalFileDiff(portalId, file.path) });
+      }
+    }
+  }, [files, portalId, queryClient]);
 
   useEffect(() => {
     if (!focusPath) {

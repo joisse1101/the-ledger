@@ -30,11 +30,13 @@ interface Props {
   leading?: ReactNode;
   /** Replaces an empty draft with the text, otherwise adds it on a new line; then focuses the box. */
   fillRequest?: FillRequest;
+  /** Called after the request was applied, so the page does not offer it again to a remounted box. */
+  onFillHandled?: () => void;
 }
 
 /** The message box: a multi-line field, Send, and the list of the session's slash commands that
  *  opens when the draft starts with `/` and narrows as the user types. */
-export function MessageBox({ disabled, showQuickReplies, commands, onSend, leading, fillRequest }: Props) {
+export function MessageBox({ disabled, showQuickReplies, commands, onSend, leading, fillRequest, onFillHandled }: Props) {
   const [draft, setDraft] = useState("");
   const [refusal, setRefusal] = useState<string | null>(null);
   const field = useRef<HTMLTextAreaElement>(null);
@@ -51,6 +53,9 @@ export function MessageBox({ disabled, showQuickReplies, commands, onSend, leadi
     setDraft(current.trim() === "" ? fillRequest.text : `${current}\n${fillRequest.text}`);
     setRefusal(null);
     setFocusTick((tick) => tick + 1);
+    onFillHandled?.();
+    // `onFillHandled` is a fresh function each render; only a new request should rerun this.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fillRequest]);
 
   // After the new draft is drawn (and the box is shown), put the cursor at its end.
