@@ -127,3 +127,20 @@ describe("SessionHeader on a phone", () => {
     expect(screen.queryByText("Branch")).not.toBeInTheDocument();
   });
 });
+
+describe("SessionHeader missing-folder chip", () => {
+  it("shows an amber Worktree missing chip with a warning triangle on a wide screen", () => {
+    renderHeader({ folderMissing: true });
+
+    const chip = screen.getByText("Worktree missing");
+    expect(chip.querySelector("svg")).not.toBeNull();
+    expect(chip.className).toContain("chipMissing");
+  });
+
+  it("says Folder missing for a session in the project folder, on a phone too", () => {
+    renderHeader({ folderMissing: true, worktree: null, narrow: true });
+
+    const chip = screen.getByText("Folder missing");
+    expect(chip.querySelector("svg")).not.toBeNull();
+  });
+});

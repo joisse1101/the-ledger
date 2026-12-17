@@ -993,6 +993,8 @@ def resume_world(monkeypatch, tmp_path):
     ]
     monkeypatch.setattr(terminal_target_service, "list_targets", lambda: targets)
     monkeypatch.setattr(claude_transcripts, "load_transcripts", lambda ids=None: [])
+    # These folders are real, so the real "is it there" check applies (the autouse stub says every folder exists).
+    monkeypatch.setattr(terminal_service, "_folder_missing", lambda folder: not Path(folder).is_dir())
     return SimpleNamespace(project=project, worktree=worktree, sub=sub)
 
 
@@ -1083,8 +1085,188 @@ def test_a_folder_that_is_gone_is_refused_and_starts_nothing(host, resume_world,
     response = _resume()
 
     assert response.status_code == 422
-    assert "no longer exists" in response.json()["detail"]
+    assert response.json() == {"detail": "That folder no longer exists.", "reason": "folder_missing"}
+    assert host.started == [] and host.ensure_host_calls == 0
+
+
+# --- start fresh after the folder is gone --------------------------------------------------------
+
+
+def _start_fresh(client=None, session_id=SESSION_ID, **body):
+    return (client or local()).post(f"/api/terminals/{session_id}/start-fresh", json=body)
+
+
+def test_start_fresh_opens_a_new_empty_session_in_the_project_in_the_default_mode(host, resume_world, monkeypatch):
+    _transcript_in(monkeypatch, resume_world.project / ".trees" / "gone")
+
+    response = _start_fresh(cols=100, rows=30)
+
+    assert response.status_code == 200
+    started = host.started[0]
+    assert started["mode"] == "new" and started["resume_id"] is None
+    assert started["permission_mode"] is None
+    assert started["target"]["path"] == str(resume_world.project)
+    assert started["target"]["guard_root"] == str(resume_world.project)
+    assert (started["cols"], started["rows"], started["started_by"]) == (100, 30, "local")
+    assert response.json()["id"] == "session-1"
+
+
+def test_start_fresh_leaves_the_old_session_as_it_was(host, resume_world, monkeypatch):
+    _transcript_in(monkeypatch, resume_world.project / ".trees" / "gone")
+    host.add_session("old", claude_session_id=SESSION_ID)
+    host.sessions["old"]["cwd"] = str(resume_world.project / ".trees" / "gone")
+    before = dict(host.sessions["old"])
+
+    assert _start_fresh(session_id="old").status_code == 200
+
+    assert host.sessions["old"] == before
+    assert host.started[0]["target"]["path"] == str(resume_world.project)
+
+
+def test_start_fresh_is_refused_when_the_project_folder_is_gone_too(host, resume_world, monkeypatch):
+    project = resume_world.project
+    _transcript_in(monkeypatch, project / ".trees" / "gone")
+    monkeypatch.setattr(terminal_service, "_folder_missing", lambda folder: Path(folder) == project)
+
+    response = _start_fresh()
+
+    assert response.status_code == 422
+    assert response.json() == {"detail": "That folder no longer exists.", "reason": "folder_missing"}
+    assert host.started == [] and host.ensure_host_calls == 0
+
+
+def _known_projects(monkeypatch, *paths):
+    """The real known-project lookup, fed by a stubbed project list."""
+    monkeypatch.setattr(terminal_target_service.project_service, "list_projects",
+                        lambda: [SimpleNamespace(path=str(p)) for p in paths])
+    monkeypatch.setattr(settings_service, "get_worktree_folders", lambda: [WorktreeFolder(".trees", False)])
+
+
+def test_start_fresh_is_422_when_the_project_that_held_the_removed_worktree_is_gone_too(
+    host, resume_world, monkeypatch, tmp_path
+):
+    gone = tmp_path / "jdoe-gone"  # never created: not a target, but still a known project
+    _known_projects(monkeypatch, gone)
+    monkeypatch.setattr(terminal_target_service, "list_targets", lambda: [])
+    _transcript_in(monkeypatch, gone / ".trees" / "feat")
+
+    response = _start_fresh()
+
+    assert response.status_code == 422
+    assert response.json() == {"detail": "That folder no longer exists.", "reason": "folder_missing"}
+    assert host.started == [] and host.ensure_host_calls == 0
+
+
+def test_start_fresh_stays_403_for_a_folder_in_no_known_project(host, resume_world, monkeypatch, tmp_path):
+    _known_projects(monkeypatch, tmp_path / "jdoe-gone")
+    monkeypatch.setattr(terminal_target_service, "list_targets", lambda: [])
+    _transcript_in(monkeypatch, tmp_path / "jdoe-gone2" / ".trees" / "feat")  # shares only a name prefix
+
+    response = _start_fresh()
+
+    assert response.status_code == 403
+    assert host.started == [] and host.ensure_host_calls == 0
+
+
+def test_start_fresh_is_refused_for_a_folder_outside_the_listed_projects(host, resume_world, monkeypatch, tmp_path):
+    _transcript_in(monkeypatch, tmp_path / "elsewhere")
+
+    response = _start_fresh()
+
+    assert response.status_code == 403
     assert host.started == []
+
+
+def test_start_fresh_is_404_for_an_unknown_session(host, resume_world):
+    assert _start_fresh().status_code == 404
+    assert host.started == []
+
+
+def test_start_fresh_at_the_limit_is_409_with_the_limit_reason(host, resume_world, monkeypatch):
+    _transcript_in(monkeypatch, resume_world.project / ".trees" / "gone")
+    for index in range(4):
+        host.add_session(f"running-{index}")
+
+    response = _start_fresh()
+
+    assert response.status_code == 409
+    assert response.json()["reason"] == "limit"
+    assert host.started == []
+
+
+def test_start_fresh_takes_no_path(host, resume_world, monkeypatch):
+    _transcript_in(monkeypatch, resume_world.project / ".trees" / "gone")
+
+    assert _start_fresh(path="C:\\Windows").status_code == 422
+    assert host.started == []
+
+
+def test_an_unpaired_remote_device_cannot_start_fresh(remote_ready, host, resume_world, monkeypatch):
+    _transcript_in(monkeypatch, resume_world.project / ".trees" / "gone")
+
+    assert _start_fresh(phone()).status_code == 403
+    assert host.started == []
+
+
+def test_a_paired_device_starts_fresh_and_is_recorded_as_its_starter(
+    remote_ready, paired_credential, host, resume_world, monkeypatch
+):
+    _transcript_in(monkeypatch, resume_world.project / ".trees" / "gone")
+
+    response = _start_fresh(phone(paired_credential[1]))
+
+    assert response.status_code == 200
+    assert host.started[0]["started_by"] == "dev-1"
+
+
+def test_a_resume_of_a_session_whose_folder_is_gone_never_reaches_the_host(host, resume_world, monkeypatch):
+    _transcript_in(monkeypatch, resume_world.worktree / "deleted")
+
+    response = _resume()
+
+    assert response.status_code == 422
+    assert response.json()["reason"] == "folder_missing"
+    assert host.started == [] and host.ensure_host_calls == 0
+
+
+def test_a_list_row_carries_the_hosts_folder_missing_flag(host):
+    host.add_session("s1")
+    host.sessions["s1"]["folder_missing"] = True
+
+    row = local().get("/api/terminals").json()["sessions"][0]
+
+    assert row["folder_missing"] is True
+
+
+def test_a_list_row_is_folder_missing_when_the_host_says_false_but_the_folder_is_gone(host, tmp_path):
+    host.add_session("s1")
+    host.sessions["s1"]["cwd"] = str(tmp_path / "gone")
+    host.sessions["s1"]["folder_missing"] = False
+
+    row = local().get("/api/terminals").json()["sessions"][0]
+
+    assert row["folder_missing"] is True
+
+
+def test_a_list_row_keeps_the_hosts_latched_flag_when_the_folder_is_back(host, tmp_path):
+    host.add_session("s1")
+    host.sessions["s1"]["cwd"] = str(tmp_path)
+    host.sessions["s1"]["folder_missing"] = True
+
+    row = local().get("/api/terminals").json()["sessions"][0]
+
+    assert row["folder_missing"] is True
+
+
+def test_a_list_row_without_the_hosts_flag_falls_back_to_the_folder_check(host, tmp_path):
+    host.add_session("s1")
+    host.sessions["s1"]["cwd"] = str(tmp_path)
+    host.add_session("s2")
+    host.sessions["s2"]["cwd"] = str(tmp_path / "gone")
+
+    rows = {r["id"]: r for r in local().get("/api/terminals").json()["sessions"]}
+
+    assert (rows["s1"]["folder_missing"], rows["s2"]["folder_missing"]) == (False, True)
 
 
 def test_resume_is_409_when_four_sessions_already_run(host, resume_world):

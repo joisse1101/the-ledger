@@ -121,3 +121,12 @@
     gap: 0.5rem;
   }
 }
+
+.chipMissing {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  border-color: var(--color-warning);
+  color: var(--color-warning);
+  white-space: nowrap;
+}

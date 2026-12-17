@@ -41,6 +41,9 @@ interface Props {
   crashed?: boolean;
   /** Shown in place of the mode picker and message box once the session has exited. */
   endedBar: ReactNode;
+  /** Set when the session's folder was removed: shown in place of the mode picker, message box and
+   *  `endedBar` (replaced, not disabled). End session stays in the status line. */
+  lockedBar?: ReactNode;
   /** Set while a background task is viewed: the status line is the task's, with End task, and the
    *  message box is hidden (kept mounted, so a draft survives) under a line with Back to main. */
   task?: TaskDock;
@@ -53,7 +56,7 @@ interface Props {
 /** What sits under the conversation: the session's state with a quiet End session button while it
  *  has not exited, then the mode picker and the message box. An exited session shows `endedBar` in
  *  their place (replaced, not disabled). */
-export function SessionDock({ state, permissionMode, slashCommands, usable, onPc = false, onSend, onEnd, onSetMode, crashed = false, endedBar, task, fillRequest, onFillHandled }: Props) {
+export function SessionDock({ state, permissionMode, slashCommands, usable, onPc = false, onSend, onEnd, onSetMode, crashed = false, endedBar, lockedBar, task, fillRequest, onFillHandled }: Props) {
   const status = crashed && state === "exited" ? "crashed" : state === null ? null : STATE_STATUS[state];
   const word = crashed && state === "exited" ? "Crashed" : state === null ? "Connecting…" : STATE_TEXT[state];
   return (
@@ -97,7 +100,9 @@ export function SessionDock({ state, permissionMode, slashCommands, usable, onPc
         </div>
       )}
       <div hidden={task !== undefined} className={styles.controls}>
-        {state === "exited" ? (
+        {lockedBar !== undefined ? (
+          lockedBar
+        ) : state === "exited" ? (
           endedBar
         ) : (
           <MessageBox

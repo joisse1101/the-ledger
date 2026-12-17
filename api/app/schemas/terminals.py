@@ -75,6 +75,16 @@ class ResumeBody(BaseModel):
         return session_id
 
 
+class StartFreshBody(BaseModel):
+    """A start fresh names nothing but the terminal size: the session comes from the URL and the server finds
+    the folder, so a `path` field is refused."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    cols: int = Field(DEFAULT_COLS, ge=1, le=MAX_DIMENSION)
+    rows: int = Field(DEFAULT_ROWS, ge=1, le=MAX_DIMENSION)
+
+
 def target_json(target: StartTarget, has_live_session: bool) -> dict:
     return {"id": target.id, "label": target.label, "kind": target.kind, "path": target.path,
             "project_path": target.project_path, "has_live_session": has_live_session}

@@ -52,6 +52,14 @@ TARGET = {"target_id": "t1", "path": "C:\\repo", "guard_root": "C:\\repo", "labe
 RESUME_ID = "0f6c1c2e-1d3b-4a8e-9c55-2b7f4e5a9d10"
 
 
+@pytest.fixture(autouse=True)
+def existing_folder(tmp_path_factory, monkeypatch):
+    """The host checks a session's folder, so the shared target points at a folder that exists."""
+    folder = str(tmp_path_factory.mktemp("jdoe_repo"))
+    monkeypatch.setitem(TARGET, "path", folder)
+    monkeypatch.setitem(TARGET, "guard_root", folder)
+
+
 class HostFixture:
     def __init__(self, ledger: Path, factory: FakeSdkFactory, server: HostServer, clock: FakeClock) -> None:
         self.ledger, self.factory, self.server, self.clock = ledger, factory, server, clock
@@ -201,7 +209,7 @@ def test_attach_sends_status_then_the_current_turn_then_live_events_to_every_vie
                     assert status == {
                         "type": "status", "state": "idle", "claude_session_id": "cid-1",
                         "permission_mode": "default", "model": "m", "worktree": None,
-                        "slash_commands": ["compact", "review"], "ended_by": None, "crash_tool": None,
+                        "slash_commands": ["compact", "review"], "ended_by": None, "crash_tool": None, "folder_missing": False,
                     }
                     assert await recv_json(ws) == {"type": "tasks", "tasks": [], "omitted": 0}
                     replay = await recv_json(ws)
@@ -1346,5 +1354,71 @@ def test_a_message_id_of_exactly_sixty_four_allowed_characters_is_accepted(tmp_p
             good = "aZ09-_" * 10 + "abcd"
             await ws.send(json.dumps({"type": "send", "id": good, "text": "hi"}))
             assert (await recv_until(ws, "sent"))["id"] == good
+
+    asyncio.run(with_host(tmp_path, body))
+
+
+def test_a_removed_folder_is_noticed_by_a_viewer_whose_session_never_goes_idle(tmp_path, monkeypatch):
+    monkeypatch.setattr("app.terminal_host.server.HEARTBEAT_INTERVAL_S", 0.2)
+    folder = tmp_path / "jdoe-wt"
+    folder.mkdir()
+
+    async def body(host):
+        request = {**start_request(), "target": {**TARGET, "path": str(folder)}}
+        session_id = (await control(host, request))["session"]["id"]
+        client = host.factory.clients[0]
+        async with connect(attach_url(host, session_id), additional_headers=host.headers()) as ws:
+            await recv_json(ws)
+            await recv_json(ws)
+            folder.rmdir()
+            status = None
+            for _ in range(200):  # a frame every 50 ms: the idle timeout never fires
+                client.feed(text_message("busy", "cid-1"))
+                await asyncio.sleep(0.05)
+                while status is None:  # read everything that is waiting
+                    try:
+                        frame = await asyncio.wait_for(recv_json(ws), 0.01)
+                    except asyncio.TimeoutError:
+                        break
+                    if frame["type"] == "status" and frame["folder_missing"]:
+                        status = frame
+                if status is not None:
+                    break
+            assert status is not None and status["folder_missing"] is True
+
+    asyncio.run(with_host(tmp_path, body))
+
+
+def test_a_removed_folder_reaches_a_viewer_on_the_idle_tick_and_input_gets_an_error_naming_it(tmp_path, monkeypatch):
+    monkeypatch.setattr("app.terminal_host.server.HEARTBEAT_INTERVAL_S", 0.1)
+    folder = tmp_path / "jdoe-wt"
+    folder.mkdir()
+
+    async def body(host):
+        request = {**start_request(), "target": {**TARGET, "path": str(folder)}}
+        session_id = (await control(host, request))["session"]["id"]
+        client = host.factory.clients[0]
+        async with connect(attach_url(host, session_id), additional_headers=host.headers()) as ws:
+            assert (await recv_json(ws))["folder_missing"] is False
+            await recv_json(ws)  # the tasks list
+            folder.rmdir()
+            frames = []
+            while not any(f["type"] == "status" for f in frames):
+                frames.append(await recv_json(ws))
+            status = next(f for f in frames if f["type"] == "status")
+            assert status["folder_missing"] is True
+
+            await ws.send(json.dumps({"type": "send", "text": "hi", "id": "m1"}))
+            await ws.send(json.dumps({"type": "set_mode", "mode": "plan"}))
+            await ws.send(json.dumps({"type": "end_task", "task_id": "t1"}))
+            errors = []
+            while len(errors) < 3:
+                frame = await recv_json(ws)
+                if frame["type"] == "error":
+                    errors.append(frame)
+            assert errors[0] == {"type": "error", "message": "The folder jdoe-wt was removed.", "id": "m1"}
+            assert errors[1] == {"type": "error", "message": "The folder jdoe-wt was removed."}
+            assert errors[2] == {"type": "error", "message": "The folder jdoe-wt was removed."}
+        assert client.queries == [] and client.modes == [] and client.stopped_tasks == []
 
     asyncio.run(with_host(tmp_path, body))

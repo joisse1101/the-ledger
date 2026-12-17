@@ -361,11 +361,15 @@ Body `{session_id, cols?, rows?}` and nothing else. Opens the session in the por
 
 - 404: the server does not know the session.
 - 403: its folder is not inside any listed project or worktree.
-- 422: the id is not a UUID, or the folder no longer exists.
+- 422: the id is not a UUID, or the folder no longer exists (`{detail: "That folder no longer exists.", reason: "folder_missing"}`, the same refusal a start gets). Nothing is launched.
 - 409 `{detail, state: "running_elsewhere", session_id}`: a live process the portal did not start runs the session. Nothing starts and the portal never stops that process.
 - 409 `{detail}`: the limit message above, or the old busy host.
 
 `POST /api/terminals` with `mode: "continue"` ends in the same path and the same statuses, so its 409 `running_elsewhere` body carries the `session_id` the client should guide the user about.
+
+#### `POST /api/terminals/{id}/start-fresh`
+
+Body `{cols?, rows?}` and nothing else (a `path` is 422). For a session whose folder was removed: `{id}` is a portal session id or a Claude session id. The server reads the folder from its own records, finds the listed project that holds it, and starts a new empty session there (`new`, no resume, the default permission mode, under the `terminal_max_sessions` limit). The old session is untouched. The answer is the new portal session record, as for resume. Statuses: 404 unknown session, 403 folder outside every listed project, 422 `folder_missing` when that project folder is gone too, 409 reason `limit` at the limit.
 
 #### `GET /api/terminals/sessions/{id}/state`
 

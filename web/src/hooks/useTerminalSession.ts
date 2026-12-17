@@ -23,6 +23,8 @@ export interface SessionInfo {
   model: string | null;
   /** The worktree's name when the session runs in one. */
   worktree: string | null;
+  /** The folder the session worked in was removed: the session is read-only. */
+  folderMissing: boolean;
 }
 
 /** How healthy the link to the host looks, from the time since its last frame. */
@@ -81,7 +83,7 @@ export interface TerminalSession {
 }
 
 const LOST_MESSAGE = "The connection was lost.";
-const NO_SESSION: SessionInfo = { state: null, permissionMode: null, slashCommands: [], claudeSessionId: null, model: null, worktree: null };
+const NO_SESSION: SessionInfo = { state: null, permissionMode: null, slashCommands: [], claudeSessionId: null, model: null, worktree: null, folderMissing: false };
 const NO_TASKS: TaskSnapshot = { tasks: [], omitted: 0 };
 
 interface TaskSnapshot {
@@ -234,6 +236,7 @@ export function useTerminalSession(id: string, ready: boolean, attempt: number, 
             claudeSessionId: frame.claude_session_id,
             model: frame.model,
             worktree: frame.worktree,
+            folderMissing: frame.folder_missing,
           });
           return;
         case "tasks":

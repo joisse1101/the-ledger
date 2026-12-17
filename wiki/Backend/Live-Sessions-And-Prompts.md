@@ -203,6 +203,12 @@ The host keeps each portal session's background tasks (shell commands, sub-agent
 
 The host sends `{"type": "heartbeat"}` to a viewer after `HEARTBEAT_INTERVAL_S` (2 seconds, in `api/app/terminal_host/server.py`) with no other frame to that viewer, so a quiet session still shows a live link. A viewer that keeps receiving frames gets none. The socket relay passes it through unchanged, and the page treats any frame, heartbeat included, as proof the link is alive. The frame is additive, so `HOST_PROTOCOL` stays 2.
 
+### Missing folder
+
+`Session.check_folder()` (`api/app/terminal_host/sessions.py`) asks the host whether the session's folder still exists (`Path.is_dir()`) and sets `folder_missing`, which every status frame carries. It runs at attach, on each idle heartbeat tick (the 2-second tick above, in `server.py`) and at exit. A change broadcasts a new status frame to every viewer. A running session latches the flag: once true it stays true, because the process keeps the deleted folder as its working directory. After an exit the flag is re-read on each check, so a restored folder clears it. On the change to true, running and waiting tasks become `unfinished: true` and a tasks frame follows.
+
+While a running session is latched, `send`, `set_mode` and `end_task` are refused with an error frame that names only the folder's base name, never the full path. Interrupt and End session still work. A new session starts through `POST /api/terminals/{id}/start-fresh` ([API routes](API-Routes.md)); the old conversation stays, read-only.
+
 ### Changes baseline
 
 When a portal session starts, `terminal_service._start_in` reads the folder's `HEAD` commit (`rev_parse_head` in `api/app/infra/git_changes.py`, run in a thread) and sends it to the host as the optional `base_commit` of the start request. The host keeps it on the session record. A new, continue and resume start all do this, and a resume takes a fresh baseline: the changes of the earlier run are not counted again. The field is additive, so `HOST_PROTOCOL` stays 2. A folder with no commit, or that is not a repository, gives no baseline and the start still succeeds.

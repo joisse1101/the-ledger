@@ -119,6 +119,10 @@ class InputFailedError(Exception):
     """The SDK client refused an input (send, set_mode or end_task)."""
 
 
+class FolderMissingError(Exception):
+    """The session's folder was removed, so the session takes no input. The message is the folder's base name."""
+
+
 class TaskNotFoundError(Exception):
     """The session's task list has no task with that id."""
 
@@ -224,6 +228,9 @@ class Session:
         self.ended_at: Optional[str] = None
         self.ended_at_time: Optional[datetime] = None
         self.ended_by: Optional[str] = None  # "user", "crash", or None for a clean exit on its own
+        # True once the session's folder is gone. Latched while the process runs (it keeps the deleted
+        # directory as its working directory); re-read on each check once the session has exited.
+        self.folder_missing = False
         self.crash_tool: Optional[dict[str, str]] = None  # the tool running at a crash: {tool_use_id, name, summary}
         self.exited = asyncio.Event()
         self.ending = False
@@ -260,6 +267,7 @@ class Session:
             "ended_at": self.ended_at,
             "ended_by": self.ended_by,
             "crash_tool": self.crash_tool,
+            "folder_missing": self.folder_missing,
         }
 
     def status_frame(self) -> Frame:
@@ -273,13 +281,35 @@ class Session:
             "slash_commands": list(self.slash_commands),
             "ended_by": self.ended_by,
             "crash_tool": self.crash_tool,
+            "folder_missing": self.folder_missing,
         }
+
+    def check_folder(self) -> bool:
+        """Read whether the folder is gone; returns True when the flag changed. A running session latches the
+        flag once true. On the change to true the running and waiting tasks become Unfinished, and viewers get
+        the new status and task list."""
+        if self.status == STATUS_RUNNING and self.folder_missing:
+            return False
+        missing = not Path(self.target.path).is_dir()
+        if missing == self.folder_missing:
+            return False
+        self.folder_missing = missing
+        self._broadcast(self.status_frame())
+        if missing and self.task_book.mark_unfinished():
+            self._broadcast(self.tasks_frame())
+        return True
+
+    def _refuse_when_folder_missing(self) -> None:
+        self.check_folder()  # a busy session sends no heartbeat, so a removed folder is noticed at the input
+        if self.status == STATUS_RUNNING and self.folder_missing:
+            raise FolderMissingError(Path(self.target.path).name)
 
     def tasks_frame(self) -> Frame:
         tasks, omitted = self.task_book.snapshot()
         return {"type": "tasks", "tasks": tasks, "omitted": omitted}
 
     def attach(self) -> Viewer:
+        self.check_folder()
         initial = [self.status_frame(), self.tasks_frame(), *self._turn_events]
         viewer = Viewer(self, initial)
         self._viewers.append(viewer)
@@ -400,6 +430,7 @@ class Session:
         """Record the exit once; returns False when the session was already marked."""
         if self.status == STATUS_EXITED:
             return False
+        self.check_folder()  # while still running, so a removed folder is latched and its tasks marked
         self.status = STATUS_EXITED
         self.state = STATE_EXITED
         self.cancel_decisions()
@@ -453,17 +484,19 @@ class Session:
         returns without calling the SDK, so a retry is idempotent. A retry that arrives while the first send of
         that id is still running waits for it and shares its outcome (returns, or raises the same error) instead
         of calling the SDK again; a failed id is forgotten, so a later retry sends. A send without an id is
-        never deduplicated. Raises `SessionEndedError` or `InputFailedError`."""
+        never deduplicated. Raises `SessionEndedError`, `FolderMissingError` or `InputFailedError`."""
         if message_id is None:
+            self._refuse_when_folder_missing()
             await self._deliver(text)
             return
         if message_id in self._recent_message_ids:
-            return
+            return  # already delivered: ack the retry even if the folder has since gone
         in_flight = self._in_flight.get(message_id)
         if in_flight is not None:
             # shield: a cancelled retry must not cancel the first send's shared result
             await asyncio.shield(in_flight)
             return
+        self._refuse_when_folder_missing()
         outcome: asyncio.Future[None] = asyncio.get_running_loop().create_future()
         self._in_flight[message_id] = outcome
         try:
@@ -497,6 +530,7 @@ class Session:
 
     async def set_mode(self, mode: PermissionMode) -> None:
         self._require_running()
+        self._refuse_when_folder_missing()
         started = time.monotonic()
         try:
             await self.client.set_permission_mode(mode)
@@ -510,6 +544,7 @@ class Session:
     async def end_task(self, task_id: str) -> None:
         """Ask the SDK to stop a running or waiting task. The list changes only when the SDK reports the end."""
         self._require_running()
+        self._refuse_when_folder_missing()
         task = self.task_book.find(task_id)
         if task is None:
             raise TaskNotFoundError(task_id)

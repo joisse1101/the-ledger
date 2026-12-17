@@ -1,7 +1,7 @@
 import { type ReactNode, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { modelName } from "../../lib/modelName";
-import { ChevronLeftIcon, InfoIcon, SwitchTerminalIcon } from "../icons";
+import { ChevronLeftIcon, InfoIcon, SwitchTerminalIcon, WarningIcon } from "../icons";
 import { SessionDetailsSheet } from "./SessionDetailsSheet";
 import styles from "./SessionHeader.module.css";
 
@@ -32,6 +32,8 @@ interface Props {
   onSwitch: () => void;
   /** Wide screens: controls at the end of the header. */
   aside?: ReactNode;
+  /** The folder the session worked in was removed: a "Worktree missing" or "Folder missing" chip shows. */
+  folderMissing?: boolean;
 }
 
 /** The time of day as `HH:MM`, or null when the text is not a time. */
@@ -52,6 +54,7 @@ export function SessionHeader(props: Props) {
   const started = clockTime(startedAt);
   const modelText = model === null ? null : modelName(model);
   const worktreeText = worktree ?? PROJECT_FOLDER;
+  const missingText = props.folderMissing ? (worktree === null ? "Folder missing" : "Worktree missing") : null;
 
   if (!narrow) {
     const { endedText = null } = props;
@@ -79,6 +82,11 @@ export function SessionHeader(props: Props) {
             <span className={styles.chip}>
               <span className={styles.chipLabel}>Worktree</span> <b>{worktreeText}</b>
             </span>
+            {missingText !== null && (
+              <span className={`${styles.chip} ${styles.chipMissing}`}>
+                <WarningIcon width={14} height={14} /> {missingText}
+              </span>
+            )}
             {folder && <span className={styles.path}>{folder}</span>}
           </div>
         </div>
@@ -99,7 +107,15 @@ export function SessionHeader(props: Props) {
       </Link>
       <div className={styles.heading}>
         <h1 className={styles.title}>{name}</h1>
-        <span className={styles.subtitle}>{subtitle}</span>
+        <span className={styles.subtitle}>
+          {missingText !== null && (
+            <span className={`${styles.chip} ${styles.chipMissing}`}>
+              <WarningIcon width={14} height={14} /> {missingText}
+            </span>
+          )}
+          {missingText !== null && " "}
+          {subtitle}
+        </span>
       </div>
       <button
         ref={infoButton}

@@ -32,6 +32,7 @@ import type {
   SessionResponse,
   SessionRunState,
   Settings,
+  StartFreshRequest,
   StartTerminalRequest,
   TerminalChangesResponse,
   TerminalFileDiff,
@@ -957,6 +958,28 @@ export function useResumeTerminal() {
     onSettled: () => {
       void client.invalidateQueries({ queryKey: keys.terminals });
       void client.invalidateQueries({ queryKey: keys.live });
+    },
+  });
+}
+
+/** The terminal size Start fresh asks for; the page resizes the real terminal after it opens. */
+const START_FRESH_SIZE: StartFreshRequest = { cols: 120, rows: 32 };
+
+/** Starts a new empty session in the project folder of a session whose own folder was removed. The
+ *  body is the terminal size and nothing else: the server reads the folder from the session. Rejects
+ *  with an ApiError; 422 with reason `folder_missing` when the project folder is gone too. */
+export function useStartFreshTerminal() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) =>
+      deviceAuth.terminalFetch<TerminalSession>(`/api/terminals/${encodeURIComponent(id)}/start-fresh`, {
+        method: "POST",
+        headers: JSON_HEADERS,
+        body: JSON.stringify(START_FRESH_SIZE),
+      }),
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: keys.terminals });
+      void client.invalidateQueries({ queryKey: keys.terminalTargets });
     },
   });
 }

@@ -58,6 +58,10 @@ let changedFiles: object[] = [];
 let mediumWidth = false;
 // The width-class listeners the page registered, so a test can resize the window.
 let mediaListeners: Array<() => void> = [];
+// The running and limit counts the list route returns, and how the start-fresh route answers.
+let listCounts: object = {};
+let startFreshRequests: object[] = [];
+let startFreshAnswer: { status: number; body: object } = { status: 200, body: { id: "s2" } };
 
 const liveRow = (): Partial<LiveSession> => ({
   session_id: "claude-1",
@@ -89,7 +93,11 @@ function stubEnvironment(narrow: boolean) {
         return json({ refreshed_at: null, is_local: true, remote_mode: REMOTE_OFF, relay_hook_seen: true });
       }
       if (input === "/api/terminals") {
-        return json({ sessions: [{ id: "s1", label: "ledger", session_id: claudeSessionId, ...ownRowFields }, ...otherTerminalRows] });
+        return json({ sessions: [{ id: "s1", label: "ledger", session_id: claudeSessionId, ...ownRowFields }, ...otherTerminalRows], ...listCounts });
+      }
+      if (input === "/api/terminals/s1/start-fresh" && init?.method === "POST") {
+        startFreshRequests.push(JSON.parse(init.body as string));
+        return json(startFreshAnswer.body, startFreshAnswer.status);
       }
       if (input === "/api/live") return json({ sessions: liveSessions });
       if (input === "/api/terminals/s1" && init?.method === "DELETE") {
@@ -179,6 +187,9 @@ beforeEach(() => {
   changedFiles = [];
   mediumWidth = false;
   mediaListeners = [];
+  listCounts = {};
+  startFreshRequests = [];
+  startFreshAnswer = { status: 200, body: { id: "s2" } };
   FakeSocket.all = [];
 });
 
@@ -1499,5 +1510,203 @@ describe("TerminalViewPage view tabs", () => {
       expect(tab("Split")).toHaveAttribute("aria-selected", "true");
       expect(await screen.findByRole("button", { name: /src\/app\.py/ })).toHaveAttribute("aria-expanded", "true");
     });
+  });
+});
+
+describe("TerminalViewPage when the session's folder was removed", () => {
+  const missing = (extra: object = {}) => status("idle", { folder_missing: true, ...extra });
+  const backgroundTask = (id: string, extra: object = {}) => ({
+    id, name: id, description: `${id} work`, state: "running", end_status: null,
+    started_at: 1_700_000_000, ended_at: null, last_tool: null, summary: null, output_file: null, unfinished: false, ...extra,
+  });
+  const messageBox = () => screen.queryByRole("textbox", { name: "Message Claude" });
+  const startButton = () => screen.getByRole("button", { name: "Start fresh in the project folder" });
+
+  it("shows the heading, the explanation and the button in place of the message box", async () => {
+    renderView();
+    const socket = await openSocket();
+
+    act(() => socket.receive(missing()));
+
+    expect(await screen.findByRole("heading", { name: "The folder this session worked in was removed" })).toBeInTheDocument();
+    expect(screen.getByText(/Starting fresh opens a new empty session in the project folder; this conversation stays here, read-only/)).toBeInTheDocument();
+    expect(startButton()).toBeEnabled();
+    expect(messageBox()).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Send message" })).not.toBeInTheDocument();
+  });
+
+  it("shows no panel while the folder is there", async () => {
+    renderView();
+    const socket = await openSocket();
+
+    act(() => socket.receive(status()));
+
+    expect(screen.queryByRole("button", { name: "Start fresh in the project folder" })).not.toBeInTheDocument();
+    expect(messageBox()).toBeInTheDocument();
+  });
+
+  it("shows the panel from the list row's flag before the socket reports", async () => {
+    ownRowFields = { origin: "portal", folder_missing: true };
+    renderView();
+
+    expect(await screen.findByRole("button", { name: "Start fresh in the project folder" })).toBeInTheDocument();
+  });
+
+  it("shows the Worktree missing chip for a session that ran in a worktree", async () => {
+    renderView();
+    const socket = await openSocket();
+
+    act(() => socket.receive(missing({ worktree: "mock-tree" })));
+
+    expect(await screen.findByText("Worktree missing")).toBeInTheDocument();
+    expect(screen.queryByText("Folder missing")).not.toBeInTheDocument();
+  });
+
+  it("shows the Folder missing chip for a session in the project folder", async () => {
+    renderView();
+    const socket = await openSocket();
+
+    act(() => socket.receive(missing({ worktree: null })));
+
+    expect(await screen.findByText("Folder missing")).toBeInTheDocument();
+    expect(screen.queryByText("Worktree missing")).not.toBeInTheDocument();
+  });
+
+  it("puts the chip in the header's second line on a phone", async () => {
+    renderView(true);
+    const socket = await openSocket();
+
+    act(() => socket.receive(missing({ worktree: "mock-tree", model: "claude-opus-4-5" })));
+
+    const chip = await screen.findByText("Worktree missing");
+    expect(chip.parentElement).toHaveTextContent("Worktree missing mock-tree · Opus 4.5");
+    expect(chip.querySelector("svg")).not.toBeNull();
+  });
+
+  it("shows the panel, not the Resume bar, once the session has ended", async () => {
+    renderView();
+    const socket = await openSocket();
+
+    act(() => socket.receive(status("exited", { folder_missing: true })));
+
+    expect(await screen.findByRole("button", { name: "Start fresh in the project folder" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Resume" })).not.toBeInTheDocument();
+    expect(screen.queryByText("This session has ended.")).not.toBeInTheDocument();
+  });
+
+  it("keeps the conversation readable and End session working", async () => {
+    renderView();
+    const socket = await openSocket();
+
+    act(() => socket.receive(assistantText(1, "the last answer")));
+    act(() => socket.receive(missing()));
+
+    expect(within(feed()).getByText("the last answer")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "End session" }));
+    const dialog = await screen.findByRole("dialog", { name: "End this session?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "End session" }));
+    await waitFor(() => expect(endRequests).toHaveLength(1));
+  });
+
+  it("starts fresh without a path and opens the new session", async () => {
+    renderView();
+    const socket = await openSocket();
+    act(() => socket.receive(missing()));
+
+    fireEvent.click(await screen.findByRole("button", { name: "Start fresh in the project folder" }));
+
+    expect(await screen.findByText("resumed page")).toBeInTheDocument();
+    expect(startFreshRequests).toHaveLength(1);
+    expect(Object.keys(startFreshRequests[0]).sort()).toEqual(["cols", "rows"]);
+  });
+
+  it("disables the button with the limit sentence at the limit", async () => {
+    listCounts = { running: 4, max_running: 4 };
+    renderView();
+    const socket = await openSocket();
+    act(() => socket.receive(missing()));
+
+    const button = await screen.findByRole("button", { name: "Start fresh in the project folder" });
+
+    await waitFor(() => expect(button).toBeDisabled());
+    expect(button).toHaveAttribute("title", "You have reached the limit of running sessions. End one to start another.");
+    expect(screen.getByText("You have reached the limit of running sessions. End one to start another.")).toBeInTheDocument();
+  });
+
+  it("shows That folder no longer exists instead of the button when the project folder is gone", async () => {
+    startFreshAnswer = { status: 422, body: { detail: "That folder no longer exists.", reason: "folder_missing" } };
+    renderView();
+    const socket = await openSocket();
+    act(() => socket.receive(missing()));
+
+    fireEvent.click(await screen.findByRole("button", { name: "Start fresh in the project folder" }));
+
+    expect(await screen.findByText("That folder no longer exists")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Start fresh in the project folder" })).not.toBeInTheDocument();
+  });
+
+  it("explains the gone state with the designed sentence and a warning icon", async () => {
+    startFreshAnswer = { status: 422, body: { detail: "That folder no longer exists.", reason: "folder_missing" } };
+    renderView();
+    const socket = await openSocket();
+    act(() => socket.receive(missing()));
+
+    fireEvent.click(await screen.findByRole("button", { name: "Start fresh in the project folder" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("That folder no longer exists");
+    expect(alert).toHaveTextContent("It may have been moved or deleted. Pick another project, or try again.");
+    expect(alert.querySelector("svg")).not.toBeNull();
+  });
+
+  it("shows the shared limit sentence and keeps the button enabled when the server refuses with its limit", async () => {
+    startFreshAnswer = { status: 409, body: { detail: "The terminal limit is reached.", reason: "limit" } };
+    renderView();
+    const socket = await openSocket();
+    act(() => socket.receive(missing()));
+
+    fireEvent.click(await screen.findByRole("button", { name: "Start fresh in the project folder" }));
+
+    expect(await screen.findByText("You have reached the limit of running sessions. End one to start another.")).toBeInTheDocument();
+    expect(screen.queryByText("The terminal limit is reached.")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Start fresh in the project folder" })).toBeEnabled();
+  });
+
+  it("shows a running task as Unfinished and offers no End task", async () => {
+    renderView();
+    const socket = await openSocket();
+    act(() => socket.receive(missing()));
+    act(() => socket.receive({ type: "tasks", tasks: [backgroundTask("t1")], omitted: 0 }));
+
+    fireEvent.click(await screen.findByRole("button", { name: /background task/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^t1/ }));
+
+    expect(screen.getAllByText("Unfinished").length).toBeGreaterThan(0);
+    expect(screen.queryByRole("button", { name: /End task/ })).not.toBeInTheDocument();
+  });
+
+  it("lists a failed task and opens it with its output in a read-only session", async () => {
+    taskOutputs.t1 = { text: "build failed here", truncated: false, source: "file" };
+    renderView();
+    const socket = await openSocket();
+    act(() => socket.receive(missing()));
+    act(() => socket.receive({ type: "tasks", tasks: [backgroundTask("t1", { state: "failed", summary: "Exit code 1" })], omitted: 0 }));
+
+    fireEvent.click(await screen.findByRole("button", { name: /background task/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^t1/ }));
+
+    expect(screen.getByText("Exit code 1")).toBeInTheDocument();
+    expect(await screen.findByLabelText("Task output")).toHaveTextContent("build failed here");
+    expect(screen.getAllByText("Failed").length).toBeGreaterThan(0);
+    expect(screen.queryByText("Unfinished")).not.toBeInTheDocument();
+  });
+
+  it("shows Files unavailable in the Changes tab", async () => {
+    renderView();
+    const socket = await openSocket();
+
+    act(() => socket.receive(missing()));
+
+    expect(await screen.findByText("Files unavailable")).toBeInTheDocument();
   });
 });

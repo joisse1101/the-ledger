@@ -15,6 +15,7 @@ from app.schemas.terminals import (
     FileDiffBody,
     ResumeBody,
     StartBody,
+    StartFreshBody,
     TaskOutput,
     history_json,
     session_row_json,
@@ -70,6 +71,14 @@ async def get_session_state(session_id: SessionId, request: Request, x_ledger_de
 async def post_resume(body: ResumeBody, request: Request, x_ledger_device: DeviceHeader = None) -> dict:
     caller = _caller(request, x_ledger_device)
     return await terminal_service.resume_session(body.session_id, caller, body.cols, body.rows)
+
+
+@router.post("/api/terminals/{session_id}/start-fresh")
+async def post_start_fresh(
+    session_id: SessionId, body: StartFreshBody, request: Request, x_ledger_device: DeviceHeader = None
+) -> dict:
+    caller = _caller(request, x_ledger_device)
+    return await terminal_service.start_fresh(session_id, caller, body.cols, body.rows)
 
 
 @router.get("/api/terminals/{session_id}/history")

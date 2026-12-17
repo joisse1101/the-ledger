@@ -13,6 +13,7 @@ import logging
 import os
 import re
 import secrets
+import time
 from dataclasses import dataclass
 from http import HTTPStatus
 from pathlib import Path
@@ -49,6 +50,7 @@ from app.terminal_host.sessions import (
     BadStartError,
     ExitEvent,
     InputFailedError,
+    FolderMissingError,
     SessionEndedError,
     SessionLimitError,
     SessionManager,
@@ -366,10 +368,13 @@ class HostServer:
             viewer.close()
 
     async def _pump_output(self, connection: ServerConnection, viewer) -> None:
+        last_check = time.monotonic()
         while True:
             try:
                 item = await asyncio.wait_for(viewer.queue.get(), HEARTBEAT_INTERVAL_S)
             except asyncio.TimeoutError:
+                last_check = time.monotonic()
+                viewer.session.check_folder()  # a change reaches every viewer's queue as a status frame
                 # An idle viewer still gets a frame, so the page can tell a quiet session from a dead link.
                 await connection.send(json.dumps({"type": "heartbeat"}))
                 continue
@@ -387,6 +392,10 @@ class HostServer:
                 )
                 return
             await connection.send(json.dumps(item))
+            if time.monotonic() - last_check >= HEARTBEAT_INTERVAL_S:
+                # frames that keep arriving starve the timeout above, so a busy session is checked here
+                last_check = time.monotonic()
+                viewer.session.check_folder()
 
     async def _pump_input(self, connection: ServerConnection, viewer) -> None:
         session = viewer.session
@@ -399,6 +408,8 @@ class HostServer:
                 await self._send_error(connection, str(err))
             except SessionEndedError:
                 await self._send_error(connection, "the session has ended", inbound)
+            except FolderMissingError as err:
+                await self._send_error(connection, f"The folder {err} was removed.", inbound)
             except TaskNotFoundError:
                 await self._send_error(connection, "no such task")
             except TaskNotActiveError:

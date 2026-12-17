@@ -92,6 +92,7 @@ export function parseTerminalFrame(text: string): TerminalFrame | null {
         worktree: textOrNull(frame.worktree),
         ended_by: endedByOrNull(frame.ended_by),
         crash_tool: crashToolOrNull(frame.crash_tool),
+        folder_missing: frame.folder_missing === true,
       };
     }
     case "cleared":

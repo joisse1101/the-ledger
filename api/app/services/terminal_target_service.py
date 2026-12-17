@@ -35,6 +35,17 @@ def list_targets() -> list[StartTarget]:
     return start_targets.build_targets(_facts(group, folders) for group in groups)
 
 
+def is_in_known_project(folder: str) -> bool:
+    """Whether `folder` is, or sits inside, a known project's repository root, even a root that is gone
+    from the disk (`list_targets` leaves those out). Compared by path text only."""
+    folders = [f.path for f in settings_service.get_worktree_folders()]
+    paths = [project.path for project in project_service.list_projects()]
+    roots = [group.root for group in start_targets.group_projects(paths, folders)]
+    key = start_targets.path_key(folder)
+    return any(key == path_key or key.startswith(path_key.rstrip(ntpath.sep) + ntpath.sep)
+               for path_key in map(start_targets.path_key, roots))
+
+
 def resolve_target(target_id: str) -> Optional[StartTarget]:
     """The offered target with this id, or None for a stale or made-up one."""
     return start_targets.find_target(list_targets(), target_id)
