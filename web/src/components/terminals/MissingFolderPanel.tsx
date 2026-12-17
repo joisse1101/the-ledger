@@ -1,7 +1,8 @@
 import { useNavigate } from "react-router-dom";
 import { ApiError } from "../../api/client";
 import { useStartFreshTerminal } from "../../api/queries";
-import { useSessionLimit } from "./useSessionLimit";
+import { FolderIcon, WarningIcon } from "../icons";
+import { LIMIT_SENTENCE, useSessionLimit } from "./useSessionLimit";
 import styles from "./MissingFolderPanel.module.css";
 
 const HEADING = "The folder this session worked in was removed";
@@ -10,7 +11,10 @@ const EXPLANATION =
   "Tasks that ran there show “Unfinished”. The Changes tab shows “Files unavailable”.";
 const BUTTON_LABEL = "Start fresh in the project folder";
 export const PROJECT_GONE_TEXT = "That folder no longer exists";
+export const PROJECT_GONE_HINT = "It may have been moved or deleted. Pick another project, or try again.";
 const FOLDER_MISSING_REASON = "folder_missing";
+const LIMIT_STATUS = 409;
+const LIMIT_REASON = "limit";
 
 interface Props {
   /** The portal id of the session whose folder is gone. */
@@ -27,7 +31,8 @@ export function MissingFolderPanel({ portalId }: Props) {
   const limit = useSessionLimit();
   const error = startFresh.error;
   const projectGone = error instanceof ApiError && error.status === 422 && error.reason === FOLDER_MISSING_REASON;
-  const otherError = error !== null && !projectGone ? error.message : null;
+  const atServerLimit = error instanceof ApiError && error.status === LIMIT_STATUS && error.reason === LIMIT_REASON;
+  const otherError = error === null || projectGone ? null : atServerLimit ? LIMIT_SENTENCE : error.message;
 
   function start() {
     startFresh.mutate(portalId, {
@@ -37,12 +42,19 @@ export function MissingFolderPanel({ portalId }: Props) {
 
   return (
     <section className={styles.panel} aria-label="Folder missing">
-      <h2 className={styles.heading}>{HEADING}</h2>
+      <div className={styles.titleRow}>
+        <FolderIcon className={styles.icon} width={20} height={20} />
+        <h2 className={styles.heading}>{HEADING}</h2>
+      </div>
       <p className={styles.text}>{EXPLANATION}</p>
       {projectGone ? (
-        <p className={styles.gone} role="alert">
-          {PROJECT_GONE_TEXT}
-        </p>
+        <div className={styles.goneBlock} role="alert">
+          <WarningIcon className={styles.icon} width={18} height={18} />
+          <div>
+            <p className={styles.goneHeading}>{PROJECT_GONE_TEXT}</p>
+            <p className={styles.text}>{PROJECT_GONE_HINT}</p>
+          </div>
+        </div>
       ) : (
         <>
           <button

@@ -1,7 +1,7 @@
 import { type ReactNode, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { modelName } from "../../lib/modelName";
-import { ChevronLeftIcon, InfoIcon, SwitchTerminalIcon } from "../icons";
+import { ChevronLeftIcon, InfoIcon, SwitchTerminalIcon, WarningIcon } from "../icons";
 import { SessionDetailsSheet } from "./SessionDetailsSheet";
 import styles from "./SessionHeader.module.css";
 
@@ -82,7 +82,11 @@ export function SessionHeader(props: Props) {
             <span className={styles.chip}>
               <span className={styles.chipLabel}>Worktree</span> <b>{worktreeText}</b>
             </span>
-            {missingText !== null && <span className={`${styles.chip} ${styles.chipMissing}`}>{missingText}</span>}
+            {missingText !== null && (
+              <span className={`${styles.chip} ${styles.chipMissing}`}>
+                <WarningIcon width={14} height={14} /> {missingText}
+              </span>
+            )}
             {folder && <span className={styles.path}>{folder}</span>}
           </div>
         </div>
@@ -104,7 +108,11 @@ export function SessionHeader(props: Props) {
       <div className={styles.heading}>
         <h1 className={styles.title}>{name}</h1>
         <span className={styles.subtitle}>
-          {missingText !== null && <span className={`${styles.chip} ${styles.chipMissing}`}>{missingText}</span>}
+          {missingText !== null && (
+            <span className={`${styles.chip} ${styles.chipMissing}`}>
+              <WarningIcon width={14} height={14} /> {missingText}
+            </span>
+          )}
           {missingText !== null && " "}
           {subtitle}
         </span>

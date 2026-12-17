@@ -31,7 +31,8 @@ button.row {
 
 button.row:hover,
 .row[aria-current="true"] {
-  background: var(--brand-surface-subtle);
+  background: var(--bg-surface-hover);
+  color: var(--text-main);
 }
 
 /* The first column is one fixed width and every mark is centred in it, so the names line up. */

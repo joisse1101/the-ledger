@@ -1580,6 +1580,7 @@ describe("TerminalViewPage when the session's folder was removed", () => {
 
     const chip = await screen.findByText("Worktree missing");
     expect(chip.parentElement).toHaveTextContent("Worktree missing mock-tree · Opus 4.5");
+    expect(chip.querySelector("svg")).not.toBeNull();
   });
 
   it("shows the panel, not the Resume bar, once the session has ended", async () => {
@@ -1642,6 +1643,33 @@ describe("TerminalViewPage when the session's folder was removed", () => {
 
     expect(await screen.findByText("That folder no longer exists")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Start fresh in the project folder" })).not.toBeInTheDocument();
+  });
+
+  it("explains the gone state with the designed sentence and a warning icon", async () => {
+    startFreshAnswer = { status: 422, body: { detail: "That folder no longer exists.", reason: "folder_missing" } };
+    renderView();
+    const socket = await openSocket();
+    act(() => socket.receive(missing()));
+
+    fireEvent.click(await screen.findByRole("button", { name: "Start fresh in the project folder" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("That folder no longer exists");
+    expect(alert).toHaveTextContent("It may have been moved or deleted. Pick another project, or try again.");
+    expect(alert.querySelector("svg")).not.toBeNull();
+  });
+
+  it("shows the shared limit sentence and keeps the button enabled when the server refuses with its limit", async () => {
+    startFreshAnswer = { status: 409, body: { detail: "The terminal limit is reached.", reason: "limit" } };
+    renderView();
+    const socket = await openSocket();
+    act(() => socket.receive(missing()));
+
+    fireEvent.click(await screen.findByRole("button", { name: "Start fresh in the project folder" }));
+
+    expect(await screen.findByText("You have reached the limit of running sessions. End one to start another.")).toBeInTheDocument();
+    expect(screen.queryByText("The terminal limit is reached.")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Start fresh in the project folder" })).toBeEnabled();
   });
 
   it("shows a running task as Unfinished and offers no End task", async () => {

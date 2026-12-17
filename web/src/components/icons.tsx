@@ -234,6 +234,14 @@ export function WarningIcon(props?: React.SVGProps<SVGSVGElement>) {
   );
 }
 
+export function FolderIcon(props?: React.SVGProps<SVGSVGElement>) {
+  return (
+    <svg {...common} {...SMALL} {...props}>
+      <path d="M3 6a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+    </svg>
+  );
+}
+
 export function InfoIcon() {
   return (
     <svg {...common} width={24} height={24}>
