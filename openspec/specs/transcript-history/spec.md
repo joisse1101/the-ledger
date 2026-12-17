@@ -158,3 +158,29 @@ its project. Reconciling again with an unchanged list SHALL change nothing.
 #### Scenario: Reconciling is idempotent
 - **WHEN** rows are reconciled twice with the same scratch-folder list
 - **THEN** the second pass changes nothing
+
+### Requirement: The history store also holds the session log
+`history.db` SHALL also hold the session-log tables (checkpoints, handovers, flagged issues and their session links). They SHALL be created in `history.db` only, never in the snapshot, and SHALL never be wiped by a refresh.
+
+#### Scenario: Snapshot has no log tables
+- **WHEN** the snapshot is created
+- **THEN** it has no session-log tables
+
+#### Scenario: Refresh keeps the log
+- **WHEN** the snapshot refreshes
+- **THEN** the session-log rows are unchanged
+
+### Requirement: The sessions list takes the Timeline's filters and reports status
+`GET /api/transcripts` SHALL accept the Timeline's `range`, `months`, `status` and `flagged_only` filters with the same meaning, and SHALL return `status`, `status_label` and `quiet_minutes` for each row. Without them, the list SHALL be unchanged. An unknown range, month or status SHALL be refused as invalid.
+
+#### Scenario: Status on a row
+- **WHEN** a listed session is not live
+- **THEN** its row has status `ended`
+
+#### Scenario: Filters
+- **WHEN** the list is asked for status `ongoing` and `flagged_only`
+- **THEN** it holds only running sessions that have an open flagged issue
+
+#### Scenario: Bad value
+- **WHEN** the list is asked for range `year`
+- **THEN** the request is refused as invalid

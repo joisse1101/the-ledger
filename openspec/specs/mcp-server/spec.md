@@ -214,3 +214,32 @@ When the backend starts, it SHALL print the copy's local MCP address and a ready
 #### Scenario: Dev copy starts
 - **WHEN** a dev copy's backend starts on port 8510
 - **THEN** it prints its own address and a command naming the server `ledger-dev`
+
+### Requirement: list_live_sessions reports the typed status
+The `list_live_sessions` tool SHALL return, for each session, the typed `status`, its `status_label`, `status_raw`, `waiting_for` and `quiet_minutes`, the same values `/api/live` returns, and SHALL NOT return the registry word as `status`.
+
+#### Scenario: Background shell session
+- **WHEN** a session's registry status is `shell`
+- **THEN** the tool returns status `working-in-background`
+
+### Requirement: log_checkpoint tool
+The MCP server SHALL offer `log_checkpoint(session_id, note)`, which saves the note as a checkpoint with source `session`. It SHALL accept only a local caller, only a session that is live now, and, when the request carries an `X-Ledger-Session` header, only the session that header names. It SHALL be registered without the read-only annotation.
+
+#### Scenario: A session writes its own note
+- **WHEN** a local caller logs a note for a live session
+- **THEN** a checkpoint with source `session` is saved
+
+#### Scenario: Another session or a remote key
+- **WHEN** the header names a different session, the caller is remote, or the session is not live
+- **THEN** the call is an error and nothing is saved
+
+### Requirement: get_progress_report returns the progress report
+The server SHALL offer a read-only tool `get_progress_report` taking `time_range` (`day`, `week` or `month`) or `months` (`YYYY-MM`), optional `projects` and `include_ongoing`. It SHALL return the same Markdown as the dashboard's Copy as text for the same range and projects, plus the structured list.
+
+#### Scenario: Same text as the dashboard
+- **WHEN** the tool and `GET /api/progress-report` are called with the same range and projects
+- **THEN** their `markdown` values are equal
+
+#### Scenario: Bad range
+- **WHEN** the range is not one of the allowed values
+- **THEN** the tool reports an error
