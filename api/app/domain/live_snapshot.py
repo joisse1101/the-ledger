@@ -17,14 +17,27 @@ from typing import Any, Callable, Optional
 from app.domain.compact_grade import grade_compact
 from app.domain.context import formatting, tail
 from app.domain.session_memory import SeenSession
+from app.domain.session_status import QUIET_STATUSES, handover_is_current, status_from_registry
 from app.repositories.db import queries
-from app.repositories import claude_sessions
+from app.repositories import claude_sessions, session_log_store, settings_store
 
 LIVE_TTL_SECONDS = 1.0
 
 
 def _iso(value) -> Optional[str]:
     return value.isoformat() if value else None
+
+
+def _stored_handover_times(session_ids: list[str]) -> dict[str, str]:
+    return {sid: row["created_at"] for sid, row in session_log_store.latest_handovers(session_ids).items()}
+
+
+def _parse(value: Optional[str]) -> Optional[datetime]:
+    return datetime.fromisoformat(value) if value else None
+
+
+def _aware(value: datetime) -> datetime:
+    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
 
 
 def _recency(session) -> tuple:
@@ -63,6 +76,10 @@ class LiveSnapshot:
         now: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
         on_refresh: Optional[Callable[[list[SeenSession]], None]] = None,
         is_running: Optional[Callable[[int], bool]] = None,
+        transcript_activity: Optional[Callable[[str, str], Optional[datetime]]] = None,
+        quiet_threshold_minutes: Optional[Callable[[], int]] = None,
+        handover_times: Optional[Callable[[list[str]], dict[str, str]]] = None,
+        read_handovers: bool = False,
     ) -> None:
         # Resolved late so tests (and callers) can patch the underlying modules.
         # `is_running` is the process-liveness check, handed in because domain cannot import infra.
@@ -75,6 +92,13 @@ class LiveSnapshot:
         self._latest_activity = latest_activity or (
             lambda session_id, cwd: tail.latest_activity(session_id, cwd)
         )
+        self._transcript_activity = transcript_activity or (
+            lambda session_id, cwd: tail.transcript_activity_time(session_id, cwd)
+        )
+        self._quiet_threshold = quiet_threshold_minutes or settings_store.load_quiet_minutes
+        # Session id -> when its latest handover was written. The shared snapshot reads the history store
+        # (`read_handovers`); one built without either knows no handovers, so a test never opens a real store.
+        self._handover_times = handover_times or (_stored_handover_times if read_handovers else None)
         self._git_branches = git_branches or (lambda ids: queries.git_branches(ids))
         self._ttl = ttl
         self._clock = clock
@@ -92,8 +116,12 @@ class LiveSnapshot:
         if self._computed_at is None or now - self._computed_at >= self._ttl:
             merged = _merge_by_session_id(self._load_sessions())
             sessions = [s for s, _ in merged]
-            branches = self._branches([s.session_id for s in sessions])
-            self._items = [self._item(s, branches.get(s.session_id, ""), pids) for s, pids in merged]
+            ids = [s.session_id for s in sessions]
+            branches = self._branches(ids)
+            handovers = self._handovers(ids)
+            self._items = [
+                self._item(s, branches.get(s.session_id, ""), pids, handovers.get(s.session_id)) for s, pids in merged
+            ]
             self._cwds = {s.session_id: s.cwd for s in sessions}
             self._computed_at = now
             if self._on_refresh is not None:
@@ -131,6 +159,22 @@ class LiveSnapshot:
             cwd = self._cwds.get(session_id)
             return self._latest_activity(session_id, cwd) if cwd else None
 
+    def last_change(self, session_id: str) -> Optional[datetime]:
+        """When the live session last changed: the later of its registry update and its transcript's last
+        write, or None for an unknown session. Feeds the handover writer's "Your turn since"."""
+        with self._lock:
+            self._ensure_fresh()
+            item = next((i for i in self._items if i["session_id"] == session_id), None)
+            cwd = self._cwds.get(session_id)
+            if item is None or not cwd:
+                return None
+            try:
+                written = self._transcript_activity(session_id, cwd)
+            except Exception:
+                written = None
+        stamps = [_aware(t) for t in (_parse(item["updated_at"]), written) if t is not None]
+        return max(stamps) if stamps else None
+
     def is_live_now(self, session_id: str) -> bool:
         """Whether the session is registered right now: a fresh read, never the cached result."""
         with self._lock:
@@ -160,6 +204,31 @@ class LiveSnapshot:
         grade = grade_compact(session.started_at, latest_activity, self._now())
         return {"state": grade.state, "since": grade.since.isoformat()} if grade else None
 
+    def _quiet_minutes(self, s, status) -> Optional[int]:
+        """Whole minutes of silence when a running session passes the threshold, else None."""
+        if status not in QUIET_STATUSES:
+            return None
+        try:
+            last = self._transcript_activity(s.session_id, s.cwd)
+            threshold = self._quiet_threshold()
+        except Exception:
+            return None
+        if last is None:
+            return None
+        if last.tzinfo is None:
+            last = last.replace(tzinfo=timezone.utc)
+        minutes = int((self._now() - last).total_seconds() // 60)
+        return minutes if minutes >= threshold else None
+
+    def _handovers(self, session_ids: list[str]) -> dict[str, str]:
+        # A missing or unreadable history store just means nobody is Handed over, never a failed list.
+        if self._handover_times is None:
+            return {}
+        try:
+            return self._handover_times(session_ids)
+        except Exception:
+            return {}
+
     def _branches(self, session_ids: list[str]) -> dict[str, str]:
         # A missing or unreadable snapshot just means no branch shown, never a failed list.
         try:
@@ -167,11 +236,22 @@ class LiveSnapshot:
         except Exception:
             return {}
 
+    def _handover_is_current(self, s, handover_at: str) -> bool:
+        try:
+            last = self._transcript_activity(s.session_id, s.cwd)
+        except Exception:
+            last = None
+        stamps = [t.replace(tzinfo=timezone.utc) if t.tzinfo is None else t for t in (s.updated_at, last) if t]
+        return handover_is_current(handover_at, max(stamps).isoformat() if stamps else None)
+
     @staticmethod
     def _seen(s) -> SeenSession:
         return SeenSession(s.session_id, s.cwd, s.project or Path(s.cwd).name, _iso(s.started_at))
 
-    def _item(self, s, git_branch: str, pids: list[int]) -> dict[str, Any]:
+    def _item(self, s, git_branch: str, pids: list[int], handover_at: Optional[str] = None) -> dict[str, Any]:
+        # Handed over only while nothing happened in the session after its handover was written.
+        handed_over = handover_at is not None and self._handover_is_current(s, handover_at)
+        info = status_from_registry(s.status, s.waiting_for, handed_over=handed_over)
         return {
             "session_id": s.session_id,
             "pid": s.pid,
@@ -180,7 +260,11 @@ class LiveSnapshot:
             "project": s.project,
             "git_branch": git_branch,
             "title": s.title,
-            "status": s.status,
+            "status": info.status.value,
+            "status_label": info.label,
+            "status_raw": info.raw,
+            "waiting_for": info.waiting_for,
+            "quiet_minutes": self._quiet_minutes(s, info.status),
             "kind": s.kind,
             "started_at": _iso(s.started_at),
             "updated_at": _iso(s.updated_at),

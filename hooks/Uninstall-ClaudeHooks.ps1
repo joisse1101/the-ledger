@@ -113,7 +113,7 @@ if (Test-Path $settingsPath) {
             } else {
                 $settings.hooks.PSObject.Properties.Remove('SessionStart')
             }
-            Write-Host "Removed the lineage hook from $settingsPath"
+            Write-Host "Removed the lineage hook (and its terminal link) from $settingsPath"
         }
         if ($IncludeSessionControl) {
             # PermissionRequest is the current relay; PreToolUse is the earlier one, which may still be

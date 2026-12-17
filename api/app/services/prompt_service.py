@@ -5,6 +5,8 @@ from __future__ import annotations
 from typing import Optional
 
 from app import deps
+from app.domain.auto_approve_policy import QUESTION_TOOL
+from app.domain.session_status import status_from_registry
 from app.services import device_service, terminal_service
 
 
@@ -28,6 +30,15 @@ def pending_for(session_id: str, local: bool) -> Optional[dict]:
     return deps.decisions.peek(session_id) if can_see(local) else None
 
 
+def _with_prompt_status(item: dict, prompt: Optional[dict]) -> dict:
+    """The item with a Ledger-held prompt folded into its status: that session needs you, and is not Quiet."""
+    if prompt is None:
+        return item
+    waiting_for = "input needed" if prompt.get("tool_name") == QUESTION_TOOL else "permission prompt"
+    info = status_from_registry(item["status_raw"], waiting_for, pending_prompt=True)
+    return {**item, "status": info.status.value, "status_label": info.label, "quiet_minutes": None}
+
+
 def live_with_prompts(local: bool) -> list[dict]:
     sweep()
     visible = can_see(local)
@@ -36,7 +47,7 @@ def live_with_prompts(local: bool) -> list[dict]:
     names = device_service.device_names()
     return [
         {
-            **item,
+            **_with_prompt_status(item, deps.decisions.peek(item["session_id"])),
             "pending_decision": deps.decisions.peek(item["session_id"]) if visible else None,
             "auto_approve": deps.decisions.auto_approve_enabled(item["session_id"]),
             # The owning device's name; None for the PC, for off, or for a device no longer paired.

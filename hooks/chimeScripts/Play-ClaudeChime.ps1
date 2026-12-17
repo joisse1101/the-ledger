@@ -196,6 +196,9 @@ function Start-Sound {
     Start-DetachedNoWindow -CommandLine "`"$PlayerPath`" -NoProfile -NonInteractive -Command `"$command`""
 }
 
+# A headless run the Ledger started itself (the checkpoint summariser) never chimes.
+if ($env:LEDGER_HEADLESS) { exit 0 }
+
 try {
     $ErrorActionPreference = 'Stop'
 

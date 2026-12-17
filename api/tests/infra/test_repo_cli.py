@@ -152,3 +152,60 @@ def test_a_successful_call_logs_nothing(logged):
     cli.open_counts("/work/app")
 
     assert events(logged) == []
+
+
+# ------------------------------------------------ the pull request of a branch
+
+
+def _prs(*items):
+    return json.dumps([{"number": n, "state": state, "url": f"https://example.com/pr/{n}"} for n, state in items])
+
+
+def test_pr_for_branch_asks_gh_for_the_branch_in_the_folder():
+    cli, run = _cli(gh_pr=(0, _prs((4, "MERGED"))))
+
+    outcome = cli.pr_for_branch("/work/app", "feat/x")
+
+    assert (outcome.number, outcome.state, outcome.url) == (4, "merged", "https://example.com/pr/4")
+    command, kwargs = run.calls[0]
+    assert command[:7] == ["gh", "pr", "list", "--head", "feat/x", "--state", "all"]
+    assert kwargs["cwd"] == Path("/work/app")
+
+
+def test_pr_for_branch_prefers_merged_then_open_then_closed_and_the_newest_of_equals():
+    cli, _ = _cli(gh_pr=(0, _prs((9, "CLOSED"), (8, "OPEN"), (7, "MERGED"), (6, "MERGED"))))
+    assert cli.pr_for_branch("/work/app", "b").number == 7
+
+    cli, _ = _cli(gh_pr=(0, _prs((9, "CLOSED"), (8, "OPEN"))))
+    assert cli.pr_for_branch("/work/app", "b").state == "open"
+
+    cli, _ = _cli(gh_pr=(0, _prs((9, "CLOSED"))))
+    assert cli.pr_for_branch("/work/app", "b").state == "closed"
+
+
+def test_pr_for_branch_is_none_without_a_pr_or_when_gh_fails():
+    assert _cli(gh_pr=(0, "[]"))[0].pr_for_branch("/work/app", "b") is None
+    assert _cli(gh_pr=(1, ""))[0].pr_for_branch("/work/app", "b") is None
+    assert _cli(gh_pr=FileNotFoundError("gh"))[0].pr_for_branch("/work/app", "b") is None
+    assert _cli(gh_pr=(0, "not json"))[0].pr_for_branch("/work/app", "b") is None
+    assert _cli(gh_pr=(0, '[{"number": "x", "state": "OPEN"}, 3]'))[0].pr_for_branch("/work/app", "b") is None
+
+
+# ------------------------------------------------ creating an issue
+
+
+def test_create_issue_runs_gh_in_the_folder_and_returns_the_printed_link():
+    cli, run = _cli(gh_issue=(0, "Creating issue\nhttps://example.com/acme/app/issues/12\n"))
+
+    url = cli.create_issue("/work/app", "A title", "A body")
+
+    assert url == "https://example.com/acme/app/issues/12"
+    command, kwargs = run.calls[0]
+    assert command == ["gh", "issue", "create", "--title", "A title", "--body", "A body"]
+    assert kwargs["cwd"] == Path("/work/app")
+
+
+def test_create_issue_is_none_when_gh_fails_or_prints_no_link():
+    assert _cli(gh_issue=(1, ""))[0].create_issue("/work/app", "t", "b") is None
+    assert _cli(gh_issue=FileNotFoundError("gh"))[0].create_issue("/work/app", "t", "b") is None
+    assert _cli(gh_issue=(0, "done"))[0].create_issue("/work/app", "t", "b") is None

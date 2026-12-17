@@ -20,6 +20,12 @@ stdin and does two independent things with the payload's session_id:
      counts a repeated (child, parent) once, and it is written here, so a link survives the dashboard
      being down.
 
+  3. Records the terminal link. When -TerminalsFile is given, it appends one JSON line to it:
+         {"session", "at", "cwd", "chain": [{"pid", "name", "start"}...], "vscode_pid"}
+     The chain is the hook's chain of parent processes (nearest first, at most 12, UTC start times).
+     The backend reads it to find the VS Code window the session runs in and bring it to the front
+     (see wiki/Services/Hooks.md). The latest line per session wins.
+
 Whatever happens - no payload, a malformed id, an unwritable file - it prints NOTHING and exits 0. Claude
 Code reads hook output, so silence keeps a session start exactly as it is without this hook.
 
@@ -30,11 +36,20 @@ Code as a SessionStart hook (see hooks\Install-ClaudeHooks.ps1 -IncludeLineage),
 The file to append link lines to: session-links.jsonl in the history folder of the Ledger copy that
 reads it. The installer bakes it in. Without it, no link is recorded (the id is still handed down).
 
+.PARAMETER TerminalsFile
+The file to append terminal-link lines to: session-terminals.jsonl beside the links file. The installer
+bakes it in. Without it, no terminal link is recorded.
+
+.PARAMETER StartPid
+Test only: the process id the parent chain starts from. Defaults to this script's own process.
+
 .PARAMETER Help
 Show this help and exit (-h works too). Prints help only.
 #>
 param(
     [string]$LinksFile = '',
+    [string]$TerminalsFile = '',
+    [int]$StartPid = 0,
     [switch]$Help
 )
 
@@ -49,6 +64,32 @@ if ($Help) {
 # is never written into a shell file or the links file.
 $idPattern = '^[A-Za-z0-9-]{1,64}$'
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+
+function Get-ProcessChain {
+    # Nearest parent first. One query for all processes; stops at a missing parent, a parent that
+    # started after its child (the id was reused) or after 12 levels.
+    param([int]$From)
+    $all = @{}
+    foreach ($p in (Get-CimInstance -ClassName Win32_Process -Property ProcessId, ParentProcessId, Name, CreationDate)) {
+        $all[[int]$p.ProcessId] = $p
+    }
+    $chain = @()
+    $current = $all[$From]
+    while ($current -and $chain.Count -lt 12) {
+        $parent = $all[[int]$current.ParentProcessId]
+        if (-not $parent -or $parent.CreationDate -gt $current.CreationDate) { break }
+        $chain += [ordered]@{
+            pid   = [int]$parent.ProcessId
+            name  = [string]$parent.Name
+            start = ([DateTime]$parent.CreationDate).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ss.fffZ')
+        }
+        $current = $parent
+    }
+    return $chain
+}
+
+# A headless run the Ledger started itself (the checkpoint summariser) is recorded nowhere.
+if ($env:LEDGER_HEADLESS) { exit 0 }
 
 try {
     # UTF-8 explicitly: [Console]::In uses the OEM code page on Windows PowerShell 5.1.
@@ -79,6 +120,26 @@ try {
             [System.IO.File]::AppendAllText($LinksFile, "$link`n", $utf8NoBom)
         } catch {
             # Unwritable: this link is lost, the session starts as usual.
+        }
+    }
+
+    if ($TerminalsFile) {
+        try {
+            $from = if ($StartPid -gt 0) { $StartPid } else { $PID }
+            $vscodePid = 0
+            [void][int]::TryParse([string]$env:VSCODE_PID, [ref]$vscodePid)
+            $folder = Split-Path -Parent $TerminalsFile
+            if ($folder) { New-Item -ItemType Directory -Force -Path $folder | Out-Null }
+            $record = [ordered]@{
+                session    = $sessionId
+                at         = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ss.fffZ')
+                cwd        = (Get-Location).Path
+                chain      = @(Get-ProcessChain -From $from)
+                vscode_pid = $vscodePid
+            } | ConvertTo-Json -Compress -Depth 4
+            [System.IO.File]::AppendAllText($TerminalsFile, "$record`n", $utf8NoBom)
+        } catch {
+            # Unwritable or no process query: no terminal link for this session.
         }
     }
 } catch {

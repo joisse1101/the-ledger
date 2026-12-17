@@ -237,3 +237,31 @@ def test_load_sessions_never_lets_a_dead_process_win_a_merge(tmp_path, monkeypat
 
     sessions = claude_sessions.load_sessions(tmp_path, is_running=lambda pid: pid == 1)
     assert [(s.session_id, s.pid) for s in sessions] == [("same", 1)]
+
+
+def test_parse_session_file_reads_waiting_for(tmp_path):
+    path = tmp_path / "1234.json"
+    _write_session_file(path, status="waiting", waitingFor="permission prompt")
+    assert claude_sessions._parse_session_file(path).waiting_for == "permission prompt"
+
+
+def test_parse_session_file_without_waiting_for_or_with_a_bad_one(tmp_path):
+    path = tmp_path / "1234.json"
+    _write_session_file(path)
+    assert claude_sessions._parse_session_file(path).waiting_for == ""
+    _write_session_file(path, waitingFor=5)
+    assert claude_sessions._parse_session_file(path).waiting_for == ""
+
+
+def test_load_sessions_leaves_out_the_summarisers_headless_runs(tmp_path, monkeypatch):
+    monkeypatch.setattr(claude_sessions, "load_transcripts", lambda *_: [])
+    monkeypatch.setenv("LEDGER_DATA_DIR", str(tmp_path / "data"))
+    _write_session_file(tmp_path / "1.json", pid=1, sessionId="own", cwd="/home/x/proj")
+    _write_session_file(
+        tmp_path / "2.json", pid=2, sessionId="run", cwd=str(tmp_path / "data" / ".ledger" / "summariser")
+    )
+    claude_sessions._cache.clear()
+
+    sessions = claude_sessions.load_sessions(tmp_path, is_running=lambda pid: True)
+
+    assert [s.session_id for s in sessions] == ["own"]

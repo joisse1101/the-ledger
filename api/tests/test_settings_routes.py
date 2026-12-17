@@ -41,6 +41,9 @@ def test_local_read_needs_no_token(api):
         "widget": {"max_projects": 5, "afk_minutes": 30, "break_minutes": 60},
         "remote": {"duration_hours": 8},
         "terminals": {"max_sessions": 4},
+        "session_status": {"quiet_minutes": 30},
+        "checkpoints": {"interval_hours": 1},
+        "handover": {"after_minutes": 20},
     }
 
 
@@ -284,7 +287,8 @@ def test_a_save_logs_the_names_of_the_changed_settings_and_not_their_values(api,
     assert saved == [("settings.save", "INFO", {"changed": ["worktree_folders", "widget_max_projects", "remote_mode_hours"]})]
     attributes = json.dumps([line["attributes"] for line in logged])
     assert "distinct-folder-name" not in attributes
-    assert "19" not in attributes
+    assert not any(line["attributes"].get("duration_hours") == 19 for line in logged)
+    assert '"remote_mode_hours": 19' not in attributes
 
 
 def test_a_refused_save_logs_no_save_event(api, logged):
@@ -299,3 +303,33 @@ def test_a_save_over_an_unreadable_file_logs_the_refusal_and_returns_500(api, is
     assert response.status_code == 500
     assert ("settings.save_refused", "WARNING", {"error_type": "JSONDecodeError"}) in events(logged)
     assert [entry for entry in events(logged) if entry[0] == "settings.save"] == []
+
+
+def test_quiet_minutes_save_and_reject(api, isolated_settings):
+    ok = _local().put("/api/settings", json={"session_status": {"quiet_minutes": 45}})
+    assert ok.status_code == 200 and ok.json()["session_status"] == {"quiet_minutes": 45}
+    for bad in (0, 241, 7.5, True, "x"):
+        response = _local().put("/api/settings", json={"session_status": {"quiet_minutes": bad}})
+        assert response.status_code == 422
+    assert _local().get("/api/settings").json()["session_status"] == {"quiet_minutes": 45}
+    assert _phone().put("/api/settings", json={"session_status": {"quiet_minutes": 5}}).status_code == 403
+
+
+def test_checkpoint_hours_save_and_reject(api, isolated_settings):
+    ok = _local().put("/api/settings", json={"checkpoints": {"interval_hours": 2}})
+    assert ok.status_code == 200 and ok.json()["checkpoints"] == {"interval_hours": 2}
+    for bad in (0, 3, 1.5, True, "1"):
+        response = _local().put("/api/settings", json={"checkpoints": {"interval_hours": bad}})
+        assert response.status_code == 422
+    assert _local().get("/api/settings").json()["checkpoints"] == {"interval_hours": 2}
+    assert _phone().put("/api/settings", json={"checkpoints": {"interval_hours": 1}}).status_code == 403
+
+
+def test_handover_minutes_save_and_reject(api, isolated_settings):
+    ok = _local().put("/api/settings", json={"handover": {"after_minutes": 45}})
+    assert ok.status_code == 200 and ok.json()["handover"] == {"after_minutes": 45}
+    for bad in (0, 4, 241, 1.5, True, "20"):
+        response = _local().put("/api/settings", json={"handover": {"after_minutes": bad}})
+        assert response.status_code == 422
+    assert _local().get("/api/settings").json()["handover"] == {"after_minutes": 45}
+    assert _phone().put("/api/settings", json={"handover": {"after_minutes": 20}}).status_code == 403

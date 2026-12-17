@@ -137,6 +137,19 @@ def test_live_reflects_a_pending_decision(isolated_db, monkeypatch):
     }
 
 
+def test_a_pending_prompt_makes_the_session_need_you(isolated_db, monkeypatch):
+    store = PendingDecisions()
+    monkeypatch.setattr(deps, "decisions", store)
+    _use_live(monkeypatch, [_live_session("live-1")])
+    assert _client().get("/api/live").json()["sessions"][0]["status"] == "working"
+    store.register("live-1", "Bash", {"command": "ls"})
+    item = _client().get("/api/live").json()["sessions"][0]
+    assert (item["status"], item["status_label"], item["quiet_minutes"]) == ("needs-you", "Needs permission", None)
+    store.register("live-2", "AskUserQuestion", {})
+    _use_live(monkeypatch, [_live_session("live-2", pid=8)])
+    assert _client().get("/api/live").json()["sessions"][0]["status_label"] == "Has a question"
+
+
 def test_live_shows_the_oldest_prompt_first(isolated_db, monkeypatch):
     store = PendingDecisions()
     monkeypatch.setattr(deps, "decisions", store)

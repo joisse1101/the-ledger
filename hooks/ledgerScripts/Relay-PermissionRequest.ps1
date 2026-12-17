@@ -67,6 +67,9 @@ if ($Help) {
 # would show each one twice. Exit silently: Claude Code carries on to its normal permission flow.
 if ($env:LEDGER_PORTAL_SESSION) { exit 0 }
 
+# A headless run the Ledger started itself (the checkpoint summariser) is not a session to relay.
+if ($env:LEDGER_HEADLESS) { exit 0 }
+
 try {
     # Read stdin as UTF-8 explicitly: [Console]::In uses the OEM code page on Windows PowerShell 5.1
     # and would mangle non-ASCII tool input.

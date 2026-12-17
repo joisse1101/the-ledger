@@ -78,6 +78,10 @@ It drops the cached repo lookups, so the next `GET /api/projects/repos` re-reads
 
 Returns `{sessions: [...]}` from the shared `LiveSnapshot` (see `live_snapshot.py`). It sweeps stale prompts first. Each session carries and gains these fields:
 
+- `status`: the typed session status, one of `working`, `working-in-background`, `needs-you`, `your-turn`, `handed-over`, `ended`, `unknown`. It is never the registry's raw word. See [Live sessions and prompts](Live-Sessions-And-Prompts.md#session-status).
+- `status_label`: the status as words, such as "Needs permission" or "Has a question"; the raw text for `unknown`.
+- `status_raw` and `waiting_for`: the registry's own `status` and `waitingFor` text, for display only.
+- `quiet_minutes: int | null`: whole minutes of transcript silence, set only on a `working` or `working-in-background` session past the Quiet threshold (a setting, 30 minutes by default).
 - `pids`: every process id running the session, the winning entry's `pid` first. Each session id appears once in `sessions`, even when two registry entries share it (see [Live sessions and prompts](Live-Sessions-And-Prompts.md)).
 - `git_branch`, from `ledger.db`, `""` when unknown.
 - `compact: {state, since} | null`.
@@ -131,11 +135,19 @@ It fails in three ways:
 
 It opens the session's `cwd` in VS Code on the host. The `cwd` comes from the live registry, never a request parameter. 404 unless the session is live. Token-gated like any other non-GET. It has no Remote-mode or locality requirement.
 
+#### `POST /api/sessions/{id}/focus-terminal`
+
+It brings the VS Code window the session runs in to the front on the host. The window is found from the terminal link the lineage hook recorded (see [Hooks](../Services/Hooks.md#terminal-link)), never from the request. It answers `{"focused": id}`.
+
+- 403 for a non-local request, whatever the token.
+- 404 unless the session is live.
+- 409 `{state: "no_terminal", reason}` when no window could be focused. `reason` is `no_link` (nothing recorded), `process_gone` (the recorded VS Code process is gone or is another process now) or `no_window` (no window matched the session's folder, or Windows refused to bring it forward). The Timeline then opens the Resume dialog.
+
 ### Transcripts and sessions
 
 #### `GET /api/transcripts`
 
-Parameters are `q`, `project[]`, `version[]`, `branch[]`, `worktree[]`, `sort`, `dir`, `limit` and `offset`. It returns paged items, `total`, and the filter `options`, via `transcript_query.py`. Each item's `live` flag comes from the same `LiveSnapshot`'s live-ID set. Each item also carries `parent_session_id`, `subagent_count` and `child_count`. The list leaves out every session whose parent is still in `ledger.db` or `history.db`, so `total` and paging count top-level sessions and orphans only. An orphan is a child whose parent is in neither store, for example a deleted one. It gets a top-level row with a null `parent_session_id`. The MCP `list_sessions` tool lists every session instead.
+Parameters are `q`, `project[]`, `version[]`, `branch[]`, `worktree[]`, `range`, `months[]`, `status`, `flagged_only`, `sort`, `dir`, `limit` and `offset`. `range`, `months[]`, `status` and `flagged_only` mean the same as on `GET /api/timeline` (a window on `updated_at`, `ongoing`/`completed`/`handed-over`, an open flagged issue); a bad value is 422, and without them nothing is narrowed. Each item also carries `status`, `status_label` and `quiet_minutes`, worked out by `timeline.session_status` (the Timeline card's rule): not live is `ended`, idle with a handover is `handed-over`. The status and flag lookups run for every candidate only when `status` or `flagged_only` is set; otherwise only for the page's rows. It returns paged items, `total`, and the filter `options`, via `transcript_query.py`. Each item's `live` flag comes from the same `LiveSnapshot`'s live-ID set. Each item also carries `parent_session_id`, `subagent_count` and `child_count`. The list leaves out every session whose parent is still in `ledger.db` or `history.db`, so `total` and paging count top-level sessions and orphans only. An orphan is a child whose parent is in neither store, for example a deleted one. It gets a top-level row with a null `parent_session_id`. The MCP `list_sessions` tool lists every session instead.
 
 #### `GET /api/sessions/{id}`
 
@@ -154,6 +166,54 @@ Local requests only: 403 otherwise. A valid token does not authorize a delete.
 409 if `live.is_live_now(id)`. That is a fresh registry read, not the snapshot that is up to 1 second old. So a session that just started cannot be deleted on stale data.
 
 404 if unknown. Otherwise it calls `claude_transcripts.delete_transcript` under the refresh lock. That removes the transcript file, the session's `<session id>/` folder (subagent transcripts and tool results) and its transcript and subagent rows in both stores. Child sessions are kept: their link now names a missing session, so they list as top-level orphans.
+
+### Timeline and session log
+
+The code is `api/app/routers/session_log.py`, `api/app/services/session_log_service.py` and `api/app/domain/timeline.py`. The tables are in [History store](History-Store.md#the-session-log). Reads follow the usual access rules. Every write below needs a local request, like the delete routes: any other caller gets 403, even with a token.
+
+#### `GET /api/timeline`
+
+Returns `{cards, counts, range, months}`, one card per session whose last update is in the window, newest first. Query parameters:
+
+- `range`: `day`, `week` (the default) or `month`, counted back from now.
+- `months`: repeatable `YYYY-MM` (UTC). It replaces `range`.
+- `project`: repeatable, matches a session's project name.
+- `status`: `all` (the default), `ongoing` (every status but ended and handed over), `completed` (ended) or `handed-over`.
+- `flagged_only`: keep only sessions with an open flagged issue.
+
+A bad value is 422. A card has `session_id`, `title`, `project`, `git_branch`, `worktree`, `started_at`, `updated_at`, `why` (the first prompt, cut at 400 characters), `status`, `status_label`, `quiet_minutes`, `latest_checkpoint` (`id`, `created_at`, `summary`, `state`, `source`, plus `error` when `state` is `failed`, or null), `checkpoint_count`, `flag_count` (linked issues not closed) and `handover` (`created_at`, `pointer`, or null) and `handover_failure` (`created_at`, `error`, or null: the last failed attempt, while the session is still `your-turn` and unchanged since). A session in the live registry takes its typed status from it, and an idle one whose handover is newer than its last change is `handed-over`; any other session is `ended`. `counts` has one entry per status over the cards that pass every filter except `status`.
+
+#### Progress report
+
+`GET /api/progress-report` is built by `progress_report_service.get_report` from the Timeline cards, so it covers the same sessions as `GET /api/timeline` for the same filters (`range`, `months`, `project`, `status`, `flagged_only`). Extra parameters: `include_ongoing` (default false) adds a Still going list per project, and `group_by` is `project` (the default: one section per project, A to Z) or `time` (one "All projects" section). A bad value is 422.
+
+It returns `{range_label, markdown, projects, completed_count, ongoing_count}`. Each project has `name`, `completed` (newest first: `session_id`, `title`, `why`, `project`, `git_branch`, `completed_at`, `when`, `status`, `outcome`, `outcome_text`) and `ongoing` (`session_id`, `title`, `status`, `status_label`, `quiet_minutes`, `note`, ...). A task is completed when its session is Ended or Handed over; every other status is ongoing. `markdown` is the one text of the report, written by `domain/progress_report.py`; the dashboard's Copy as text and the MCP tool `get_progress_report` both hand out exactly this string. Times in it follow the server's local time zone.
+
+`outcome` is the pull request of the session's branch: `{kind: "pull-request", number, state, url}` with `state` `merged`, `open` or `closed`, or null. `outcome_service` runs `gh pr list --head <branch> --state all` in the session's own folder (taken from its transcript, never from the request) through `RepoCli.pr_for_branch`. A merged pull request wins over an open one, an open one over a closed one. A session without a branch, or on `main`, `master` or `HEAD`, has none. Answers are cached for 5 minutes (1 minute when there was none or `gh` failed), a report looks up at most 30 branches, and a failure of `gh` leaves the outcome null; it never fails the report.
+
+`GET /api/sessions/{id}/outcome` returns `{outcome}` for one session with the same lookup, for the Result row of an Ended Timeline card. An unknown session is 404.
+
+#### Checkpoints and handovers
+
+- `GET /api/sessions/{id}/checkpoints` returns `{checkpoints}`, newest first.
+- `POST /api/sessions/{id}/checkpoints` takes `{summary, source, state, through_line, error}` and returns the row. An `ok` checkpoint needs a summary. An unknown session is 404.
+- `POST /api/sessions/{id}/checkpoints/retry` writes the session's summary now (local requests only). It runs the same job as the hourly one for that session and returns the new checkpoint, `ok` or `failed`. A session with no new text since its last good checkpoint is 409 `Nothing new to summarise`; an unknown session is 404. See [Live sessions and prompts](Live-Sessions-And-Prompts.md#checkpoint-summariser).
+- `GET /api/sessions/{id}/handover` returns the latest handover, or 404.
+- `POST /api/sessions/{id}/handover` takes `{text, pointer}` and returns the row.
+- `POST /api/sessions/{id}/handover/retry` writes the handover now (local requests only): it asks Sonnet at once, ignoring the wait, and returns the saved row. It is 409 with the reason when Claude fails or the session is not `your-turn`, and 404 for a session that is not running. See [Live sessions and prompts](Live-Sessions-And-Prompts.md#handover-writer).
+- `POST /api/sessions/{id}/resume-from-handover` takes `{cols, rows}` and nothing else (local requests only, CSRF header required) and starts a fresh portal session in the folder the session ran in, with its latest handover sent as the first message. It returns the session row plus `seeded`. It is 404 without a handover, 403 for a folder that is not a start target or a request from another device, and 422 for a folder that no longer exists.
+
+#### Flagged issues
+
+- `GET /api/issues` returns `{issues}` newest first, filtered by `status` or `session_id`. Each has `sessions` (id, role, linked time, plus the session's `title`, `status`, `status_label` and `project`) and `found_in`. Before answering it links each session started for an issue (see start-session below) once the session host reports its Claude session id.
+- `POST /api/issues` takes `{kind, title, description, repo, session_id, issue_url}`. `session_id` is linked as where it was found.
+- `PATCH /api/issues/{id}` takes `{status, issue_url}`.
+- `POST /api/issues/{id}/sessions` takes `{session_id, role}` (`found` or `working`, default `working`).
+- `POST /api/issues/draft` takes `{note, session_id}` and returns `{title, prompt, issue_body}`, made without a model from the note and the session's title, project, branch and first prompt (`domain/issue_draft.py`). It saves nothing. 422 for an empty note, 404 for an unknown session.
+- `POST /api/issues/{id}/start-session` takes `{target_id, prompt, new_worktree, cols, rows}` and no path. It starts a portal session in the start target (creating the worktree first when `new_worktree` is given), sends `prompt` as its first message, sets the issue to `started` and returns `{session, issue}`. The session row has `seeded`. 404 for an unknown issue or target, 422 for an empty prompt, 409 at the session limit.
+- `POST /api/issues/{id}/write` takes `{target_id, title, body}` and runs `gh issue create` in the start target's folder. On success the issue becomes `written` with its `issue_url` and the target's label as `repo`. 409 when `gh` fails (missing, signed out) or the issue was written already; the issue is then unchanged.
+
+`POST /api/issues`, `PATCH`, `draft`, `start-session`, `write` and the link route are local requests only: 403 for another device even with a valid token.
 
 ### Projects
 
@@ -327,7 +387,7 @@ Every settings route is local requests only: 403 otherwise, token or not. The de
 
 #### `GET /api/settings`
 
-Returns `{worktree_folders: [{path, built_in}], scratch_folders: [{path, built_in}], widget: {max_projects, afk_minutes, break_minutes}, remote: {duration_hours}, terminals: {max_sessions}}`.
+Returns `{worktree_folders: [{path, built_in}], scratch_folders: [{path, built_in}], widget: {max_projects, afk_minutes, break_minutes}, remote: {duration_hours}, terminals: {max_sessions}, session_status: {quiet_minutes}, checkpoints: {interval_hours}}`.
 
 - `worktree_folders` lists `.claude/worktrees` first (`built_in: true`), then the user's folders. <!-- docs-check: ignore -->
 - `scratch_folders` lists the user's scratch folders, each with `built_in: false` so it can be removed. It holds `.scratch` until the list is first saved, and an empty saved list stays empty.
@@ -336,10 +396,12 @@ Returns `{worktree_folders: [{path, built_in}], scratch_folders: [{path, built_i
 - `break_minutes` is how many minutes of work pass before the widget's break window opens. It is 60 until set.
 - `duration_hours` is how many hours Remote mode stays on once it is ready. It is 8 until set. A new number applies the next time Remote mode is turned on, never to a session already running.
 - `max_sessions` is how many portal sessions may run at once. It is 4 until set. A new number applies to the next start or resume and ends nothing already running.
+- `quiet_minutes` is how many minutes of transcript silence pass before a working session shows the Quiet warning. It is 30 until set and applies at the next live refresh.
+- `interval_hours` is how many hours pass between the Ledger's checkpoint summaries, 1 or 2. It is 1 until set and applies at the next timer check.
 
 #### `PUT /api/settings`
 
-Body is `{worktree_folders?: [...], scratch_folders?: [...], widget?: {max_projects?: n, afk_minutes?: n, break_minutes?: n}, remote?: {duration_hours?: n}, terminals?: {max_sessions?: n}}`. A part left out stays as it was. Local requests only.
+Body is `{worktree_folders?: [...], scratch_folders?: [...], widget?: {max_projects?: n, afk_minutes?: n, break_minutes?: n}, remote?: {duration_hours?: n}, terminals?: {max_sessions?: n}, session_status?: {quiet_minutes?: n}, checkpoints?: {interval_hours?: n}}`. A part left out stays as it was. Local requests only.
 
 Everything is validated before anything is saved, so one bad value saves nothing. Each folder is normalised (`normalize_folder` in `api/app/core/worktrees.py`). These are a 422 whose `detail` says why:
 
@@ -356,6 +418,8 @@ Each number has its own range check:
 - `break_minutes` must be a whole number from 1 to 240 (`validate_break_minutes`), else a 422.
 - `duration_hours` must be a whole number from 1 to 24 (`validate_remote_hours` in `api/app/core/remote_settings.py`), else a 422.
 - `max_sessions` must be a whole number from 1 to 10 (`validate_terminal_max_sessions` in `api/app/core/terminal_settings.py`), else a 422.
+- `quiet_minutes` must be a whole number from 1 to 240 (`validate_quiet_minutes` in `api/app/core/session_status_settings.py`), else a 422.
+- `interval_hours` must be 1 or 2 (`validate_checkpoint_hours` in `api/app/core/checkpoint_settings.py`), else a 422.
 
 When the settings file exists but cannot be read, nothing is saved and the route returns a 500 whose `detail` names the file, so the user can fix or delete it. Saving either folder list runs `history.correct_placement_rows()` and then `refresh()` once, under the refresh lock, even when both lists are sent. Saving any of the numbers does neither. It returns the same shape as `GET`, so the next read already reflects it.
 

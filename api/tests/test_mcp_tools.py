@@ -19,7 +19,9 @@ from test_mcp_endpoint import HEADERS
 
 EXPECTED_TOOLS = {
     "list_projects", "list_sessions", "get_session", "get_overview", "list_live_sessions", "read_messages",
+    "log_checkpoint", "get_progress_report",
 }
+WRITE_TOOLS = {"log_checkpoint"}
 
 
 @pytest.fixture
@@ -172,12 +174,12 @@ def test_list_live_sessions_equals_the_live_route(client):
     assert body == _route(client, "/api/live")
 
 
-def test_the_tool_list_is_exactly_the_expected_read_only_tools(client):
+def test_the_tool_list_is_exactly_the_expected_tools_and_only_log_checkpoint_writes(client):
     tools = _rpc(client, "tools/list")["tools"]
     assert {t["name"] for t in tools} == EXPECTED_TOOLS
     assert len(tools) == len(EXPECTED_TOOLS)
     for tool in tools:
-        assert tool["annotations"]["readOnlyHint"] is True, tool["name"]
+        assert tool["annotations"]["readOnlyHint"] is (tool["name"] not in WRITE_TOOLS), tool["name"]
         assert tool["description"], tool["name"]
 
 
@@ -199,8 +201,9 @@ def test_calling_every_tool_changes_no_state(client, seeded):
         "get_overview": {},
         "list_live_sessions": {},
         "read_messages": {"session_id": "aaa-1", "include_tool_results": True},
+        "get_progress_report": {"time_range": "month", "include_ongoing": True},
     }
-    assert set(calls) == EXPECTED_TOOLS
+    assert set(calls) == EXPECTED_TOOLS - WRITE_TOOLS
     # Any first read of the sessions creates an empty history.db; that is the dashboard's doing, so
     # it is made before the baseline is taken.
     _route(client, "/api/transcripts")
@@ -511,3 +514,53 @@ def test_a_sync_tool_stays_sync_an_async_one_stays_async_and_each_gains_one_cont
     assert list(inspect.signature(wrapped_plain).parameters) == ["value", "ctx"]
     assert list(inspect.signature(wrapped_waiting).parameters) == ["ctx", "value"]
     assert (wrapped_plain.__name__, wrapped_waiting.__name__) == ("plain", "waiting")
+
+
+# --- log_checkpoint: a session writes only its own note -----------------------------------------------
+
+def _notes(session_id):
+    from app.repositories import session_log_store
+
+    return [c for c in session_log_store.list_checkpoints(session_id) if c["source"] == "session"]
+
+
+def test_log_checkpoint_saves_a_note_for_a_live_session(client):
+    body, error = call(client, "log_checkpoint", session_id="live-1", note="  finished the parser  ")
+
+    assert error is None and body["session_id"] == "live-1"
+    assert [c["summary"] for c in _notes("live-1")] == ["finished the parser"]
+
+
+def test_log_checkpoint_refuses_a_session_that_is_not_live(client):
+    body, error = call(client, "log_checkpoint", session_id="aaa-1", note="x")
+
+    assert body is None and "not running" in error
+    assert _notes("aaa-1") == []
+
+
+def test_log_checkpoint_refuses_another_sessions_header(client):
+    response = client.post(
+        "/api/mcp",
+        json={"jsonrpc": "2.0", "id": 99, "method": "tools/call",
+              "params": {"name": "log_checkpoint", "arguments": {"session_id": "live-1", "note": "x"}}},
+        headers={**HEADERS, "X-Ledger-Session": "someone-else"},
+    )
+
+    assert response.json()["result"]["isError"] is True
+    assert _notes("live-1") == []
+
+
+def test_log_checkpoint_refuses_an_empty_note(client):
+    body, error = call(client, "log_checkpoint", session_id="live-1", note="   ")
+    assert body is None and "needs text" in error
+
+
+def test_log_checkpoint_from_a_remote_key_is_refused(monkeypatch, seeded):
+    from app.services import checkpoint_service
+
+    try:
+        checkpoint_service.log_session_note("live-1", "x", local=False)
+    except Exception as err:
+        assert "this machine" in str(err)
+    else:
+        raise AssertionError("a remote caller wrote a checkpoint")

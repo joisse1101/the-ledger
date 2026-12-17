@@ -11,6 +11,7 @@ from typing import Any, Optional
 
 import json
 
+from app.core import headless
 from app.core.worktrees import parse_placement
 from app.repositories import settings_store
 from app.repositories.db import history, links, paths
@@ -688,7 +689,7 @@ def scan_transcripts(project_by_folder: dict[str, str]) -> list[dict[str, Any]]:
     rows_by_session: dict[str, dict[str, Any]] = {}
     for path in directory.glob("*/*.jsonl"):
         row = _scan_transcript_file(path, project_by_folder, worktree_folders, scratch_folders)
-        if row is None:
+        if row is None or headless.is_headless_cwd(row["cwd"]):
             continue
         # The session id comes from inside the file, so two files (a resumed or copied session) can
         # carry the same one. The snapshot keeps one row per id: the most recently updated file.

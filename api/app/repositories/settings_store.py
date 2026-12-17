@@ -10,7 +10,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
+from app.core.checkpoint_settings import DEFAULT_CHECKPOINT_HOURS, validate_checkpoint_hours
+from app.core.handover_settings import DEFAULT_HANDOVER_MINUTES, validate_handover_minutes
 from app.core.remote_settings import DEFAULT_REMOTE_HOURS, validate_remote_hours
+from app.core.session_status_settings import DEFAULT_QUIET_MINUTES, validate_quiet_minutes
 from app.core.terminal_settings import DEFAULT_TERMINAL_MAX_SESSIONS, validate_terminal_max_sessions
 from app.core.widget_settings import (
     DEFAULT_AFK_MINUTES,
@@ -35,6 +38,9 @@ AFK_MINUTES_KEY = "widget_afk_minutes"
 BREAK_MINUTES_KEY = "widget_break_minutes"
 REMOTE_HOURS_KEY = "remote_mode_hours"
 TERMINAL_MAX_SESSIONS_KEY = "terminal_max_sessions"
+QUIET_MINUTES_KEY = "session_quiet_minutes"
+CHECKPOINT_HOURS_KEY = "checkpoint_interval_hours"
+HANDOVER_MINUTES_KEY = "handover_after_minutes"
 
 # `result` of settings.value_skipped: a stored number that fails its validation, and a folder entry that is not a usable path.
 INVALID = "invalid"
@@ -53,6 +59,9 @@ class _Loaded:
     break_minutes: int
     remote_hours: int
     terminal_max_sessions: int
+    quiet_minutes: int
+    checkpoint_hours: int
+    handover_minutes: int
 
 
 # (path, mtime_ns, size) of the file last read, and what it held. Every transcript's project
@@ -175,6 +184,36 @@ def _terminal_max_sessions_from(raw: dict) -> int:
         return DEFAULT_TERMINAL_MAX_SESSIONS
 
 
+def _quiet_minutes_from(raw: dict) -> int:
+    if QUIET_MINUTES_KEY not in raw:
+        return DEFAULT_QUIET_MINUTES
+    try:
+        return validate_quiet_minutes(raw[QUIET_MINUTES_KEY])
+    except ValueError:
+        _log_value_skipped(QUIET_MINUTES_KEY, INVALID)
+        return DEFAULT_QUIET_MINUTES
+
+
+def _checkpoint_hours_from(raw: dict) -> int:
+    if CHECKPOINT_HOURS_KEY not in raw:
+        return DEFAULT_CHECKPOINT_HOURS
+    try:
+        return validate_checkpoint_hours(raw[CHECKPOINT_HOURS_KEY])
+    except ValueError:
+        _log_value_skipped(CHECKPOINT_HOURS_KEY, INVALID)
+        return DEFAULT_CHECKPOINT_HOURS
+
+
+def _handover_minutes_from(raw: dict) -> int:
+    if HANDOVER_MINUTES_KEY not in raw:
+        return DEFAULT_HANDOVER_MINUTES
+    try:
+        return validate_handover_minutes(raw[HANDOVER_MINUTES_KEY])
+    except ValueError:
+        _log_value_skipped(HANDOVER_MINUTES_KEY, INVALID)
+        return DEFAULT_HANDOVER_MINUTES
+
+
 def _load() -> _Loaded:
     global _cache
     path = settings_path()
@@ -190,6 +229,9 @@ def _load() -> _Loaded:
             break_minutes=DEFAULT_BREAK_MINUTES,
             remote_hours=DEFAULT_REMOTE_HOURS,
             terminal_max_sessions=DEFAULT_TERMINAL_MAX_SESSIONS,
+            quiet_minutes=DEFAULT_QUIET_MINUTES,
+            checkpoint_hours=DEFAULT_CHECKPOINT_HOURS,
+            handover_minutes=DEFAULT_HANDOVER_MINUTES,
         )
     key = (str(path), stat.st_mtime_ns, stat.st_size)
     if _cache is None or _cache[0] != key:
@@ -205,6 +247,9 @@ def _load() -> _Loaded:
                 _break_minutes_from(raw),
                 _remote_hours_from(raw),
                 _terminal_max_sessions_from(raw),
+                _quiet_minutes_from(raw),
+                _checkpoint_hours_from(raw),
+                _handover_minutes_from(raw),
             ),
         )
     return _cache[1]
@@ -243,6 +288,21 @@ def load_remote_hours() -> int:
 def load_terminal_max_sessions() -> int:
     """How many portal sessions may run at once; the default when never set or not valid."""
     return _load().terminal_max_sessions
+
+
+def load_quiet_minutes() -> int:
+    """Minutes of transcript silence before a working session shows Quiet; the default when never set or not valid."""
+    return _load().quiet_minutes
+
+
+def load_checkpoint_hours() -> int:
+    """Hours between the Ledger's checkpoints (1 or 2); the default when never set or not valid."""
+    return _load().checkpoint_hours
+
+
+def load_handover_minutes() -> int:
+    """Minutes in Your turn before the Ledger writes a handover; the default when never set or not valid."""
+    return _load().handover_minutes
 
 
 def _save_key(key: str, value: object) -> None:
@@ -294,3 +354,18 @@ def save_remote_hours(remote_hours: int) -> None:
 def save_terminal_max_sessions(terminal_max_sessions: int) -> None:
     """Replace the stored number of portal sessions that may run at once."""
     _save_key(TERMINAL_MAX_SESSIONS_KEY, terminal_max_sessions)
+
+
+def save_quiet_minutes(quiet_minutes: int) -> None:
+    """Replace the stored minutes of transcript silence before the Quiet warning shows."""
+    _save_key(QUIET_MINUTES_KEY, quiet_minutes)
+
+
+def save_checkpoint_hours(checkpoint_hours: int) -> None:
+    """Replace the stored hours between checkpoints."""
+    _save_key(CHECKPOINT_HOURS_KEY, checkpoint_hours)
+
+
+def save_handover_minutes(handover_minutes: int) -> None:
+    """Replace the stored minutes of Your turn before a handover is written."""
+    _save_key(HANDOVER_MINUTES_KEY, handover_minutes)

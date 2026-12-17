@@ -307,6 +307,7 @@ Deleting a session and opening its repo window log from `api/app/services/sessio
 |---|---|---|---|
 | `session.delete` | INFO | `session`, `result` `ok` | Once, after the session's transcript was deleted. |
 | `session.open_repo` | INFO | `session`, `result` `ok` | After the script that opens the repo window was run for a live session. The folder is not logged. |
+| `session.focus_terminal` | INFO | `session`, `result` `ok`, `no_link`, `process_gone` or `no_window` | Once per request that reached the lookup: after the window was brought to the front, or after the refusal. The folder is not logged. |
 | `project.delete` | INFO | `folders` (a count), `name`, `result` `ok` | Once, after the project's entry and its transcript folders were removed. `folders` is how many transcript folders went. |
 | `snapshot.rescan` | INFO | `trigger` (`startup`, `timer` or `manual`), `duration_ms` | Once per completed rescan. `startup` is the scan when the backend starts, `timer` the one every ten minutes, `manual` the one from `POST /api/refresh`. The duration leaves out the wait for the rescan lock. |
 | `snapshot.refresh_failed` | ERROR | `error_type`, plus the exception | A timed rescan raised. The traceback is attached and the timer carries on with the next tick. A failed manual rescan is a 5xx and is recorded by the generic `request.service_error` or `request.exception` line. |

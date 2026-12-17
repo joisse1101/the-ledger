@@ -1,6 +1,6 @@
 # Backend: MCP server
 
-This page explains how the backend serves the Model Context Protocol (MCP), the protocol that lets a client such as Claude Code call tools on a server. It covers how the endpoint is mounted, the six tools and the service each one calls, how the message reader filters and caps text, and how MCP keys are stored. For the user's side, see the [MCP guide](../User-Guide/MCP-Server.md). The [MCP key](../Glossary.md#mcp-key) is defined in the Glossary.
+This page explains how the backend serves the Model Context Protocol (MCP), the protocol that lets a client such as Claude Code call tools on a server. It covers how the endpoint is mounted, the seven tools and the service each one calls, how the message reader filters and caps text, and how MCP keys are stored. For the user's side, see the [MCP guide](../User-Guide/MCP-Server.md). The [MCP key](../Glossary.md#mcp-key) is defined in the Glossary.
 
 > Requirements live in `openspec/specs/mcp-server/spec.md`. This page describes how the code meets them, not what it must do.
 
@@ -20,7 +20,7 @@ All use of the `mcp` SDK (version 2.x, where the server class is `MCPServer`) st
 
 ## The tools
 
-Every tool is read-only and is registered with the read-only annotations (`readOnlyHint`). A tool is a thin function that calls the service its dashboard route calls and shapes the result with the same `schemas` helper, so its output equals the route's JSON. A `ServiceError` from a service becomes a tool error with the same message.
+Every tool is read-only and is registered with the read-only annotations (`readOnlyHint`), except `log_checkpoint`, which writes one note and is registered without them. A tool is a thin function that calls the service its dashboard route calls and shapes the result with the same `schemas` helper, so its output equals the route's JSON. A `ServiceError` from a service becomes a tool error with the same message.
 
 | Tool | Parameters (defaults) | Calls | Shaped with |
 |---|---|---|---|
@@ -30,14 +30,19 @@ Every tool is read-only and is registered with the read-only annotations (`readO
 | `read_messages` | `session_id`, `offset` (0), `limit` (50), `include_tool_results` (false) | `message_service.read_messages` | the tool's own dict |
 | `get_overview` | `time_range` (`All time`), `project`, `group_by` (`project`), `bucket_minutes` | `overview_service.get_overview` | the service's dict |
 | `list_live_sessions` | none | `prompt_service.live_with_prompts` | `{sessions: [...]}` |
+| `get_progress_report` | `time_range` or `months`, `projects`, `include_ongoing` | `progress_report_service.get_report` | the report: `range_label`, `markdown`, `projects`, `completed_count`, `ongoing_count` |
+| `log_checkpoint` | `session_id`, `note` | `checkpoint_service.log_session_note` | `{id, session_id, created_at}` |
 
 Rules shared by the tools:
 
 - `limit` must be 1 to 200 (`MAX_LIMIT`), and `offset` must not be negative. Anything else is an error and no data is read. `list_sessions` takes its default `limit` from `transcript_service.DEFAULT_PAGE_SIZE`.
 - `session_id` is checked against the same `SESSION_ID_PATTERN` the routes use (letters, digits and dashes, at most 64), before any service runs. So an id with a path in it is an error and no file is read.
-- `list_sessions` lists every session, child sessions included, unlike the dashboard's list. Each entry carries `parent_session_id` (null for a top-level session). `get_session` also returns `parent`, `subagents` (a tree, with type, model, times and estimated cost) and `children`, shaped by the same `session_json`.
+- `list_sessions` lists every session, child sessions included, unlike the dashboard's list. Each entry carries `parent_session_id` (null for a top-level session) and the typed `status`, `status_label` and `quiet_minutes`, the same as `/api/transcripts`. `get_session` also returns `parent`, `subagents` (a tree, with type, model, times and estimated cost) and `children`, shaped by the same `session_json`.
 - `list_sessions` takes one value for each filter, and passes it to the service as a one-item list. The `sort` field is the `SortField` set the Sessions page sorts by.
 - `get_overview` takes `time_range` from the Overview page's labels (`All time`, `Today`, `Yesterday`, `Past week`, `Past month`, `Past quarter`, `Past year`) and `group_by` from `project`, `branch` and `worktree`. `bucket_minutes` is 30 or 60.
+- `list_live_sessions` returns the same items as `/api/live`, so each carries the typed `status`, `status_label`, `status_raw`, `waiting_for` and `quiet_minutes`, never the registry's raw word.
+- `get_progress_report` returns the same object as `GET /api/progress-report` (see [API routes](API-Routes.md#progress-report)), so its `markdown` equals the dashboard's Copy as text for the same range and projects. `time_range` is `day`, `week` (the default) or `month`; `months` is a list of `YYYY-MM` and replaces it (giving both is an error); `include_ongoing` is false by default. Completed means the session ended or was handed over. Each completed task carries its pull request from `gh pr list --head <branch>`, which is looked up in the background and cached; a missing or signed-out `gh` just leaves the outcome out.
+- `log_checkpoint` saves `note` (at most 2,000 characters) as a checkpoint with source `session`, shown on the Timeline card as "Note from the session". It is scoped to the calling session as far as MCP allows, because MCP carries no session identity: the call is an error from a remote caller (an MCP key never writes), for a session that is not live now, and when the request's `X-Ledger-Session` header names a different session. A local client that sends another session's id and no header is not detected; the tool description tells a session to pass its own id.
 - `list_live_sessions` leaves out terminal linking, because terminals are not part of MCP. Like the Live page, it shows pending prompts only to a local caller. The tool reads the request from the SDK's context and counts an unreadable request as remote.
 
 ## The message reader

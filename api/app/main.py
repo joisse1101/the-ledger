@@ -14,7 +14,7 @@ from starlette.exceptions import HTTPException
 from starlette.middleware.gzip import GZipMiddleware
 from starlette.staticfiles import StaticFiles
 
-from app import deps, refresh
+from app import checkpoint_loop, deps, handover_loop, refresh
 from app.core import instance, log_setup
 from app.core.config import parse_settings
 from app.core.log_context import log_event
@@ -23,7 +23,7 @@ from app.core.security import SecurityMiddleware
 from app.mcp import server as mcp_server
 from app.routers.errors import register_error_handlers
 from app.services import mcp_key_service, settings_service, terminal_service
-from app.routers import auto_approve, decisions, devices, files, live, mcp_keys, meta, overview, projects, remote_mode, sessions, settings, terminals, transcripts, widget
+from app.routers import auto_approve, decisions, devices, files, live, mcp_keys, meta, overview, projects, remote_mode, session_log, sessions, settings, terminals, transcripts, widget
 
 log = logging.getLogger(__name__)
 
@@ -61,15 +61,19 @@ async def lifespan(app: FastAPI):
 
     await asyncio.to_thread(refresh.startup_snapshot)
     task = asyncio.create_task(refresh.refresh_loop())
+    checkpoints_task = asyncio.create_task(checkpoint_loop.checkpoint_loop())
+    handovers_task = asyncio.create_task(handover_loop.handover_loop())
     try:
         # The SDK's own app is not mounted, so nothing else would start its session manager.
         async with app.state.mcp.running():
             yield
     finally:
         task.cancel()
+        checkpoints_task.cancel()
+        handovers_task.cancel()
 
 
-_ROUTERS = (meta, remote_mode, live, transcripts, sessions, decisions, auto_approve, devices, mcp_keys, files, projects, overview, settings, terminals, widget)
+_ROUTERS = (meta, remote_mode, live, transcripts, sessions, session_log, decisions, auto_approve, devices, mcp_keys, files, projects, overview, settings, terminals, widget)
 
 
 class BuiltPage(StaticFiles):

@@ -34,6 +34,7 @@ These routes call it and refuse a non-local request with 403, regardless of any 
 - both `DELETE` routes
 - `POST /api/remote-mode`
 - `POST /api/sessions/{id}/decisions`
+- `POST /api/sessions/{id}/focus-terminal`
 - both `/api/settings` routes (read and save)
 
 So a remote device can read. With Remote mode on, it can also answer prompts. It can never delete, flip Remote mode or see settings.
@@ -149,3 +150,7 @@ A request carries the credential in the `x-ledger-device` header. `device_servic
 ### Revoking
 
 The PC may revoke any device. A device may revoke only itself, proven by its credential; revoking another is 403. A revoke removes the stored device, drops its credentials and calls the listeners added with `device_service.on_revoke`, which is where terminal connections get closed.
+
+## Flagged issues stay on this PC
+
+The routes that save or act on a flagged issue (`POST /api/issues`, `PATCH /api/issues/{id}`, `/draft`, `/start-session`, `/write`, `/sessions`) check `is_local` in the route and answer 403 to another device even with a valid token. Starting a session and writing a GitHub issue use the PC's terminals and its signed-in `gh`, so they are never remote. The folder always comes from a start target id the server offered, never from the request body (`extra="forbid"` refuses a `path`). See [API routes](API-Routes.md).
