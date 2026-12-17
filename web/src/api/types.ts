@@ -695,6 +695,10 @@ export type TerminalRow = PortalTerminalRow | ExternalTerminalRow;
 
 export interface TerminalsResponse {
   sessions: TerminalRow[];
+  /** Portal sessions running now: the count the server's own refusal uses. */
+  running: number;
+  /** How many portal sessions may run at once (the limit set in Settings). */
+  max_running: number;
 }
 
 /** What the browser may ask for: a fresh session, or the folder's latest one (resumed by its id). */
@@ -723,8 +727,13 @@ export interface NewWorktree {
 export interface StartTerminalRequest {
   target_id: string;
   mode?: StartMode;
+  /** The mode the session begins in; left out means "default". `bypassPermissions` is refused off the PC. */
+  permission_mode?: PermissionMode;
   new_worktree?: NewWorktree;
 }
+
+/** Why a start failed, as the server's stable `reason` key on its error body. */
+export type StartFailureReason = "folder_missing" | "worktree_exists" | "limit";
 
 /** Single-use WebSocket ticket; `expires_at` is POSIX seconds. */
 export interface TerminalTicket {
@@ -734,7 +743,7 @@ export interface TerminalTicket {
 
 export type SessionState = "idle" | "busy" | "exited";
 
-/** The permission modes the view offers. `bypassPermissions` ("Ask nothing") is offered on the PC only. */
+/** The permission modes the view offers. `bypassPermissions` ("Auto-approve") is offered on the PC only. */
 export type PermissionMode = "default" | "acceptEdits" | "plan" | "bypassPermissions";
 
 /** An Agent SDK message as the session host sends it: the message's fields as a plain object, plus

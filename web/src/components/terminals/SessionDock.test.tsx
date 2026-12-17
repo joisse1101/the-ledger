@@ -273,7 +273,7 @@ describe("the mode picker", () => {
       .getAllByRole("radio")
       .map((radio) => radio.closest("label")?.querySelector("b")?.textContent);
 
-  it("offers three modes away from the PC, without Ask nothing", () => {
+  it("offers three modes away from the PC, without Auto-approve", () => {
     renderDock();
 
     open();
@@ -281,20 +281,20 @@ describe("the mode picker", () => {
     expect(offered()).toEqual(["Ask each time", "Accept edits", "Plan only"]);
   });
 
-  it("adds Ask nothing on the PC and sends it when picked", () => {
+  it("adds Auto-approve on the PC and sends it when picked", () => {
     const { onSetMode } = renderDock({ onPc: true });
     open();
 
-    expect(offered()).toEqual(["Ask each time", "Accept edits", "Plan only", "Ask nothing"]);
-    fireEvent.click(screen.getByRole("radio", { name: /Ask nothing/ }));
+    expect(offered()).toEqual(["Ask each time", "Accept edits", "Plan only", "Auto-approve"]);
+    fireEvent.click(screen.getByRole("radio", { name: /Auto-approve/ }));
 
     expect(onSetMode).toHaveBeenCalledWith("bypassPermissions");
   });
 
-  it("names a session already in Ask nothing on a device that cannot pick it", () => {
+  it("names a session already in Auto-approve on a device that cannot pick it", () => {
     renderDock({ permissionMode: "bypassPermissions" });
 
-    expect(screen.getByRole("button", { name: "Permissions: Ask nothing. Change" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Permissions: Auto-approve. Change" })).toBeInTheDocument();
   });
 
   it("sends the chosen mode and closes", () => {

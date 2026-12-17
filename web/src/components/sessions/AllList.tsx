@@ -2,6 +2,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useLive, useTerminals, useTranscripts } from "../../api/queries";
 import { useTerminalAccess } from "../../hooks/useTerminalAccess";
+import { isAtLimit, LIMIT_SENTENCE } from "../terminals/useSessionLimit";
 import { useResumeFlow } from "./ResumeDialog";
 import type { SortDirection, SortField, TranscriptItem } from "../../api/types";
 import { useDebouncedValue } from "../../hooks/useDebouncedValue";
@@ -153,11 +154,13 @@ function stopRowSelect(event: { stopPropagation: () => void }): void {
 }
 
 /** The Actions column: Resume (the play icon), an open arrow for a session the portal already runs,
- *  or a disabled Resume that says the folder is gone. */
+ *  or a disabled Resume that says the folder is gone or, at the session limit, gives the limit
+ *  sentence as its reason (the folder reason wins when both apply). */
 function actionsColumn(
   portalIdOf: (sessionId: string) => string | undefined,
   isFolderGone: (sessionId: string) => boolean,
   onResume: (session: TranscriptItem) => void,
+  limitReason: string | null,
 ): ListColumn<TranscriptItem> {
   return {
     key: "actions",
@@ -186,6 +189,16 @@ function actionsColumn(
             <ActionIcon>{PLAY_ICON}</ActionIcon>
           </button>
           <span className="muted act-reason">Folder is gone</span>
+        </>
+      );
+    }
+    if (limitReason !== null) {
+      return (
+        <>
+          <button type="button" className="icon-button" disabled aria-label={label} title={limitReason}>
+            <ActionIcon>{PLAY_ICON}</ActionIcon>
+          </button>
+          <span className="muted act-reason">Limit reached</span>
         </>
       );
     }
@@ -255,6 +268,7 @@ export function AllList({ onSelect, filterState }: AllListProps) {
           (id) => portalIds.get(id),
           (id) => goneIds.has(id) || goneFromList.has(id),
           (t) => resumeFlow.resume({ sessionId: t.session_id, title: t.title, folder: t.project }),
+          isAtLimit(terminals.data) ? LIMIT_SENTENCE : null,
         ),
       ]
     : baseColumns;

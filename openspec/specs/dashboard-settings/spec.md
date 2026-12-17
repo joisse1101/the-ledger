@@ -462,3 +462,10 @@ Settings SHALL let the user choose how many minutes a session waits in Your turn
 #### Scenario: Invalid value
 - **WHEN** a request sets 3
 - **THEN** it is refused as invalid and nothing is saved
+
+### Requirement: The Terminals section of Settings has an address of its own
+The "Terminals" section of the Settings page SHALL be reachable through the address fragment `#terminals`, so a link from another page can open Settings with that section in view.
+
+#### Scenario: Open by fragment
+- **WHEN** the user opens the Settings page with `#terminals` in the address
+- **THEN** the page scrolls to the "Terminals" section and shows "Sessions running at once"

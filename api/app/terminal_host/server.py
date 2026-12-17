@@ -154,6 +154,16 @@ def _mode(payload: dict) -> str:
     return mode
 
 
+def _permission_mode(payload: dict) -> Optional[str]:
+    """The mode a session begins in; None (omitted) means the default."""
+    mode = payload.get("permission_mode")
+    if mode is None:
+        return None
+    if mode not in PERMISSION_MODES:
+        raise BadRequestError("`permission_mode` must be one of: " + ", ".join(PERMISSION_MODES))
+    return mode
+
+
 def _attach_session_id(path: str) -> Optional[str]:
     if path.startswith(ATTACH_PATH_PREFIX) and path.endswith(ATTACH_PATH_SUFFIX):
         return path[len(ATTACH_PATH_PREFIX) : -len(ATTACH_PATH_SUFFIX)] or None
@@ -292,6 +302,7 @@ class HostServer:
                 _mode(payload),
                 payload.get("resume_id"),
                 _max_running(payload),
+                _permission_mode(payload),
             )
             return {"session": session}
         if op == OP_END:

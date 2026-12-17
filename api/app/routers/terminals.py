@@ -36,7 +36,8 @@ def get_targets(request: Request, x_ledger_device: DeviceHeader = None) -> dict:
 @router.get("/api/terminals")
 async def get_terminals(request: Request, x_ledger_device: DeviceHeader = None) -> dict:
     _caller(request, x_ledger_device)
-    return {"sessions": [session_row_json(row) for row in await terminal_service.list_all_sessions()]}
+    listing = await terminal_service.list_with_counts()
+    return {**listing, "sessions": [session_row_json(row) for row in listing["sessions"]]}
 
 
 @router.post("/api/terminals")
@@ -44,7 +45,7 @@ async def post_terminal(body: StartBody, request: Request, x_ledger_device: Devi
     caller = _caller(request, x_ledger_device)
     new_worktree = body.new_worktree.to_request() if body.new_worktree else None
     return await terminal_service.start_session(
-        body.target_id, caller, body.cols, body.rows, body.mode, new_worktree
+        body.target_id, caller, body.cols, body.rows, body.mode, new_worktree, body.permission_mode
     )
 
 

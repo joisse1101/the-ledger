@@ -569,6 +569,29 @@ def test_the_host_refuses_an_unknown_mode_and_continue_over_the_wire(tmp_path):
     asyncio.run(with_host(tmp_path, body))
 
 
+def test_permission_mode_over_the_wire_reaches_the_sdk_options_and_the_record(tmp_path):
+    async def body(host):
+        reply = await control(host, {**start_request(), "permission_mode": "plan"})
+        assert reply["ok"] and reply["session"]["permission_mode"] == "plan"
+        assert host.factory.clients[0].options.permission_mode == "plan"
+
+        omitted = await control(host, start_request())
+        assert omitted["session"]["permission_mode"] == "default"
+        assert host.factory.clients[1].options.permission_mode == "default"
+
+    asyncio.run(with_host(tmp_path, body))
+
+
+def test_the_host_refuses_an_unknown_permission_mode_and_starts_nothing(tmp_path):
+    async def body(host):
+        for value in ("everything", 3, ""):
+            reply = await control(host, {**start_request(), "permission_mode": value})
+            assert reply["ok"] is False and reply["error"] == "bad_request"
+        assert host.factory.clients == []
+
+    asyncio.run(with_host(tmp_path, body))
+
+
 def old_host_file(host: HostFixture, client_ledger: Path, **changes) -> None:
     """A host file as a pre-SDK host wrote it: the running test host's port and secret, but no protocol number."""
     published = {k: v for k, v in host.info.items() if k != "protocol"}

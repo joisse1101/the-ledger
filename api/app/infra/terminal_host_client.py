@@ -187,6 +187,7 @@ class TerminalHostClient:
         mode: str = MODE_NEW,
         resume_id: Optional[str] = None,
         max_running: Optional[int] = None,
+        permission_mode: Optional[str] = None,
     ) -> dict[str, Any]:
         """Start a session. `target` holds `target_id`, `path`, `guard_root` and `label`. `max_running`
         is the user's session limit; the host falls back to its default when it is not given. Against an
@@ -205,6 +206,8 @@ class TerminalHostClient:
             request["resume_id"] = resume_id
         if max_running is not None:
             request["max_running"] = max_running
+        if permission_mode is not None:
+            request["permission_mode"] = permission_mode
         return (await self._control(request, info))["session"]
 
     async def end(self, session_id: str) -> dict[str, Any]:

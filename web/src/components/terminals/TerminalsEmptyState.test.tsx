@@ -1,13 +1,17 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createQueryClient } from "../../api/queryClient";
 import { NewSessionProvider } from "./NewSessionProvider";
 import { TerminalsEmptyState } from "./TerminalsEmptyState";
 
+const limit = vi.hoisted(() => ({ running: 0 }));
+
 vi.mock("../../api/queries", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../api/queries")>()),
+  useTerminals: () => ({ data: { sessions: [], running: limit.running, max_running: 4 } }),
+  useMeta: () => ({ data: { is_local: true, remote_mode: { enabled: false } } }),
   useTerminalTargets: () => ({ data: { targets: [] }, isSuccess: true }),
 }));
 
@@ -24,6 +28,24 @@ function renderEmpty() {
 }
 
 describe("TerminalsEmptyState", () => {
+  beforeEach(() => {
+    // jsdom has no matchMedia: a wide window, where the New session form is a centred dialog.
+    vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} }));
+    limit.running = 0;
+  });
+
+  it("disables New session at the limit and gives the limit sentence as its reason", () => {
+    limit.running = 4;
+    renderEmpty();
+
+    const button = screen.getByRole("button", { name: "New session" });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute(
+      "title",
+      "You have reached the limit of running sessions. End one to start another.",
+    );
+  });
+
   it("shows the heading and the sentence", () => {
     renderEmpty();
 

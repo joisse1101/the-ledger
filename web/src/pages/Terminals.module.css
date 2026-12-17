@@ -95,6 +95,12 @@
   gap: 0.375rem;
 }
 
+/* The phone's limit line, under the toolbar; a group-sized gap (the list's own) before what follows.
+   Named with its tag so it wins over the note's own `margin: 0`, whatever the stylesheet order. */
+p.limitNote {
+  margin: 0 0 1.5rem;
+}
+
 .hint {
   color: var(--text-muted);
   font-size: 0.9rem;

@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import { useResumeFlow } from "../sessions/ResumeDialog";
+import { useSessionLimit } from "./useSessionLimit";
 import styles from "./ResumeBar.module.css";
 
 interface Props {
@@ -15,6 +16,7 @@ interface Props {
  *  (through the shared resume flow) and, on wide screens, a link to Manage Sessions. */
 export function ResumeBar({ claudeSessionId, title, narrow }: Props) {
   const resumeFlow = useResumeFlow();
+  const limit = useSessionLimit();
 
   return (
     <div className={styles.bar}>
@@ -23,8 +25,8 @@ export function ResumeBar({ claudeSessionId, title, narrow }: Props) {
         <button
           type="button"
           className="button button-primary"
-          disabled={claudeSessionId === null || resumeFlow.pending}
-          title={claudeSessionId === null ? "This session's id isn't known yet." : undefined}
+          disabled={claudeSessionId === null || limit.atLimit || resumeFlow.pending}
+          title={limit.reason ?? (claudeSessionId === null ? "This session's id isn't known yet." : undefined)}
           onClick={() => claudeSessionId !== null && resumeFlow.resume({ sessionId: claudeSessionId, title })}
         >
           Resume

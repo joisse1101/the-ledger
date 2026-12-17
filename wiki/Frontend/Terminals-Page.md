@@ -45,7 +45,21 @@ On wide and medium the tabs are gone: the rail's foot has a "Paired devices" lin
 
 ### New session dialog
 
-`NewSessionProvider` owns the one "New session" dialog (`NewSessionSheet` around `useStartForm`, mounted only while open). The rail, the empty state and the phone's toolbar open it through `useNewSession()`, which throws without the provider. The layout renders the provider above all three.
+`NewSessionProvider` owns the one "New session" dialog (`NewSessionSheet` around `useStartForm`, mounted only while open) and the start in flight. The rail, the empty state and the phone's toolbar open it through `useNewSession()`, which throws without the provider. The layout renders the provider above all three.
+
+`NewSessionSheet` takes a `variant`. On a phone it is the "sheet": the shell of `SessionSheet`, a native modal `<dialog>` pinned to the bottom edge with a grab handle. On medium and wide screens it is the "dialog": the same `<dialog>`, centred over the scrim. Both hold the title "New session", the Project, Worktree and Ask before controls and Cancel beside Start. Cancel, Esc and the scrim close it and start nothing.
+
+Start does not send the request from inside the dialog. `useStartForm` hands the request, the choices behind it (a `StartDraft`) and the project's name to the provider's `begin`, which closes the dialog and sends the request:
+
+- **Pending.** While the request runs, the provider's `pending` value makes the rail, the strip's rail and the phone list show a "Starting…" row (`PendingStartRow`): the project's name, a spinning ring that stops under reduced motion, and Cancel. It is client state, so a reload loses it. Cancel stops waiting; if the host made the session anyway, the provider ends it when the answer arrives.
+- **Success.** The row goes and the page opens the new session.
+- **Failure.** The row goes and the dialog opens again with the same choices, one sentence saying why in a `role="alert"` paragraph, and the Start button reading "Try again". The sentence comes from the error's `reason` key (`ApiError.reason`, read from the JSON body), not from the message text: `folder_missing` reads "That folder no longer exists", `worktree_exists` reads "Couldn't make the worktree. That name is taken." and `limit` reads the limit sentence below. Any other failure shows the server's own message.
+
+### Session limit
+
+`useSessionLimit` (in `useSessionLimit.tsx`) reads `running` and `max_running` from the same `useTerminals` list the rail uses, so it adds no request. A list that has not loaded, or an older server that sends no counts, is never "at the limit". `LimitNote` shows under the New session button in the rail and on the phone list. Below the limit it reads "N of M sessions running on this PC". At the limit it reads "You have reached the limit of running sessions. End one to start another." and, on the PC only, adds a link "Change the limit in Settings" to `/settings#terminals` (only the PC can save the limit; see [Shell and theme](Shell-And-Theme.md)).
+
+At the limit these controls are disabled, each with the limit sentence as its title or visible reason: New session (in the rail, the strip's rail and the empty state), Resume on a rail or phone row, Resume in the ended-session bar and the Resume button of the Live list and Manage Sessions. The server enforces the limit too, so a stale page still gets a 409.
 
 ### No session open
 
@@ -83,13 +97,15 @@ Every terminal and device query hook in `queries.ts` goes through `terminalFetch
 
 `useTerminals` polls `GET /api/terminals` every three seconds while the page is open. The list mixes sessions started here (`origin: "portal"`), sessions running in the user's own console and sessions that ended in the last ten minutes (both `origin: "terminal"`). The rows are typed as `TerminalRow` in `types.ts`, a union on `origin`: a terminal row has no viewers, starter or exit code.
 
-The start form has three controls and a Start button:
+The start form (`useStartForm`) starts new sessions only. It has three controls and a Start button:
 
 - **Project** lists the projects the server offers as start targets, grouped by project folder.
 - **Worktree** lists that project's own folder and its worktrees, then "+ new…". Choosing "+ new…" shows a Name field (60 characters) and a Type field (20 characters, `feat` by default). It is offered only when the project's own folder is a target, because the new worktree is created from it.
-- **Mode** is New or Continue (`ButtonSelector`; `StartMode` allows only those two). The server resumes the folder's latest session by its id for Continue. When that session runs in a process the portal did not start, the server answers 409 with `state: "running_elsewhere"` and that `session_id`, and the page opens the transfer dialog (see [Resume and the transfer dialog](#resume-and-the-transfer-dialog)) instead of an error.
+- **Ask before** (`ButtonSelector`) is the permission mode the session begins in: Ask each time (the default), Accept edits, Plan only, and on the PC only Auto-approve. The options come from `MODE_OPTIONS` in `ModePicker.tsx`, the same list the in-session picker uses. A pick of Auto-approve made while the page thought it was on the PC falls back to Ask each time if it no longer is.
 
-Start is the page's primary action (`button-primary`, kept while it reads "Starting…"). Start sends `{target_id, mode}`, plus `new_worktree: {name, type}` when "+ new…" is chosen, then opens the new session. It is disabled until a worktree name is typed. Any other refusal shows the server's message after "Couldn't start": the limit message (which names the limit and where to change it), a 404 "no previous session to continue", a bad name, an existing folder, a git failure or an outdated session host. The server names the kept worktree path when a start fails after the worktree was created.
+Continuing the folder's latest session is no longer a start choice: resume a past session from its row, the Live list or Manage Sessions. The server still accepts `mode: "continue"` (see [API routes](../Backend/API-Routes.md#post-apiterminals)), but the form sends `mode: "new"`.
+
+Start is the form's primary action (`button-primary`). It sends `{target_id, mode: "new", permission_mode}`, plus `new_worktree: {name, type}` when "+ new…" is chosen, and is disabled until a worktree name is typed. In the New session dialog the request is sent by the provider and a failure reopens the dialog (see [New session dialog](#new-session-dialog)). Where the form sends the request itself (no `onStart`), a refusal shows the server's message after "Couldn't start", and a 409 `running_elsewhere` opens the transfer dialog. The server names the kept worktree path when a start fails after the worktree was created.
 
 Each row shows the label, start time, and its status. A portal row adds who started it (this PC, the device's name from `useDevices`, or "a paired device") and its viewers, and an exited one shows the exit code, with the status word Crashed (a warning triangle) when `ended_by` is `crash`. A terminal row says "in a terminal". The buttons follow the row:
 
@@ -107,13 +123,13 @@ Each tag is a `role="img"` with an accessible name, and is left out when its fac
 
 - **Branch or worktree:** "Branch main", from the live item.
 - **Lines added and removed:** `+4−1`, named "4 lines added, 1 removed". It is left out when the counts are unknown or both zero, so a card with no changes has no +/- tag.
-- **Permission mode:** an icon named by the mode ("Ask each time", "Accept edits", "Plan only", "Ask nothing"), from `ModeIcon`. A terminal row has no mode and shows none.
+- **Permission mode:** an icon named by the mode ("Ask each time", "Accept edits", "Plan only", "Auto-approve"), from `ModeIcon`. A terminal row has no mode and shows none.
 - **Auto-approve:** a bolt named "Auto-approve on", shown when the live item has it on.
 - **Runs on the PC:** a monitor named "Runs on the PC", shown on every session that has not ended.
 
 The heading, the info button named "What the icons mean" and "New session" share one row above the tabs (`TerminalsLayout` owns the heading and the tabs; the list's buttons are placed beside the heading with CSS `order`). The info button carries `aria-expanded`. It opens `IconLegend`, which lists the four status dots, branch, lines added and removed, each of the four modes, auto-approve and runs on the PC, each beside its meaning. Both live in `web/src/components/terminals/`.
 
-The "New session" button opens the start form in a bottom sheet (`NewSessionSheet`), with a grab handle, visible "Project" and "Worktree" labels and the New / Continue choice grouped as "Start" (on the wide page the group is "Mode"). The sheet is the shell of `SessionSheet` (a native modal `<dialog>` pinned to the bottom edge) around the same fields, messages and Start button the wide page uses; the page builds them once, so the behaviour and the errors are the same. It is mounted when opened and holds Cancel beside Start. Cancel, Esc and a tap on the scrim close it, clear a start error and start nothing. A successful start opens the new session's conversation. A continue that hits a session running elsewhere opens the transfer dialog over the sheet.
+The "New session" button opens the start form in a bottom sheet (`NewSessionSheet`, variant "sheet"), with a grab handle and visible "Project", "Worktree" and "Ask before" labels. It is the same dialog medium and wide screens get, as described in [New session dialog](#new-session-dialog), including the "Starting…" row, the reopen after a failed start and the limit. A successful start opens the new session's conversation.
 
 ### Resume and the transfer dialog
 
@@ -135,7 +151,7 @@ The view shows one portal session as a conversation, not a terminal screen. Its 
 - `web/src/lib/conversation.ts` turns both into one list: `entriesFromHistory` and `entriesFromEvent` make entries, `mergeEntries` puts history first and drops a live entry whose `uuid` history already holds, and `buildTimeline` pairs each tool call with its result, adds date breaks and opens a failed shell card.
 - `ConversationView` is the scrolling log. It follows the newest entry until the user scrolls up, loads earlier entries at the top and keeps its place when they arrive.
 - `ConversationEntry` and `ToolCard` draw a message, Claude's reasoning, a tool card or a "Conversation cleared" marker. A tool card is collapsed unless it is a shell command that failed. Saved history carries `is_error` on a failed tool result, so a failed command is open there too, and `tool_use_id` on a call and its result, so results pair by id and "Show the last error" finds the card in a session opened from history. The card of the call that was running at a crash reads Failed, not Running.
-- `SessionDock` holds the status word, a quiet End session button, the permission-mode picker, the message box and the slash-command chips. There is no Stop button and no `interrupt` frame: End session is the only way to stop Claude. The picker offers Ask each time, Accept edits and Plan only everywhere, and adds Ask nothing (`bypassPermissions`) on the PC only.
+- `SessionDock` holds the status word, a quiet End session button, the permission-mode picker, the message box and the slash-command chips. There is no Stop button and no `interrupt` frame: End session is the only way to stop Claude. The picker offers Ask each time, Accept edits and Plan only everywhere, and adds Auto-approve (`bypassPermissions`, shown as "Ask nothing" before it was renamed) on the PC only. It is a different thing from the header's Auto-approve switch (see [Prompts](#prompts)): the mode makes Claude Code stop asking at all, while the switch answers the prompts that are asked.
 
 `MessageBox` shows a "Quick replies" row above the box, on every screen size, only while the session is Idle (`SessionDock` passes `showQuickReplies={state === "idle"}`). The chips are Continue, Summarize, Run the tests and "/ Commands". A text chip puts its text in the box and focuses it; it never sends, so the user taps Send. "/ Commands" puts "/" in the box, which opens the slash-command list. Every chip is disabled while the box is, for example when the session has ended. The chips wrap onto more lines instead of scrolling sideways.
 
@@ -202,7 +218,7 @@ The short code shows under a visible "Pairing code" caption, large and bold, bot
 
 - `deviceAuth.test.ts`: key, short code, polling, proofs, refresh, retry, refused proof. Uses a fake `crypto.subtle`, storage and request function.
 - `TerminalsLayout.test.tsx`, `SessionsRail.test.tsx`, `TerminalsEmptyState.test.tsx` and `PickSession.test.tsx`: the shell by width, the rail's groups and Resume rows, the empty state, Pick a session and the access screens.
-- `TerminalsPage.test.tsx`: list, the start form (each mode's body, new-worktree fields, Continue's 409 and 404 answers, git messages; run on a wide window and again on a phone, where the form is in the New session sheet), the phone cards (groups, dot shapes, tags and their names, no +/- tag without changes, Resume), the icon legend toggle and the sheet's Cancel, terminal and ended rows, Resume and the transfer dialog (a mocked running-then-ended state sequence, Check again, Cancel, folder gone, limit), end, access states.
+- `TerminalsPage.test.tsx`: list, the start form (the Ask before choice and the request body, new-worktree fields, git messages; run on a wide window and again on a phone, where the form is in the New session sheet), `NewSessionProvider.test.tsx` (the "Starting…" row, Cancel, the reopen with Try again and each failure reason) and `useStartForm.test.tsx`, the phone cards (groups, dot shapes, tags and their names, no +/- tag without changes, Resume), the icon legend toggle and the sheet's Cancel, terminal and ended rows, Resume and the transfer dialog (a mocked running-then-ended state sequence, Check again, Cancel, folder gone, limit), end, access states.
 - `TerminalViewPage.test.tsx`: fake WebSocket. Connection states, history paging, live replies and dedupe, tool cards, the message box, End session and its confirmation, the ended and crashed screens with the Resume bar, the mode picker, the back arrow on a phone, the `/clear` marker and session id, and the header's auto-approve switch.
 - `SessionStrip.test.tsx` and `SessionSheet.test.tsx`: the two chips (the open session always included), switching and the "…" chip, shape per status, the sheet's rows, row pick, list link, Esc and scrim, and the fallback time. `SessionHeader.test.tsx` and `SessionDetailsSheet.test.tsx` cover the header forms and the details sheet; the header-from-row-then-socket case is in `TerminalViewPage.test.tsx`.
 - `PromptDock.test.tsx`: each permission, plan and question control posts the right answer, a 409 notice, and a prompt answered elsewhere shown as allowed.

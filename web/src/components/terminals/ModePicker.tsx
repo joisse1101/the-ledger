@@ -18,8 +18,8 @@ export const MODE_OPTIONS: readonly ModeOption[] = [
   { mode: "plan", label: "Plan only", description: "Claude says what it would do and changes nothing.", pcOnly: false },
   {
     mode: "bypassPermissions",
-    label: "Ask nothing",
-    description: "Nothing asks first. Use it only on a project you trust. Available on this PC only.",
+    label: "Auto-approve",
+    description: "Nothing asks first. Available on this PC only.",
     pcOnly: true,
   },
 ];

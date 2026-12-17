@@ -49,6 +49,9 @@ interface World {
   /** When set, a start request waits for it before answering. */
   holdStart: Promise<void> | null;
   calls: { method: string; url: string; body: unknown }[];
+  /** The counts the list answers with; ending a session lowers `running`. */
+  running: number;
+  maxRunning: number;
 }
 
 function json(body: unknown, status = 200): Response {
@@ -68,7 +71,7 @@ function stubServer(world: World) {
       if (input === "/api/live") return json({ sessions: world.live });
       if (input === "/api/terminals/targets") return json({ targets: world.targets });
       if (input === "/api/devices") return json({ devices: [{ id: "dev1", name: "Pixel", paired_at: 1, last_seen: 2, sessions: [] }], pending: [] });
-      if (input === "/api/terminals" && method === "GET") return json({ sessions: world.sessions });
+      if (input === "/api/terminals" && method === "GET") return json({ sessions: world.sessions, running: world.running, max_running: world.maxRunning });
       if (input === "/api/terminals" && method === "POST") {
         await world.holdStart;
         if (world.startError) {
@@ -85,7 +88,10 @@ function stubServer(world: World) {
       if (input.startsWith("/api/terminals/sessions/") && input.endsWith("/state")) {
         return json(world.states.length > 1 ? world.states.shift() : world.states[0]);
       }
-      if (method === "DELETE") return json({ ...world.sessions[0], status: "exited" });
+      if (method === "DELETE") {
+        world.running -= 1;
+        return json({ ...world.sessions[0], status: "exited" });
+      }
       return json({ detail: "unexpected" }, 500);
     }),
   );
@@ -201,6 +207,8 @@ beforeEach(() => {
     states: [RUNNING_STATE],
     holdStart: null,
     calls: [],
+    running: 1,
+    maxRunning: 4,
   };
 });
 
@@ -263,10 +271,10 @@ describe("TerminalsPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Start" }));
 
     await screen.findByText("terminal view");
-    expect(startBody()).toEqual({ target_id: "t1", mode: "new" });
+    expect(startBody()).toEqual({ target_id: "t1", mode: "new", permission_mode: "default" });
   });
 
-  it("keeps Start as the primary button, also while Starting…", async () => {
+  it(narrow ? "closes the sheet and shows a Starting… row with Cancel after Start" : "keeps Start as the primary button, also while Starting…", async () => {
     let release = () => {};
     world.holdStart = new Promise<void>((resolve) => {
       release = resolve;
@@ -276,7 +284,14 @@ describe("TerminalsPage", () => {
     expect(screen.getByRole("button", { name: "Start" })).toHaveClass("button-primary");
     fireEvent.click(screen.getByRole("button", { name: "Start" }));
 
-    expect(await screen.findByRole("button", { name: "Starting…" })).toHaveClass("button-primary");
+    if (narrow) {
+      const row = await screen.findByRole("status");
+      expect(row).toHaveTextContent("Starting…");
+      expect(within(row).getByRole("button", { name: "Cancel" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Start" })).not.toBeInTheDocument();
+    } else {
+      expect(await screen.findByRole("button", { name: "Starting…" })).toHaveClass("button-primary");
+    }
     release();
     await screen.findByText("terminal view");
   });
@@ -289,67 +304,47 @@ describe("TerminalsPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Start" }));
 
     await screen.findByText("terminal view");
-    expect(startBody()).toEqual({ target_id: "w1", mode: "new" });
+    expect(startBody()).toEqual({ target_id: "w1", mode: "new", permission_mode: "default" });
   });
 
-  it("sends mode Continue as continue, and offers no Resume mode", async () => {
+  it("has Project, Worktree and Ask before, defaulting to Ask each time and Project folder", async () => {
     await ready();
 
+    expect(screen.getByLabelText("Project")).toBeInTheDocument();
+    expect(screen.getByLabelText("Worktree")).toHaveDisplayValue("Project folder");
+    const askBefore = screen.getByRole("radiogroup", { name: "Ask before" });
+    await within(askBefore).findByRole("radio", { name: "Auto-approve" });
+    const names = within(askBefore).getAllByRole("radio").map((radio) => radio.textContent);
+    expect(names).toEqual(["Ask each time", "Accept edits", "Plan only", "Auto-approve"]);
+    expect(within(askBefore).getByRole("radio", { name: "Ask each time" })).toHaveAttribute("aria-checked", "true");
+  });
+
+  it("has no New or Continue selector", async () => {
+    await ready();
+
+    expect(screen.queryByRole("radio", { name: "New" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("radio", { name: "Continue" })).not.toBeInTheDocument();
     expect(screen.queryByRole("radio", { name: "Resume" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("radio", { name: "Continue" }));
+  });
+
+  it("sends the chosen mode for an existing worktree", async () => {
+    await ready();
+
+    fireEvent.change(screen.getByLabelText("Worktree"), { target: { value: "w1" } });
+    fireEvent.click(screen.getByRole("radio", { name: "Plan only" }));
     fireEvent.click(screen.getByRole("button", { name: "Start" }));
 
     await screen.findByText("terminal view");
-    expect(startBody()).toEqual({ target_id: "t1", mode: "continue" });
+    expect(startBody()).toEqual({ target_id: "w1", mode: "new", permission_mode: "plan" });
   });
 
-  describe("Continue", () => {
-    const ELSEWHERE = {
-      status: 409,
-      detail: "this session runs in a terminal outside the portal: exit it there first",
-      extra: { state: "running_elsewhere", session_id: outside.session_id },
-    };
+  it("shows the server's limit message", async () => {
+    const detail = "4 of 4 portal sessions are running. The limit is set in Settings, under Terminals.";
+    world.startError = { status: 409, detail };
+    await ready();
+    fireEvent.click(screen.getByRole("button", { name: "Start" }));
 
-    async function startContinue() {
-      await ready();
-      fireEvent.click(screen.getByRole("radio", { name: "Continue" }));
-      fireEvent.click(screen.getByRole("button", { name: "Start" }));
-    }
-
-    it("opens the transfer dialog for the session the server names, without the old warning", async () => {
-      world.startError = ELSEWHERE;
-      await startContinue();
-
-      const dialog = await screen.findByRole("dialog", { name: "Move this session to the Ledger", hidden: true });
-      expect(dialog).toHaveTextContent("Running in your terminal");
-      expect(screen.queryByRole("dialog", { name: "Continue a running session?", hidden: true })).toBeNull();
-      const resume = within(dialog).getByRole("button", { name: "Resume in Ledger", hidden: true });
-      expect(resume).toBeDisabled();
-      // The reason sits beside the buttons and describes the disabled one; the steps are numbered.
-      expect(resume).toHaveAccessibleDescription("Available once the session has ended in your terminal.");
-      expect(within(dialog).getByText("1")).toBeInTheDocument();
-      expect(within(dialog).getByText("3")).toBeInTheDocument();
-      // The folder is the path the server recorded, not the project name.
-      expect(await within(dialog).findByText(MOCK_FOLDER)).toBeInTheDocument();
-      await waitFor(() =>
-        expect(world.calls.some((c) => c.url === `/api/terminals/sessions/${outside.session_id}/state`)).toBe(true),
-      );
-    });
-
-    it("shows the 404 message when the folder has no previous session", async () => {
-      world.startError = { status: 404, detail: "this folder has no previous session to continue: start a new one" };
-      await startContinue();
-
-      expect(await screen.findByRole("alert")).toHaveTextContent("no previous session to continue");
-    });
-
-    it("shows the server's limit message", async () => {
-      const detail = "4 of 4 portal sessions are running. The limit is set in Settings, under Terminals.";
-      world.startError = { status: 409, detail };
-      await startContinue();
-
-      expect(await screen.findByRole("alert")).toHaveTextContent(detail);
-    });
+    expect(await screen.findByRole("alert")).toHaveTextContent(detail);
   });
 
   it("shows the name and type fields only for + new…, and sends them with the project", async () => {
@@ -364,7 +359,12 @@ describe("TerminalsPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Start" }));
 
     await screen.findByText("terminal view");
-    expect(startBody()).toEqual({ target_id: "t2", mode: "new", new_worktree: { name: "login-page", type: "fix" } });
+    expect(startBody()).toEqual({
+      target_id: "t2",
+      mode: "new",
+      permission_mode: "default",
+      new_worktree: { name: "login-page", type: "fix" },
+    });
   });
 
   it("hides the name and type fields again when an existing folder is picked", async () => {
@@ -386,9 +386,14 @@ describe("TerminalsPage", () => {
     fireEvent.change(screen.getByLabelText("Worktree name"), { target: { value: "login" } });
     fireEvent.click(screen.getByRole("button", { name: "Start" }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Couldn't start: fatal: a branch named 'feat/login' already exists",
-    );
+    const message = "fatal: a branch named 'feat/login' already exists";
+    if (narrow) {
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent(message);
+      expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+    } else {
+      expect(await screen.findByRole("alert")).toHaveTextContent(`Couldn't start: ${message}`);
+    }
   });
   });
 
@@ -632,6 +637,85 @@ describe("TerminalsPage", () => {
     expect(screen.queryByText("Remote access is off")).not.toBeInTheDocument();
   });
 
+  describe("session limit", () => {
+    const LIMIT = "You have reached the limit of running sessions. End one to start another.";
+    const rail = async () => within(await screen.findByRole("complementary", { name: "Terminals" }));
+
+    it("shows N of M and keeps New session enabled below the limit", async () => {
+      renderPage(world);
+
+      const scope = await rail();
+      expect(await scope.findByText("1 of 4 sessions running on this PC")).toBeInTheDocument();
+      expect(scope.getByRole("button", { name: "New session" })).toBeEnabled();
+    });
+
+    it("shows the sentence, a Settings link and a disabled New session at the limit on the PC", async () => {
+      world.running = 4;
+      renderPage(world);
+
+      const scope = await rail();
+      expect(await scope.findByRole("link", { name: "Change the limit in Settings" })).toHaveAttribute(
+        "href",
+        "/settings#terminals",
+      );
+      expect(document.getElementById("terminals-limit-note")).toHaveTextContent(LIMIT);
+      expect(scope.getByRole("button", { name: "New session" })).toBeDisabled();
+    });
+
+    it("counts again after a session is ended, and enables New session", async () => {
+      world.running = 4;
+      renderPage(world);
+      const scope = await rail();
+      await waitFor(() => expect(scope.getByRole("button", { name: "New session" })).toBeDisabled());
+      const list = await screen.findByRole("list", { name: "Sessions" });
+
+      fireEvent.click(within(list).getByRole("button", { name: "End" }));
+      fireEvent.click(await screen.findByRole("button", { name: "End session", hidden: true }));
+
+      expect(await scope.findByText("3 of 4 sessions running on this PC")).toBeInTheDocument();
+      expect(scope.getByRole("button", { name: "New session" })).toBeEnabled();
+    });
+
+    it("disables Resume with the limit sentence and sends no request when it is clicked", async () => {
+      world.running = 4;
+      world.sessions = [exited];
+      renderPage(world);
+
+      const list = await screen.findByRole("list", { name: "Sessions" });
+      const resume = within(list).getByRole("button", { name: "Resume" });
+      await waitFor(() => expect(resume).toBeDisabled());
+      expect(resume).toHaveAttribute("title", LIMIT);
+      fireEvent.click(resume);
+
+      expect(resumeCall()).toBeUndefined();
+    });
+
+    it("keeps the folder-gone reason when the limit applies too", async () => {
+      world.running = 4;
+      world.sessions = [{ ...exited, folder_exists: false }];
+      renderPage(world);
+
+      const list = await screen.findByRole("list", { name: "Sessions" });
+      const resume = within(list).getByRole("button", { name: "Resume" });
+      await waitFor(() => expect(document.getElementById("terminals-limit-note")).not.toBeNull());
+      expect(resume).toBeDisabled();
+      expect(resume).toHaveAttribute("title", "The session's folder no longer exists.");
+    });
+
+    it("disables the phone toolbar's New session and a card's Resume at the limit", async () => {
+      world.narrow = true;
+      world.running = 4;
+      world.sessions = [exited];
+      renderPage(world);
+
+      const resume = await screen.findByRole("button", { name: "Resume" });
+      await waitFor(() => expect(screen.getByRole("button", { name: "New session" })).toBeDisabled());
+      expect(screen.getByRole("button", { name: "New session" })).toHaveAttribute("title", LIMIT);
+      expect(resume).toBeDisabled();
+      expect(resume).toHaveAttribute("title", LIMIT);
+    });
+  });
+
   describe("on a phone", () => {
     const liveItem = (sessionId: string, overrides: Partial<LiveSession>): LiveSession => ({
       session_id: sessionId,
@@ -752,11 +836,11 @@ describe("TerminalsPage", () => {
         "Ask each time",
         "Accept edits",
         "Plan only",
-        "Ask nothing",
         "Auto-approve",
         "Runs on the PC",
       ]) {
-        expect(legend.getByText(meaning)).toBeInTheDocument();
+        // The permission mode and the relayed-prompts bolt both read "Auto-approve" until change 12 renames the bolt.
+        expect(legend.getAllByText(meaning).length).toBeGreaterThan(0);
       }
 
       fireEvent.click(toggle);
@@ -775,11 +859,14 @@ describe("TerminalsPage", () => {
       const sheet = await screen.findByRole("dialog", { name: "New session" });
       expect(within(sheet).getByLabelText("Project")).toBeInTheDocument();
       expect(within(sheet).getByLabelText("Worktree")).toBeInTheDocument();
-      expect(within(sheet).getByRole("radio", { name: "New" })).toBeInTheDocument();
-      // Visible labels over the pickers, and the choice group is named "Start".
+      // Visible labels over the pickers, and the choice group is named "Ask before".
       expect(within(sheet).getByText("Project")).toBeVisible();
       expect(within(sheet).getByText("Worktree")).toBeVisible();
-      expect(within(sheet).getByRole("radiogroup", { name: "Start" })).toBeInTheDocument();
+      const askBefore = within(sheet).getByRole("radiogroup", { name: "Ask before" });
+      expect(within(askBefore).getByRole("radio", { name: "Ask each time" })).toHaveAttribute("aria-checked", "true");
+      expect(within(sheet).queryByRole("radio", { name: "New" })).toBeNull();
+      expect(within(sheet).queryByRole("radio", { name: "Continue" })).toBeNull();
+      await within(askBefore).findByRole("radio", { name: "Auto-approve" });
 
       fireEvent.click(within(sheet).getByRole("button", { name: "Cancel" }));
 

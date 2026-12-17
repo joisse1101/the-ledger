@@ -104,7 +104,7 @@ The **Terminals** section sets how many sessions may run at once inside the Ledg
 3. Click **Save**. Its button is named "Save sessions running at once". A number outside 1 to 10, or one that is not whole, is refused with a message next to the field and the saved number stays as it was.
 4. Know that a new number applies to the next start or resume. Lowering it ends nothing already running.
 
-The number is stored only on this PC, and the Settings page is the only place that changes it.
+The number is stored only on this PC, and the Settings page is the only place that changes it. When the limit is reached, the Terminals page shows a link on the PC that opens Settings at this section.
 
 ## Choose how often checkpoints are written
 

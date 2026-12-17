@@ -29,6 +29,12 @@ export class ApiError extends Error {
     this.status = status;
     this.body = body;
   }
+
+  /** The server's stable `reason` key (`folder_missing`, `worktree_exists`, `limit` on a failed start),
+   *  or undefined when the error has none. */
+  get reason(): string | undefined {
+    return typeof this.body.reason === "string" ? this.body.reason : undefined;
+  }
 }
 
 /** The server answered 401: this device has no valid token. */

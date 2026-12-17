@@ -1,5 +1,5 @@
-import { useState, type FormEvent } from "react";
-import { Navigate } from "react-router-dom";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Navigate, useLocation } from "react-router-dom";
 import {
   useCreateMcpKey,
   useMcpKeys,
@@ -30,6 +30,9 @@ import styles from "./SettingsPage.module.css";
 
 /** The personal workouts folder, relative to the repo. The widget and the server build the same path. */
 const PERSONAL_WORKOUTS_FOLDER = "widget/workouts/mine";
+
+/** The address fragment that opens Settings at its Terminals section. */
+const TERMINALS_FRAGMENT = "#terminals";
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : "Something went wrong.";
@@ -69,6 +72,18 @@ export function SettingsPage() {
   // The new key's value lives here only, until the dialog is dismissed: never in the query cache or storage.
   const [createdKey, setCreatedKey] = useState<CreatedMcpKey | null>(null);
   const [revoking, setRevoking] = useState<McpKey | null>(null);
+  const terminalsSection = useRef<HTMLElement>(null);
+  const wantsTerminals = useLocation().hash === TERMINALS_FRAGMENT;
+  const settingsLoaded = settings.data !== undefined;
+  // The page renders nothing until meta is in, so the section only exists from then on.
+  const sectionMounted = isLocal;
+
+  // Scroll once the saved settings are in: the cards above settle their height by then.
+  useEffect(() => {
+    if (wantsTerminals && settingsLoaded && sectionMounted) {
+      terminalsSection.current?.scrollIntoView({ block: "start" });
+    }
+  }, [wantsTerminals, settingsLoaded, sectionMounted]);
 
   if (meta.data && !isLocal) return <Navigate to="/" replace />;
   if (!meta.data) return null;
@@ -379,7 +394,7 @@ export function SettingsPage() {
           {saveRemote.isError && <p role="alert">{messageOf(saveRemote.error)}</p>}
         </section>
 
-        <section className={styles.card} aria-labelledby="terminals-heading">
+        <section id="terminals" ref={terminalsSection} className={styles.card} aria-labelledby="terminals-heading">
           <h2 id="terminals-heading" className={styles.heading}>
             Terminals
           </h2>

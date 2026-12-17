@@ -3,7 +3,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createQueryClient } from "./queryClient";
-import { apiFetch } from "./client";
+import { ApiError, apiFetch } from "./client";
 import { DEVICE_HEADER } from "./deviceAuth";
 import {
   keys,
@@ -34,6 +34,7 @@ import {
   useSetRemoteMode,
   useSettings,
   useStartTerminal,
+  useTerminals,
   useTranscripts,
 } from "./queries";
 import type { DecisionAnswer, LiveResponse } from "./types";
@@ -892,6 +893,45 @@ describe("the terminal start and resume mutations", () => {
     client.clear();
   });
 
+  it("sends the permission mode next to the mode", async () => {
+    const fetchMock = vi.fn().mockImplementation(async () => jsonResponse({ id: "s1" }));
+    vi.stubGlobal("fetch", fetchMock);
+    const client = createQueryClient();
+    const { result } = renderHook(() => useStartTerminal(), { wrapper: wrapper(client) });
+
+    await act(async () => {
+      await result.current.mutateAsync({ target_id: "t1", mode: "new", permission_mode: "plan" });
+    });
+
+    expect(sentBody(fetchMock)).toEqual({ target_id: "t1", mode: "new", permission_mode: "plan" });
+    client.clear();
+  });
+
+  it("rejects a failed start with an ApiError that carries the server's reason", async () => {
+    const failure = new Response(JSON.stringify({ detail: "That folder no longer exists.", reason: "folder_missing" }), {
+      status: 422,
+      headers: { "content-type": "application/json" },
+    });
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(failure));
+    const client = createQueryClient();
+    const { result } = renderHook(() => useStartTerminal(), { wrapper: wrapper(client) });
+
+    let error: unknown;
+    await act(async () => {
+      error = await result.current.mutateAsync({ target_id: "t1" }).catch((e: unknown) => e);
+    });
+
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).reason).toBe("folder_missing");
+    expect((error as ApiError).message).toBe("That folder no longer exists.");
+    client.clear();
+  });
+
+  it("gives no reason when the error body has none", () => {
+    expect(new ApiError(500, "boom").reason).toBeUndefined();
+    expect(new ApiError(409, "x", { reason: 3 }).reason).toBeUndefined();
+  });
+
   it("resumes by posting the session id to the resume route", async () => {
     const fetchMock = vi.fn().mockImplementation(async () => jsonResponse({ id: "s9" }));
     vi.stubGlobal("fetch", fetchMock);
@@ -1083,6 +1123,30 @@ describe("the session helpers queries", () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
     expect(result.current.data).toBeCloseTo(0.5);
+    client.clear();
+  });
+});
+
+describe("the terminals list query", () => {
+  function wrapper(client: ReturnType<typeof createQueryClient>) {
+    return ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+  }
+
+  it("returns the rows with the running count and the limit", async () => {
+    const body = { sessions: [{ id: "s1", origin: "portal", status: "running" }], running: 2, max_running: 4 };
+    const fetchMock = vi.fn().mockImplementation(async () => jsonResponse(body));
+    vi.stubGlobal("fetch", fetchMock);
+    const client = createQueryClient();
+
+    const { result } = renderHook(() => useTerminals(true), { wrapper: wrapper(client) });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/terminals");
+    expect(result.current.data?.running).toBe(2);
+    expect(result.current.data?.max_running).toBe(4);
+    expect(result.current.data?.sessions).toHaveLength(1);
     client.clear();
   });
 });

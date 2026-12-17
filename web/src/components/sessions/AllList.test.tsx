@@ -59,6 +59,8 @@ interface Known {
   live: { session_id: string; terminal_id?: string }[];
   /** Terminals-list rows, which say whether a session's folder exists. */
   terminals: { session_id: string; folder_exists: boolean }[];
+  /** The list's running count and the limit; leave out for a list below its limit. */
+  counts?: { running: number; max_running: number };
 }
 
 const REMOTE_OFF = { enabled: false, expires_at: null, state: "off", step: null, reason: null };
@@ -82,7 +84,7 @@ function stubApi(
         new Response(JSON.stringify(data), { status: 200, headers: { "content-type": "application/json" } });
       if (input === "/api/meta") return respond({ refreshed_at: null, is_local: true, remote_mode: REMOTE_OFF });
       if (input === "/api/live") return respond({ sessions: known.live });
-      if (input === "/api/terminals") return respond({ sessions: known.terminals });
+      if (input === "/api/terminals") return respond({ sessions: known.terminals, running: 1, max_running: 4, ...known.counts });
       const helpersMatch = /^\/api\/sessions\/([^/]+)\/helpers$/.exec(input);
       if (helpersMatch) return respond({ session_id: helpersMatch[1], subagents: [], children: [], ...helpers[helpersMatch[1]] });
       const body = {
@@ -262,6 +264,46 @@ describe("the Actions column", () => {
     await waitFor(() => expect(screen.getByRole("button", { name })).toBeDisabled());
     expect(screen.getByRole("button", { name })).toHaveAttribute("title", "Folder is gone");
     expect(screen.getByText("Folder is gone")).toBeInTheDocument();
+  });
+
+  describe("at the session limit", () => {
+    const LIMIT = "You have reached the limit of running sessions. End one to start another.";
+    const AT_LIMIT = { running: 4, max_running: 4 };
+    const name = "Resume title-a in Terminals";
+
+    it("disables Resume with the limit sentence as its reason, and a click sends no request", async () => {
+      stubApi([item("a", "")], { live: [], terminals: [], counts: AT_LIMIT });
+      renderList();
+
+      await waitFor(() => expect(screen.getByRole("button", { name })).toBeDisabled());
+      expect(screen.getByRole("button", { name })).toHaveAttribute("title", LIMIT);
+      fireEvent.click(screen.getByRole("button", { name }));
+
+      const urls = vi.mocked(fetch).mock.calls.map((call) => call[0] as string);
+      expect(urls.some((url) => url.includes("/api/terminals/resume"))).toBe(false);
+    });
+
+    it("keeps the folder-gone reason first when both reasons apply", async () => {
+      stubApi([item("a", "")], {
+        live: [],
+        terminals: [{ session_id: "a", folder_exists: false }],
+        counts: AT_LIMIT,
+      });
+      renderList();
+
+      await waitFor(() => expect(screen.getByRole("button", { name })).toBeDisabled());
+      expect(screen.getByRole("button", { name })).toHaveAttribute("title", "Folder is gone");
+    });
+
+    it("leaves the open arrow of a session the portal already runs enabled", async () => {
+      stubApi([item("a", "")], { live: [{ session_id: "a", terminal_id: "a" }], terminals: [], counts: AT_LIMIT });
+      renderList();
+
+      expect(await screen.findByRole("link", { name: "Open title-a in Terminals" })).toHaveAttribute(
+        "href",
+        "/terminals/a",
+      );
+    });
   });
 
   it("does not select the row when Resume or the open arrow is pressed", async () => {

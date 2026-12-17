@@ -13,7 +13,14 @@ from app.domain.new_worktree import NewWorktree
 from app.domain.start_targets import RepoFacts, RepoGroup, StartTarget
 from app.infra.git_worktree import GitWorktreeError, GitWorktrees
 from app.services import project_service, settings_service
-from app.services.errors import Conflict, InvalidInput, NotFound, OperationFailed
+from app.services.errors import (
+    REASON_WORKTREE_EXISTS,
+    Conflict,
+    InvalidInput,
+    NotFound,
+    OperationFailed,
+    with_reason,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -53,7 +60,7 @@ def create_worktree(target_id: str, request: NewWorktree) -> StartTarget:
     root = project.project_path
     path = ntpath.join(root, new_worktree.WORKTREE_FOLDER, request.name)
     if Path(path).exists():
-        raise Conflict(f"the folder {path} already exists")
+        raise with_reason(Conflict(f"the folder {path} already exists"), REASON_WORKTREE_EXISTS)
     _add_worktree(root, path, request.branch)
     log_event(
         logger, logging.INFO, "terminal.create_worktree", "A worktree was created for a terminal session",
@@ -65,7 +72,7 @@ def create_worktree(target_id: str, request: NewWorktree) -> StartTarget:
 def _add_worktree(root: str, path: str, branch: str) -> None:
     try:
         if git_worktrees.branch_exists(root, branch):
-            raise Conflict(f"the branch {branch} already exists")
+            raise with_reason(Conflict(f"the branch {branch} already exists"), REASON_WORKTREE_EXISTS)
         git_worktrees.add(root, path, branch)
     except GitWorktreeError as err:
         raise OperationFailed(f"git could not create the worktree: {err}") from err

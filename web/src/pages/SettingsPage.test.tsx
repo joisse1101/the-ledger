@@ -2,6 +2,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { keys } from "../api/queries";
 import { createQueryClient } from "../api/queryClient";
 import { SettingsPage } from "./SettingsPage";
 
@@ -159,11 +160,11 @@ function stubServer(world: World) {
   );
 }
 
-function renderPage(world: World) {
+function renderPage(world: World, entry = "/settings", client = createQueryClient()) {
   stubServer(world);
   return render(
-    <QueryClientProvider client={createQueryClient()}>
-      <MemoryRouter initialEntries={["/settings"]}>
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={[entry]}>
         <Routes>
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="/" element={<div>home page</div>} />
@@ -627,6 +628,54 @@ describe("SettingsPage", () => {
     expect(screen.getByText("Default 4. Counts only sessions running inside the Ledger.")).toBeInTheDocument();
     const headings = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
     expect(headings.indexOf("Terminals")).toBe(headings.indexOf("Remote mode") + 1);
+  });
+
+  it("scrolls the Terminals section into view when opened at #terminals", async () => {
+    const scrolled: (string | null)[] = [];
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this.getAttribute("id"));
+    };
+    try {
+      renderPage(world, "/settings#terminals");
+
+      expect(await screen.findByLabelText("Sessions running at once (1 to 10)")).toBeInTheDocument();
+      await waitFor(() => expect(scrolled).toEqual(["terminals"]));
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+  });
+
+  it("scrolls to Terminals when the settings are cached and the meta answer arrives later", async () => {
+    const scrolled: (string | null)[] = [];
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this.getAttribute("id"));
+    };
+    try {
+      const client = createQueryClient();
+      client.setQueryData(keys.settings, settingsBody(world));
+      renderPage(world, "/settings#terminals", client);
+
+      expect(await screen.findByLabelText("Sessions running at once (1 to 10)")).toBeInTheDocument();
+      await waitFor(() => expect(scrolled).toEqual(["terminals"]));
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+  });
+
+  it("does not scroll when opened without a fragment", async () => {
+    const scrollIntoView = vi.fn();
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scrollIntoView;
+    try {
+      renderPage(world);
+
+      expect(await screen.findByLabelText("Sessions running at once (1 to 10)")).toBeInTheDocument();
+      expect(scrollIntoView).not.toHaveBeenCalled();
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
   });
 
   it("saves 6 sessions running at once on their own, leaving the other settings", async () => {
