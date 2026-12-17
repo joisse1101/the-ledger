@@ -202,6 +202,24 @@ export function TasksIcon(props?: React.SVGProps<SVGSVGElement>) {
   );
 }
 
+/** A cross: a background task that failed. */
+export function CrossIcon(props?: React.SVGProps<SVGSVGElement>) {
+  return (
+    <svg {...common} {...SMALL} {...props}>
+      <path d="M6 6l12 12M18 6 6 18" />
+    </svg>
+  );
+}
+
+/** A tick: a background task that is done. */
+export function CheckIcon(props?: React.SVGProps<SVGSVGElement>) {
+  return (
+    <svg {...common} {...SMALL} {...props}>
+      <path d="m5 12 5 5 9-10" />
+    </svg>
+  );
+}
+
 export function PencilIcon(props?: React.SVGProps<SVGSVGElement>) {
   return (
     <svg {...common} {...SMALL} {...props}>

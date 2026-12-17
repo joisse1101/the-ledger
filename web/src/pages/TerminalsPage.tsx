@@ -7,6 +7,7 @@ import { InfoIcon, PlusIcon } from "../components/icons";
 import { useResumeFlow } from "../components/sessions/ResumeDialog";
 import { IconLegend, LEGEND_ID } from "../components/terminals/IconLegend";
 import { useNewSession } from "../components/terminals/NewSessionProvider";
+import { TerminalsEmptyState } from "../components/terminals/TerminalsEmptyState";
 import { PendingStartRow } from "../components/terminals/PendingStartRow";
 import { PhoneSessionList, type PhoneCard } from "../components/terminals/PhoneSessionList";
 import { resumeReasonOf } from "../components/terminals/useSessionEntries";
@@ -54,7 +55,7 @@ export function TerminalsPage() {
       Couldn't load the sessions: {messageOf(sessions.error)}
     </p>
   );
-  const noSessions = sessions.isSuccess && rows.length === 0 && <p className={styles.empty}>No sessions to show.</p>;
+  const noSessions = sessions.isSuccess && rows.length === 0 && <TerminalsEmptyState />;
 
   // Terminals Claude Code started in a terminal have no page here to open, so only a portal
   // session's card is a link (an ended one opens read-only); an ended or terminal one also offers Resume.

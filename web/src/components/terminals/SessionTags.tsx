@@ -62,7 +62,7 @@ export function SessionTags({ row }: { row: SessionRow }) {
             </span>
           )}
           {row.autoApprove && (
-            <span className={styles.tag} role="img" aria-label="Auto-approve on">
+            <span className={styles.tag} role="img" aria-label="Relayed prompts approved automatically">
               <BoltIcon />
             </span>
           )}

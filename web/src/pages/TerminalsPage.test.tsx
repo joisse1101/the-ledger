@@ -540,11 +540,18 @@ describe("TerminalsPage", () => {
     expect(within(dialog).getByRole("link", { name: "Open Settings", hidden: true })).toBeInTheDocument();
   });
 
-  it("says so when nothing is running", async () => {
+  it("shows the No terminals yet block, with a New session button, when nothing is running", async () => {
     world.sessions = [];
     renderPage(world);
 
-    expect(await screen.findByText("No sessions to show.")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "No terminals yet" })).toBeInTheDocument();
+    expect(
+      screen.getByText("Claude sessions you start here run on this PC. They keep going when you close this page."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("No sessions to show.")).toBeNull();
+    const block = within(screen.getByRole("region", { name: "No terminals yet" }));
+    fireEvent.click(block.getByRole("button", { name: "New session" }));
+    expect(await screen.findByRole("dialog", { name: "New session" })).toBeInTheDocument();
   });
 
   it("offers pairing to an unpaired device while Remote mode is on, and asks for nothing", async () => {
@@ -665,6 +672,27 @@ describe("TerminalsPage", () => {
     });
   });
 
+  describe("the rail", () => {
+    it("shows the model and task tags and a Crashed row with Resume", async () => {
+      world.narrow = false;
+      world.sessions = [
+        { ...running, id: "p1", label: "acme-billing", session_id: "s-need", model: "Opus 5.5", task_count: 2 },
+        { ...exited, id: "p4", label: "weather-cli", session_id: "s-end", ended_by: "crash", exit_code: 1, task_count: 2 },
+      ];
+      renderPage(world);
+
+      const scope = within(await screen.findByRole("complementary", { name: "Terminals" }));
+      const acme = (await scope.findByText("acme-billing")).closest("a") as HTMLElement;
+      expect(within(acme).getByRole("img", { name: "Model Opus 5.5" })).toBeInTheDocument();
+      expect(within(acme).getByRole("img", { name: "2 background tasks" })).toHaveTextContent("2 tasks");
+      const crashed = scope.getByText("weather-cli").closest("a") as HTMLElement;
+      expect(crashed).toHaveTextContent("Crashed");
+      expect(crashed.querySelector("[data-shape='triangle']")).not.toBeNull();
+      expect(within(crashed).queryByRole("img", { name: /background task/ })).toBeNull();
+      expect(scope.getByRole("button", { name: "Resume" })).toBeEnabled();
+    });
+  });
+
   describe("on a phone", () => {
     const liveItem = (sessionId: string, overrides: Partial<LiveSession>): LiveSession => ({
       session_id: sessionId,
@@ -782,6 +810,57 @@ describe("TerminalsPage", () => {
       expect(within(crashed).getByRole("button", { name: "Resume" })).toBeEnabled();
     });
 
+    it("words one task as '1 task' and shows no model or task tag while they are unknown", async () => {
+      world.sessions = [
+        { ...running, id: "p1", label: "acme-billing", session_id: "s-need", model: "Opus 5.5", task_count: 1 },
+        { ...running, id: "p2", label: "field-notes", session_id: "s-work" },
+      ];
+      renderPage(world);
+
+      const acme = card(await group("Needs you"), "acme-billing");
+      expect(within(acme).getByRole("img", { name: "1 background task" })).toHaveTextContent("1 task");
+      const notes = card(await group("Working"), "field-notes");
+      expect(within(notes).queryByRole("img", { name: /^Model/ })).toBeNull();
+      expect(within(notes).queryByRole("img", { name: /background task/ })).toBeNull();
+    });
+
+    it("shows the relayed-prompts tag under its renamed label", async () => {
+      world.live = world.live.map((item) => (item.session_id === "s-work" ? { ...item, auto_approve: true } : item));
+      renderPage(world);
+
+      const notes = card(await group("Working"), "field-notes");
+      expect(within(notes).getByRole("img", { name: "Relayed prompts approved automatically" })).toBeInTheDocument();
+    });
+
+    it("lists the limit banner above the groups and still shows the sessions", async () => {
+      world.running = 4;
+      renderPage(world);
+
+      const needs = await screen.findByRole("region", { name: "Needs you" });
+      const note = await waitFor(() => {
+        const found = document.getElementById("terminals-limit-note");
+        expect(found).not.toBeNull();
+        return found as HTMLElement;
+      });
+      expect(note).toHaveTextContent("You have reached the limit of running sessions. End one to start another.");
+      expect(note.compareDocumentPosition(needs) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(card(within(needs), "acme-billing")).toBeVisible();
+    });
+
+    it("shows the limit banner above the empty state without hiding it", async () => {
+      world.running = 4;
+      world.sessions = [];
+      renderPage(world);
+
+      const empty = await screen.findByRole("region", { name: "No terminals yet" });
+      const note = await waitFor(() => {
+        const found = document.getElementById("terminals-limit-note");
+        expect(found).not.toBeNull();
+        return found as HTMLElement;
+      });
+      expect(note.compareDocumentPosition(empty) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
     it("toggles the icon legend, which lists every indicator", async () => {
       renderPage(world);
       await group("Needs you");
@@ -793,22 +872,27 @@ describe("TerminalsPage", () => {
 
       expect(toggle).toHaveAttribute("aria-expanded", "true");
       const legend = within(screen.getByRole("region", { name: "What the icons mean" }));
-      for (const meaning of [
+      const entries = legend.getAllByRole("listitem").map((item) => item.textContent);
+      expect(entries).toEqual([
         "Filled dot: waiting for you",
-        "Spinning ring: Claude is working",
+        "Spinning ring: working or starting",
         "Empty ring: idle",
         "Square: ended",
+        "Triangle: crashed",
         "Branch or worktree",
-        "Lines added and removed",
+        "Model",
+        "Background tasks",
+        "Cross: a task failed",
+        "Tick: a task is done",
+        "+−Lines added and removed",
         "Ask each time",
         "Accept edits",
         "Plan only",
         "Auto-approve",
+        "Relayed prompts approved automatically",
         "Runs on the PC",
-      ]) {
-        // The permission mode and the relayed-prompts bolt both read "Auto-approve" until change 12 renames the bolt.
-        expect(legend.getAllByText(meaning).length).toBeGreaterThan(0);
-      }
+      ]);
+      expect(legend.getAllByText("Auto-approve")).toHaveLength(1);
 
       fireEvent.click(toggle);
 

@@ -29,10 +29,10 @@
 
 ## 5. Frontend: legend and empty state
 
-- [ ] 5.1 Rewrite `IconLegend.tsx` to the design's order and wording: "Filled dot: waiting for you", "Spinning ring: working or starting", "Empty ring: idle", "Square: ended", "Triangle: crashed", branch or worktree, model, background tasks, cross and tick, lines added and removed, the four names from `MODE_OPTIONS`, "Runs on the PC". Rename the bolt entry and its card label to "Relayed prompts approved automatically".
-- [ ] 5.2 Add `CrossIcon` and `CheckIcon` to `web/src/components/icons.tsx` only if task 1.2 found none, and a model icon and a tasks icon for the two new legend entries.
-- [ ] 5.3 In `web/src/pages/TerminalsPage.tsx`, replace "No sessions to show." on the phone with the "No terminals yet" block (sentence plus "New session" button), and place change 4's limit banner above the groups and the empty state without hiding them.
-- [ ] 5.4 Tests in `web/src/pages/TerminalsPage.test.tsx`: model and task tags (singular and plural), no tags when unknown, crashed card and rail row, all five dot shapes, the legend's entries in order, open and close with `aria-expanded`, the empty state, the limit banner with sessions listed.
+- [x] 5.1 Rewrite `IconLegend.tsx` to the design's order and wording: "Filled dot: waiting for you", "Spinning ring: working or starting", "Empty ring: idle", "Square: ended", "Triangle: crashed", branch or worktree, model, background tasks, cross and tick, lines added and removed, the four names from `MODE_OPTIONS`, "Runs on the PC". Rename the bolt entry and its card label to "Relayed prompts approved automatically".
+- [x] 5.2 Add `CrossIcon` and `CheckIcon` to `web/src/components/icons.tsx` only if task 1.2 found none, and a model icon and a tasks icon for the two new legend entries.
+- [x] 5.3 In `web/src/pages/TerminalsPage.tsx`, replace "No sessions to show." on the phone with the "No terminals yet" block (sentence plus "New session" button), and place change 4's limit banner above the groups and the empty state without hiding them.
+- [x] 5.4 Tests in `web/src/pages/TerminalsPage.test.tsx`: model and task tags (singular and plural), no tags when unknown, crashed card and rail row, all five dot shapes, the legend's entries in order, open and close with `aria-expanded`, the empty state, the limit banner with sessions listed.
 
 ## 6. Documentation
 
