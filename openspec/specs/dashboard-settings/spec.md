@@ -425,3 +425,40 @@ A saved session limit SHALL apply to the next start, continue or resume, and SHA
 #### Scenario: Remote request refused
 - **WHEN** a device on the network reads or saves the session limit, even with a valid access token
 - **THEN** it is refused and the stored number is unchanged
+
+### Requirement: Settings page sets the Quiet threshold
+The Settings page SHALL have a "Session status" section with the number of minutes of transcript silence after which a working session shows the Quiet warning. The number SHALL be a whole number from 1 to 240, and 30 when never set. A value outside that range, or not a whole number, SHALL be rejected with a message saying why and SHALL leave the stored number unchanged. Reading or saving it SHALL be refused unless the request is local.
+
+#### Scenario: Default
+- **WHEN** the number has never been set
+- **THEN** the section shows 30
+
+#### Scenario: Change the number
+- **WHEN** the user saves 45
+- **THEN** after a reload the section shows 45 and a session is Quiet only after 45 silent minutes
+
+#### Scenario: Out of range rejected
+- **WHEN** the user saves 0, 241 or 7.5
+- **THEN** the number is not changed and the page explains it must be a whole number from 1 to 240
+
+### Requirement: Checkpoint interval setting
+Settings SHALL let the user choose how often the Ledger writes checkpoints, 1 hour or 2 hours (1 hour until set). The value SHALL be saved with the other settings under `checkpoints.interval_hours`, validated (any other value is refused with a reason) and readable and changeable from the local machine only.
+
+#### Scenario: Save
+- **WHEN** the user picks 2 h
+- **THEN** `GET /api/settings` returns `checkpoints.interval_hours` 2
+
+#### Scenario: Invalid value
+- **WHEN** a request sets 3
+- **THEN** it is refused as invalid and nothing is saved
+
+### Requirement: Handover minutes setting
+Settings SHALL let the user choose how many minutes a session waits in Your turn before the Ledger writes its handover, a whole number from 5 to 240 (20 until set). The value SHALL be saved under `handover.after_minutes`, validated (any other value is refused with a reason) and readable and changeable from the local machine only. The control SHALL state that each handover sends the transcript to Claude and counts against the user's plan usage.
+
+#### Scenario: Save
+- **WHEN** the user saves 45
+- **THEN** `GET /api/settings` returns `handover.after_minutes` 45
+
+#### Scenario: Invalid value
+- **WHEN** a request sets 3
+- **THEN** it is refused as invalid and nothing is saved

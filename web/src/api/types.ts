@@ -105,6 +105,18 @@ export interface Settings {
     /** How many portal sessions may run at once: a whole number from 1 to 10, 4 until set. */
     max_sessions: number;
   };
+  session_status: {
+    /** Minutes of transcript silence before a working session shows Quiet: a whole number from 1 to 240, 30 until set. */
+    quiet_minutes: number;
+  };
+  checkpoints: {
+    /** Hours between the Ledger's checkpoint summaries: 1 or 2, 1 until set. */
+    interval_hours: number;
+  };
+  handover: {
+    /** Minutes in Your turn before the Ledger writes a handover: a whole number from 5 to 240, 20 until set. */
+    after_minutes: number;
+  };
 }
 
 export interface LiveContext {
@@ -152,6 +164,16 @@ export interface CompactGrade {
   since: string;
 }
 
+/** The one set of session statuses, computed by the API (`api/app/domain/session_status.py`). */
+export type LiveStatus =
+  | "working"
+  | "working-in-background"
+  | "needs-you"
+  | "your-turn"
+  | "handed-over"
+  | "ended"
+  | "unknown";
+
 export interface LiveSession {
   session_id: string;
   pid: number;
@@ -160,7 +182,16 @@ export interface LiveSession {
   name: string;
   project: string;
   title: string;
-  status: string;
+  /** The typed status; never the registry's raw word. */
+  status: LiveStatus;
+  /** The status as words: "Needs permission" or "Has a question" for a waiting session, the raw text for `unknown`. */
+  status_label: string;
+  /** The registry's own word, for an `unknown` status. */
+  status_raw: string;
+  /** The registry's `waitingFor` text; empty when not waiting. */
+  waiting_for: string;
+  /** Whole minutes of transcript silence, set only on a working session past the Quiet threshold. */
+  quiet_minutes: number | null;
   kind: string;
   started_at: string | null;
   updated_at: string | null;
@@ -219,6 +250,10 @@ export interface TranscriptItem {
   subagent_count: number;
   /** Child sessions it started directly. Their costs are not inside `cost`. */
   child_count: number;
+  /** The typed session status, as on a Timeline card. Absent from an older backend. */
+  status?: LiveStatus;
+  status_label?: string;
+  quiet_minutes?: number | null;
 }
 
 export interface FilterOptions {
@@ -258,6 +293,11 @@ export interface TranscriptQuery {
   version?: string[];
   branch?: string[];
   worktree?: string[];
+  /** The Timeline filters, as `GET /api/timeline` reads them (see `lib/sessionFilters.ts`). */
+  range?: string;
+  months?: string[];
+  status?: string;
+  flagged_only?: boolean;
   sort?: SortField;
   dir?: SortDirection;
   limit?: number;
@@ -780,4 +820,169 @@ export interface CreatedMcpKey extends McpKey {
 
 export interface McpKeysResponse {
   keys: McpKey[];
+}
+
+/** One checkpoint of a session, as `GET /api/sessions/{id}/checkpoints` lists it. */
+export interface Checkpoint {
+  id: number;
+  session_id: string;
+  created_at: string;
+  summary: string;
+  source: "ledger" | "session";
+  state: "ok" | "failed";
+  through_line: number | null;
+  error: string;
+}
+
+/** The latest checkpoint carried on a Timeline card. */
+export interface CardCheckpoint {
+  id: number;
+  created_at: string;
+  summary: string;
+  state: "ok" | "failed";
+  source: "ledger" | "session";
+  /** Why a failed summary failed; set only when `state` is "failed". */
+  error?: string;
+}
+
+/** One Timeline card (`GET /api/timeline`). */
+export interface TimelineCard {
+  session_id: string;
+  title: string;
+  project: string;
+  git_branch: string | null;
+  worktree: string | null;
+  started_at: string | null;
+  updated_at: string | null;
+  /** The first prompt, cut short. */
+  why: string;
+  status: LiveStatus;
+  status_label: string;
+  quiet_minutes: number | null;
+  latest_checkpoint: CardCheckpoint | null;
+  checkpoint_count: number;
+  flag_count: number;
+  handover: { created_at: string; pointer: string } | null;
+  /** The failed handover attempt of a Your turn session, until the session changes or a retry works. */
+  handover_failure: { created_at: string; error: string } | null;
+}
+
+export interface TimelineResponse {
+  cards: TimelineCard[];
+  /** Cards per status before the Status filter, so the summary strip does not change with it. */
+  counts: Record<LiveStatus, number>;
+  range: string | null;
+  months: string[];
+}
+
+/** The pull request a finished session's branch led to. */
+export interface PullRequestOutcome {
+  kind: "pull-request";
+  number: number;
+  state: "merged" | "open" | "closed";
+  url: string;
+}
+
+export interface ReportCompletedItem {
+  session_id: string;
+  title: string;
+  why: string;
+  project: string;
+  git_branch: string | null;
+  completed_at: string | null;
+  /** The time as the server wrote it into the Markdown, for example "Mon 14 Dec, 12:43". */
+  when: string;
+  status: LiveStatus;
+  outcome: PullRequestOutcome | null;
+  outcome_text: string;
+}
+
+export interface ReportOngoingItem {
+  session_id: string;
+  title: string;
+  project: string;
+  git_branch: string | null;
+  status: LiveStatus;
+  status_label: string;
+  quiet_minutes: number | null;
+  note: string;
+}
+
+export interface ReportSection {
+  name: string;
+  completed: ReportCompletedItem[];
+  ongoing: ReportOngoingItem[];
+}
+
+/** `GET /api/progress-report`: `markdown` is the text Copy as text copies, written by the server. */
+export interface ProgressReport {
+  range_label: string;
+  markdown: string;
+  projects: ReportSection[];
+  completed_count: number;
+  ongoing_count: number;
+}
+
+export interface Handover {
+  id: number;
+  session_id: string;
+  created_at: string;
+  pointer: string;
+  text: string;
+}
+
+export type IssueKind = "issue" | "bookmark";
+/** Stored states of a flagged issue; the Issues view words them as Open, In a session, Filed as issue, Resolved. */
+export type IssueStatus = "open" | "started" | "written" | "closed";
+
+/** A session linked to an issue, with its title and status as its Timeline card shows them. */
+export interface IssueSession {
+  session_id: string;
+  role: "found" | "working";
+  linked_at: string;
+  title: string;
+  status: LiveStatus;
+  status_label: string;
+  project: string;
+}
+
+export interface FlaggedIssue {
+  id: number;
+  kind: IssueKind;
+  title: string;
+  description: string;
+  repo: string;
+  status: IssueStatus;
+  created_at: string;
+  updated_at: string;
+  issue_url: string;
+  sessions: IssueSession[];
+  found_in: string | null;
+}
+
+/** What `POST /api/issues/draft` makes from a note: no model is called. */
+export interface IssueDraft {
+  title: string;
+  prompt: string;
+  issue_body: string;
+}
+
+export interface FlagIssueRequest {
+  kind: IssueKind;
+  title: string;
+  description: string;
+  repo: string;
+  session_id?: string;
+}
+
+export interface IssueStartRequest {
+  target_id: string;
+  prompt: string;
+  new_worktree?: NewWorktree;
+}
+
+export interface IssueWriteRequest {
+  target_id: string;
+  title: string;
+  body: string;
 }

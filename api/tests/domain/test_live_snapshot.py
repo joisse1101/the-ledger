@@ -335,3 +335,134 @@ def test_a_merged_item_lists_every_pid_winner_first_and_a_single_one_lists_one()
     assert items["s1"]["pid"] == 2
     assert items["solo"]["pids"] == [7]
     assert items["solo"]["pid"] == 7
+
+
+NOW = datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc)
+
+
+def _quiet_snapshot(status, last_activity, threshold=30, waiting_for=""):
+    session = _session()
+    session.status = status
+    session.waiting_for = waiting_for
+    return LiveSnapshot(
+        load_sessions=lambda: [session],
+        live_context=lambda sid, cwd: None,
+        now=lambda: NOW,
+        transcript_activity=lambda sid, cwd: last_activity,
+        quiet_threshold_minutes=lambda: threshold,
+    )
+
+
+def test_item_carries_the_typed_status_and_the_raw_word():
+    item = _quiet_snapshot("shell", None).get()[0]
+    assert (item["status"], item["status_raw"], item["status_label"]) == (
+        "working-in-background", "shell", "Working in background",
+    )
+
+
+def test_waiting_item_carries_its_reason():
+    item = _quiet_snapshot("waiting", None, waiting_for="input needed").get()[0]
+    assert (item["status"], item["status_label"], item["waiting_for"]) == ("needs-you", "Has a question", "input needed")
+
+
+def test_a_silent_working_session_is_quiet_and_counts_up():
+    from datetime import timedelta
+
+    item = _quiet_snapshot("busy", NOW - timedelta(minutes=32, seconds=10)).get()[0]
+    assert item["quiet_minutes"] == 32
+
+
+def test_a_session_under_the_threshold_is_not_quiet():
+    from datetime import timedelta
+
+    assert _quiet_snapshot("busy", NOW - timedelta(minutes=29)).get()[0]["quiet_minutes"] is None
+
+
+def test_quiet_follows_the_setting_and_applies_to_background_work():
+    from datetime import timedelta
+
+    item = _quiet_snapshot("shell", NOW - timedelta(minutes=10), threshold=5).get()[0]
+    assert item["quiet_minutes"] == 10
+
+
+def test_idle_and_waiting_sessions_are_never_quiet():
+    from datetime import timedelta
+
+    old = NOW - timedelta(hours=3)
+    assert _quiet_snapshot("idle", old).get()[0]["quiet_minutes"] is None
+    assert _quiet_snapshot("waiting", old).get()[0]["quiet_minutes"] is None
+
+
+def test_no_transcript_means_no_quiet_claim():
+    assert _quiet_snapshot("busy", None).get()[0]["quiet_minutes"] is None
+
+
+def test_a_failing_activity_read_does_not_sink_the_list():
+    def boom(sid, cwd):
+        raise OSError("gone")
+
+    session = _session()
+    snapshot = LiveSnapshot(
+        load_sessions=lambda: [session], live_context=lambda sid, cwd: None,
+        transcript_activity=boom, quiet_threshold_minutes=lambda: 30,
+    )
+    assert snapshot.get()[0]["quiet_minutes"] is None
+
+
+def _idle(updated):
+    return ClaudeSession(
+        pid=1, session_id="s1", cwd="/x/proj", name="n", status="idle", kind="interactive", entrypoint="cli",
+        version="2.0", started_at=datetime(2026, 1, 1, 9), updated_at=updated, status_updated_at=None, raw={},
+        project="proj",
+    )
+
+
+def test_an_idle_session_with_a_current_handover_is_handed_over():
+    snapshot = LiveSnapshot(
+        load_sessions=lambda: [_idle(datetime(2026, 1, 1, 10, tzinfo=timezone.utc))],
+        live_context=lambda sid, cwd: None, transcript_activity=lambda sid, cwd: None,
+        handover_times=lambda ids: {"s1": "2026-01-01T10:20:00+00:00"},
+    )
+    item = snapshot.get()[0]
+    assert (item["status"], item["status_label"], item["status_raw"]) == ("handed-over", "Handed over", "idle")
+
+
+def test_a_handover_older_than_the_sessions_last_change_does_not_count():
+    snapshot = LiveSnapshot(
+        load_sessions=lambda: [_idle(datetime(2026, 1, 1, 11, tzinfo=timezone.utc))],
+        live_context=lambda sid, cwd: None, transcript_activity=lambda sid, cwd: None,
+        handover_times=lambda ids: {"s1": "2026-01-01T10:20:00+00:00"},
+    )
+    assert snapshot.get()[0]["status"] == "your-turn"
+
+
+def test_a_newer_transcript_line_also_ends_the_handover():
+    snapshot = LiveSnapshot(
+        load_sessions=lambda: [_idle(datetime(2026, 1, 1, 10, tzinfo=timezone.utc))],
+        live_context=lambda sid, cwd: None,
+        transcript_activity=lambda sid, cwd: datetime(2026, 1, 1, 12),
+        handover_times=lambda ids: {"s1": "2026-01-01T10:20:00+00:00"},
+    )
+    assert snapshot.get()[0]["status"] == "your-turn"
+
+
+def test_a_working_session_is_not_handed_over_and_a_broken_lookup_is_ignored():
+    busy = ClaudeSession(**{**_idle(None).__dict__, "status": "busy"})
+    snapshot = LiveSnapshot(load_sessions=lambda: [busy], live_context=lambda s, c: None,
+                            handover_times=lambda ids: {"s1": "2026-01-01T10:20:00+00:00"})
+    assert snapshot.get()[0]["status"] == "working"
+
+    def broken(ids):
+        raise RuntimeError("db gone")
+
+    snapshot = LiveSnapshot(load_sessions=lambda: [_idle(None)], live_context=lambda s, c: None, handover_times=broken)
+    assert snapshot.get()[0]["status"] == "your-turn"
+
+
+def test_last_change_is_the_later_of_registry_and_transcript():
+    snapshot = LiveSnapshot(
+        load_sessions=lambda: [_idle(datetime(2026, 1, 1, 10, tzinfo=timezone.utc))],
+        live_context=lambda sid, cwd: None, transcript_activity=lambda sid, cwd: datetime(2026, 1, 1, 10, 30),
+    )
+    assert snapshot.last_change("s1") == datetime(2026, 1, 1, 10, 30, tzinfo=timezone.utc)
+    assert snapshot.last_change("nope") is None

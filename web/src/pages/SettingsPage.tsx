@@ -9,6 +9,9 @@ import {
   useSaveRemoteDuration,
   useSaveScratchFolders,
   useSaveSettings,
+  useSaveCheckpointHours,
+  useSaveHandoverMinutes,
+  useSaveQuietMinutes,
   useSaveTerminalMaxSessions,
   useSaveWidgetAfkMinutes,
   useSaveWidgetBreakMinutes,
@@ -16,6 +19,7 @@ import {
   useSettings,
 } from "../api/queries";
 import type { CreatedMcpKey, McpKey } from "../api/types";
+import { ButtonSelector } from "../components/ButtonSelector";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { McpKeyDialog } from "../components/McpKeyDialog";
 import { FolderListCard } from "./FolderListCard";
@@ -52,6 +56,11 @@ export function SettingsPage() {
   const [remoteHoursDraft, setRemoteHoursDraft] = useState<string | null>(null);
   const saveTerminals = useSaveTerminalMaxSessions();
   const [maxSessionsDraft, setMaxSessionsDraft] = useState<string | null>(null);
+  const saveQuiet = useSaveQuietMinutes();
+  const saveCheckpointHours = useSaveCheckpointHours();
+  const saveHandover = useSaveHandoverMinutes();
+  const [handoverDraft, setHandoverDraft] = useState<string | null>(null);
+  const [quietMinutesDraft, setQuietMinutesDraft] = useState<string | null>(null);
   const mcpKeys = useMcpKeys(isLocal);
   const createKey = useCreateMcpKey();
   const revokeKey = useRevokeMcpKey();
@@ -112,6 +121,24 @@ export function SettingsPage() {
     event.preventDefault();
     saveTerminals.mutate(Number(maxSessions), {
       onSuccess: () => setMaxSessionsDraft(null),
+    });
+  }
+
+  const quietMinutes = quietMinutesDraft ?? String(settings.data?.session_status.quiet_minutes ?? "");
+
+  function onSaveQuiet(event: FormEvent) {
+    event.preventDefault();
+    saveQuiet.mutate(Number(quietMinutes), {
+      onSuccess: () => setQuietMinutesDraft(null),
+    });
+  }
+
+  const handoverMinutes = handoverDraft ?? String(settings.data?.handover.after_minutes ?? "");
+
+  function onSaveHandover(event: FormEvent) {
+    event.preventDefault();
+    saveHandover.mutate(Number(handoverMinutes), {
+      onSuccess: () => setHandoverDraft(null),
     });
   }
 
@@ -389,6 +416,114 @@ export function SettingsPage() {
             <p className={styles.hint}>Default 4. Counts only sessions running inside the Ledger.</p>
           </form>
           {saveTerminals.isError && <p role="alert">{messageOf(saveTerminals.error)}</p>}
+        </section>
+
+        <section className={styles.card} aria-labelledby="session-status-heading">
+          <h2 id="session-status-heading" className={styles.heading}>
+            Session status
+          </h2>
+          <form className={styles.add} onSubmit={onSaveQuiet} noValidate>
+            <div className={styles.labelRow}>
+              <label htmlFor="quiet-minutes">Quiet after (1 to 240 minutes)</label>
+              <Tooltip
+                label="quiet after"
+                size="sm"
+                tooltip="A working session shows a Quiet warning when neither its transcript nor its subagents' transcripts have changed for this long. A long command can be silent and healthy, so Quiet is a hint, never an error."
+              />
+            </div>
+            <div className={styles.addRow}>
+              <input
+                id="quiet-minutes"
+                className={`field ${styles.number}`}
+                type="number"
+                min={1}
+                max={240}
+                step={1}
+                value={quietMinutes}
+                disabled={saveQuiet.isPending || settings.isPending}
+                onChange={(event) => setQuietMinutesDraft(event.target.value)}
+              />
+              <button
+                type="submit"
+                className="button"
+                aria-label="Save quiet after"
+                disabled={saveQuiet.isPending || settings.isPending}
+              >
+                Save
+              </button>
+            </div>
+            <p className={styles.hint}>Default 30. Applies to Working and Working in background sessions.</p>
+          </form>
+          {saveQuiet.isError && <p role="alert">{messageOf(saveQuiet.error)}</p>}
+        </section>
+
+        <section className={styles.card} aria-labelledby="checkpoints-heading">
+          <h2 id="checkpoints-heading" className={styles.heading}>
+            Checkpoints
+          </h2>
+          <div className={styles.labelRow}>
+            <span id="checkpoint-label">Write a checkpoint every</span>
+            <Tooltip
+              label="checkpoint interval"
+              size="sm"
+              tooltip="Every interval the Ledger reads each session's new transcript lines and asks Claude (Haiku, through your Claude Code login) for a short summary. It counts against your Claude plan usage, so a longer interval spends less. The session itself spends nothing."
+            />
+          </div>
+          <ButtonSelector
+            hideLabel
+            className={styles.checkpointChoice}
+            label="Write a checkpoint every"
+            value={settings.data?.checkpoints.interval_hours ?? 1}
+            options={[
+              { value: 1, label: "1 h" },
+              { value: 2, label: "2 h" },
+            ]}
+            onChange={(hours) => saveCheckpointHours.mutate(hours)}
+          />
+          <p className={styles.hint}>Default 1 h. Uses your Claude plan: a longer interval spends less.</p>
+          {saveCheckpointHours.isError && <p role="alert">{messageOf(saveCheckpointHours.error)}</p>}
+        </section>
+
+        <section className={styles.card} aria-labelledby="handover-heading">
+          <h2 id="handover-heading" className={styles.heading}>
+            Handovers
+          </h2>
+          <form className={styles.add} onSubmit={onSaveHandover} noValidate>
+            <div className={styles.labelRow}>
+              <label htmlFor="handover-minutes">Write a handover after (5 to 240 minutes in Your turn)</label>
+              <Tooltip
+                label="handover after"
+                size="sm"
+                tooltip="When a session has been waiting for you this long with nothing running, the Ledger reads its whole transcript and asks Claude (Sonnet, through your Claude Code login) for a handover: goal, what is done, open decisions, next step and files touched. It is saved to the project's memory and the session shows as Handed over. This spends your Claude plan, more than a checkpoint does because it reads the whole conversation. The session itself spends nothing."
+              />
+            </div>
+            <div className={styles.addRow}>
+              <input
+                id="handover-minutes"
+                className={`field ${styles.number}`}
+                type="number"
+                min={5}
+                max={240}
+                step={1}
+                value={handoverMinutes}
+                disabled={saveHandover.isPending || settings.isPending}
+                onChange={(event) => setHandoverDraft(event.target.value)}
+              />
+              <button
+                type="submit"
+                className="button"
+                aria-label="Save handover after"
+                disabled={saveHandover.isPending || settings.isPending}
+              >
+                Save
+              </button>
+            </div>
+            <p className={styles.hint}>
+              Default 20. Uses your Claude plan: each handover sends the transcript to Sonnet, so a longer wait
+              spends less.
+            </p>
+          </form>
+          {saveHandover.isError && <p role="alert">{messageOf(saveHandover.error)}</p>}
         </section>
 
         <section className={styles.card} aria-labelledby="mcp-heading">

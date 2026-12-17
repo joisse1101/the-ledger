@@ -8,6 +8,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Optional
 
+from app.core import headless
 from app.repositories.claude_transcripts import load_transcripts
 
 
@@ -36,6 +37,8 @@ class ClaudeSession:
     title: str = ""
     last_message: str = ""
     first_prompt: str = ""
+    # The registry's `waitingFor` text while status is `waiting`; empty otherwise.
+    waiting_for: str = ""
 
 
 def _parse_timestamp(value: Any) -> Optional[datetime]:
@@ -68,6 +71,7 @@ def _parse_session_file(path: Path) -> Optional[ClaudeSession]:
         raw=data,
         spare=data.get("spare") is True,
         project=Path(data.get("cwd", "")).name,
+        waiting_for=data.get("waitingFor") if isinstance(data.get("waitingFor"), str) else "",
     )
 
 
@@ -132,7 +136,10 @@ def load_sessions(
 
     if is_running is not None:
         sessions = [session for session in sessions if is_running(session.pid)]
-    sessions = _merge_by_session_id([session for session in sessions if not session.spare])
+    # The Ledger's own headless runs (the summariser) are never listed.
+    sessions = _merge_by_session_id(
+        [session for session in sessions if not session.spare and not headless.is_headless_cwd(session.cwd)]
+    )
 
     # Only the live sessions' rows: this runs on every live poll, and the full table is every
     # session ever recorded.

@@ -24,6 +24,11 @@ def session_links_path() -> Path:
     return data_dir.history_dir() / "session-links.jsonl"
 
 
+def session_terminals_path() -> Path:
+    """The file the lineage hook appends each session's terminal link (parent process chain) to."""
+    return data_dir.history_dir() / "session-terminals.jsonl"
+
+
 def config_path() -> Path:
     return Path.home() / ".claude.json"
 

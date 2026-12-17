@@ -24,6 +24,7 @@ All of the disk-reading lives here: `~/.claude.json` and `~/.claude/projects/*/*
 - `snapshot.py` holds `refresh` and `startup`.
 - `queries.py` holds reads and deletes.
 - `history.py` holds the durable `history.db`.
+- `connection.ensure_log_schema` adds the session-log tables to `history.db` only. See [History store](History-Store.md#the-session-log).
 
 ### Refreshing
 

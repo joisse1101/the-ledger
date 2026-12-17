@@ -137,6 +137,19 @@ def test_live_reflects_a_pending_decision(isolated_db, monkeypatch):
     }
 
 
+def test_a_pending_prompt_makes_the_session_need_you(isolated_db, monkeypatch):
+    store = PendingDecisions()
+    monkeypatch.setattr(deps, "decisions", store)
+    _use_live(monkeypatch, [_live_session("live-1")])
+    assert _client().get("/api/live").json()["sessions"][0]["status"] == "working"
+    store.register("live-1", "Bash", {"command": "ls"})
+    item = _client().get("/api/live").json()["sessions"][0]
+    assert (item["status"], item["status_label"], item["quiet_minutes"]) == ("needs-you", "Needs permission", None)
+    store.register("live-2", "AskUserQuestion", {})
+    _use_live(monkeypatch, [_live_session("live-2", pid=8)])
+    assert _client().get("/api/live").json()["sessions"][0]["status_label"] == "Has a question"
+
+
 def test_live_shows_the_oldest_prompt_first(isolated_db, monkeypatch):
     store = PendingDecisions()
     monkeypatch.setattr(deps, "decisions", store)
@@ -1450,6 +1463,22 @@ def test_deleting_a_finished_session_removes_the_file_and_the_row(api):
     assert not path.exists()
     assert "bbb-2" not in _ids(api.get("/api/transcripts"))
     assert api.delete("/api/sessions/bbb-2").status_code == 404
+
+
+def test_deleting_a_session_purges_its_log_rows_but_keeps_the_issue(api):
+    from app.repositories import session_log_store as log_store
+
+    log_store.add_checkpoint("bbb-2", "2024-01-01T10:00:00+00:00", "s", "ledger", "ok", None, "")
+    log_store.add_handover("bbb-2", "2024-01-01T11:00:00+00:00", "p", "text")
+    issue = log_store.create_issue("issue", "t", "d", "", "2024-01-01T10:00:00+00:00")
+    log_store.link_session(issue["id"], "bbb-2", "found", "2024-01-01T10:00:00+00:00")
+
+    assert api.delete("/api/sessions/bbb-2").status_code == 200
+
+    assert log_store.list_checkpoints("bbb-2") == []
+    assert log_store.latest_handover("bbb-2") is None
+    assert log_store.issue_links([issue["id"]]) == {}
+    assert log_store.get_issue(issue["id"]) is not None
 
 
 def test_deleting_an_unknown_session_is_404(api):

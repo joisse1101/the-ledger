@@ -53,15 +53,18 @@ A row gets the `pending` class (warm background) when `pending_decision` is set.
 
 #### Compact dot
 
-The first thing inside `.row-open` is a `compact-dot`. It is coloured by `compact.state`: green `ok`, amber `should`, red `needs`. It is drawn hollow while `status` is `idle`. A session with no grade gets an invisible placeholder, so names stay aligned. It stays fully opaque (see Status tint).
+The first thing inside `.row-open` is a `compact-dot`. It is coloured by `compact.state`: green `ok`, amber `should`, red `needs`. It is drawn hollow while `status` is `your-turn` or `handed-over`. A session with no grade gets an invisible placeholder, so names stay aligned. It stays fully opaque (see Status tint).
 
 #### Status tint
 
-A row's tint follows its `status`. A pending decision always wins. The rest follow this list:
+A row's tint follows the typed `status` the API computes (see [Live sessions and prompts](../Backend/Live-Sessions-And-Prompts.md#session-status)); the widget never reads the registry's raw word. A pending decision or `needs-you` always wins. The rest follow this list:
 
-- `idle` gets the `done` class (green background).
-- `busy`, `unknown` or an empty status keeps the default look.
-- Any other status gets the `error` class (red background).
+- `needs-you` gets the `pending` class (warm background) and a clock icon.
+- A `quiet_minutes` value gets the `quiet` class (amber background with an inset bar), a warning icon and the words "Quiet 32 min". Quiet is a hint, never red.
+- `your-turn` and `handed-over` get the `done` class (green background) and a speech-bubble icon.
+- `working-in-background` keeps the default look and gets the layered icon. It is not the "bg" pill, which marks a window-less session kind.
+- `working`, `ended` and `unknown` keep the default look. An `unknown` row shows its raw text in italics after the name.
+- No status is tinted red. Each icon span carries the status word as its hover text and accessible name.
 
 The rule is `rowTint` in `widget/src/renderer/view.ts`. The tint colours are mixed with `--bg-alpha`, so they follow the opacity setting like the window background. Text and the compact dot stay opaque.
 
@@ -71,7 +74,7 @@ The rule is `rowTint` in `widget/src/renderer/view.ts`. The tint colours are mix
 
 #### Background pill
 
-When a session's `kind` is `bg`, a small outlined "bg" pill follows the branch inside `.name`. Its hover text is "Background session, no window". Any other kind, including one the widget does not know, shows no pill. The pill takes the row's text colour at reduced opacity inside the pending, done and error tints, as the branch does, so it stays readable on a tinted row at any transparency. The rule is in `renderRow` in `widget/src/renderer/view.ts`.
+When a session's `kind` is `bg`, a small outlined "bg" pill follows the branch inside `.name`. Its hover text is "Background session, no window". Any other kind, including one the widget does not know, shows no pill. The pill takes the row's text colour at reduced opacity inside the pending, done and quiet tints, as the branch does, so it stays readable on a tinted row at any transparency. The rule is in `renderRow` in `widget/src/renderer/view.ts`.
 
 #### Which sessions are listed
 

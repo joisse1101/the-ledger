@@ -16,10 +16,16 @@ SortField = Literal[
 ]
 
 
+_ENDED = {"status": "ended", "status_label": "Ended", "quiet_minutes": None}
+
+
 def transcript_item(
-    transcript: claude_transcripts.ClaudeTranscript, live_ids: set[str], lineage: Lineage
+    transcript: claude_transcripts.ClaudeTranscript,
+    live_ids: set[str],
+    lineage: Lineage,
+    statuses: dict[str, dict] | None = None,
 ) -> dict:
-    return {
+    item = {
         "session_id": transcript.session_id,
         "project": transcript.project,
         "title": transcript.title,
@@ -41,12 +47,18 @@ def transcript_item(
         "subagent_count": lineage.subagent_count(transcript.session_id),
         "child_count": lineage.child_count(transcript.session_id),
     }
+    if statuses is not None:
+        # The typed status, as the Timeline card shows it; a session the page has no status for is Ended.
+        item.update(statuses.get(transcript.session_id) or _ENDED)
+    return item
 
 
-def transcript_page_json(page: Page, live_ids: set[str], lineage: Lineage) -> dict:
+def transcript_page_json(
+    page: Page, live_ids: set[str], lineage: Lineage, statuses: dict[str, dict] | None = None
+) -> dict:
     """The sessions list body."""
     return {
-        "items": [transcript_item(t, live_ids, lineage) for t in page.items],
+        "items": [transcript_item(t, live_ids, lineage, statuses) for t in page.items],
         "total": page.total,
         "options": page.options,
     }

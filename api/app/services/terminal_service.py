@@ -34,7 +34,7 @@ from app.infra.terminal_host_client import (
     TerminalSessionNotFoundError,
     TerminalSpawnFailedError,
 )
-from app.repositories import claude_transcripts
+from app.repositories import claude_transcripts, session_log_store as store
 from app.services import device_service, message_service, settings_service, terminal_target_service
 from app.services.errors import (
     Conflict,
@@ -202,6 +202,16 @@ async def start_session(
         raise type(err)(f"{err} The new worktree was kept at {target.path}.") from err
 
 
+async def start_seeded(
+    target_id: str, text: str, caller: str, cols: int = DEFAULT_COLS, rows: int = DEFAULT_ROWS,
+    new_worktree: Optional[NewWorktree] = None,
+) -> dict[str, Any]:
+    """Start a new session as `start_session` does, then send `text` as its first message. The returned
+    row gains `seeded`: whether the text reached it (False means the session runs but is empty)."""
+    session = await start_session(target_id, caller, cols, rows, MODE_NEW, new_worktree)
+    return {**session, "seeded": await _seed(session["id"], text)}
+
+
 async def _begin(target: StartTarget, caller: str, cols: int, rows: int, mode: str) -> dict[str, Any]:
     if mode != MODE_CONTINUE:
         return await _start_in(target, caller, cols, rows, MODE_NEW)
@@ -250,6 +260,60 @@ async def resume_session(
         kind=target.kind, project_path=target.project_path, guard_root=target.guard_root,
     )
     return await _resume_target(exact, session_id, caller, cols, rows)
+
+
+SEED_TEMPLATE = (
+    "You are continuing work from an earlier session that went quiet. Its handover note follows. Read it, "
+    "then carry on from its Next step. Do not decide anything listed under Open decisions without asking me.\n\n"
+    "{handover}"
+)
+
+
+async def resume_from_handover(
+    session_id: str, caller: str, cols: int = DEFAULT_COLS, rows: int = DEFAULT_ROWS
+) -> dict[str, Any]:
+    """Start a fresh session in the folder (so the branch) `session_id` ran in and send it that session's
+    latest handover as its first message. Unlike `resume_session` it starts a new conversation, so it also
+    works while the old session still runs. The folder comes from the server's records, never the client;
+    it must equal or sit inside a current start target, which guards the new session. The returned session
+    row gains `seeded`: whether the handover reached it (False means the session runs but is empty)."""
+    handover = await asyncio.to_thread(store.latest_handover, session_id)
+    if handover is None:
+        raise NotFound("this session has no handover")
+    folder = await asyncio.to_thread(_recorded_folder, session_id)
+    if folder is None:
+        raise NotFound("unknown session")
+    target = start_targets.containing_target(terminal_target_service.list_targets(), folder)
+    if target is None:
+        raise Forbidden("the session's folder is not a listed project or one of its worktrees")
+    if not Path(folder).is_dir():
+        raise InvalidInput("the session's folder no longer exists")
+    exact = StartTarget(
+        id=start_targets.target_id(folder), path=start_targets.normalize_path(folder), label=target.label,
+        kind=target.kind, project_path=target.project_path, guard_root=target.guard_root,
+    )
+    session = await _start_in(exact, caller, cols, rows, MODE_NEW)
+    seeded = await _seed(session["id"], SEED_TEMPLATE.format(handover=handover["text"]))
+    log_event(
+        logger, logging.INFO, "terminal.resume_from_handover", "A session was started from a handover",
+        session=session.get("id"), seeded=seeded,
+    )
+    return {**session, "seeded": seeded}
+
+
+async def _seed(portal_id: str, text: str) -> bool:
+    """Send `text` as the new session's first message over an attach connection. False when it did not go."""
+    try:
+        connection = await deps.terminal_host.attach(portal_id)
+    except TerminalHostError:
+        return False
+    try:
+        await connection.send(json.dumps({"type": "send", "text": text}))
+        return True
+    except Exception:  # a closed socket or a host that refused: the session still runs
+        return False
+    finally:
+        await connection.close()
 
 
 async def _resume_target(

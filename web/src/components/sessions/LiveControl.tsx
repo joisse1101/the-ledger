@@ -72,7 +72,7 @@ export function LiveControl({ sessionId, session, liveLoaded, onAnswered }: Live
           </div>
           <div className="session-recap-stat">
             <dt>Status</dt>
-            <dd>{formatText(session.status)}</dd>
+            <dd>{formatText(session.status_label)}</dd>
           </div>
           <div className="session-recap-stat">
             <dt>Started At</dt>

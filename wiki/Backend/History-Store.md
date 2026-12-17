@@ -46,6 +46,19 @@ The same call upserts the session's subagent rows by `(session_id, agent_id)`. T
 
 This merge is the only thing that changed for callers. `claude_transcripts.py`, `overview_stats.py` and `transcript_query.py` need no changes of their own. They already just consume `fetch_transcripts()`'s output.
 
+## The session log
+
+`history.db` also holds five tables for the Timeline, made by `connection.ensure_log_schema()`. Only `connect_history()` runs it, so `ledger.db` never has them. They are created with `IF NOT EXISTS`, so an older `history.db` is upgraded in place, and nothing wipes them. Requirements are in `openspec/specs/session-log/spec.md`.
+
+- `checkpoints` holds one summary per row: `session_id`, `created_at`, `summary`, `source` (`ledger` or `session`), `state` (`ok` or `failed`), `through_line` (where the summariser stopped, or NULL) and `error`.
+- `handovers` holds `session_id`, `created_at`, `pointer` (where the handover was saved) and `text`. The newest row of a session is its handover.
+- `handover_failures` holds one row per session whose last handover attempt failed: `session_id`, `created_at` and `error`. A newer failure replaces it and a good handover deletes it.
+- `flagged_issues` holds `kind` (`issue` or `bookmark`), `title`, `description`, `repo`, `status` (`open`, `started`, `written`, `closed`), the two timestamps and `issue_url`.
+- `issue_sessions` links an issue to a session, keyed by `(issue_id, session_id)`, with a `role` of `found` or `working`. A repeated link keeps the first.
+- `issue_portal_starts` holds `(issue_id, portal_id)` for a session started from an issue whose Claude session id was not known yet. `GET /api/issues` turns each into an `issue_sessions` link (role `working`) once the host knows the id, then deletes the row.
+
+The SQL is in `api/app/repositories/session_log_store.py`. Deleting a session purges its log rows: `purge_session()` deletes the session's `checkpoints`, `handovers`, `handover_failures` and `issue_sessions` rows, and any `issue_portal_starts` row whose `portal_id` is that session's id. The flagged issues themselves stay and are only unlinked. Deleting a whole project does not purge the log rows; the Timeline starts from transcript rows, so such rows never show. The Timeline read is described in [API routes](API-Routes.md#timeline-and-session-log).
+
 ## Correcting placement rows
 
 `correct_placement_rows()` runs at start from `startup()`, and after every Settings save of either folder list. It reconciles every row's `worktree`, `scratch` and `project`, pruned sessions included, with the configured worktree and scratch folders, in both directions. One pass covers both lists, so the result does not depend on the order they were saved in. It is idempotent.

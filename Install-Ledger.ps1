@@ -695,6 +695,7 @@ if ($DesktopPath) { $desktopArgs['DesktopPath'] = $DesktopPath }
 $startupArgs = @{}
 if ($StartupPath) { $startupArgs['StartupPath'] = $StartupPath }
 $lineageLinksFile = Join-Path (Get-LedgerHistoryDir -Root $extrasRoot) 'session-links.jsonl'
+$lineageTerminalsFile = Join-Path (Get-LedgerHistoryDir -Root $extrasRoot) 'session-terminals.jsonl'
 
 function Install-Relay {
     # Installs the relay hook for the app's port, then reads the port back: a hook that does not
@@ -732,7 +733,7 @@ $script:ExtraActions = @{
         Remove  = { & (Join-Path $extrasRoot 'hooks\Uninstall-ClaudeHooks.ps1') -IncludeSessionControl -SkipToastHooks }
     }
     lineage   = @{
-        Install = { & (Join-Path $extrasRoot 'hooks\Install-ClaudeHooks.ps1') -IncludeLineage -SkipToastHooks -LinksFile $lineageLinksFile }
+        Install = { & (Join-Path $extrasRoot 'hooks\Install-ClaudeHooks.ps1') -IncludeLineage -SkipToastHooks -LinksFile $lineageLinksFile -TerminalsFile $lineageTerminalsFile }
         Remove  = { & (Join-Path $extrasRoot 'hooks\Uninstall-ClaudeHooks.ps1') -IncludeLineage -SkipToastHooks }
     }
     backup    = @{

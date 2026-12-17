@@ -99,9 +99,15 @@ Known: the handoff relies on `CLAUDE_ENV_FILE`, which Claude Code does not docum
 
 The hook adds one PowerShell start (about 0.3 s) to every session start, so it is optional, and `Install-Ledger.ps1` says so before it asks.
 
+### Terminal link
+
+A third job of the same hook records where a session runs, so the Timeline's Open in terminal button can bring its window forward. When `-TerminalsFile` is given, the hook appends one JSON line `{session, at, cwd, chain, vscode_pid}` to `session-terminals.jsonl`, beside `session-links.jsonl`. `chain` is the hook's parent processes, nearest first, at most 12, each with `pid`, `name` and a UTC `start`. It comes from one `Win32_Process` query and stops at a missing parent or one that started after its child (a reused id). `vscode_pid` is `VSCODE_PID` when set. The latest line per session wins. `-StartPid` is test-only.
+
+`POST /api/sessions/{id}/focus-terminal` takes the topmost `Code.exe` or `Code - Insiders.exe` in the chain, which is the process that owns every VS Code window, and runs `hooks/ledgerScripts/Focus-VSCodeWindow.ps1` from the checkout. The script checks that the process still has the recorded start time, picks its visible window whose title contains the session's folder name, restores it if minimized and brings it forward. Exit 0 is focused, 2 is process gone or changed, 3 is no window. With several windows and no title match it focuses none. It never selects a terminal tab inside the window, because no VS Code extension is shipped. Windows only; Cursor and other editors are not matched. Known: the single-main-process behavior was checked on one machine. To do: re-check after VS Code upgrades.
+
 ### Installing it
 
-`Install-Ledger.ps1 -LineageHook ask|yes|no` offers it. `Install-ClaudeHooks.ps1 -IncludeLineage` copies only `Register-SessionLineage.ps1` to `%USERPROFILE%\.claude\hooks\ledgerScripts\` and merges one `SessionStart` entry, matched by script name so a re-run updates it and never duplicates. `-LinksFile` sets the links path; without it the script uses this copy's history folder.
+`Install-Ledger.ps1 -LineageHook ask|yes|no` offers it. `Install-ClaudeHooks.ps1 -IncludeLineage` copies only `Register-SessionLineage.ps1` to `%USERPROFILE%\.claude\hooks\ledgerScripts\` and merges one `SessionStart` entry, matched by script name so a re-run updates it and never duplicates. `-LinksFile` sets the links path and `-TerminalsFile` the terminal-link path (default: beside the links file); without them the script uses this copy's history folder.
 
 `Uninstall-ClaudeHooks.ps1 -IncludeLineage` removes that entry and script and leaves the links file, which is the dashboard's record. The relay uninstall keeps the lineage script while its entry is still registered, because the two share the folder.
 
@@ -153,3 +159,7 @@ They sit alongside the relay hook in the same folder. Unlike the relay hook, the
 `Install-Ledger.ps1` is the install route; it offers the history backup task. The root `Start-Ledger.ps1` no longer installs it. `Stop-Ledger.ps1 -UninstallBackupTask` is the shortcut for removing the task.
 
 They live here rather than in `api/` because they are PowerShell tooling specific to this app. They are not part of the Python backend itself.
+
+## Headless runs of the Ledger
+
+The relay, lineage (which also records the terminal link) and chime scripts exit at once, doing nothing, when the environment variable `LEDGER_HEADLESS` is set. The checkpoint summariser sets it on the `claude -p` runs it starts, so those runs are never relayed, linked or chimed. See [Live sessions and prompts](../Backend/Live-Sessions-And-Prompts.md#checkpoint-summariser).

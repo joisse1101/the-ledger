@@ -25,7 +25,11 @@ REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 # The one place the live registry is read from; see LiveSnapshot.
 # Sessions seen live, kept for ten minutes after they end; every live refresh feeds it. Memory only.
 session_memory = SessionMemory()
-live = LiveSnapshot(on_refresh=session_memory.observe, is_running=pid_is_alive)
+live = LiveSnapshot(
+    on_refresh=session_memory.observe,
+    is_running=pid_is_alive,
+    read_handovers=True,
+)
 
 # In-memory pending tool-permission decisions relayed from live sessions; see pending_decisions.py.
 decisions = PendingDecisions()

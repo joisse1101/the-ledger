@@ -50,8 +50,17 @@ export function formatAge(iso: string | null, now: number): string {
 function statusOf(row: TerminalRow, live: LiveSession | null): SessionStatus {
   if (row.status === "exited") return "ended";
   if (live?.pending_decision) return "needs-you";
-  if (live?.status === "busy") return "working";
-  return "idle";
+  switch (live?.status) {
+    case "needs-you":
+      return "needs-you";
+    case "working":
+    case "working-in-background":
+      return "working";
+    case "ended":
+      return "ended";
+    default:
+      return "idle";
+  }
 }
 
 function activityOf(row: TerminalRow, live: LiveSession | null, status: SessionStatus): string {

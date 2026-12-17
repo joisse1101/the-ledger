@@ -103,3 +103,15 @@ def test_scratch_session_is_its_own_project_once_the_folder_is_unlisted(
 def test_scratch_directories_are_not_listed_as_projects(isolated_db, write_config):
     write_config(isolated_db / "claude.json", {SCRATCH_REPO: {}, SCRATCH_RUN: {}, f"{SCRATCH_RUN}/sub": {}})
     assert [p["path"] for p in scanner.scan_projects()] == [SCRATCH_REPO]
+
+
+def test_the_summarisers_headless_folder_is_not_scanned(isolated_db, write_config, write_transcript, monkeypatch):
+    write_config(isolated_db / "claude.json", {})
+    monkeypatch.setenv("LEDGER_DATA_DIR", str(isolated_db / "data"))
+    headless_cwd = str(isolated_db / "data" / ".ledger" / "summariser")
+    own = [{"type": "user", "timestamp": "2024-01-01T10:00:00Z", "cwd": "/home/x/proj", "sessionId": "own"}]
+    run = [{"type": "user", "timestamp": "2024-01-01T10:00:00Z", "cwd": headless_cwd, "sessionId": "run"}]
+    write_transcript(isolated_db / "projects" / paths.sanitize_project_path("/home/x/proj") / "own.jsonl", own)
+    write_transcript(isolated_db / "projects" / paths.sanitize_project_path(headless_cwd) / "run.jsonl", run)
+
+    assert [row["session_id"] for row in scanner.scan_transcripts({})] == ["own"]

@@ -383,6 +383,13 @@ def test_lineage_install_adds_one_session_start_entry_with_the_links_file_and_co
     assert settings["model"] == "keep-me"
 
 
+def test_lineage_install_bakes_in_the_terminals_file_beside_the_links_file(home):
+    _install_lineage(home)
+
+    command = _lineage_entries(_settings(home))[0]["hooks"][0]["command"]
+    assert f'-TerminalsFile "{_links_file(home).parent / "session-terminals.jsonl"}"' in command
+
+
 def test_lineage_install_sits_next_to_a_users_own_session_start_hook(home):
     _seed(home, {"SessionStart": [USERS_OWN_SESSION_START]})
 

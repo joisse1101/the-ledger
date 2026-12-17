@@ -33,10 +33,31 @@ def _attributes(command: list[str], project_path: str) -> dict[str, str]:
     return {"command": " ".join(words), "name": Path(project_path).name}
 
 
+def _outcome(item: Any) -> Optional[PrOutcome]:
+    if not isinstance(item, dict):
+        return None
+    state = str(item.get("state", "")).lower()
+    if state not in _STATE_RANK or not isinstance(item.get("number"), int):
+        return None
+    return PrOutcome(number=item["number"], state=state, url=str(item.get("url", "")))
+
+
 @dataclass(frozen=True)
 class OpenCounts:
     issues: int
     prs: int
+
+
+@dataclass(frozen=True)
+class PrOutcome:
+    number: int
+    state: str  # "merged", "open" or "closed"
+    url: str
+
+
+# Pull requests of one branch are few; this many is plenty to find the merged one.
+PR_LIST_LIMIT = 10
+_STATE_RANK = {"merged": 0, "open": 1, "closed": 2}
 
 
 class RepoCli:
@@ -58,6 +79,46 @@ class RepoCli:
         if issues is None or prs is None:
             return None
         return OpenCounts(issues=issues, prs=prs)
+
+    def pr_for_branch(self, project_path: str, branch: str) -> Optional[PrOutcome]:
+        """The pull request opened from `branch`: a merged one first, then an open one, then the newest
+        closed one. None when there is none or `gh` cannot answer."""
+        command = [
+            "gh", "pr", "list", "--head", branch, "--state", "all",
+            "--json", "number,state,url", "--limit", str(PR_LIST_LIMIT),
+        ]
+        result = self._execute(command, project_path, GH_TIMEOUT_SECONDS, cwd=Path(project_path))
+        if result is None:
+            return None
+        try:
+            items = json.loads(result.stdout)
+        except json.JSONDecodeError:
+            log_event(
+                logger, logging.WARNING, "repo_cli.unreadable_output", "A repo command printed something unreadable",
+                **_attributes(command, project_path),
+            )
+            return None
+        outcomes = [_outcome(item) for item in items] if isinstance(items, list) else []
+        found = [outcome for outcome in outcomes if outcome is not None]
+        # `gh` lists the newest first and `min` keeps the first of equals, so a tie goes to the newest.
+        return min(found, key=lambda outcome: _STATE_RANK[outcome.state], default=None)
+
+    def create_issue(self, project_path: str, title: str, body: str) -> Optional[str]:
+        """Create an issue in the repo `project_path` is a clone of and return its URL, or None when `gh`
+        could not (missing, signed out, timed out, or it printed no link)."""
+        command = ["gh", "issue", "create", "--title", title, "--body", body]
+        result = self._execute(command, project_path, GH_TIMEOUT_SECONDS, cwd=Path(project_path))
+        if result is None:
+            return None
+        lines = [line.strip() for line in result.stdout.splitlines() if line.strip()]
+        url = lines[-1] if lines else ""
+        if not url.startswith("https://"):
+            log_event(
+                logger, logging.WARNING, "repo_cli.unreadable_output", "A repo command printed something unreadable",
+                **_attributes(command, project_path),
+            )
+            return None
+        return url
 
     def _open_count(self, kind: str, project_path: str) -> Optional[int]:
         command = ["gh", kind, "list", "--state", "open", "--json", "number", "--limit", str(LIST_LIMIT)]

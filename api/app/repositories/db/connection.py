@@ -47,7 +47,7 @@ def connect() -> Generator[sqlite3.Connection, None, None]:
 
 @contextmanager
 def connect_history() -> Generator[sqlite3.Connection, None, None]:
-    with _connect_to(paths.history_db_path(), ensure_history_schema) as conn:
+    with _connect_to(paths.history_db_path(), _ensure_durable_schema) as conn:
         yield conn
 
 
@@ -73,6 +73,71 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
         """
     )
     ensure_history_schema(conn)
+
+
+def _ensure_durable_schema(conn: sqlite3.Connection) -> None:
+    """Everything `history.db` holds: the shared transcript tables and the session log."""
+    ensure_history_schema(conn)
+    ensure_log_schema(conn)
+
+
+def ensure_log_schema(conn: sqlite3.Connection) -> None:
+    """The session log: checkpoints, handovers (and the last failed attempt per session), flagged issues, their session links and the portal sessions started for them.
+
+    Only `history.db` gets these (they must outlive the snapshot), so `ledger.db` never runs this.
+    """
+    conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS checkpoints (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            session_id TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            summary TEXT NOT NULL DEFAULT '',
+            source TEXT NOT NULL DEFAULT 'ledger',
+            state TEXT NOT NULL DEFAULT 'ok',
+            through_line INTEGER,
+            error TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX IF NOT EXISTS checkpoints_by_session ON checkpoints (session_id, created_at);
+        CREATE TABLE IF NOT EXISTS handovers (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            session_id TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            pointer TEXT NOT NULL DEFAULT '',
+            text TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS handovers_by_session ON handovers (session_id, created_at);
+        CREATE TABLE IF NOT EXISTS handover_failures (
+            session_id TEXT PRIMARY KEY,
+            created_at TEXT NOT NULL,
+            error TEXT NOT NULL DEFAULT ''
+        );
+        CREATE TABLE IF NOT EXISTS flagged_issues (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            kind TEXT NOT NULL,
+            title TEXT NOT NULL,
+            description TEXT NOT NULL DEFAULT '',
+            repo TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'open',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            issue_url TEXT NOT NULL DEFAULT ''
+        );
+        CREATE TABLE IF NOT EXISTS issue_sessions (
+            issue_id INTEGER NOT NULL,
+            session_id TEXT NOT NULL,
+            role TEXT NOT NULL,
+            linked_at TEXT NOT NULL,
+            PRIMARY KEY (issue_id, session_id)
+        );
+        CREATE INDEX IF NOT EXISTS issue_sessions_by_session ON issue_sessions (session_id);
+        CREATE TABLE IF NOT EXISTS issue_portal_starts (
+            issue_id INTEGER NOT NULL,
+            portal_id TEXT NOT NULL,
+            PRIMARY KEY (issue_id, portal_id)
+        );
+        """
+    )
 
 
 def ensure_history_schema(conn: sqlite3.Connection) -> None:

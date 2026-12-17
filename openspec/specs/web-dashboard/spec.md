@@ -715,3 +715,143 @@ A child session SHALL NOT have a top-level row in the All list. It SHALL appear 
 #### Scenario: Orphaned child is top-level
 - **WHEN** a child session's parent has been deleted
 - **THEN** the child is shown as a top-level row
+
+### Requirement: Manage Sessions has a shared header and three views
+The Manage Sessions page SHALL show a header with its title and a view switch: All sessions, Timeline and Issues, the last with the number of open flagged issues. The chosen view SHALL be kept in the URL, and All sessions SHALL be the default. Timeline and Issues SHALL show their own panel under the same header and filters.
+
+#### Scenario: Switch view
+- **WHEN** the user chooses Timeline
+- **THEN** the Timeline panel shows under the header and the URL names the view
+
+#### Scenario: Open on a view
+- **WHEN** the page opens with the Issues view in its URL
+- **THEN** the Issues panel shows
+
+### Requirement: Manage Sessions has one collapsed Filters bar
+Every view SHALL show a Filters bar that starts collapsed: a Filters button with the number of filters set, a one-line summary of them, and Clear while any is set. The panel SHALL hold Range (past day, week, month or chosen months, on Timeline and Issues only), Project, Status (All, Ongoing, Completed, Handed over) and Flagged only. Group by (Time or Project) SHALL stay visible beside the bar on the Timeline while the panel is closed. The filters SHALL be kept in the URL and shared by the views, and Clear SHALL reset them without changing the view or Group by. Chosen months SHALL replace the range.
+
+#### Scenario: Summary and count
+- **WHEN** the user picks Past day, Completed and Flagged only
+- **THEN** the summary names them, the button shows 3, and Clear is shown
+
+#### Scenario: Clear
+- **WHEN** the user presses Clear
+- **THEN** every filter returns to its default and Group by is unchanged
+
+#### Scenario: Filters follow the view
+- **WHEN** the user sets Status to Ongoing and switches view
+- **THEN** the other view shows the same Status
+
+### Requirement: The All sessions list shows each session's status
+Each row of the All sessions list SHALL show its typed session status as a badge, and the list SHALL apply the Project, Status and Flagged only filters through the API. A row of an ended session SHALL show no badge.
+
+#### Scenario: Working row
+- **WHEN** a listed session is working and quiet for 32 minutes
+- **THEN** its row shows the Working badge and the Quiet warning
+
+#### Scenario: Status filter
+- **WHEN** the user chooses Ongoing
+- **THEN** the list asks the API for status `ongoing` and shows only those rows
+
+### Requirement: Open in terminal on Timeline cards
+The Timeline card of a session that is not Completed SHALL show an Open in terminal button when the page is served to the PC itself, and none for a remote device. Pressing it SHALL ask the API to bring the session's VS Code window to the front. When the API cannot, the Resume dialog SHALL open for that session.
+
+#### Scenario: Window focused
+- **WHEN** the user presses Open in terminal and the API answers 200
+- **THEN** no dialog opens
+
+#### Scenario: Terminal not found
+- **WHEN** the API answers 409
+- **THEN** the Resume dialog opens for the session
+
+#### Scenario: Remote device or completed card
+- **WHEN** the page is open on a remote device, or the card is Completed
+- **THEN** the card has no Open in terminal button
+
+### Requirement: Failed handover and Resume from handover on the Timeline
+A Timeline card whose handover could not be written SHALL show a "Handover failed" chip beside Your turn, the reason and a Retry button, and SHALL keep its status. A card with a handover SHALL show Resume from handover next to Read handover on the PC; a remote device SHALL NOT see it. Pressing it SHALL start the fresh session and open it in Terminals.
+
+#### Scenario: Retry
+- **WHEN** the user presses Retry
+- **THEN** the handover is requested again and the card updates
+
+#### Scenario: Remote device
+- **WHEN** the page is open on another device
+- **THEN** Retry and Resume from handover are not shown
+
+### Requirement: The Timeline view lists session cards in bands
+The Timeline view SHALL list the sessions that `GET /api/timeline` returns for the shared filters as cards, newest activity first. Cards of sessions that are not Completed or Handed over SHALL be in a Now band. Completed and Handed over cards updated since the user last looked SHALL be in a Since you left band, under a marker that names that time. All other cards SHALL be in a band per day. A summary strip SHALL show the number of sessions per status, unaffected by the Status filter.
+
+#### Scenario: Bands
+- **WHEN** one session is working, one finished after the user's last visit and one finished the day before
+- **THEN** the cards are in Now, Since you left and Yesterday
+
+#### Scenario: Nothing since you left
+- **WHEN** a last visit is remembered and no card is newer
+- **THEN** the Since you left band says nothing new happened since that time
+
+### Requirement: A Timeline card shows what a session is doing and why
+Each card SHALL show the title, the status with its Quiet warning, project and branch, why it started (the first prompt), the latest checkpoint or a promise of the first one, a link to the session detail card, and a Show checkpoints control that lists the checkpoint history oldest first. A handed-over card SHALL show a link that opens the handover text. A failed checkpoint SHALL be shown as a notice on the card.
+
+#### Scenario: Show checkpoints
+- **WHEN** the user presses Show checkpoints on a card with checkpoints
+- **THEN** the history shows with the start first and the latest checkpoint marked, and the control reads Hide checkpoints
+
+#### Scenario: No summary yet
+- **WHEN** a working session has no checkpoint
+- **THEN** the card says there is nothing to report yet and when the first summary is due
+
+#### Scenario: Open the session card
+- **WHEN** the user presses Open session card
+- **THEN** the session detail dialog opens for that session
+
+### Requirement: The Timeline explains an empty list
+When no session exists the Timeline SHALL explain that it fills as sessions run. When the filters match nothing it SHALL name the filters that are on and offer Clear filters.
+
+#### Scenario: No results
+- **WHEN** the filters are Completed and Flagged only and nothing matches
+- **THEN** a message names both and Clear filters resets them
+
+### Requirement: Group by Project shows the progress report
+With Group by set to Project, the Timeline view SHALL show the progress report for the shared filters: a heading with the range, a section per project listing completed tasks (time, title linking to the session card, why, outcome) and a Still going list. Copy as text SHALL copy the Markdown that `GET /api/progress-report` returns and show a preview of it.
+
+#### Scenario: Copy as text
+- **WHEN** the user presses Copy as text
+- **THEN** the clipboard holds the API's Markdown unchanged and a preview of it shows
+
+#### Scenario: No completed tasks
+- **WHEN** the range holds no completed task
+- **THEN** each project says so, offers the next wider range, and Copy as text is disabled with the reason
+
+### Requirement: An Ended card shows its outcome
+The Result row of an Ended Timeline card SHALL show the session branch's pull request and its state when one is found.
+
+#### Scenario: Merged pull request
+- **WHEN** the branch has a merged pull request
+- **THEN** the Result row names it
+
+### Requirement: Flag an issue from a Timeline card
+The flag button on a Timeline card SHALL open a dialog with a Tag (Issue found or Bookmark), a note, the session point it links to and a Next step of Start a new session, Write an issue or Just bookmark. The primary button SHALL be disabled until a step is chosen and then read Start session, Create issue or Save bookmark. Cancel SHALL keep no flag.
+
+#### Scenario: Nothing chosen
+- **WHEN** the dialog opens
+- **THEN** the primary button is disabled and says to choose a next step
+
+#### Scenario: Start a new session
+- **WHEN** the user chooses Start a new session, picks a repo and worktree and presses Start session
+- **THEN** the flag is saved, a session starts with the shown prompt as its first message, and the dialog says it started
+
+#### Scenario: Write an issue
+- **WHEN** the user chooses Write an issue and presses Create issue
+- **THEN** the flag is saved, an issue is created in the chosen repo with the shown title and body, and the dialog names the issue
+
+### Requirement: Issues view
+The Issues view SHALL list flagged issues under the shared Filters bar with status, repo, where each was found and the sessions that carry it. Selecting one SHALL show a trace of where it was flagged and what happened since. Open SHALL hide resolved issues. Mark resolved SHALL close an issue. The header's Issues count SHALL count issues that are not resolved.
+
+#### Scenario: No open issues
+- **WHEN** every issue is resolved and Open is chosen
+- **THEN** the view says there are no open issues and offers All
+
+#### Scenario: Per-issue actions
+- **WHEN** an issue is not resolved
+- **THEN** its row offers Start a session and Write an issue (Write an issue only until it is filed)

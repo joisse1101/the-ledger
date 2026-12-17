@@ -88,6 +88,27 @@ def live_context(session_id: str, cwd: str) -> Optional[LiveContext]:
         return None
 
 
+def transcript_activity_time(session_id: str, cwd: str) -> Optional[datetime]:
+    """The newest modification time across the session's transcript and its subagents' transcripts, or None.
+
+    Subagent transcripts sit in `<transcript name>/subagents/*.jsonl` beside the main file. None when the
+    main transcript cannot be found: silence is only claimed when there is a file to measure. Never raises.
+    """
+    try:
+        path = transcript_path(session_id, cwd)
+        if path is None:
+            return None
+        newest = path.stat().st_mtime
+        for sub in (path.with_suffix("") / "subagents").glob("*.jsonl"):
+            try:
+                newest = max(newest, sub.stat().st_mtime)
+            except OSError:
+                continue
+        return datetime.fromtimestamp(newest, tz=timezone.utc)
+    except OSError:
+        return None
+
+
 def _read_tail_latest_timestamp(path: Path) -> Optional[datetime]:
     """The newest `user` line's timestamp near EOF, in a window that doubles until one is found.
 

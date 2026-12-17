@@ -26,8 +26,10 @@ from app.schemas.projects import projects_json
 from app.schemas.sessions import session_json
 from app.schemas.transcripts import SortField, transcript_page_json
 from app.services import (
+    checkpoint_service,
     message_service,
     overview_service,
+    progress_report_service,
     project_service,
     prompt_service,
     session_service,
@@ -38,6 +40,8 @@ from app.services.errors import ServiceError
 MAX_LIMIT = 200
 _SESSION_ID = re.compile(SESSION_ID_PATTERN)
 READ_ONLY = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False)
+
+WRITE = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False)
 
 _T = TypeVar("_T")
 
@@ -104,7 +108,7 @@ def list_sessions(
         offset,
         top_level_only=False,
     )
-    return transcript_page_json(result.page, result.live_ids, result.lineage)
+    return transcript_page_json(result.page, result.live_ids, result.lineage, result.statuses)
 
 
 def get_session(session_id: str) -> dict[str, Any]:
@@ -152,6 +156,33 @@ def list_live_sessions(ctx: Context) -> dict[str, Any]:
     request = ctx.request_context.request
     local = isinstance(request, Request) and is_local(request)
     return {"sessions": prompt_service.live_with_prompts(local)}
+
+
+def get_progress_report(
+    time_range: Optional[str] = None,
+    months: Optional[list[str]] = None,
+    projects: Optional[list[str]] = None,
+    include_ongoing: bool = False,
+) -> dict[str, Any]:
+    if time_range is not None and months:
+        raise ToolError("give time_range or months, not both")
+    return _as_tool_error(
+        lambda: progress_report_service.get_report(
+            time_range, months or (), projects or (), include_ongoing
+        )
+    )
+
+
+SESSION_HEADER = "x-ledger-session"
+
+
+def log_checkpoint(ctx: Context, session_id: str, note: str) -> dict[str, Any]:
+    check_session_id(session_id)
+    request = ctx.request_context.request
+    local = isinstance(request, Request) and is_local(request)
+    claimed = request.headers.get(SESSION_HEADER) if isinstance(request, Request) else None
+    saved = _as_tool_error(lambda: checkpoint_service.log_session_note(session_id, note, local, claimed))
+    return {"id": saved["id"], "session_id": saved["session_id"], "created_at": saved["created_at"]}
 
 
 _PROJECT_HELP = "the folder path exactly as list_projects returns it"
@@ -227,8 +258,8 @@ def register(server: MCPServer) -> None:
     groups = ", ".join(f"'{name}'" for name in overview_service.GROUP_KEYS)
     sizes = " or ".join(str(size) for size in overview_service.BUCKET_SIZES)
 
-    def add(fn: Callable[..., Any], description: str) -> None:
-        server.tool(name=fn.__name__, description=description, annotations=READ_ONLY)(_with_logging(fn))
+    def add(fn: Callable[..., Any], description: str, annotations: ToolAnnotations = READ_ONLY) -> None:
+        server.tool(name=fn.__name__, description=description, annotations=annotations)(_with_logging(fn))
 
     add(list_projects, (
         "List every project Claude Code has run in, with the figures the Projects page shows: path, name, "
@@ -265,6 +296,24 @@ def register(server: MCPServer) -> None:
         "the activity blocks)."
     ))
     add(list_live_sessions, (
-        "List the Claude Code sessions running now, with the state the Live page shows for each: status, "
-        "title, context size and any pending permission prompt. Takes no parameters."
+        "List the Claude Code sessions running now, with the state the Live page shows for each: status "
+        "(one of working, working-in-background, needs-you, your-turn, handed-over, ended, unknown), "
+        "status_label, status_raw (the registry word), waiting_for, quiet_minutes (set when a working "
+        "session's transcripts have been silent past the Quiet threshold), title, context size and any "
+        "pending permission prompt. Takes no parameters."
     ))
+    add(get_progress_report, (
+        "Get the progress report: the tasks completed (sessions that ended or were handed over) per project, "
+        "each with its time, title, why it started and its pull request, as Markdown ready to paste into a "
+        "report, plus the same data as a list. Parameters: time_range, one of 'day', 'week' (the default) or "
+        "'month', counted back from now; or months, a list of 'YYYY-MM' (they replace time_range; give one or "
+        "the other); projects, project names as list_sessions shows them, to keep only those; include_ongoing (default false) to add a Still going list. The "
+        "'markdown' field is the same text the dashboard's Copy as text gives."
+    ))
+    add(log_checkpoint, (
+        "Add a short note about your own session's progress to its Timeline card, shown as 'Note from the "
+        "session'. Parameters: session_id (your own session's id) and note (what is done, what is next; at "
+        f"most {checkpoint_service.NOTE_LIMIT} characters). A session can only write its own: the call is an error "
+        "from a remote device, for a session that is not running now, or when the X-Ledger-Session header "
+        "names another session."
+    ), WRITE)

@@ -26,6 +26,9 @@ def _current() -> dict:
         settings_service.get_break_minutes(),
         settings_service.get_remote_mode_hours(),
         settings_service.get_terminal_max_sessions(),
+        settings_service.get_quiet_minutes(),
+        settings_service.get_checkpoint_hours(),
+        settings_service.get_handover_minutes(),
     )
 
 
@@ -43,6 +46,9 @@ def put_settings(body: SettingsRequest, request: Request) -> dict:
     break_minutes = body.widget.break_minutes if body.widget else None
     remote_hours = body.remote.duration_hours if body.remote else None
     terminal_max_sessions = body.terminals.max_sessions if body.terminals else None
+    quiet_minutes = body.session_status.quiet_minutes if body.session_status else None
+    checkpoint_hours = body.checkpoints.interval_hours if body.checkpoints else None
+    handover_minutes = body.handover.after_minutes if body.handover else None
     settings_service.save_settings(
         body.worktree_folders,
         max_projects,
@@ -51,5 +57,8 @@ def put_settings(body: SettingsRequest, request: Request) -> dict:
         remote_hours,
         body.scratch_folders,
         terminal_max_sessions,
+        quiet_minutes,
+        checkpoint_hours,
+        handover_minutes,
     )
     return _current()

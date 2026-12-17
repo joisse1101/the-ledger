@@ -14,7 +14,7 @@ function session(id: string, autoApprove: boolean): LiveSession {
     name: `name-${id}`,
     project: `proj-${id}`,
     title: `title-${id}`,
-    status: "idle",
+    status: "your-turn", status_label: "Your turn", status_raw: "idle", waiting_for: "", quiet_minutes: null,
     kind: "interactive",
     started_at: null,
     updated_at: null,
@@ -174,7 +174,7 @@ describe("the Live list's Process ID column", () => {
 });
 
 describe("the Live list's compact pill", () => {
-  function stubCompact(state: LiveSession["compact"], status = "busy") {
+  function stubCompact(state: LiveSession["compact"], status: LiveSession["status"] = "working") {
     stubWideViewport();
     vi.stubGlobal(
       "fetch",
@@ -204,7 +204,7 @@ describe("the Live list's compact pill", () => {
   });
 
   it("mutes the pill when the session is idle", async () => {
-    stubCompact(grade("needs"), "idle");
+    stubCompact(grade("needs"), "your-turn");
     renderList();
 
     expect(await screen.findByText("Needs compact")).toHaveClass("compact-badge-idle");
@@ -216,5 +216,50 @@ describe("the Live list's compact pill", () => {
 
     await screen.findByText("proj-a");
     expect(screen.queryByText(/compact$/)).not.toBeInTheDocument();
+  });
+});
+
+describe("the Live list's status column", () => {
+  function stubStatus(over: Partial<LiveSession>) {
+    stubWideViewport();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        const body =
+          url === "/api/live"
+            ? { sessions: [{ ...session("a", false), ...over }] }
+            : { refreshed_at: null, is_local: true, remote_mode: REMOTE_OFF, relay_hook_seen: false };
+        return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+      }),
+    );
+  }
+
+  it("shows the label, never the raw registry word", async () => {
+    stubStatus({ status: "needs-you", status_label: "Needs permission", status_raw: "waiting" });
+    renderList();
+
+    expect(await screen.findByText("Needs permission")).toHaveClass("status-needs-you");
+    expect(screen.queryByText("waiting")).not.toBeInTheDocument();
+  });
+
+  it("shows a session with background work as working in the background", async () => {
+    stubStatus({ status: "working-in-background", status_label: "Working in background", status_raw: "shell" });
+    renderList();
+
+    expect(await screen.findByText("Working in background")).toHaveClass("status-working-in-background");
+  });
+
+  it("counts up Quiet under a working status", async () => {
+    stubStatus({ status: "working", status_label: "Working", status_raw: "busy", quiet_minutes: 32 });
+    renderList();
+
+    expect(await screen.findByText("Quiet for 32 min")).toHaveClass("status-quiet");
+  });
+
+  it("shows an unknown status with its raw text", async () => {
+    stubStatus({ status: "unknown", status_label: "sleeping", status_raw: "sleeping" });
+    renderList();
+
+    expect(await screen.findByText("sleeping")).toHaveClass("status-unknown");
   });
 });

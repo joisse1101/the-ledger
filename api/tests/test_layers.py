@@ -20,6 +20,8 @@ ALLOWED = {
     "routers": {"core", "schemas", "services"},
     "deps": {"core", "domain", "infra"},
     "refresh": {"core", "repositories"},
+    "checkpoint_loop": {"core", "services"},
+    "handover_loop": {"core", "services"},
     "mcp": {"core", "schemas", "services"},
 }
 # Layers that hold no web-framework code.
