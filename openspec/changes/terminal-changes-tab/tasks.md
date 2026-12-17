@@ -34,7 +34,7 @@
 ## 6. Docs and review
 
 - [x] 6.1 Update `wiki/Frontend/Terminals-Page.md` (the view tabs, Split, the changes hooks, the fill request, the new components in the "Where the code is" list) and add the new hooks to `wiki/Frontend/Api-Layer.md`; run `python scripts/check_docs.py` from the repo root.
-- [ ] 6.2 Run the `ui-reviewer` agent against the design files in `.scratch/terminals-session-design/` at 390, 768, 1024 and 1280 px, and fix what it finds.
+- [x] 6.2 Run the `ui-reviewer` agent against the design files in `.scratch/terminals-session-design/` at 390, 768, 1024 and 1280 px, and fix what it finds.
 
 ## 7. Tests
 

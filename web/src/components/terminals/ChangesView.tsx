@@ -1,5 +1,5 @@
 import type { UseQueryResult } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { useTerminalFileDiff } from "../../api/queries";
 import { ApiError } from "../../api/client";
 import type {
@@ -44,8 +44,32 @@ function summarize(files: TerminalChangesFile[]): string {
   return `${files.length} ${noun} changed, +${added} -${deleted}`;
 }
 
+const NEAR_VIEWPORT_MARGIN = "200px";
+
+/** True once the element is near the viewport, and stays true so scrolling back never refetches.
+ *  Without IntersectionObserver (jsdom) it counts as visible. */
+function useIsNearViewport(ref: RefObject<HTMLElement | null>): boolean {
+  const [near, setNear] = useState(() => typeof IntersectionObserver === "undefined");
+  useEffect(() => {
+    const element = ref.current;
+    if (near || !element) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) setNear(true);
+      },
+      { rootMargin: NEAR_VIEWPORT_MARGIN },
+    );
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [near, ref]);
+  return near;
+}
+
 function DiffBody({ portalId, file }: { portalId: string; file: TerminalChangesFile }) {
-  const diff = useTerminalFileDiff(portalId, file.path, true);
+  const ref = useRef<HTMLDivElement>(null);
+  const visible = useIsNearViewport(ref);
+  const diff = useTerminalFileDiff(portalId, file.path, visible);
+  if (!visible) return <div ref={ref} className={styles.note}>Loading the diff</div>;
 
   if (diff.isPending) return <p className={styles.note}>Loading the diff</p>;
   if (diff.isError) {

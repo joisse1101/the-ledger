@@ -1,6 +1,6 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import type { UseQueryResult } from "@tanstack/react-query";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createQueryClient } from "../../api/queryClient";
 import type { TerminalChangesFile, TerminalChangesResponse, TerminalFileDiff } from "../../api/types";
@@ -244,5 +244,26 @@ describe("ChangesView", () => {
     expect(screen.getByRole("button", { name: /a\.py/ })).toHaveAttribute("aria-expanded", "true");
     expect(scroll).toHaveBeenCalledTimes(2);
     await screen.findByText("old line");
+  });
+
+  it("requests a diff only once the observer reports its entry near the viewport", async () => {
+    stubDiff(diffOf());
+    let report: (isIntersecting: boolean) => void = () => {};
+    class FakeObserver {
+      constructor(callback: (entries: { isIntersecting: boolean }[]) => void) {
+        report = (isIntersecting) => callback([{ isIntersecting }]);
+      }
+      observe() {}
+      disconnect() {}
+    }
+    vi.stubGlobal("IntersectionObserver", FakeObserver);
+    render(ui(query({ data: list([file("a.py")]) }), {}));
+    expect(screen.getByText("Loading the diff")).toBeInTheDocument();
+    expect(vi.mocked(fetch)).not.toHaveBeenCalled();
+    act(() => report(false));
+    expect(vi.mocked(fetch)).not.toHaveBeenCalled();
+    act(() => report(true));
+    await screen.findByText("old line");
+    expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1);
   });
 });
