@@ -85,6 +85,8 @@ describe("PickSession", () => {
       started_at: "2026-11-23T11:00:00",
       ended_at: null,
       folder_exists: true,
+      model: null,
+      task_count: 0,
       changes: null,
     };
     server.sessions = [outside, portalRow("p1", "docs-site")];

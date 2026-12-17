@@ -96,53 +96,27 @@
   font-weight: 600;
 }
 
-.tags {
+.withAction {
   display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  color: var(--text-muted);
-  font-size: var(--font-xs);
+  flex-direction: column;
+  gap: 0.5rem;
 }
 
-.branch {
+.pair {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.pair .card {
   flex: 1;
-}
-
-/* Pushes the icons to the right edge when there is no branch to fill the row. */
-.icons {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  margin-left: auto;
-}
-
-.tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
+  width: auto;
   min-width: 0;
 }
 
-.tag span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.tag svg {
-  flex: none;
-}
-
-.plus {
-  color: var(--color-success);
-}
-
-.minus {
-  color: var(--danger-text);
-}
-
 .resume {
-  align-self: flex-start;
+  flex: none;
+  align-self: center;
   min-height: var(--tap);
 }
 

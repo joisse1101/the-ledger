@@ -1,8 +1,7 @@
 import { Link } from "react-router-dom";
 import { SESSION_GROUPS, type SessionRow } from "../../lib/terminalRows";
-import { BoltIcon, BranchIcon, MonitorIcon, WarningIcon } from "../icons";
-import { ModeIcon } from "./ModeIcon";
-import { modeLabel } from "./ModePicker";
+import { WarningIcon } from "../icons";
+import { SessionTags } from "./SessionTags";
 import { StatusDot } from "./StatusDot";
 import styles from "./PhoneSessionList.module.css";
 
@@ -12,48 +11,6 @@ export interface PhoneCard {
   row: SessionRow;
   openable: boolean;
   resume: { disabled: boolean; reason: string | null; onResume: () => void } | null;
-}
-
-/** "12 lines added, 3 removed": what the +/- tag is called for a screen reader. */
-function changesName(added: number, removed: number): string {
-  return `${added} ${added === 1 ? "line" : "lines"} added, ${removed} removed`;
-}
-
-function Tags({ row }: { row: SessionRow }) {
-  const showChanges = row.changes !== null && row.changes.added + row.changes.removed > 0;
-  return (
-    <span className={styles.tags}>
-      {row.branch !== "" && (
-        <span className={`${styles.tag} ${styles.branch}`} role="img" aria-label={`Branch ${row.branch}`}>
-          <BranchIcon width={14} height={14} />
-          <span>{row.branch}</span>
-        </span>
-      )}
-      <span className={styles.icons}>
-        {showChanges && row.changes && (
-          <span className={styles.tag} role="img" aria-label={changesName(row.changes.added, row.changes.removed)}>
-            <span className={styles.plus}>+{row.changes.added}</span>
-            <span className={styles.minus}>−{row.changes.removed}</span>
-          </span>
-        )}
-        {row.mode !== null && (
-          <span className={styles.tag} role="img" aria-label={modeLabel(row.mode)}>
-            <ModeIcon mode={row.mode} />
-          </span>
-        )}
-        {row.autoApprove && (
-          <span className={styles.tag} role="img" aria-label="Auto-approve on">
-            <BoltIcon />
-          </span>
-        )}
-        {row.onPc && (
-          <span className={styles.tag} role="img" aria-label="Runs on the PC">
-            <MonitorIcon />
-          </span>
-        )}
-      </span>
-    </span>
-  );
 }
 
 function CardBody({ row }: { row: SessionRow }) {
@@ -71,7 +28,7 @@ function CardBody({ row }: { row: SessionRow }) {
           <span>{row.activity}</span>
         </p>
       )}
-      <Tags row={row} />
+      <SessionTags row={row} />
     </>
   );
 }
@@ -79,39 +36,51 @@ function CardBody({ row }: { row: SessionRow }) {
 function Card({ card }: { card: PhoneCard }) {
   const { row, openable, resume } = card;
   const className = row.status === "needs-you" ? `${styles.card} ${styles.hot}` : styles.card;
-  const body = <CardBody row={row} />;
-  return (
-    <li>
-      {openable ? (
-        <Link className={className} to={`/terminals/${encodeURIComponent(row.id)}`}>
-          {body}
-        </Link>
-      ) : (
+  const resumeButton = resume && (
+    <button
+      type="button"
+      className={`button ${styles.resume}`}
+      disabled={resume.disabled}
+      title={resume.reason ?? undefined}
+      onClick={resume.onResume}
+    >
+      Resume
+    </button>
+  );
+  const resumeReason = resume?.reason ? <span className={styles.reason}>{resume.reason}</span> : null;
+  if (!openable) {
+    return (
+      <li>
         <div className={className}>
-          {body}
-          {resume && (
-            <>
-              <button
-                type="button"
-                className={`button ${styles.resume}`}
-                disabled={resume.disabled}
-                title={resume.reason ?? undefined}
-                onClick={resume.onResume}
-              >
-                Resume
-              </button>
-              {resume.reason && <span className={styles.reason}>{resume.reason}</span>}
-            </>
-          )}
+          <CardBody row={row} />
+          {resumeButton}
+          {resumeReason}
         </div>
-      )}
+      </li>
+    );
+  }
+  const link = (
+    <Link className={className} to={`/terminals/${encodeURIComponent(row.id)}`}>
+      <CardBody row={row} />
+    </Link>
+  );
+  if (!resumeButton) return <li>{link}</li>;
+  // A button cannot sit inside a link, so an ended session's Resume goes beside it, with the
+  // reason under the pair.
+  return (
+    <li className={styles.withAction}>
+      <div className={styles.pair}>
+        {link}
+        {resumeButton}
+      </div>
+      {resumeReason}
     </li>
   );
 }
 
 /** The phone Terminals list: cards grouped under "Needs you", "Working" and "Idle and ended". A
  *  group with no sessions is left out. A card shows the status dot, name, age, one line of activity
- *  and the icon tags; an ended session's card has a Resume button in place of a link. */
+ *  and the icon tags; an ended or crashed session's card keeps its link and has a Resume button beside it. */
 export function PhoneSessionList({ cards }: { cards: PhoneCard[] }) {
   return (
     <div aria-label="Sessions" role="group" className={styles.groups}>

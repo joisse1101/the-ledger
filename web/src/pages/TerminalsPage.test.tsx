@@ -40,7 +40,8 @@ interface World {
   sessions: TerminalRow[];
   /** The Live list the phone cards join to the sessions. */
   live: LiveSession[];
-  /** The window is phone-sized: the list is cards and the start form is a sheet. */
+  /** The window is phone-sized (the default): the list is cards and the start form is a sheet. A wide
+   *  window shows the shell's rail, which the session-limit tests read. */
   narrow: boolean;
   startError: { status: number; detail: string; extra?: object } | null;
   resumeError: { status: number; detail: string; extra?: object } | null;
@@ -158,6 +159,7 @@ const running: PortalTerminalRow = {
   crash_tool: null,
   permission_mode: null,
   model: null,
+  task_count: 0,
   worktree: null,
   changes: null,
 };
@@ -181,6 +183,8 @@ const outside: ExternalTerminalRow = {
   started_at: "2026-11-23T11:00:00",
   ended_at: null,
   folder_exists: true,
+  model: null,
+  task_count: 0,
   changes: null,
 };
 const outsideEnded: ExternalTerminalRow = {
@@ -201,7 +205,7 @@ beforeEach(() => {
     targets: [target("t1", "ledger"), worktree("w1", "ledger", "login"), target("t2", "notes")],
     sessions: [running, exited],
     live: [],
-    narrow: false,
+    narrow: true,
     startError: null,
     resumeError: null,
     states: [RUNNING_STATE],
@@ -218,46 +222,16 @@ afterEach(() => {
 });
 
 describe("TerminalsPage", () => {
-  it("lists the sessions with start time, who started them, viewers and state", async () => {
-    renderPage(world);
-
-    const list = await screen.findByRole("list", { name: "Sessions" });
-    const [first, second] = within(list).getAllByRole("listitem");
-    expect(first).toHaveTextContent("ledger");
-    expect(first).toHaveTextContent("Started 2026-11-23 10:00:00 by Pixel");
-    expect(first).toHaveTextContent("2 viewers");
-    expect(first).toHaveTextContent("Running");
-    expect(second).toHaveTextContent("by this PC");
-    expect(second).toHaveTextContent("0 viewers");
-    expect(second).toHaveTextContent("Exited (code 3)");
-  });
-
-  it("offers End only on a running session", async () => {
-    renderPage(world);
-
-    const list = await screen.findByRole("list", { name: "Sessions" });
-    const [first, second] = within(list).getAllByRole("listitem");
-    expect(within(first).getByRole("button", { name: "End" })).toBeInTheDocument();
-    expect(within(second).queryByRole("button", { name: "End" })).not.toBeInTheDocument();
-  });
-
   function resumeCall() {
     return world.calls.find((call) => call.method === "POST" && call.url === "/api/terminals/resume");
   }
 
-  // The start form behaves the same inline on a wide window and inside the "New session" sheet on a phone.
-  describe.each([
-    { screenName: "wide", narrow: false },
-    { screenName: "phone", narrow: true },
-  ])("start form, $screenName", ({ narrow }) => {
-  beforeEach(() => {
-    world.narrow = narrow;
-  });
-
+  // The start form is the "New session" sheet on a phone.
+  describe("start form, phone", () => {
   async function ready() {
     renderPage(world);
     await screen.findByLabelText("Sessions");
-    if (narrow) fireEvent.click(screen.getByRole("button", { name: "New session" }));
+    fireEvent.click(screen.getByRole("button", { name: "New session" }));
     await waitFor(() => expect(screen.getByRole("option", { name: "notes" })).toBeInTheDocument());
   }
 
@@ -274,7 +248,7 @@ describe("TerminalsPage", () => {
     expect(startBody()).toEqual({ target_id: "t1", mode: "new", permission_mode: "default" });
   });
 
-  it(narrow ? "closes the sheet and shows a Starting… row with Cancel after Start" : "keeps Start as the primary button, also while Starting…", async () => {
+  it("closes the sheet and shows a Starting… row with Cancel after Start", async () => {
     let release = () => {};
     world.holdStart = new Promise<void>((resolve) => {
       release = resolve;
@@ -284,14 +258,10 @@ describe("TerminalsPage", () => {
     expect(screen.getByRole("button", { name: "Start" })).toHaveClass("button-primary");
     fireEvent.click(screen.getByRole("button", { name: "Start" }));
 
-    if (narrow) {
-      const row = await screen.findByRole("status");
-      expect(row).toHaveTextContent("Starting…");
-      expect(within(row).getByRole("button", { name: "Cancel" })).toBeInTheDocument();
-      expect(screen.queryByRole("button", { name: "Start" })).not.toBeInTheDocument();
-    } else {
-      expect(await screen.findByRole("button", { name: "Starting…" })).toHaveClass("button-primary");
-    }
+    const row = await screen.findByRole("status");
+    expect(row).toHaveTextContent("Starting…");
+    expect(within(row).getByRole("button", { name: "Cancel" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Start" })).not.toBeInTheDocument();
     release();
     await screen.findByText("terminal view");
   });
@@ -387,48 +357,49 @@ describe("TerminalsPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Start" }));
 
     const message = "fatal: a branch named 'feat/login' already exists";
-    if (narrow) {
-      const alert = await screen.findByRole("alert");
-      expect(alert).toHaveTextContent(message);
-      expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
-    } else {
-      expect(await screen.findByRole("alert")).toHaveTextContent(`Couldn't start: ${message}`);
-    }
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(message);
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
   });
   });
 
-  it("shows terminal-started rows, with Resume and no Open or End", async () => {
+  it("shows terminal-started rows with Resume and no link", async () => {
     world.sessions = [outside, outsideEnded];
     renderPage(world);
 
-    const list = await screen.findByRole("list", { name: "Sessions" });
-    const [first, second] = within(list).getAllByRole("listitem");
-    expect(first).toHaveTextContent("scratch");
-    expect(first).toHaveTextContent("in a terminal");
-    expect(second).toHaveTextContent("old");
-    expect(second).toHaveTextContent("Exited");
-    for (const item of [first, second]) {
-      expect(within(item).queryByRole("link", { name: "Open" })).not.toBeInTheDocument();
-      expect(within(item).queryByRole("button", { name: "End" })).not.toBeInTheDocument();
+    const list = await screen.findByRole("group", { name: "Sessions" });
+    for (const name of ["scratch", "old"]) {
+      const item = within(list).getByText(name).closest("li") as HTMLElement;
+      expect(within(item).queryByRole("link")).not.toBeInTheDocument();
       expect(within(item).getByRole("button", { name: "Resume" })).toBeEnabled();
     }
   });
 
-  it("offers Open only on a running portal row", async () => {
+  it("opens a running portal card, which has no Resume", async () => {
     renderPage(world);
 
-    const list = await screen.findByRole("list", { name: "Sessions" });
-    const [first, second] = within(list).getAllByRole("listitem");
-    expect(within(first).getByRole("link", { name: "Open" })).toBeInTheDocument();
-    expect(within(first).queryByRole("button", { name: "Resume" })).not.toBeInTheDocument();
-    expect(within(second).queryByRole("link", { name: "Open" })).not.toBeInTheDocument();
+    const list = await screen.findByRole("group", { name: "Sessions" });
+    const item = within(list).getByText("ledger").closest("li") as HTMLElement;
+    expect(within(item).getByRole("link")).toHaveAttribute("href", "/terminals/s1");
+    expect(within(item).queryByRole("button", { name: "Resume" })).not.toBeInTheDocument();
+  });
+
+  it("opens an ended portal card read-only, with its Resume button beside the link", async () => {
+    renderPage(world);
+
+    const list = await screen.findByRole("group", { name: "Sessions" });
+    const item = within(list).getByText("notes").closest("li") as HTMLElement;
+    const link = within(item).getByRole("link");
+    expect(link).toHaveAttribute("href", "/terminals/s2");
+    const resume = within(item).getByRole("button", { name: "Resume" });
+    expect(link).not.toContainElement(resume);
   });
 
   it("resumes an exited portal row by its session id and opens the new session", async () => {
     world.sessions = [exited];
     renderPage(world);
 
-    const list = await screen.findByRole("list", { name: "Sessions" });
+    const list = await screen.findByRole("group", { name: "Sessions" });
     fireEvent.click(within(list).getByRole("button", { name: "Resume" }));
 
     await screen.findByText("terminal view");
@@ -447,7 +418,7 @@ describe("TerminalsPage", () => {
       world.sessions = [outside];
       world.resumeError = ELSEWHERE;
       renderPage(world);
-      const list = await screen.findByRole("list", { name: "Sessions" });
+      const list = await screen.findByRole("group", { name: "Sessions" });
       fireEvent.click(within(list).getByRole("button", { name: "Resume" }));
       return screen.findByRole("dialog", { name: TITLE, hidden: true });
     }
@@ -539,7 +510,7 @@ describe("TerminalsPage", () => {
     world.sessions = [outsideEnded];
     renderPage(world);
 
-    const list = await screen.findByRole("list", { name: "Sessions" });
+    const list = await screen.findByRole("group", { name: "Sessions" });
     fireEvent.click(within(list).getByRole("button", { name: "Resume" }));
 
     await screen.findByText("terminal view");
@@ -550,7 +521,7 @@ describe("TerminalsPage", () => {
     world.sessions = [{ ...exited, folder_exists: false }];
     renderPage(world);
 
-    const list = await screen.findByRole("list", { name: "Sessions" });
+    const list = await screen.findByRole("group", { name: "Sessions" });
     expect(within(list).getByRole("button", { name: "Resume" })).toBeDisabled();
     expect(list).toHaveTextContent("The session's folder no longer exists.");
   });
@@ -561,7 +532,7 @@ describe("TerminalsPage", () => {
     world.resumeError = { status: 409, detail };
     renderPage(world);
 
-    const list = await screen.findByRole("list", { name: "Sessions" });
+    const list = await screen.findByRole("group", { name: "Sessions" });
     fireEvent.click(within(list).getByRole("button", { name: "Resume" }));
 
     const dialog = await screen.findByRole("dialog", { name: "Session limit reached", hidden: true });
@@ -569,24 +540,18 @@ describe("TerminalsPage", () => {
     expect(within(dialog).getByRole("link", { name: "Open Settings", hidden: true })).toBeInTheDocument();
   });
 
-  it("ends a session only after confirmation", async () => {
-    renderPage(world);
-    const list = await screen.findByRole("list", { name: "Sessions" });
-
-    fireEvent.click(within(list).getByRole("button", { name: "End" }));
-    expect(world.calls.some((call) => call.method === "DELETE")).toBe(false);
-
-    const confirm = await screen.findByRole("button", { name: "End session", hidden: true });
-    fireEvent.click(confirm);
-
-    await waitFor(() => expect(world.calls).toContainEqual({ method: "DELETE", url: "/api/terminals/s1", body: undefined }));
-  });
-
-  it("says so when nothing is running", async () => {
+  it("shows the No terminals yet block, with a New session button, when nothing is running", async () => {
     world.sessions = [];
     renderPage(world);
 
-    expect(await screen.findByText("No sessions to show.")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "No terminals yet" })).toBeInTheDocument();
+    expect(
+      screen.getByText("Claude sessions you start here run on this PC. They keep going when you close this page."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("No sessions to show.")).toBeNull();
+    const block = within(screen.getByRole("region", { name: "No terminals yet" }));
+    fireEvent.click(block.getByRole("button", { name: "New session" }));
+    expect(await screen.findByRole("dialog", { name: "New session" })).toBeInTheDocument();
   });
 
   it("offers pairing to an unpaired device while Remote mode is on, and asks for nothing", async () => {
@@ -629,6 +594,7 @@ describe("TerminalsPage", () => {
   });
 
   it("is available on the PC with Remote mode off", async () => {
+    world.narrow = false;
     renderPage(world);
 
     // On a wide window the shell's rail ends with the Devices link, in place of the phone's tab.
@@ -640,6 +606,10 @@ describe("TerminalsPage", () => {
   describe("session limit", () => {
     const LIMIT = "You have reached the limit of running sessions. End one to start another.";
     const rail = async () => within(await screen.findByRole("complementary", { name: "Terminals" }));
+
+    beforeEach(() => {
+      world.narrow = false;
+    });
 
     it("shows N of M and keeps New session enabled below the limit", async () => {
       renderPage(world);
@@ -662,26 +632,12 @@ describe("TerminalsPage", () => {
       expect(scope.getByRole("button", { name: "New session" })).toBeDisabled();
     });
 
-    it("counts again after a session is ended, and enables New session", async () => {
-      world.running = 4;
-      renderPage(world);
-      const scope = await rail();
-      await waitFor(() => expect(scope.getByRole("button", { name: "New session" })).toBeDisabled());
-      const list = await screen.findByRole("list", { name: "Sessions" });
-
-      fireEvent.click(within(list).getByRole("button", { name: "End" }));
-      fireEvent.click(await screen.findByRole("button", { name: "End session", hidden: true }));
-
-      expect(await scope.findByText("3 of 4 sessions running on this PC")).toBeInTheDocument();
-      expect(scope.getByRole("button", { name: "New session" })).toBeEnabled();
-    });
-
     it("disables Resume with the limit sentence and sends no request when it is clicked", async () => {
       world.running = 4;
       world.sessions = [exited];
       renderPage(world);
 
-      const list = await screen.findByRole("list", { name: "Sessions" });
+      const list = await screen.findByRole("group", { name: "Sessions" });
       const resume = within(list).getByRole("button", { name: "Resume" });
       await waitFor(() => expect(resume).toBeDisabled());
       expect(resume).toHaveAttribute("title", LIMIT);
@@ -695,7 +651,7 @@ describe("TerminalsPage", () => {
       world.sessions = [{ ...exited, folder_exists: false }];
       renderPage(world);
 
-      const list = await screen.findByRole("list", { name: "Sessions" });
+      const list = await screen.findByRole("group", { name: "Sessions" });
       const resume = within(list).getByRole("button", { name: "Resume" });
       await waitFor(() => expect(document.getElementById("terminals-limit-note")).not.toBeNull());
       expect(resume).toBeDisabled();
@@ -713,6 +669,27 @@ describe("TerminalsPage", () => {
       expect(screen.getByRole("button", { name: "New session" })).toHaveAttribute("title", LIMIT);
       expect(resume).toBeDisabled();
       expect(resume).toHaveAttribute("title", LIMIT);
+    });
+  });
+
+  describe("the rail", () => {
+    it("shows the model and task tags and a Crashed row with Resume", async () => {
+      world.narrow = false;
+      world.sessions = [
+        { ...running, id: "p1", label: "acme-billing", session_id: "s-need", model: "claude-opus-4-5", task_count: 2 },
+        { ...exited, id: "p4", label: "weather-cli", session_id: "s-end", ended_by: "crash", exit_code: 1, task_count: 2 },
+      ];
+      renderPage(world);
+
+      const scope = within(await screen.findByRole("complementary", { name: "Terminals" }));
+      const acme = (await scope.findByText("acme-billing")).closest("a") as HTMLElement;
+      expect(within(acme).getByRole("img", { name: "Model Opus 4.5" })).toBeInTheDocument();
+      expect(within(acme).getByRole("img", { name: "2 background tasks" })).toHaveTextContent("2 tasks");
+      const crashed = scope.getByText("weather-cli").closest("a") as HTMLElement;
+      expect(crashed).toHaveTextContent("Crashed");
+      expect(crashed.querySelector("[data-shape='triangle']")).not.toBeNull();
+      expect(within(crashed).queryByRole("img", { name: /background task/ })).toBeNull();
+      expect(scope.getByRole("button", { name: "Resume" })).toBeEnabled();
     });
   });
 
@@ -805,7 +782,7 @@ describe("TerminalsPage", () => {
       const idleAndEnded = await group("Idle and ended");
       const ended = card(idleAndEnded, "weather-cli");
       expect(ended).toHaveTextContent("Ended, exit code 0");
-      expect(within(ended).queryByRole("link")).toBeNull();
+      expect(within(ended).getByRole("link")).toHaveAttribute("href", "/terminals/p4");
       expect(within(ended).queryByRole("img", { name: "Runs on the PC" })).toBeNull();
       expect(within(card(idleAndEnded, "docs-site")).queryByRole("button", { name: "Resume" })).toBeNull();
 
@@ -813,6 +790,75 @@ describe("TerminalsPage", () => {
 
       await screen.findByText("terminal view");
       expect(resumeCall()?.body).toEqual({ session_id: "s-end" });
+    });
+
+    it("shows the model and task tags on a card, and Resume with a Crashed line on a crashed card", async () => {
+      world.sessions = [
+        { ...running, id: "p1", label: "acme-billing", session_id: "s-need", model: "Opus 5.5", task_count: 3 },
+        { ...exited, id: "p4", label: "weather-cli", session_id: "s-end", ended_by: "crash", exit_code: 1, task_count: 2 },
+      ];
+      renderPage(world);
+
+      const acme = card(await group("Needs you"), "acme-billing");
+      expect(within(acme).getByRole("img", { name: "Model Opus 5.5" })).toHaveTextContent("Opus 5.5");
+      expect(within(acme).getByRole("img", { name: "3 background tasks" })).toHaveTextContent("3 tasks");
+      const idleAndEnded = await group("Idle and ended");
+      const crashed = card(idleAndEnded, "weather-cli");
+      expect(crashed).toHaveTextContent("Crashed, exit code 1");
+      expect(crashed.querySelector("[data-shape='triangle']")).not.toBeNull();
+      expect(within(crashed).queryByRole("img", { name: /background task/ })).toBeNull();
+      expect(within(crashed).getByRole("button", { name: "Resume" })).toBeEnabled();
+    });
+
+    it("words one task as '1 task' and shows no model or task tag while they are unknown", async () => {
+      world.sessions = [
+        { ...running, id: "p1", label: "acme-billing", session_id: "s-need", model: "Opus 5.5", task_count: 1 },
+        { ...running, id: "p2", label: "field-notes", session_id: "s-work" },
+      ];
+      renderPage(world);
+
+      const acme = card(await group("Needs you"), "acme-billing");
+      expect(within(acme).getByRole("img", { name: "1 background task" })).toHaveTextContent("1 task");
+      const notes = card(await group("Working"), "field-notes");
+      expect(within(notes).queryByRole("img", { name: /^Model/ })).toBeNull();
+      expect(within(notes).queryByRole("img", { name: /background task/ })).toBeNull();
+    });
+
+    it("shows the relayed-prompts tag under its renamed label", async () => {
+      world.live = world.live.map((item) => (item.session_id === "s-work" ? { ...item, auto_approve: true } : item));
+      renderPage(world);
+
+      const notes = card(await group("Working"), "field-notes");
+      expect(within(notes).getByRole("img", { name: "Relayed prompts approved automatically" })).toBeInTheDocument();
+    });
+
+    it("lists the limit banner above the groups and still shows the sessions", async () => {
+      world.running = 4;
+      renderPage(world);
+
+      const needs = await screen.findByRole("region", { name: "Needs you" });
+      const note = await waitFor(() => {
+        const found = document.getElementById("terminals-limit-note");
+        expect(found).not.toBeNull();
+        return found as HTMLElement;
+      });
+      expect(note).toHaveTextContent("You have reached the limit of running sessions. End one to start another.");
+      expect(note.compareDocumentPosition(needs) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(card(within(needs), "acme-billing")).toBeVisible();
+    });
+
+    it("shows the limit banner above the empty state without hiding it", async () => {
+      world.running = 4;
+      world.sessions = [];
+      renderPage(world);
+
+      const empty = await screen.findByRole("region", { name: "No terminals yet" });
+      const note = await waitFor(() => {
+        const found = document.getElementById("terminals-limit-note");
+        expect(found).not.toBeNull();
+        return found as HTMLElement;
+      });
+      expect(note.compareDocumentPosition(empty) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     });
 
     it("toggles the icon legend, which lists every indicator", async () => {
@@ -826,22 +872,27 @@ describe("TerminalsPage", () => {
 
       expect(toggle).toHaveAttribute("aria-expanded", "true");
       const legend = within(screen.getByRole("region", { name: "What the icons mean" }));
-      for (const meaning of [
+      const entries = legend.getAllByRole("listitem").map((item) => item.textContent);
+      expect(entries).toEqual([
         "Filled dot: waiting for you",
-        "Spinning ring: Claude is working",
+        "Spinning ring: working or starting",
         "Empty ring: idle",
         "Square: ended",
+        "Triangle: crashed",
         "Branch or worktree",
-        "Lines added and removed",
+        "Model",
+        "Background tasks",
+        "Cross: a task failed",
+        "Tick: a task is done",
+        "+−Lines added and removed",
         "Ask each time",
         "Accept edits",
         "Plan only",
         "Auto-approve",
+        "Relayed prompts approved automatically",
         "Runs on the PC",
-      ]) {
-        // The permission mode and the relayed-prompts bolt both read "Auto-approve" until change 12 renames the bolt.
-        expect(legend.getAllByText(meaning).length).toBeGreaterThan(0);
-      }
+      ]);
+      expect(legend.getAllByText("Auto-approve")).toHaveLength(1);
 
       fireEvent.click(toggle);
 

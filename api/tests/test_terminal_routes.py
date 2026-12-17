@@ -753,6 +753,49 @@ def test_a_git_failure_still_returns_the_list(host, diff, tmp_path):
     assert rows["s2"]["changes"] is None
 
 
+def test_a_portal_row_reports_its_model_and_task_count(host, diff):
+    host.add_session("s1")
+    host.sessions["s1"]["model"] = "claude-opus-4-5"
+    host.sessions["s1"]["task_count"] = 2
+
+    row = _rows()["s1"]
+
+    assert row["model"] == "claude-opus-4-5" and row["task_count"] == 2
+
+
+def test_a_portal_row_without_a_model_reports_null_and_zero_tasks(host, diff):
+    host.add_session("s1")
+    host.sessions["s1"].pop("model", None)
+    host.sessions["s1"].pop("task_count", None)
+
+    row = _rows()["s1"]
+
+    assert row["model"] is None and row["task_count"] == 0
+
+
+def test_a_console_terminal_row_reports_null_model_and_zero_tasks(monkeypatch, host, diff, tmp_path):
+    session = _live_session("own-terminal")
+    session.cwd = str(tmp_path)
+    _use_live(monkeypatch, [session])
+
+    row = _rows()["own-terminal"]
+
+    assert row["model"] is None and row["task_count"] == 0
+
+
+def test_the_list_returns_with_model_and_task_count_when_a_folder_is_not_a_git_work_tree(host, diff, tmp_path):
+    host.add_session("s1")
+    host.sessions["s1"]["cwd"] = str(tmp_path)
+    host.sessions["s1"]["model"] = "claude-opus-4-5"
+    host.sessions["s1"]["task_count"] = 1
+    diff.answer = None
+
+    row = _rows()["s1"]
+
+    assert row["changes"] is None
+    assert row["model"] == "claude-opus-4-5" and row["task_count"] == 1
+
+
 def test_a_missing_folder_gives_null_changes_without_running_git(host, diff, tmp_path):
     host.add_session("s1")
     host.sessions["s1"]["cwd"] = str(tmp_path / "gone")

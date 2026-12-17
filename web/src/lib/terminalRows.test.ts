@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ExternalTerminalRow, LiveSession, PortalTerminalRow } from "../api/types";
-import { buildSessionRows, countWaiting, formatAge } from "./terminalRows";
+import { SESSION_GROUPS, buildSessionRows, countWaiting, formatAge } from "./terminalRows";
 
 const NOW = Date.parse("2026-12-08T12:00:00Z");
 const AGO_48_S = "2026-12-08T11:59:12Z";
@@ -25,6 +25,7 @@ function portalRow(overrides: Partial<PortalTerminalRow> = {}): PortalTerminalRo
     folder_exists: true,
     permission_mode: "acceptEdits",
     model: null,
+    task_count: 0,
     worktree: null,
     changes: { files: 2, added: 4, removed: 1 },
     ...overrides,
@@ -41,6 +42,8 @@ function externalRow(overrides: Partial<ExternalTerminalRow> = {}): ExternalTerm
     started_at: "2026-12-08T08:00:00Z",
     ended_at: null,
     folder_exists: true,
+    model: null,
+    task_count: 0,
     changes: null,
     ...overrides,
   };
@@ -161,9 +164,52 @@ describe("buildSessionRows", () => {
     expect(row).toMatchObject({ status: "ended", activity: "Ended, exit code 0", age: "12 min" });
   });
 
+  it("carries the model and the task count of a running portal row", () => {
+    const [row] = buildSessionRows([portalRow({ model: "claude-opus-4-5", task_count: 2 })], [liveItem()], NOW);
+    expect(row).toMatchObject({ model: "claude-opus-4-5", taskCount: 2 });
+  });
+
+  it("gives a null model and no tasks for a terminal row the portal does not run", () => {
+    const [row] = buildSessionRows([externalRow()], [], NOW);
+    expect(row).toMatchObject({ model: null, taskCount: 0 });
+  });
+
+  it("keeps the model but counts no tasks on an ended row", () => {
+    const ended = portalRow({ status: "exited", exit_code: 0, model: "claude-opus-4-5", task_count: 3 });
+    const [row] = buildSessionRows([ended], [], NOW);
+    expect(row).toMatchObject({ status: "ended", model: "claude-opus-4-5", taskCount: 0 });
+  });
+
+  it("counts no tasks on a crashed row", () => {
+    const crashed = portalRow({ status: "exited", exit_code: 1, ended_by: "crash", task_count: 3 });
+    const [row] = buildSessionRows([crashed], [], NOW);
+    expect(row).toMatchObject({ status: "crashed", taskCount: 0 });
+  });
+
+  it("says Crashed without an exit code for a crashed external-style row", () => {
+    const crashed = portalRow({ status: "exited", exit_code: null, ended_by: "crash" });
+    const [row] = buildSessionRows([crashed], [], NOW);
+    expect(row.activity).toBe("Crashed");
+  });
+
+  it("treats an exited row with no ended_by as ended, not crashed", () => {
+    const [row] = buildSessionRows([portalRow({ status: "exited", exit_code: 0, ended_by: null })], [], NOW);
+    expect(row).toMatchObject({ status: "ended", activity: "Ended, exit code 0" });
+  });
+
   it("keeps the order of the rows it is given", () => {
     const rows = buildSessionRows([externalRow(), portalRow()], [], NOW);
     expect(rows.map((r) => r.id)).toEqual(["s2", "p1"]);
+  });
+});
+
+describe("SESSION_GROUPS", () => {
+  const groupOf = (status: string) => SESSION_GROUPS.find((g) => g.statuses.some((s) => s === status))?.title;
+
+  it("puts crashed with ended and idle, and working in Working", () => {
+    expect(groupOf("crashed")).toBe("Idle and ended");
+    expect(groupOf("ended")).toBe("Idle and ended");
+    expect(groupOf("working")).toBe("Working");
   });
 });
 

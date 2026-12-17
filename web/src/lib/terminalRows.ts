@@ -24,6 +24,10 @@ export interface SessionRow {
   branch: string;
   /** The permission mode, or null when the row has none (a terminal Claude Code runs itself). */
   mode: string | null;
+  /** The model the session runs, or null while it is not known. */
+  model: string | null;
+  /** Tasks running or waiting; 0 for an ended or crashed session. */
+  taskCount: number;
   /** The session's folder is open on the PC, which is true while it runs. */
   onPc: boolean;
   /** Auto-approve is on for the session. */
@@ -107,6 +111,8 @@ export function buildSessionRows(rows: TerminalRow[], live: LiveSession[], now: 
       age: formatAge(activityAt, now),
       branch: match?.git_branch ?? "",
       mode: row.permission_mode ?? null,
+      model: row.model ?? null,
+      taskCount: isOver(status) ? 0 : row.task_count,
       onPc: !isOver(status),
       autoApprove: match?.auto_approve ?? false,
       changes: row.changes,

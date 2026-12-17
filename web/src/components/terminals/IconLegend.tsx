@@ -1,4 +1,4 @@
-import { BoltIcon, BranchIcon, MonitorIcon } from "../icons";
+import { BoltIcon, BranchIcon, CheckIcon, CrossIcon, ModelIcon, MonitorIcon, TasksIcon } from "../icons";
 import { ModeIcon } from "./ModeIcon";
 import { MODE_OPTIONS } from "./ModePicker";
 import { StatusDot } from "./StatusDot";
@@ -24,7 +24,7 @@ export function IconLegend() {
           <span className={styles.icon}>
             <StatusDot status="working" />
           </span>
-          Spinning ring: Claude is working
+          Spinning ring: working or starting
         </li>
         <li>
           <span className={styles.icon}>
@@ -40,9 +40,39 @@ export function IconLegend() {
         </li>
         <li>
           <span className={styles.icon}>
+            <StatusDot status="crashed" />
+          </span>
+          Triangle: crashed
+        </li>
+        <li>
+          <span className={styles.icon}>
             <BranchIcon />
           </span>
           Branch or worktree
+        </li>
+        <li>
+          <span className={styles.icon}>
+            <ModelIcon />
+          </span>
+          Model
+        </li>
+        <li>
+          <span className={styles.icon}>
+            <TasksIcon />
+          </span>
+          Background tasks
+        </li>
+        <li>
+          <span className={styles.icon}>
+            <CrossIcon />
+          </span>
+          Cross: a task failed
+        </li>
+        <li>
+          <span className={styles.icon}>
+            <CheckIcon />
+          </span>
+          Tick: a task is done
         </li>
         <li>
           <span className={styles.icon}>
@@ -63,7 +93,7 @@ export function IconLegend() {
           <span className={styles.icon}>
             <BoltIcon />
           </span>
-          Auto-approve
+          Relayed prompts approved automatically
         </li>
         <li>
           <span className={styles.icon}>
