@@ -33,6 +33,8 @@ import type {
   SessionRunState,
   Settings,
   StartTerminalRequest,
+  TerminalChangesResponse,
+  TerminalFileDiff,
   TerminalHistoryPage,
   TerminalSession,
   TaskOutputResponse,
@@ -96,6 +98,8 @@ export const keys = {
   terminalTargets: ["terminal-targets"] as const,
   sessionState: (id: string) => ["terminal-session-state", id] as const,
   taskOutput: (sessionId: string, taskId: string) => ["terminal-task-output", sessionId, taskId] as const,
+  terminalChanges: (portalId: string) => ["terminal-changes", portalId] as const,
+  terminalFileDiff: (portalId: string, path: string) => ["terminal-file-diff", portalId, path] as const,
   devices: ["devices"] as const,
   deviceId: ["device-id"] as const,
 };
@@ -1008,6 +1012,31 @@ export function fetchTaskOutput(sessionId: string, taskId: string): Promise<Task
   return deviceAuth.terminalFetch<TaskOutputResponse>(
     `/api/terminals/${encodeURIComponent(sessionId)}/tasks/${encodeURIComponent(taskId)}/output`,
   );
+}
+
+/** The files a session changed since it started. An unavailable answer (200, `available: false`) is
+ *  returned as data; a 404 (unknown session) rejects. No polling: the caller refetches when it wants. */
+export function useTerminalChanges(portalId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: keys.terminalChanges(portalId),
+    queryFn: () =>
+      deviceAuth.terminalFetch<TerminalChangesResponse>(`/api/terminals/${encodeURIComponent(portalId)}/changes`),
+    enabled,
+    retry: false,
+  });
+}
+
+/** One changed file's diff. `path` is one of the entries of the changed list, URL-encoded here. */
+export function useTerminalFileDiff(portalId: string, path: string, enabled: boolean) {
+  return useQuery({
+    queryKey: keys.terminalFileDiff(portalId, path),
+    queryFn: () =>
+      deviceAuth.terminalFetch<TerminalFileDiff>(
+        `/api/terminals/${encodeURIComponent(portalId)}/changes/diff?path=${encodeURIComponent(path)}`,
+      ),
+    enabled,
+    retry: false,
+  });
 }
 
 /** Whether this browser holds a paired device identity (the PC's browser never does). */
