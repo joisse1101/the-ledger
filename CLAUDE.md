@@ -88,6 +88,9 @@ python scripts/check_docs.py    # docs check, from the repo root: links, code pa
 | Desktop widget, its startup scripts | [Widget](wiki/Services/Widget.md) |
 | Folder layout, OpenSpec, other repo files | [Repository layout](wiki/Contributing/Repository-Layout.md) |
 | Code style and standards | [Coding standards](wiki/Contributing/Coding-Standards.md) |
+| What a user sees and does in the dashboard | [User guide: getting started](wiki/User-Guide/Getting-Started.md) |
+| Parked plans not yet built | [Ideas: alert tiering](wiki/Ideas/Alert-Tiering.md) |
+| Anything (start here) | [Home](wiki/Home.md) |
 
 The full index is [Home](wiki/Home.md). `api/`, `web/` and `hooks/` also have their own
 `CLAUDE.md` with local rules.
@@ -99,10 +102,5 @@ The full index is [Home](wiki/Home.md). `api/`, `web/` and `hooks/` also have th
 - The GitHub wiki is a one-way copy. Never edit it; the next publish overwrites it.
 - Read the page for your topic before you change the code it describes. Update it in the same change.
 - Run `python scripts/check_docs.py` after any docs or path change.
-
-| If you work on | Read first |
-| --- | --- |
-| Anything (start here) | [Home](wiki/Home.md) |
-
-Add one row per topic folder as `wiki/` grows.
+- Add one row per topic folder as `wiki/` grows.
 <!-- jois-init:docs end -->

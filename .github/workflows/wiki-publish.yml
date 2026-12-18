@@ -37,7 +37,8 @@ jobs:
         working-directory: ${{ runner.temp }}/wiki
         run: |
           bot="github-actions[bot]"
-          last_bot=$(git log --author="$bot" -n 1 --format=%H || true)
+          # --fixed-strings: the brackets in the bot name would otherwise be a pattern
+          last_bot=$(git log --fixed-strings --author="$bot" -n 1 --format=%H || true)
           if [ -n "$last_bot" ]; then
             range="${last_bot}..HEAD"
           else

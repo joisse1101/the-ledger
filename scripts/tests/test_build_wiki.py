@@ -1,4 +1,4 @@
-"""Tests for build_wiki.py. This repo owns this file; /jois-init:docs does not manage it."""
+# jois-init:docs begin
 import sys
 from pathlib import Path
 
@@ -79,3 +79,6 @@ def test_out_leaves_external_links_unknown_pages_and_code_fences(tmp_path):
     out = tmp_path / "out"
     build_wiki.build_output(wiki, out)
     assert (out / "x.md").read_text(encoding="utf-8") == (wiki / "x.md").read_text(encoding="utf-8")
+
+
+# jois-init:docs end
