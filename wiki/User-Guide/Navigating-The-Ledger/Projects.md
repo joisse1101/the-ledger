@@ -54,5 +54,5 @@ Only a browser on the PC that runs the Ledger shows this button.
 
 ## More detail
 
-- [Frontend: projects page](../Frontend/Projects-Page.md) explains how the page is built.
+- [Frontend: projects page](../../Frontend/Projects-Page.md) explains how the page is built.
 - `openspec/specs/web-dashboard/spec.md` holds the requirements.

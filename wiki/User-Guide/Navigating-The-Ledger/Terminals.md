@@ -1,7 +1,7 @@
 # Guide: Terminals
 
 Start Claude Code sessions from the dashboard and use them in the browser, on the PC or on a paired phone. A session keeps running when you close the page.
-The Terminals entry is always there on the PC. On another device it appears only while [Remote mode](../Glossary.md#remote-mode) is on. See [Remote access](Remote-Access.md) to turn it on.
+The Terminals entry is always there on the PC. On another device it appears only while [Remote mode](../../Glossary.md#remote-mode) is on. See [Remote access](Remote-Access.md) to turn it on.
 
 ## Start a session
 
@@ -86,6 +86,6 @@ A device other than the PC must be paired once before it can use terminals. Only
 
 ## More detail
 
-- [Frontend: terminals pages](../Frontend/Terminals-Page.md) explains the pages.
-- [Security](../Backend/Security.md#device-pairing) explains pairing.
-- [API routes](../Backend/API-Routes.md#terminals-portal-sessions) lists the terminal routes.
+- [Frontend: terminals pages](../../Frontend/Terminals-Page.md) explains the pages.
+- [Security](../../Backend/Security.md#device-pairing) explains pairing.
+- [API routes](../../Backend/API-Routes.md#terminals-portal-sessions) lists the terminal routes.

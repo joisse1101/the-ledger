@@ -1,6 +1,6 @@
 # Backend: MCP server
 
-This page explains how the backend serves the Model Context Protocol (MCP), the protocol that lets a client such as Claude Code call tools on a server. It covers how the endpoint is mounted, the seven tools and the service each one calls, how the message reader filters and caps text, and how MCP keys are stored. For the user's side, see the [MCP guide](../User-Guide/MCP-Server.md). The [MCP key](../Glossary.md#mcp-key) is defined in the Glossary.
+This page explains how the backend serves the Model Context Protocol (MCP), the protocol that lets a client such as Claude Code call tools on a server. It covers how the endpoint is mounted, the seven tools and the service each one calls, how the message reader filters and caps text, and how MCP keys are stored. For the user's side, see the [MCP guide](../User-Guide/Additional-Services/MCP-Server.md). The [MCP key](../Glossary.md#mcp-key) is defined in the Glossary.
 
 > Requirements live in `openspec/specs/mcp-server/spec.md`. This page describes how the code meets them, not what it must do.
 

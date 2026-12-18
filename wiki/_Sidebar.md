@@ -1,23 +1,24 @@
 - [Home](Home.md)
 - [Glossary](Glossary.md)
+- [Writing the docs](Writing-The-Docs.md)
 
 **User guide**
-
 - [Getting started](User-Guide/Getting-Started.md)
-- [Overview](User-Guide/Overview.md)
-- [Live sessions](User-Guide/Live-Sessions.md)
-- [All sessions](User-Guide/All-Sessions.md)
-- [Projects](User-Guide/Projects.md)
-- [Files](User-Guide/Files.md)
-- [Terminals](User-Guide/Terminals.md)
-- [Settings](User-Guide/Settings.md)
-- [Remote access](User-Guide/Remote-Access.md)
-- [MCP server](User-Guide/MCP-Server.md)
-- [Desktop widget](User-Guide/Widget.md)
-- [Notifications](User-Guide/Notifications.md)
+- Navigating The Ledger
+  - [Overview](User-Guide/Navigating-The-Ledger/Overview.md)
+  - [Live sessions](User-Guide/Navigating-The-Ledger/Live-Sessions.md)
+  - [All sessions](User-Guide/Navigating-The-Ledger/All-Sessions.md)
+  - [Projects](User-Guide/Navigating-The-Ledger/Projects.md)
+  - [Files](User-Guide/Navigating-The-Ledger/Files.md)
+  - [Terminals](User-Guide/Navigating-The-Ledger/Terminals.md)
+  - [Settings](User-Guide/Navigating-The-Ledger/Settings.md)
+  - [Remote access](User-Guide/Navigating-The-Ledger/Remote-Access.md)
+- Additional Services
+  - [MCP server](User-Guide/Additional-Services/MCP-Server.md)
+  - [Desktop widget](User-Guide/Additional-Services/Widget.md)
+  - [Notifications](User-Guide/Additional-Services/Notifications.md)
 
 **Contributor docs**
-
 - Set up
   - [Setup and run](Contributing/Setup-And-Run.md)
   - [Install and release](Contributing/Install-And-Release.md)
@@ -46,8 +47,3 @@
   - [Gateway](Services/Gateway.md)
   - [Hooks](Services/Hooks.md)
   - [Widget](Services/Widget.md)
-
-**Ideas**
-
-- [Alert tiering](Ideas/Alert-Tiering.md)
-- [Writing the docs](Writing-The-Docs.md)
