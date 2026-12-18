@@ -4,7 +4,7 @@
 
 - [x] 1.1 Add a pure helper that turns `InstanceInfo` into the card's summary, Version ("v" added only to a version starting with a digit) and Commit (first 7 characters) wording for the three states; verify with unit tests for installed, checkout, unreadable, a `pr-…` version and a full commit
 - [x] 1.2 Render the "About this copy" card as the first card in `SettingsPage.tsx` with its CSS (stacked labels at phone width), showing no values while the data is loading or failed; verify `SettingsPage.test.tsx` covers the three states, first position, no buttons or inputs, and no data, and `cd web; npm test` passes
-- [x] 1.3 Update `wiki/Frontend/Shell-And-Theme.md` and `wiki/User-Guide/Settings.md`; verify `python scripts/check_docs.py` passes
+- [x] 1.3 Update `wiki/Frontend/Shell-And-Theme.md` and `wiki/User-Guide/Navigating-The-Ledger/Settings.md`; verify `python scripts/check_docs.py` passes
 
 ## 2. Widget menu line
 

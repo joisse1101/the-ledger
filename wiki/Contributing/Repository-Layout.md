@@ -36,9 +36,9 @@ The three scripts are kept at root rather than inside any one service folder, si
 
 ## The wiki
 
-The docs in `wiki/` live in folders named for their section: `User-Guide/`, `Contributing/`, `Backend/`, `Frontend/`, `Services/` and `Ideas/`. `Home.md`, `Glossary.md` and `_Sidebar.md` sit directly in `wiki/`.
+The docs in `wiki/` live in folders named for their section: `User-Guide/`, `Contributing/`, `Backend/`, `Frontend/` and `Services/`. `Home.md`, `Glossary.md` and `_Sidebar.md` sit directly in `wiki/`.
 
-`Home.md` and `_Sidebar.md` are handwritten, and `python scripts/check_docs.py` checks them: every page must be linked from both, and from the sidebar exactly once. The GitHub wiki has no folders, so the publish step names each page by its path with the folders joined by `-`. For example, `wiki/User-Guide/Widget.md` is published as `User-Guide-Widget`.
+`Home.md` and `_Sidebar.md` are handwritten, and `python scripts/check_docs.py` checks them: every page must be linked from both, and from the sidebar exactly once. The GitHub wiki has no folders, so the publish step names each page by its path with the folders joined by `-`. For example, `wiki/User-Guide/Additional-Services/Widget.md` is published as `User-Guide-Additional-Services-Widget`.
 
 ## Requirements
 

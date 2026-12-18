@@ -1,7 +1,7 @@
 # Guide: Files
 
 Move files between the PC and another device, such as a phone, through one shared folder on the PC.
-The page exists only while [Remote mode](../Glossary.md#remote-mode) is on. See [Remote access](Remote-Access.md) to turn it on.
+The page exists only while [Remote mode](../../Glossary.md#remote-mode) is on. See [Remote access](Remote-Access.md) to turn it on.
 
 ## Open the page
 
@@ -42,6 +42,6 @@ Only a browser on the PC that runs the Ledger shows **Delete**.
 
 ## More detail
 
-- [Frontend: files page](../Frontend/Files-Page.md) explains the page.
-- [API routes](../Backend/API-Routes.md) lists the file-drop routes.
+- [Frontend: files page](../../Frontend/Files-Page.md) explains the page.
+- [API routes](../../Backend/API-Routes.md) lists the file-drop routes.
 - `openspec/specs/file-drop/spec.md` holds the requirements.

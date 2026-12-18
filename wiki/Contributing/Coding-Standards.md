@@ -32,7 +32,7 @@ unrelated. The rules below are the ones this codebase already follows; new code 
 
 ## Documentation
 
-- Explanation lives in `wiki/`, one topic per page, in a folder named for its section (`User-Guide`, `Contributing`, `Backend`, `Frontend`, `Services`, `Ideas`). `Home.md`, `Glossary.md` and `_Sidebar.md` sit directly in `wiki/`.
+- Explanation lives in `wiki/`, one topic per page, in a folder named for its section (`User-Guide`, `Contributing`, `Backend`, `Frontend`, `Services`). `Home.md`, `Glossary.md` and `_Sidebar.md` sit directly in `wiki/`.
 - `Home.md` and `_Sidebar.md` are handwritten, not generated. Add each new page to both, in the order a reader needs it. The sidebar lists each page once.
 - Requirements live in `openspec/specs/`; wiki pages point at them and do not restate them.
 - `CLAUDE.md` files hold commands, conventions and pointers only. `python scripts/check_docs.py` (run from

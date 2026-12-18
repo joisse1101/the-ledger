@@ -6,8 +6,8 @@ MCP (Model Context Protocol) is the standard way Claude Code connects to a tool 
 ## Before you begin
 
 - Install [Claude Code](https://docs.claude.com/en/docs/claude-code) on the machine you will ask from.
-- Start the Ledger on the PC. See [Getting started](Getting-Started.md). The MCP server runs whenever the backend runs, with no extra step.
-- For another device only: install Docker Desktop on the PC and read [Remote access](Remote-Access.md). Another device also needs Remote mode on and an MCP key.
+- Start the Ledger on the PC. See [Getting started](../Getting-Started.md). The MCP server runs whenever the backend runs, with no extra step.
+- For another device only: install Docker Desktop on the PC and read [Remote access](../Navigating-The-Ledger/Remote-Access.md). Another device also needs Remote mode on and an MCP key.
 
 ## Connect Claude Code on this PC
 
@@ -45,10 +45,10 @@ Each copy answers only from its own data, so the stable copy and a dev copy can 
 
 This needs three things: a key, Remote mode and a trusted certificate. The key opens only `/api/mcp`, and only while Remote mode is on.
 
-1. On the PC, open **Settings** and find **MCP keys**. See [Settings](Settings.md).
+1. On the PC, open **Settings** and find **MCP keys**. See [Settings](../Navigating-The-Ledger/Settings.md).
 2. Type a name such as `laptop` in **Key name** and click **Create key**.
 3. Leave the window open. It shows the key and the command once. Do not close it yet.
-4. Turn on Remote mode on the PC. See [Remote access](Remote-Access.md). If it was off when you made the key, the command shows a placeholder address, so make the key again after turning it on, or fix the address by hand.
+4. Turn on Remote mode on the PC. See [Remote access](../Navigating-The-Ledger/Remote-Access.md). If it was off when you made the key, the command shows a placeholder address, so make the key again after turning it on, or fix the address by hand.
 5. Get the gateway's certificate onto the other device and tell Claude Code to trust it. See [Trust the certificate](#trust-the-certificate) below.
 6. Click **Copy** beside the command, run it on the other device, then click **Done** on the PC.
 
@@ -127,7 +127,7 @@ A request on the PC itself needs no key, so a 401 there means the command used a
 
 Claude Code on another device reports something like "self-signed certificate", "unable to verify the first certificate" or "unable to get local issuer certificate". Follow [Trust the certificate](#trust-the-certificate), and check that `NODE_EXTRA_CA_CERTS` was set in the same terminal that started Claude Code and that the path is right.
 
-If the error then says the certificate's name or address does not match, that is a separate limit. The gateway's certificate lists only `localhost` and `127.0.0.1` as its names, as [Gateway](../Services/Gateway.md) says. A client that checks the address it connected to against those names will refuse a LAN or Tailscale address even when the certificate is trusted. The Ledger has no setting that changes this. This is expected from how Node checks names, but it was not run against a live gateway, so treat it as unchecked.
+If the error then says the certificate's name or address does not match, that is a separate limit. The gateway's certificate lists only `localhost` and `127.0.0.1` as its names, as [Gateway](../../Services/Gateway.md) says. A client that checks the address it connected to against those names will refuse a LAN or Tailscale address even when the certificate is trusted. The Ledger has no setting that changes this. This is expected from how Node checks names, but it was not run against a live gateway, so treat it as unchecked.
 
 ### A 403 or "connection refused"
 
@@ -137,13 +137,13 @@ If the error then says the certificate's name or address does not match, that is
 ## Checked and unchecked
 
 - Checked: tool names, parameters and defaults against `api/app/mcp/tools.py`, the startup command and server names against `api/app/infra/banner.py`, the 401 message against `api/app/core/security.py`, and the dialog's command and notes against `web/src/components/McpKeyDialog.tsx`.
-- Checked: the certificate's names against [Gateway](../Services/Gateway.md).
+- Checked: the certificate's names against [Gateway](../../Services/Gateway.md).
 - Unchecked: no live Claude Code was connected, so what `/mcp` shows was not seen.
 - Unchecked: the certificate steps (`openssl s_client`, a browser export, `NODE_EXTRA_CA_CERTS`) were not run against a live gateway, and neither was whether Node accepts a LAN address once the certificate is trusted.
 
 ## More detail
 
-- [Settings](Settings.md) covers making and revoking keys.
-- [Remote access](Remote-Access.md) covers Remote mode and the certificate warning in the browser.
-- [MCP server (backend)](../Backend/MCP-Server.md) explains the tools and how keys are stored.
-- [Security](../Backend/Security.md#the-mcp-endpoint) explains who may call the endpoint.
+- [Settings](../Navigating-The-Ledger/Settings.md) covers making and revoking keys.
+- [Remote access](../Navigating-The-Ledger/Remote-Access.md) covers Remote mode and the certificate warning in the browser.
+- [MCP server (backend)](../../Backend/MCP-Server.md) explains the tools and how keys are stored.
+- [Security](../../Backend/Security.md#the-mcp-endpoint) explains who may call the endpoint.

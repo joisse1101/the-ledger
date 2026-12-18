@@ -13,17 +13,17 @@ It shows Overview, Sessions (Live and All), and Projects. It is an API-only Fast
 Start here to use the dashboard. Each page gives numbered steps for one task.
 
 - [Getting started](User-Guide/Getting-Started.md): install, start, open the dashboard, sign in
-- [Overview](User-Guide/Overview.md): counts, time, cost, tokens and working hours across projects
-- [Live sessions](User-Guide/Live-Sessions.md): see running sessions, answer a prompt, auto-approve, compact badges
-- [All sessions](User-Guide/All-Sessions.md): search, filter, sort, open and delete past sessions
-- [Projects](User-Guide/Projects.md): browse projects, open their charts, delete one
-- [Files](User-Guide/Files.md): move files between the PC and another device
-- [Terminals](User-Guide/Terminals.md): start Claude Code sessions in the browser, pair a phone
-- [Settings](User-Guide/Settings.md): worktree grouping and widget behavior
-- [Remote access](User-Guide/Remote-Access.md): open the dashboard from a phone or another computer
-- [MCP server](User-Guide/MCP-Server.md): let Claude Code ask the Ledger about your sessions, here or from another device
-- [Desktop widget](User-Guide/Widget.md): floating live-sessions window and break timer
-- [Notifications](User-Guide/Notifications.md): toasts and chimes when a session finishes or needs you
+- [Overview](User-Guide/Navigating-The-Ledger/Overview.md): counts, time, cost, tokens and working hours across projects
+- [Live sessions](User-Guide/Navigating-The-Ledger/Live-Sessions.md): see running sessions, answer a prompt, auto-approve, compact badges
+- [All sessions](User-Guide/Navigating-The-Ledger/All-Sessions.md): search, filter, sort, open and delete past sessions
+- [Projects](User-Guide/Navigating-The-Ledger/Projects.md): browse projects, open their charts, delete one
+- [Files](User-Guide/Navigating-The-Ledger/Files.md): move files between the PC and another device
+- [Terminals](User-Guide/Navigating-The-Ledger/Terminals.md): start Claude Code sessions in the browser, pair a phone
+- [Settings](User-Guide/Navigating-The-Ledger/Settings.md): worktree grouping and widget behavior
+- [Remote access](User-Guide/Navigating-The-Ledger/Remote-Access.md): open the dashboard from a phone or another computer
+- [MCP server](User-Guide/Additional-Services/MCP-Server.md): let Claude Code ask the Ledger about your sessions, here or from another device
+- [Desktop widget](User-Guide/Additional-Services/Widget.md): floating live-sessions window and break timer
+- [Notifications](User-Guide/Additional-Services/Notifications.md): toasts and chimes when a session finishes or needs you
 
 ## Contributor pages
 
@@ -66,7 +66,6 @@ Docs conventions are in [Coding standards](Contributing/Coding-Standards.md).
 - [Hooks](Services/Hooks.md): toast hooks, relay hook, scheduled-task scripts
 - [Widget](Services/Widget.md): floating live-sessions widget, startup shortcut, process ownership
 
-## Ideas
+## About the docs
 
-- [Alert tiering](Ideas/Alert-Tiering.md): parked plan for sorting alerts by urgency
 - [Writing the docs](Writing-The-Docs.md): page kinds, audience, readability rules, glossary and certainty labels
