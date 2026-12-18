@@ -1,14 +1,18 @@
-"""Builds the GitHub wiki from the nested pages under `wiki/`.
+# jois-init:docs begin
+"""Builds the flat pages of a GitHub wiki from the nested pages under `wiki/`.
+
+A GitHub wiki has no folders, so this script flattens the names. A GitLab wiki keeps the folder tree
+and is published with `publish_wiki.py`, which does not use this script's link rewriting.
 
 Standard library only. The repo root is the parent of this script's folder (override with `--root`).
 
-  python scripts/build_wiki.py            check the pages (flat names must be unique)
-  python scripts/build_wiki.py --out DIR  write the flat wiki pages to DIR
+  python scripts/build_wiki.py              check the pages (flat names must be unique)
+  python scripts/build_wiki.py --out DIR    write the flat wiki pages to DIR
+
+`Home.md` and `_Sidebar.md` are written by hand and checked by `check_docs.py`; this script never writes them.
 
 A page's flat name is its path under `wiki/` with the folders joined by `-` and no `.md`.
 Authors write links as relative `.md` paths; `--out` rewrites them to flat names and keeps anchors.
-`_Sidebar.md` and `Home.md` are written by hand; `check_docs.py` checks them.
-This repo owns this file; `/jois-init:docs` does not manage it.
 """
 
 from __future__ import annotations
@@ -112,7 +116,7 @@ def build_output(wiki: Path, out: Path) -> list[str]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Build the GitHub wiki from wiki/.")
+    parser = argparse.ArgumentParser(description="Build the flat GitHub wiki pages from wiki/.")
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parent.parent,
                         help="the repo root (default: the parent of this script's folder)")
     parser.add_argument("--out", type=Path, help="write the flat wiki pages to this folder")
@@ -134,3 +138,4 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+# jois-init:docs end
