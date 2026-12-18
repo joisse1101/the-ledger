@@ -66,7 +66,6 @@ Docs conventions are in [Coding standards](Contributing/Coding-Standards.md).
 - [Hooks](Services/Hooks.md): toast hooks, relay hook, scheduled-task scripts
 - [Widget](Services/Widget.md): floating live-sessions widget, startup shortcut, process ownership
 
-## Ideas
+## About the docs
 
-- [Alert tiering](Ideas/Alert-Tiering.md): parked plan for sorting alerts by urgency
 - [Writing the docs](Writing-The-Docs.md): page kinds, audience, readability rules, glossary and certainty labels
