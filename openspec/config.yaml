@@ -48,5 +48,7 @@ operations:
       - "Before archiving, update the page in wiki/ that the change affects, so the docs match the new behavior. Then run python scripts/check_docs.py."
       # jois-init:docs end
       # jois-init:opsx begin (managed by /jois-init:opsx; edits here are overwritten)
-      - "Follow the jois-git-commit-hygiene rule for the archive commit: stage by explicit path, show the summary and message, name a confirmation word, and end the turn. Never commit in the turn you stage."
+      - "Follow the jois-git-commit-hygiene rule for the archive commit: stage by explicit path, show the summary and message, name a confirmation word, and end the turn. Never commit in the turn you stage. Only the run-mode entry below is an exception."
+      - "Run mode: when the argument ends with the word run, which /jois-code:run adds, drop that word before you read the change name. Then sync the delta specs without asking, and commit by explicit path without a confirmation word, only on a branch other than main or master. Never push. On main, master or a detached HEAD follow the confirmation-word path above."
+      - "In run mode, answer which change with the name from the argument and ask the user every other question. Record each question you skip as a bullet in openspec/changes/<name>/decisions.md: - archive: <question> | <options> | <choice> | <reason>."
       # jois-init:opsx end
