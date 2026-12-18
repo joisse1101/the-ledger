@@ -31,6 +31,20 @@ schema: spec-driven
 #       guidance:
 #         - Summarize the archive outcome before finishing
 
+rules:
+  proposal:
+    # jois-init:docs begin (managed by /jois-init:docs; edits here are overwritten)
+    - "End the Impact section with a Wiki pages list: one line per page under wiki/ that this change adds, modifies or removes, written as added, modified or removed followed by the page path."
+    - "Find the pages through the routing table in CLAUDE.md and wiki/Home.md. List wiki/_Sidebar.md, wiki/Home.md and CLAUDE.md too when a new, moved or removed page or topic folder changes them."
+    - "When no wiki page changes, write the line Wiki pages: none, followed by the reason in a few words."
+    # jois-init:docs end
+  tasks:
+    # jois-init:docs begin (managed by /jois-init:docs; edits here are overwritten)
+    - "Cover every page of the proposal's Wiki pages list with a docs task in the group whose work changes that page, so every docs task comes before any final test or integration-check task. A list that says Wiki pages: none needs no docs task."
+    - "Start a docs task with Docs task: and name each page with added, modified or removed. It lists a new page in wiki/_Sidebar.md, links a new topic folder from wiki/Home.md and adds its row to the routing table in CLAUDE.md, and removes the links to a removed page."
+    - "Give each docs task a Verify line that runs the docs check, python scripts/check_docs.py. The docs check is not a test run, so it stays in the docs task's own group."
+    # jois-init:docs end
+
 operations:
   apply:
     guidance:
@@ -41,11 +55,18 @@ operations:
       - "The agents commit nothing and never edit tasks.md. Record each task's result from its report and tick its box yourself."
       - "Commit a finished concern without asking for a confirmation word only on a branch other than main or master, when the concern's tasks are done and nothing outside its own files is staged or edited. Stage by explicit path. Run no test between groups: the final test task is the only check that gates a commit. Never push; on main, master or a detached HEAD follow the confirmation-word path of the jois-git-commit-hygiene rule."
       # jois-init:opsx end
+      # jois-init:docs begin (managed by /jois-init:docs; edits here are overwritten)
+      - "When a docs task changes a design that a wiki page holding archive: blocks records (a design.md or a flat topic page), edit that page's ## Current design section (when it is missing, add it under the page title on a design.md, or before the first block on a flat page). Edit a row in place and keep its key at the start of the Source cell; never delete a row, mark it Superseded by ... instead. Never edit a slice's marked archive: block or a ## Sources row, because they are history that /jois-code:archive rewrites."
+      - "When wiki/Writing-The-Docs.md exists, write and edit every wiki page in a docs task as it says: the page kind, the audience section of wiki/Home.md when Home has one, the readability rules, links to wiki/Glossary.md entries when that file exists, and the certainty labels."
+      - "A docs task's Verify line runs the docs check, python scripts/check_docs.py, in the docs task's own group. The docs check is not a test run, so the rule to run no test between groups does not stop it."
+      # jois-init:docs end
   archive:
     guidance:
-      - If the change alters documented behavior, update the affected page in wiki/ before archiving (the routing tables in CLAUDE.md name the page for each area)
       # jois-init:docs begin (managed by /jois-init:docs; edits here are overwritten)
-      - "Before archiving, update the page in wiki/ that the change affects, so the docs match the new behavior. Then run python scripts/check_docs.py."
+      - "Before archiving, check the docs work the change planned, and do not do it here: each page the proposal's Wiki pages list marks added exists, each page marked removed is gone, every task in tasks.md that starts with Docs task: is ticked, and python scripts/check_docs.py passes."
+      - "For a page marked modified, look for a change to it since the commit that added the change's proposal.md, or in the working tree. When none is found, report it as could not confirm, a warning and not a failure."
+      - "When a check fails, name the missing page, task or check, archive nothing, and say to add or finish a docs task in tasks.md and run apply again. A list that says Wiki pages: none needs only the docs check."
+      - "A proposal with no Wiki pages heading or line was planned before these rules. For it, update the page in wiki/ that the change affects before archiving, as the jois-init:docs apply guidance says (the ## Current design rule, and wiki/Writing-The-Docs.md when it exists). List each new page in wiki/_Sidebar.md; for a new topic folder, also link it from wiki/Home.md and add a row to the routing table in CLAUDE.md. Then run python scripts/check_docs.py and fix every problem it reports."
       # jois-init:docs end
       # jois-init:opsx begin (managed by /jois-init:opsx; edits here are overwritten)
       - "Follow the jois-git-commit-hygiene rule for the archive commit: stage by explicit path, show the summary and message, name a confirmation word, and end the turn. Never commit in the turn you stage. Only the run-mode entry below is an exception."
