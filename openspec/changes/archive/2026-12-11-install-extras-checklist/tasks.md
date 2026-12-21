@@ -24,7 +24,7 @@
 
 ## 5. Docs and the full check
 
-- [x] 5.1 Update `wiki/Contributing/Install-And-Release.md` (the extras section, the same-version prompt, the `remove` answer) and the install section of `README.md`. Verify with `python scripts/check_docs.py` from the repo root.
+- [x] 5.1 Update `wiki/contributing/Install-And-Release.md` (the extras section, the same-version prompt, the `remove` answer) and the install section of `README.md`. Verify with `python scripts/check_docs.py` from the repo root.
 - [x] 5.2 Run the checks one at a time: from `api/`, `pytest` for the installer and common-helper tests, then the full suite with the default temp folder, and `pytest ../scripts/tests`. Verify every command exits 0.
 
 ## Workflow follow-up

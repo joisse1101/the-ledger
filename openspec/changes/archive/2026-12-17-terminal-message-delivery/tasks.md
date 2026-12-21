@@ -26,7 +26,7 @@
 
 ## 5. Docs and review
 
-- [x] 5.1 Update `wiki/Backend/API-Routes.md` and `wiki/Backend/Security.md` (the `sent` frame, `id` on `send` and `error`), `wiki/Frontend/Api-Layer.md` and `wiki/Frontend/Terminals-Page.md` (delivery states, Not sent, offline permission card). Run `python scripts/check_docs.py` from the repo root.
+- [x] 5.1 Update `wiki/contributing/backend/API-Routes.md` and `wiki/contributing/backend/Security.md` (the `sent` frame, `id` on `send` and `error`), `wiki/contributing/frontend/Api-Layer.md` and `wiki/contributing/frontend/Terminals-Page.md` (delivery states, Not sent, offline permission card). Run `python scripts/check_docs.py` from the repo root.
 - [x] 5.2 Run the `ui-reviewer` agent against `.scratch/terminals-session-design/` at desktop, tablet and phone widths for the Not sent message and the permission card.
 
 ## 6. Tests

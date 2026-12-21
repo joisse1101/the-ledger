@@ -1,7 +1,7 @@
 name: release-package
 
 # Builds the installable release zip. A pull request gets it as a downloadable artifact on its run;
-# a `v*` tag publishes it on the GitHub release for that tag. See wiki/Contributing/Install-And-Release.md.
+# a `v*` tag publishes it on the GitHub release for that tag. See wiki/contributing/Install-And-Release.md.
 on:
   pull_request:
   push:

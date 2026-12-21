@@ -32,4 +32,4 @@ None.
 - `scripts/Ledger-Common.ps1`: new detection helpers for each extra (the relay hook's `Get-RelayHookPort` stays) and the checklist screen with a replaceable key reader.
 - Reused unchanged: `widget/Uninstall-WidgetShortcut.ps1`, `hooks/Uninstall-ClaudeHooks.ps1` and `hooks/ledgerScripts/Uninstall-HistoryBackupTask.ps1`.
 - Tests: `api/tests/test_install_ledger.py` and `api/tests/test_install_release.py` change for the new flow; `api/tests/test_ledger_common.py` covers the new helpers.
-- Docs: the installer page in `wiki/Contributing/Install-And-Release.md`, `README.md` install section and the installer help text.
+- Docs: the installer page in `wiki/contributing/Install-And-Release.md`, `README.md` install section and the installer help text.

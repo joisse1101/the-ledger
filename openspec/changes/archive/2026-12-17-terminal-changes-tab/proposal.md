@@ -30,7 +30,7 @@ None.
 ## Impact
 
 - Frontend only: `web/src/pages/TerminalViewPage.tsx`, new components under `web/src/components/terminals/`, `web/src/lib/conversation.ts` (edit diffs), `web/src/components/terminals/ToolCard.tsx`, `MessageBox.tsx` and `SessionDock.tsx` (fill request), `web/src/api/` hook for the changes route.
-- Wiki: `wiki/Frontend/Terminals-Page.md`.
+- Wiki: `wiki/contributing/frontend/Terminals-Page.md`.
 
 Depends on: `terminal-layout-shell` (the desktop and tablet layout this lives in), `terminal-session-header` (the header the tabs sit under), `terminal-session-end-resume` (the Resume bar that replaces the message box), `terminal-tasks-view` (the task view that the tabs must leave), `terminal-changes-api` (the changes and diff route and its types).
 

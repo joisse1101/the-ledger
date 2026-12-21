@@ -26,7 +26,7 @@ None.
 
 - Backend: `api/app/terminal_host/sessions.py` (`Session.record`), `api/app/services/terminal_service.py` (`list_all_sessions`, `_terminal_row`), `api/app/schemas/terminals.py` (`session_row_json`).
 - Frontend: `web/src/api/types.ts`, `web/src/lib/terminalRows.ts`, `web/src/components/terminals/` (`PhoneSessionList`, `IconLegend`, `StatusDot`, the rail row from change 1), `web/src/pages/TerminalsPage.tsx`, `web/src/components/icons.tsx`.
-- Docs: `wiki/Backend/API-Routes.md`, `wiki/Frontend/Terminals-Page.md`.
+- Docs: `wiki/contributing/backend/API-Routes.md`, `wiki/contributing/frontend/Terminals-Page.md`.
 
 Depends on: terminal-layout-shell (the rail), terminal-session-header (the `model` value), terminal-session-end-resume (the crashed state and `ended_by`), terminal-session-start-limit (the limit banner and the four mode names), terminal-tasks-tracking (the host's task list that `task_count` counts).
 

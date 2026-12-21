@@ -50,6 +50,6 @@ None.
 - Frontend: `web/src/api/queries.ts` (`useSetAutoApprove` sends the device proof),
   `web/src/components/sessions/AutoApproveControl.tsx`, `web/src/pages/TerminalViewPage.tsx`,
   `web/src/api/types.ts`.
-- Docs: `wiki/Backend/Live-Sessions-And-Prompts.md`, `wiki/Backend/API-Routes.md`,
-  `wiki/Frontend/Terminals-Page.md`, `wiki/Frontend/Sessions-Page.md`.
+- Docs: `wiki/contributing/backend/Live-Sessions-And-Prompts.md`, `wiki/contributing/backend/API-Routes.md`,
+  `wiki/contributing/frontend/Terminals-Page.md`, `wiki/contributing/frontend/Sessions-Page.md`.
 - The desktop widget is unaffected: it talks to the backend on loopback and ignores the new field.

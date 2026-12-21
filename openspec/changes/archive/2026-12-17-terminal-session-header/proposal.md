@@ -25,7 +25,7 @@ None.
 
 - Backend: `api/app/terminal_host/sessions.py` (session fields, record, status frame, init and reply handling), `api/app/terminal_host/server.py` (target parsing), `api/app/services/terminal_service.py` (the start mapping), `api/app/domain/start_targets.py` (worktree name), `api/app/schemas/terminals.py`, and tests in `api/tests/`.
 - Frontend: `web/src/api/types.ts`, `web/src/api/terminalSocket.ts`, `web/src/hooks/useTerminalSession.ts`, `web/src/pages/TerminalViewPage.tsx`, `web/src/components/terminals/` (`SessionStrip`, `MessageBox`, new header and details sheet components) and their tests.
-- Docs: `wiki/Frontend/Terminals-Page.md`, `wiki/Backend/Live-Sessions-And-Prompts.md`, `wiki/User-Guide/Terminals.md`.
+- Docs: `wiki/contributing/frontend/Terminals-Page.md`, `wiki/contributing/backend/Live-Sessions-And-Prompts.md`, `wiki/User-Guide/Terminals.md`.
 - No new route and no new dependency.
 
 ## Depends on / Unblocks

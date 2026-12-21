@@ -4,14 +4,14 @@ Run everything from this folder (`pyproject.toml` is here). Use `.venv\Scripts\p
 
 | Working on | Read |
 |---|---|
-| `api/app/repositories/`, SQLite snapshot | [Backend: data layer](../wiki/Backend/Data-Layer.md) |
-| `history.db`, `backup_history.py` | [Backend: history store](../wiki/Backend/History-Store.md) |
-| Routes in `api/app/routers/` | [Backend: API routes](../wiki/Backend/API-Routes.md) |
-| `api/app/core/security.py`, locality, token | [Backend: security](../wiki/Backend/Security.md) |
-| `api/app/core/log_*.py`, request ID, log records | [Backend: logging](../wiki/Backend/Logging.md) |
-| Pending prompts, Remote mode | [Backend: live sessions and prompts](../wiki/Backend/Live-Sessions-And-Prompts.md) |
-| `api/app/domain/overview_stats.py`, `api/app/domain/transcript_query.py` | [Backend: stats and queries](../wiki/Backend/Stats-And-Queries.md) |
-| Test layout | [Testing](../wiki/Contributing/Testing.md) |
+| `api/app/repositories/`, SQLite snapshot | [Backend: data layer](../wiki/contributing/backend/Data-Layer.md) |
+| `history.db`, `backup_history.py` | [Backend: history store](../wiki/contributing/backend/History-Store.md) |
+| Routes in `api/app/routers/` | [Backend: API routes](../wiki/contributing/backend/API-Routes.md) |
+| `api/app/core/security.py`, locality, token | [Backend: security](../wiki/contributing/backend/Security.md) |
+| `api/app/core/log_*.py`, request ID, log records | [Backend: logging](../wiki/contributing/backend/Logging.md) |
+| Pending prompts, Remote mode | [Backend: live sessions and prompts](../wiki/contributing/backend/Live-Sessions-And-Prompts.md) |
+| `api/app/domain/overview_stats.py`, `api/app/domain/transcript_query.py` | [Backend: stats and queries](../wiki/contributing/backend/Stats-And-Queries.md) |
+| Test layout | [Testing](../wiki/contributing/Testing.md) |
 
 ## Local rules
 

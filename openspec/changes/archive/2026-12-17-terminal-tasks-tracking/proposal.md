@@ -27,7 +27,7 @@ None.
 
 - Backend: `api/app/terminal_host/sessions.py` (task list, `tasks` frame), `api/app/terminal_host/tasks.py` (new, the pure bookkeeping), `api/app/core/terminal_host.py` (the 20-task constant). The relay in `api/app/services/terminal_service.py` passes host frames through unchanged, so it needs no change; a test proves that.
 - Frontend: `web/src/api/types.ts`, `web/src/api/terminalSocket.ts`, `web/src/hooks/useTerminalSession.ts`, a new `web/src/components/terminals/TaskBar.tsx`, and `web/src/pages/TerminalViewPage.tsx`.
-- Docs: `wiki/Frontend/Terminals-Page.md`, `wiki/Backend/API-Routes.md`, `wiki/User-Guide/Terminals.md`.
+- Docs: `wiki/contributing/frontend/Terminals-Page.md`, `wiki/contributing/backend/API-Routes.md`, `wiki/User-Guide/Terminals.md`.
 - No new dependency, route or setting. `HOST_PROTOCOL` stays at 2 because a new frame is additive and the page ignores frames it does not know.
 
 Depends on: `terminal-layout-shell`, `terminal-session-header`, `terminal-session-end-resume` (the ended state the "Unfinished" marks sit in), `terminal-session-start-limit`. Of these, only the end-resume change is needed by the code; the others only fix where the bar sits in the page.

@@ -26,7 +26,7 @@ None.
 
 - Backend: `api/app/terminal_host/sessions.py` (progress lines per task, `end_task`, output read), `api/app/terminal_host/server.py` (`end_task` frame, `task_output` control op), `api/app/infra/terminal_host_client.py`, `api/app/services/terminal_service.py`, `api/app/routers/terminals.py`, `api/app/schemas/terminals.py`.
 - Frontend: `web/src/api/terminalSocket.ts`, `web/src/api/types.ts`, `web/src/api/queries.ts`, `web/src/hooks/useTerminalSession.ts`, `web/src/components/terminals/` (task view, task bar actions, phone sheet).
-- Wiki: `wiki/Frontend/Terminals-Page.md`, `wiki/Backend/API-Routes.md`.
+- Wiki: `wiki/contributing/frontend/Terminals-Page.md`, `wiki/contributing/backend/API-Routes.md`.
 
 Depends on: `terminal-session-end-resume` (the read-only ended state this change reuses), `terminal-tasks-tracking` (the per-session task list, its frames, the task bar and the list this change opens).
 

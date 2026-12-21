@@ -28,4 +28,4 @@ None.
 - Backend: `api/app/domain/live_snapshot.py` (merge by session id), `api/app/domain/terminal_link.py` (match any process id), the terminal targets route and its JSON shape (`api/app/schemas/terminals.py`, `api/app/routers/terminals.py`, `api/app/services/terminal_service.py`).
 - API: `/api/live` items gain `pids` (list of numbers); `pid` stays. `/api/terminals/targets` items gain `has_live_session` (boolean). Both are additions; no field is removed.
 - Frontend: `web/src/api/queries.ts` (`useLive`), `web/src/api/types.ts`, `web/src/components/sessions/LiveList.tsx`, `web/src/pages/TerminalsPage.tsx`.
-- Docs: `wiki/Backend/API-Routes.md`, `wiki/Backend/Live-Sessions-And-Prompts.md`, `wiki/Frontend/Sessions-Page.md`, `wiki/Frontend/Terminals-Page.md`, `wiki/User-Guide/Terminals.md`.
+- Docs: `wiki/contributing/backend/API-Routes.md`, `wiki/contributing/backend/Live-Sessions-And-Prompts.md`, `wiki/contributing/frontend/Sessions-Page.md`, `wiki/contributing/frontend/Terminals-Page.md`, `wiki/User-Guide/Terminals.md`.

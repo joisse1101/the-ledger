@@ -71,8 +71,8 @@ copy that work in the repo can't disturb, and dev copies Claude can start and st
 - **Frontend:** a small dev marker in the app shell.
 - **CI:** new `.github/workflows/release-package.yml` and a stdlib-only `scripts/build_release.py`
   with tests in `scripts/tests/`.
-- **Docs:** `wiki/Contributing/Setup-And-Run.md`, `wiki/Services/Widget.md`,
-  `wiki/Services/Gateway.md`, `wiki/Backend/Security.md`, and a new page on installing and
+- **Docs:** `wiki/contributing/Setup-And-Run.md`, `wiki/contributing/services/Widget.md`,
+  `wiki/contributing/services/Gateway.md`, `wiki/contributing/backend/Security.md`, and a new page on installing and
   releasing. CLAUDE.md's "API-only backend" line changes to say the installed backend also serves
   the built page.
 - **Dependencies:** no new runtime dependency. The target machine still needs Python and Node,

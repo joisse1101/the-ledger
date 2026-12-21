@@ -28,4 +28,4 @@ None.
 - Backend: `api/app/domain/compact_grade.py`, `api/app/domain/live_snapshot.py`, and the removal of `latest_compaction` and its cache from `api/app/domain/context/tail.py`. Their tests change in `api/tests/domain/`.
 - API: `compact.since` in `/api/live` changes meaning; its shape does not.
 - Frontend and widget: no code change. They read `compact.state` only.
-- Docs: `wiki/Glossary.md`, `wiki/Backend/Live-Sessions-And-Prompts.md`, `wiki/Backend/API-Routes.md`.
+- Docs: `wiki/Glossary.md`, `wiki/contributing/backend/Live-Sessions-And-Prompts.md`, `wiki/contributing/backend/API-Routes.md`.

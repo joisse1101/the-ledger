@@ -53,6 +53,6 @@ log folder sits under it.
   `api/tests/conftest.py` gains one autouse fixture.
 - No new dependencies. New files at runtime: `<data folder>/.ledger/logs/backend.jsonl` and
   `terminal-host.jsonl`, each rotating at 5 MB with 5 kept. `.ledger/` is already git-ignored.
-- Docs: new `wiki/Backend/Logging.md`, a row in `CLAUDE.md` and `api/CLAUDE.md`, a line in
-  `wiki/Backend/Security.md`.
+- Docs: new `wiki/contributing/backend/Logging.md`, a row in `CLAUDE.md` and `api/CLAUDE.md`, a line in
+  `wiki/contributing/backend/Security.md`.
 - No API contract changes. The only wire change is one added response header.

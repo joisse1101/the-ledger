@@ -36,7 +36,7 @@
 
 ## 7. Docs
 
-- [x] 7.1 Update `wiki/Frontend/Terminals-Page.md`, `wiki/Backend/API-Routes.md` and `wiki/User-Guide/Terminals.md`, and the terminals routes in `wiki/Backend/Live-Sessions-And-Prompts.md` if its linking text changed. Verify with `python scripts/check_docs.py` from the repo root.
+- [x] 7.1 Update `wiki/contributing/frontend/Terminals-Page.md`, `wiki/contributing/backend/API-Routes.md` and `wiki/User-Guide/Terminals.md`, and the terminals routes in `wiki/contributing/backend/Live-Sessions-And-Prompts.md` if its linking text changed. Verify with `python scripts/check_docs.py` from the repo root.
 
 ## 8. Integration
 

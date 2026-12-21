@@ -45,6 +45,6 @@ None. The usage window is part of the widget and lives in the `desktop-widget` s
   pages), `widget/src/main/` (two new windows and their IPC), `widget/src/preload/` (two new
   preloads), `widget/src/shared/` (channels and types), `widget/scripts/copy-static.mjs`, and the
   widget's tests.
-- Docs: `wiki/Services/Widget.md`.
+- Docs: `wiki/contributing/services/Widget.md`.
 - No backend, web or gateway change. The widget still talks to the backend on loopback only; the
   usage window makes no requests at all.

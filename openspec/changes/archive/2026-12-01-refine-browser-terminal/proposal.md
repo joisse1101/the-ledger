@@ -29,5 +29,5 @@ None. All behavior belongs to the existing browser terminal capability.
 
 - Backend (`api/`): `terminal_service.py`, `terminal_target_service.py`, `routers/terminals.py`, `schemas/terminals.py`, `terminal_host/sessions.py` (argv per mode), `routers/live.py`, a new in-memory ended-session memory, and an `infra` wrapper for `git worktree add`.
 - Frontend (`web/`): `TerminalsPage.tsx`, `LiveControl.tsx`, `api/queries.ts`, `api/types.ts`.
-- Docs: `wiki/Frontend/Terminals-Page.md`, `wiki/Backend/API-Routes.md`, `wiki/User-Guide/Terminals.md`, and the `browser-terminal` spec.
+- Docs: `wiki/contributing/frontend/Terminals-Page.md`, `wiki/contributing/backend/API-Routes.md`, `wiki/User-Guide/Terminals.md`, and the `browser-terminal` spec.
 - Runs `git` on the PC, so `git` must be on `PATH`. No new Python or npm dependencies are expected.

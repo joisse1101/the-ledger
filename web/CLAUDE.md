@@ -2,15 +2,15 @@
 
 | Working on | Read |
 |---|---|
-| `web/src/api/` (token, client, queries) | [Frontend: API layer](../wiki/Frontend/Api-Layer.md) |
-| Shell, nav, theme, `tokens.css` | [Frontend: shell and theme](../wiki/Frontend/Shell-And-Theme.md) |
-| Live and All session pages | [Frontend: sessions page](../wiki/Frontend/Sessions-Page.md) |
-| Overview page and charts | [Frontend: overview page](../wiki/Frontend/Overview-Page.md) |
-| Projects page | [Frontend: projects page](../wiki/Frontend/Projects-Page.md) |
-| Files page, `upload.ts` | [Frontend: files page](../wiki/Frontend/Files-Page.md) |
-| Terminals pages, `deviceAuth.ts` | [Frontend: terminals pages](../wiki/Frontend/Terminals-Page.md) |
-| `ButtonSelector`, `ConfirmDialog`, `lib/` | [Frontend: shared components](../wiki/Frontend/Shared-Components.md) |
-| Test list | [Testing](../wiki/Contributing/Testing.md) |
+| `web/src/api/` (token, client, queries) | [Frontend: API layer](../wiki/contributing/frontend/Api-Layer.md) |
+| Shell, nav, theme, `tokens.css` | [Frontend: shell and theme](../wiki/contributing/frontend/Shell-And-Theme.md) |
+| Live and All session pages | [Frontend: sessions page](../wiki/contributing/frontend/Sessions-Page.md) |
+| Overview page and charts | [Frontend: overview page](../wiki/contributing/frontend/Overview-Page.md) |
+| Projects page | [Frontend: projects page](../wiki/contributing/frontend/Projects-Page.md) |
+| Files page, `upload.ts` | [Frontend: files page](../wiki/contributing/frontend/Files-Page.md) |
+| Terminals pages, `deviceAuth.ts` | [Frontend: terminals pages](../wiki/contributing/frontend/Terminals-Page.md) |
+| `ButtonSelector`, `ConfirmDialog`, `lib/` | [Frontend: shared components](../wiki/contributing/frontend/Shared-Components.md) |
+| Test list | [Testing](../wiki/contributing/Testing.md) |
 
 ## Local rules
 

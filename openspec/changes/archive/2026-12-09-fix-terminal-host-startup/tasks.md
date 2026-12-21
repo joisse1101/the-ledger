@@ -9,7 +9,7 @@
 
 - [x] 2.1 Add `api/tests/test_runtime_requirements.py`: it reads the source of the modules reached from `app.terminal_host.__main__` and `app.main` by following `app.*` imports, skips `TYPE_CHECKING` blocks, and fails naming any third-party package that `api/requirements.txt` does not list directly (names mapped with `importlib.metadata.packages_distributions()`, compared with `_` and `-` equal). Verify that, run before 2.2, it fails and names `httpx`, `starlette` and `pydantic` (the three a source scan of `main` found). This run is the second, independent check: if it names any other package, list it in the commit message.
 - [x] 2.2 Add `httpx`, `starlette` and `pydantic` to `api/requirements.txt`, plus any other package 2.1 named. Verify the 2.1 test now passes and `api\.venv\Scripts\python.exe -m pytest tests/test_runtime_requirements.py` exits 0.
-- [x] 2.3 Add one line to `wiki/Contributing/Install-And-Release.md` saying a package the app imports at runtime goes in `requirements.txt`, not only the dev file, and that `test_runtime_requirements.py` checks it. Verify `python scripts/check_docs.py` from the repo root exits 0.
+- [x] 2.3 Add one line to `wiki/contributing/Install-And-Release.md` saying a package the app imports at runtime goes in `requirements.txt`, not only the dev file, and that `test_runtime_requirements.py` checks it. Verify `python scripts/check_docs.py` from the repo root exits 0.
 
 ## 3. The host leaves a log
 
@@ -18,7 +18,7 @@
 - [x] 3.3 Make a start that times out name the log: the `TerminalHostUnavailableError` message mentions `terminal-host.log` in the `.ledger` folder without an absolute path, and the last 4 KiB of the log are written at error level through the `ledger` logger. Verify with a test using a fake spawn that never publishes a host file (short timeout), asserting the message text, that it holds no absolute path, and the logged tail.
 - [x] 3.4 Cover a real crash: add a test that passes the client a `spawn` which runs `sys.executable -c "import a_module_that_does_not_exist"` with the client's own redirection, and verify the traceback is in the log file and the start raises `TerminalHostUnavailableError`.
 - [x] 3.5 Make the install import skip the log files like `terminal-host.json` (`$script:ImportSkip` in `Install-Ledger.ps1`: the log and its `.1` file). Verify with a case in `api/tests/test_install_release.py` (where the import cases live) that an import leaves them behind, and that existing cases still pass.
-- [x] 3.6 Document the log: in `wiki/Contributing/Setup-And-Run.md` (session host section) say where `terminal-host.log` is, that it holds startup crashes, and how it is bounded; in `wiki/Backend/API-Routes.md` update the 503 line to say the message points to it. Verify `python scripts/check_docs.py` exits 0.
+- [x] 3.6 Document the log: in `wiki/contributing/Setup-And-Run.md` (session host section) say where `terminal-host.log` is, that it holds startup crashes, and how it is bounded; in `wiki/contributing/backend/API-Routes.md` update the 503 line to say the message points to it. Verify `python scripts/check_docs.py` exits 0.
 
 ## 4. Integration checks
 

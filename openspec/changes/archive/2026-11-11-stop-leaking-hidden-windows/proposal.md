@@ -33,7 +33,7 @@ all of them and make any window that still slips through say where it came from.
 
 - **Code:** `hooks/chimeScripts/Play-ClaudeChime.ps1`, `hooks/scripts/Open-ClaudeRepoWindow.ps1`, `widget/Start-Widget.ps1`, `Start-Ledger.ps1`, `api/app/services/session_service.py`, `api/backup_history.py`, `hooks/ledgerScripts/Install-HistoryBackupTask.ps1`.
 - **Tests:** the existing chime, widget, hook-install and open-repo tests, plus a new process-start scan test.
-- **Docs:** `wiki/Services/Hooks.md`, `hooks/CLAUDE.md`.
+- **Docs:** `wiki/contributing/services/Hooks.md`, `hooks/CLAUDE.md`.
 - **Machine state:** the existing backup scheduled task keeps running `python.exe` until the user re-runs the installer, which updates the task in place.
 - **Not affected:** the toast and relay hooks start no second process, and the `.vbs` launchers already hide their window.
 - **Unchecked:** whether the backup task's `python.exe` console flashes today. The user's 2 pm run was not observed, so this is treated as likely.

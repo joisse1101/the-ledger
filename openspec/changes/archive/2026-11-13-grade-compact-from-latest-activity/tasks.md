@@ -12,7 +12,7 @@
 
 ## 3. Docs
 
-- [x] 3.1 Update `wiki/Glossary.md` (Compact entry), `wiki/Backend/Live-Sessions-And-Prompts.md` (The `compact` grade) and `wiki/Backend/API-Routes.md` (`compact` field) to say the grade runs from the latest activity.
+- [x] 3.1 Update `wiki/Glossary.md` (Compact entry), `wiki/contributing/backend/Live-Sessions-And-Prompts.md` (The `compact` grade) and `wiki/contributing/backend/API-Routes.md` (`compact` field) to say the grade runs from the latest activity.
 - [x] 3.2 Run `python scripts/check_docs.py`.
 
 ## 4. Verify

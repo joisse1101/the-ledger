@@ -175,4 +175,4 @@ the file lands in the temp folder. `test_cli.py` changes because the uvicorn arg
 
 The change is additive. No stored data changes, and no call site changes. A first run creates `.ledger/logs/` and
 the two files. Rollback is reverting the change; the leftover log files are harmless and git-ignored. The wiki page
-`wiki/Backend/Logging.md` is written in the same change, as the repo's convention requires.
+`wiki/contributing/backend/Logging.md` is written in the same change, as the repo's convention requires.

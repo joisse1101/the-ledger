@@ -26,5 +26,5 @@ None.
 
 - `web/src/pages/SettingsPage.tsx`, its CSS module and `SettingsPage.test.tsx`.
 - `widget/src/renderer/menu.html`, `menuApp.ts`, `menu.css`; `widget/src/preload/menu.ts`, `widget/src/shared/types.ts`, `widget/src/shared/ipc.ts`, `widget/src/main/api.ts`, `menuWindow.ts`, `index.ts`; widget tests.
-- `wiki/Frontend/Shell-And-Theme.md`, `wiki/User-Guide/Navigating-The-Ledger/Settings.md`, `wiki/Services/Widget.md`.
+- `wiki/contributing/frontend/Shell-And-Theme.md`, `wiki/user-guide/navigating-the-ledger/Settings.md`, `wiki/contributing/services/Widget.md`.
 - Out of scope: showing a checkout's branch or short commit (the backend would have to send it).

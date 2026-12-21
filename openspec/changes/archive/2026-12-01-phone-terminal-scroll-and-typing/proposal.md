@@ -42,5 +42,5 @@ None.
 - `web/src/pages/TerminalViewPage.tsx` and `TerminalView.module.css`: the swipe handling, the two new
   keys and the text box.
 - `web/src/pages/TerminalViewPage.test.tsx`: tests for each.
-- `wiki/Frontend/Terminals-Page.md`: the Terminal view section.
+- `wiki/contributing/frontend/Terminals-Page.md`: the Terminal view section.
 - No backend, API or dependency change. The text box sends the same `input` frames as the keyboard.

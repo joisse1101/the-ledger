@@ -27,6 +27,6 @@ None.
 
 - Backend: `api/app/infra/banner.py` (classify addresses), `api/app/services/remote_service.py` (build one code per address), their tests in `api/tests/`.
 - Frontend: `web/src/api/types.ts`, `web/src/components/sessions/RemoteQrDialog.tsx` and its test.
-- Docs: `wiki/User-Guide/Remote-Access.md`, `wiki/Backend/API-Routes.md`.
+- Docs: `wiki/User-Guide/Remote-Access.md`, `wiki/contributing/backend/API-Routes.md`.
 - No new dependency. The certificate warning is unchanged, and the gateway is untouched.
 - Not covered: the desktop widget keeps showing the default address only, with no toggle.

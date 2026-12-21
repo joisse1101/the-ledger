@@ -29,5 +29,5 @@ None.
 - Backend: `api/app/repositories/claude_sessions.py` (liveness check, merge, spare filter) and its tests. `api/app/domain/live_snapshot.py` already passes `kind` through.
 - Widget: `LiveSession` type, row rendering and styles under `widget/src/`, plus tests.
 - Web: the Live list in `web/src/` and its tests.
-- Docs: `wiki/Backend/Live-Sessions-And-Prompts.md`, the widget page and the sessions page, checked with `python scripts/check_docs.py`.
+- Docs: `wiki/contributing/backend/Live-Sessions-And-Prompts.md`, the widget page and the sessions page, checked with `python scripts/check_docs.py`.
 - No API shape change: `kind` is already in the payload and only the widget's type gains it.

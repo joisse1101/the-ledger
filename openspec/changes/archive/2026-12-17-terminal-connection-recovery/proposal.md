@@ -30,7 +30,7 @@ None.
 
 - Backend: `api/app/terminal_host/server.py` (heartbeat in the output pump); tests in `api/tests/test_terminal_host_server.py` and `api/tests/test_terminal_websocket.py`. The relay in `api/app/routers/terminal_relay.py` already passes frames through unchanged.
 - Frontend: `web/src/api/terminalSocket.ts` and `web/src/api/types.ts` (new frame), `web/src/hooks/useTerminalSession.ts` (link state, timers, automatic reconnect), `web/src/pages/TerminalViewPage.tsx` (the bar and the unreachable panel), `web/src/components/terminals/ConversationView.tsx` and `web/src/hooks/useSessionHistory.ts` (window note, "Load earlier"), and a new `web/src/components/terminals/ConnectionBar.tsx`.
-- Docs: `wiki/Frontend/Terminals-Page.md`, `wiki/Backend/Live-Sessions-And-Prompts.md`.
+- Docs: `wiki/contributing/frontend/Terminals-Page.md`, `wiki/contributing/backend/Live-Sessions-And-Prompts.md`.
 
 Depends on: `terminal-layout-shell`, `terminal-session-header`, `terminal-session-end-resume` (the status row and the Ended state that the connection text lives beside), `terminal-session-start-limit`, `terminal-tasks-tracking`, `terminal-tasks-view` (all merged earlier in the order; only the status row and the ended state are actually used).
 

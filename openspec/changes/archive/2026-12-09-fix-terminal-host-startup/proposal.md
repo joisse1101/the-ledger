@@ -26,7 +26,7 @@ None.
 ## Impact
 
 - Code: `api/requirements.txt`, `api/app/infra/terminal_host_client.py` (how the host is spawned and the 503 message), a new test under `api/tests/`.
-- Docs: `wiki/Contributing/Setup-And-Run.md` (the session host section) and `wiki/Backend/API-Routes.md` (the 503 description).
+- Docs: `wiki/contributing/Setup-And-Run.md` (the session host section) and `wiki/contributing/backend/API-Routes.md` (the 503 description).
 - No API shape changes. The 503 stays a 503; only its message and the on-disk record change.
 - Existing installs of 1.1.0 stay broken until they get a build with the fix or `httpx` installed by hand. A new release is needed to reach them.
 - Branch: this worktree's branch lacks the agent SDK change (#131) that introduced the import, so it is rebased onto `main` before any code changes.

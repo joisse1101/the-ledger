@@ -16,7 +16,7 @@ All test data is mock: fixture transcripts, `meta.json` files and links files bu
   result: `pytest tests/repositories/test_claude_db.py` -> 79 passed; nested, starting-call-not-found and cycle tests pass
 - [x] 1.4 Make an `estimated` session cost add its subagents' estimates and merge their unpriced models, and leave an `exact` cost unchanged. Verify with the spec's "Exact cost is not inflated" ($2.00 stays $2.00) and "Estimate includes subagents" ($1.20 + $0.30 = $1.50) scenarios as tests.
   result: `pytest tests/repositories/test_claude_db.py` -> 79 passed; exact $2.00 stays $2.00, estimate 1.20+0.30 = 1.50; full `pytest` from `api/` -> 1687 passed
-- [x] 1.5 Update `wiki/Backend/Data-Layer.md` (subagent scan, nesting rule, cost rule) and replace the September "temp folder" claim. Verify that `python scripts/check_docs.py` passes.
+- [x] 1.5 Update `wiki/contributing/backend/Data-Layer.md` (subagent scan, nesting rule, cost rule) and replace the September "temp folder" claim. Verify that `python scripts/check_docs.py` passes.
   result: `scripts/check_docs.py` -> docs check passed; the temp-folder claim lives only in the archived 2026-09-29 change, so the wiki's old cost sentence was replaced instead
 
 ## 2. Store lineage
@@ -27,7 +27,7 @@ All test data is mock: fixture transcripts, `meta.json` files and links files bu
   result: same pytest run -> 110 passed; test_pruned_session_keeps_its_parent_id_and_subagents passed
 - [x] 2.3 Read `session-links.jsonl` from `data_dir.history_dir()` on refresh, memoized by size and mtime. The reader skips malformed lines, de-duplicates by `(child, parent)`, keeps the earliest parent per child, drops self links and cycle-closing links, and treats a missing parent as none. Verify with tests for each of those rules.
   result: same pytest run -> 110 passed; links-reader tests for malformed lines, dedupe, earliest parent, self link, cycle, missing parent, memoization passed; test_layers.py -> 2 passed
-- [x] 2.4 Update `wiki/Backend/History-Store.md` with the new column, the new table and the links file. Verify that `python scripts/check_docs.py` passes.
+- [x] 2.4 Update `wiki/contributing/backend/History-Store.md` with the new column, the new table and the links file. Verify that `python scripts/check_docs.py` passes.
   result: `scripts/check_docs.py` -> docs check passed, exit 0
 
 ## 3. Lineage hook and installer
@@ -45,7 +45,7 @@ All test data is mock: fixture transcripts, `meta.json` files and links files bu
   result: pytest tests/test_install_ledger.py -> 24 passed, 0 failed, including accept, decline, up-front text, re-run and stable-copy cases
 - [x] 3.4 Add `LEDGER_PARENT_SESSION` to `PARENT_SESSION_MARKERS` in `api/app/terminal_host/sessions.py`. Verify with a test in `api/tests/test_terminal_host_sessions.py` that the terminal session environment no longer carries it.
   result: pytest tests/test_terminal_host_sessions.py -> passed within 44 passed, including the new LEDGER_PARENT_SESSION case
-- [x] 3.5 Document the hook, its env-file dependency and its startup cost in `hooks/README.md` and `wiki/Services/Hooks.md`, and the new switch in `wiki/Contributing/Setup-And-Run.md`. Verify that `python scripts/check_docs.py` passes.
+- [x] 3.5 Document the hook, its env-file dependency and its startup cost in `hooks/README.md` and `wiki/contributing/services/Hooks.md`, and the new switch in `wiki/contributing/Setup-And-Run.md`. Verify that `python scripts/check_docs.py` passes.
   result: `scripts/check_docs.py` -> docs check passed
 
 ## 4. API, MCP and delete
@@ -62,7 +62,7 @@ All test data is mock: fixture transcripts, `meta.json` files and links files bu
   result: pytest tests/test_mcp_tools.py tests/repositories/test_claude_transcripts.py tests/test_layers.py -> 53 passed, including MCP cases for a child with its parent id and for parent, subagents and children
 - [x] 4.4 Make `delete_transcript` also remove the session's `<session id>/` folder and its subagent rows in both stores. Verify with tests in `api/tests/repositories/test_claude_transcripts.py`: the folder is gone, and a child of the deleted session lists as an orphan in a top-level row.
   result: pytest tests/repositories/test_claude_transcripts.py -> passed within the 53 above: folder removed, subagent rows gone in both stores, child listed as a top-level orphan
-- [x] 4.5 Update `wiki/Backend/API-Routes.md` and `wiki/Backend/MCP-Server.md`. Verify that `python scripts/check_docs.py` passes.
+- [x] 4.5 Update `wiki/contributing/backend/API-Routes.md` and `wiki/contributing/backend/MCP-Server.md`. Verify that `python scripts/check_docs.py` passes.
   result: `scripts/check_docs.py` -> docs check passed
 
 ## 5. Sessions page
@@ -89,7 +89,7 @@ Build this group to the Manage Sessions boards on the Ledger Pages canvas. Desig
 
   Update the estimated-cost tooltip text to cover subagents. Verify with `SessionDialog.test.tsx` cases for "Open from All", "Long first prompt is truncated", "Total with children is the headline", "Helpers start folded", "Started by link" and "Estimated cost includes subagents".
   result: `npx vitest run src/components/sessions/SessionDialog.test.tsx src/lib/format.test.ts` -> 34 passed, covering Open from All, Long first prompt, Total with children headline, Helpers start folded, Started by link and the subagent estimate tooltip; `npx tsc --noEmit` -> no errors
-- [x] 5.4 Update `wiki/Frontend/Sessions-Page.md`. Verify that `python scripts/check_docs.py` passes.
+- [x] 5.4 Update `wiki/contributing/frontend/Sessions-Page.md`. Verify that `python scripts/check_docs.py` passes.
   result: `scripts/check_docs.py` -> docs check passed
 
 ## 6. Integration checks
