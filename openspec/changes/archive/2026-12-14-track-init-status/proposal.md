@@ -29,4 +29,4 @@ None. The repo-info columns and their refresh behavior in `project-repo-info` do
 - Backend: a new `api/app/infra/init_check_cli.py` (runs the script), `api/app/services/project_init_service.py` (cache and fan-out), a route in `api/app/routers/projects.py`, a schema helper in `api/app/schemas/projects.py`, and a cache clear in `POST /api/refresh` (`api/app/routers/meta.py`).
 - Frontend: types in `web/src/api/types.ts`, `useProjectInitStatus()` and refresh invalidation in `web/src/api/queries.ts`, two columns in `ProjectsList.tsx`, a block list in `ProjectDetailPanel.tsx`.
 - Dependencies: none new. The check is a Python script, standard library only, run with the backend's own interpreter. Machines without the toolkit installed see Unknown.
-- Wiki pages: `wiki/Frontend/Projects-Page.md`, `wiki/Backend/API-Routes.md`, `wiki/User-Guide/Projects.md`.
+- Wiki pages: `wiki/contributing/frontend/Projects-Page.md`, `wiki/contributing/backend/API-Routes.md`, `wiki/User-Guide/Projects.md`.

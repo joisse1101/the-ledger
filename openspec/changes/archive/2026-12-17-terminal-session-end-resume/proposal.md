@@ -27,7 +27,7 @@ None.
 
 - Backend: `api/app/terminal_host/sessions.py` (record, status frame, crash tool, drop `Session.interrupt`), `server.py` (exit frame, drop the `interrupt` inbound frame), `api/app/routers/terminals.py` relay, tests under `api/tests/`.
 - Frontend: `web/src/api/types.ts`, `terminalSocket.ts`, `useTerminalSession.ts`, `TerminalViewPage.tsx`, `SessionDock.tsx`, `StatusDot.tsx`, `terminalRows.ts`, the rail and phone list rows, their tests.
-- Docs: `wiki/Frontend/Terminals-Page.md`, `wiki/Backend/API-Routes.md`, `wiki/Backend/Security.md`, `wiki/Backend/Logging.md`, `wiki/Frontend/Api-Layer.md`.
+- Docs: `wiki/contributing/frontend/Terminals-Page.md`, `wiki/contributing/backend/API-Routes.md`, `wiki/contributing/backend/Security.md`, `wiki/contributing/backend/Logging.md`, `wiki/contributing/frontend/Api-Layer.md`.
 
 Depends on: terminal-layout-shell (the rail rows and the page shell), terminal-session-header (the header row where "Ended 14:32, exit code 0" and the model/worktree chips sit).
 Unblocks: terminal-session-start-limit (Resume and the limit), terminal-missing-worktree (read-only ended state), terminal-tasks-tracking (tasks show "Unfinished" when the session ends).

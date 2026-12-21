@@ -15,7 +15,7 @@ Each wiki page SHALL cover one topic and be stored in a folder under `wiki/` nam
 - **THEN** the docs check fails and names the orphan page
 
 #### Scenario: A page is published
-- **WHEN** `wiki/User-Guide/Getting-Started.md` is published to the GitHub wiki
+- **WHEN** `wiki/user-guide/Getting-Started.md` is published to the GitHub wiki
 - **THEN** it appears there as `User-Guide-Getting-Started`, and links to it from other pages point at that name
 
 ### Requirement: Documentation references are mechanically checked
@@ -38,7 +38,7 @@ A docs check SHALL run on every pull request and fail when: a link in any `CLAUD
 - **THEN** the docs check passes
 
 ### Requirement: Wiki pages follow the readability rules
-Every wiki page SHALL put its purpose or result first, give each topic its own header nested by hierarchy, and keep each bullet to one idea in one short sentence. A technical term SHALL be defined where it is first used, or link to the glossary page. The rules SHALL be written in `wiki/Contributing/Coding-Standards.md`.
+Every wiki page SHALL put its purpose or result first, give each topic its own header nested by hierarchy, and keep each bullet to one idea in one short sentence. A technical term SHALL be defined where it is first used, or link to the glossary page. The rules SHALL be written in `wiki/contributing/Coding-Standards.md`.
 
 #### Scenario: A reader opens any page
 - **WHEN** a reader opens a wiki page
@@ -49,7 +49,7 @@ Every wiki page SHALL put its purpose or result first, give each topic its own h
 - **THEN** the page defines it in a short phrase at first use, or links to its entry in `wiki/Glossary.md`
 
 #### Scenario: A reader looks up the rules
-- **WHEN** a contributor opens "Documentation" in `wiki/Contributing/Coding-Standards.md`
+- **WHEN** a contributor opens "Documentation" in `wiki/contributing/Coding-Standards.md`
 - **THEN** it lists the readability rules next to the link and size rules
 
 ### Requirement: The wiki has a user guide

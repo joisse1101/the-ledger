@@ -33,7 +33,7 @@
   - a `text/plain` `POST` gets 403
   - a valid key on `GET /api/transcripts` gets 401
   - a valid key on `POST /api/terminals/{id}/ticket` is refused
-- [x] 5.2 Update `wiki/Backend/Security.md` (the MCP key as a path-scoped credential, the browser guard) and `wiki/Backend/API-Routes.md` (`/api/mcp`, `/api/mcp-keys`). Add an "MCP key" entry to `wiki/Glossary.md`. Verify `python scripts/check_docs.py` passes
+- [x] 5.2 Update `wiki/contributing/backend/Security.md` (the MCP key as a path-scoped credential, the browser guard) and `wiki/contributing/backend/API-Routes.md` (`/api/mcp`, `/api/mcp-keys`). Add an "MCP key" entry to `wiki/Glossary.md`. Verify `python scripts/check_docs.py` passes
 
 ## 6. Startup hint
 
@@ -47,7 +47,7 @@
 
 ## 8. MCP docs pages
 
-- [x] 8.1 Add the contributor page `wiki/Backend/MCP-Server.md`: how the endpoint is mounted, the tools and the services each one calls, the message reader's filtering and caps, and the key store. Link it from the Backend list in `wiki/Home.md` and add a row to the CLAUDE.md routing table. Verify `python scripts/check_docs.py` passes and CLAUDE.md stays under 8 KB
+- [x] 8.1 Add the contributor page `wiki/contributing/backend/MCP-Server.md`: how the endpoint is mounted, the tools and the services each one calls, the message reader's filtering and caps, and the key store. Link it from the Backend list in `wiki/Home.md` and add a row to the CLAUDE.md routing table. Verify `python scripts/check_docs.py` passes and CLAUDE.md stays under 8 KB
 - [x] 8.2 Add the user walkthrough `wiki/User-Guide/MCP-Server.md`, in the style of the other user guide pages (a "Before you begin" list, then numbered steps per task). It covers:
   - connecting Claude Code on this PC, using the command the startup message prints, with no key, for the stable copy (`ledger`) and a dev copy (`ledger-dev`)
   - checking that it works (`/mcp` in Claude Code lists the server and its tools)

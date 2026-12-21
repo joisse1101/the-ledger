@@ -16,7 +16,7 @@
 - [x] 3.1 Add a `portal` flag to prompts in `api/app/domain/pending_decisions.py`. Portal prompts skip the max-age backstop and the transcript sweep, and are withdrawn when their wait is cancelled. Verify with unit tests for no expiry after the max age and withdrawal on cancel
 - [x] 3.2 Let `POST /api/sessions/{id}/decisions` take `portal: true`, and make auto-approve available while a portal session runs. Verify with route tests, including that a relayed prompt still expires as before
 - [x] 3.3 Make `hooks/ledgerScripts/Relay-PermissionRequest.ps1` exit without relaying when `LEDGER_PORTAL_SESSION` is set. Verify with a test in the hooks test suite that runs the script with and without the variable
-- [x] 3.4 Update `wiki/Backend/Live-Sessions-And-Prompts.md` for portal prompts and run `python scripts/check_docs.py`. Verify it passes
+- [x] 3.4 Update `wiki/contributing/backend/Live-Sessions-And-Prompts.md` for portal prompts and run `python scripts/check_docs.py`. Verify it passes
 
 ## 4. Session host on the Agent SDK (browser-terminal)
 
@@ -33,7 +33,7 @@
 - [x] 5.2 Make resume return the existing portal session, answer 409 when the session runs elsewhere, and pass `max_running` from the setting. Make continue resolve the folder's most recent session id and use the same path. Remove the `resume` start mode. Verify with route tests for each case and the limit message
 - [x] 5.3 Link Live rows to portal sessions by Claude session id and delete the process-tree matching in `api/app/domain/terminal_link.py`. Verify that the Live list and terminals list tests pass with the new linking
 - [x] 5.4 Add `GET /api/terminals/{id}/history` paging the saved conversation through `message_service.read_messages` (newest 200, `before` cursor). Verify with route tests on a fixture transcript of over 200 entries
-- [x] 5.5 Update `wiki/Backend/API-Routes.md` (and resolve its leftover merge-conflict markers) and the terminal WebSocket section of `wiki/Backend/Security.md`, then run `python scripts/check_docs.py`. Verify it passes
+- [x] 5.5 Update `wiki/contributing/backend/API-Routes.md` (and resolve its leftover merge-conflict markers) and the terminal WebSocket section of `wiki/contributing/backend/Security.md`, then run `python scripts/check_docs.py`. Verify it passes
 
 ## 6. Conversation view (browser-terminal)
 
@@ -43,7 +43,7 @@
 - [x] 6.4 Add the permission card (description above command, Deny, Allow, "Always allow"), the question card and the plan card (Approve, "Keep planning" with a note). All answer through the existing answer route. Verify with Vitest tests that each control posts the right answer
 - [x] 6.5 Hide the tab bar and show a back arrow inside a session on narrow screens, show the "Conversation cleared" marker, and keep the auto-approve switch. Verify with Vitest tests
 - [x] 6.6 Remove `TerminalTextDialog`, the extra keys and the xterm packages from `web/package.json`. Verify that `cd web; npm test` and `npm run build` pass
-- [x] 6.7 Rewrite `wiki/Frontend/Terminals-Page.md` for the conversation view and run `python scripts/check_docs.py`. Verify it passes
+- [x] 6.7 Rewrite `wiki/contributing/frontend/Terminals-Page.md` for the conversation view and run `python scripts/check_docs.py`. Verify it passes
 
 ## 7. Resume from Manage Sessions and the transfer dialog (browser-terminal)
 

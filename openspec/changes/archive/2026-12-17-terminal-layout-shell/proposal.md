@@ -26,7 +26,7 @@ None.
 ## Impact
 
 - `web/src/App.tsx` (route tree), `web/src/pages/TerminalsLayout.tsx`, `TerminalsPage.tsx`, `TerminalViewPage.tsx`, new rail and drawer components under `web/src/components/terminals/`, `web/src/components/AppShell.tsx` (the phone's in-session check), and the page's tests.
-- `wiki/Frontend/Terminals-Page.md` and `wiki/Frontend/Shell-And-Theme.md` if the shell notes change.
+- `wiki/contributing/frontend/Terminals-Page.md` and `wiki/contributing/frontend/Shell-And-Theme.md` if the shell notes change.
 
 ## Depends on / Unblocks
 

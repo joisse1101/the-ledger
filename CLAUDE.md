@@ -64,31 +64,31 @@ python scripts/check_docs.py    # docs check, from the repo root: links, code pa
 
 | Working on | Read |
 |---|---|
-| Running, ports, `.env`, scheduled backup task | [Setup and run](wiki/Contributing/Setup-And-Run.md) |
-| Tests | [Testing](wiki/Contributing/Testing.md) |
-| Release package, tagging, PR build downloads | [Install and release](wiki/Contributing/Install-And-Release.md) |
-| SQLite snapshot, `api/app/repositories/` modules | [Backend: data layer](wiki/Backend/Data-Layer.md) |
-| `history.db`, `backup_history.py` | [Backend: history store](wiki/Backend/History-Store.md) |
-| `/api/*` routes | [Backend: API routes](wiki/Backend/API-Routes.md) |
-| Auth, locality, CSRF (`security.py`) | [Backend: security](wiki/Backend/Security.md) |
-| `api/app/core/log_*.py`, request ID, log records | [Backend: logging](wiki/Backend/Logging.md) |
-| Live prompts, Remote mode, open-repo | [Backend: live sessions and prompts](wiki/Backend/Live-Sessions-And-Prompts.md) |
-| `api/app/mcp/`, MCP tools and keys | [Backend: MCP server](wiki/Backend/MCP-Server.md) |
-| Overview stats, transcript queries | [Backend: stats and queries](wiki/Backend/Stats-And-Queries.md) |
-| `web/src/api/` (token, client, queries) | [Frontend: API layer](wiki/Frontend/Api-Layer.md) |
-| App shell, nav, theme, tokens | [Frontend: shell and theme](wiki/Frontend/Shell-And-Theme.md) |
-| Live and All session pages | [Frontend: sessions page](wiki/Frontend/Sessions-Page.md) |
-| Overview page and charts | [Frontend: overview page](wiki/Frontend/Overview-Page.md) |
-| Projects page | [Frontend: projects page](wiki/Frontend/Projects-Page.md) |
-| Files page, file-drop routes | [Frontend: files page](wiki/Frontend/Files-Page.md), [Backend: API routes](wiki/Backend/API-Routes.md) |
-| Terminals pages, device pairing in the browser | [Frontend: terminals pages](wiki/Frontend/Terminals-Page.md) |
-| `ButtonSelector`, `ConfirmDialog`, formatting | [Frontend: shared components](wiki/Frontend/Shared-Components.md) |
-| Nginx gateway, HTTPS, LAN access | [Gateway](wiki/Services/Gateway.md) |
-| Toast hooks, relay hook | [Hooks](wiki/Services/Hooks.md) |
-| Desktop widget, its startup scripts | [Widget](wiki/Services/Widget.md) |
-| Folder layout, OpenSpec, other repo files | [Repository layout](wiki/Contributing/Repository-Layout.md) |
-| Code style and standards | [Coding standards](wiki/Contributing/Coding-Standards.md) |
-| What a user sees and does in the dashboard | [User guide: getting started](wiki/User-Guide/Getting-Started.md) |
+| Running, ports, `.env`, scheduled backup task | [Setup and run](wiki/contributing/Setup-And-Run.md) |
+| Tests | [Testing](wiki/contributing/Testing.md) |
+| Release package, tagging, PR build downloads | [Install and release](wiki/contributing/Install-And-Release.md) |
+| SQLite snapshot, `api/app/repositories/` modules | [Backend: data layer](wiki/contributing/backend/Data-Layer.md) |
+| `history.db`, `backup_history.py` | [Backend: history store](wiki/contributing/backend/History-Store.md) |
+| `/api/*` routes | [Backend: API routes](wiki/contributing/backend/API-Routes.md) |
+| Auth, locality, CSRF (`security.py`) | [Backend: security](wiki/contributing/backend/Security.md) |
+| `api/app/core/log_*.py`, request ID, log records | [Backend: logging](wiki/contributing/backend/Logging.md) |
+| Live prompts, Remote mode, open-repo | [Backend: live sessions and prompts](wiki/contributing/backend/Live-Sessions-And-Prompts.md) |
+| `api/app/mcp/`, MCP tools and keys | [Backend: MCP server](wiki/contributing/backend/MCP-Server.md) |
+| Overview stats, transcript queries | [Backend: stats and queries](wiki/contributing/backend/Stats-And-Queries.md) |
+| `web/src/api/` (token, client, queries) | [Frontend: API layer](wiki/contributing/frontend/Api-Layer.md) |
+| App shell, nav, theme, tokens | [Frontend: shell and theme](wiki/contributing/frontend/Shell-And-Theme.md) |
+| Live and All session pages | [Frontend: sessions page](wiki/contributing/frontend/Sessions-Page.md) |
+| Overview page and charts | [Frontend: overview page](wiki/contributing/frontend/Overview-Page.md) |
+| Projects page | [Frontend: projects page](wiki/contributing/frontend/Projects-Page.md) |
+| Files page, file-drop routes | [Frontend: files page](wiki/contributing/frontend/Files-Page.md), [Backend: API routes](wiki/contributing/backend/API-Routes.md) |
+| Terminals pages, device pairing in the browser | [Frontend: terminals pages](wiki/contributing/frontend/Terminals-Page.md) |
+| `ButtonSelector`, `ConfirmDialog`, formatting | [Frontend: shared components](wiki/contributing/frontend/Shared-Components.md) |
+| Nginx gateway, HTTPS, LAN access | [Gateway](wiki/contributing/services/Gateway.md) |
+| Toast hooks, relay hook | [Hooks](wiki/contributing/services/Hooks.md) |
+| Desktop widget, its startup scripts | [Widget](wiki/contributing/services/Widget.md) |
+| Folder layout, OpenSpec, other repo files | [Repository layout](wiki/contributing/Repository-Layout.md) |
+| Code style and standards | [Coding standards](wiki/contributing/Coding-Standards.md) |
+| What a user sees and does in the dashboard | [User guide: getting started](wiki/user-guide/Getting-Started.md) |
 | Anything (start here) | [Home](wiki/Home.md) |
 
 The full index is [Home](wiki/Home.md). `api/`, `web/` and `hooks/` also have their own

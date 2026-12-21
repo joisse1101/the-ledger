@@ -31,7 +31,7 @@
 
 ## 6. Docs
 
-- [x] 6.1 Update `wiki/Backend/API-Routes.md` (the two routes, reasons, caps, untracked files, the list badge difference) and `wiki/Backend/Live-Sessions-And-Prompts.md` (the recorded baseline and the resume rule); run `python scripts/check_docs.py` from the repo root and fix what it reports.
+- [x] 6.1 Update `wiki/contributing/backend/API-Routes.md` (the two routes, reasons, caps, untracked files, the list badge difference) and `wiki/contributing/backend/Live-Sessions-And-Prompts.md` (the recorded baseline and the resume rule); run `python scripts/check_docs.py` from the repo root and fix what it reports.
 
 ## 7. Tests
 

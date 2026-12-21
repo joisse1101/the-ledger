@@ -30,7 +30,7 @@
 
 ## 5. Docs and review
 
-- [x] 5.1 Update `wiki/Frontend/Terminals-Page.md` (the panel, chips, Start fresh), `wiki/Backend/Live-Sessions-And-Prompts.md` (the folder check, read-only rule) and `wiki/Backend/API-Routes.md` (the new route), then run `python scripts/check_docs.py`.
+- [x] 5.1 Update `wiki/contributing/frontend/Terminals-Page.md` (the panel, chips, Start fresh), `wiki/contributing/backend/Live-Sessions-And-Prompts.md` (the folder check, read-only rule) and `wiki/contributing/backend/API-Routes.md` (the new route), then run `python scripts/check_docs.py`.
 - [x] 5.2 Run the `ui-reviewer` agent against `.scratch/terminals-session-design/` at desktop, tablet and phone widths for the states this change touches, and fix what it reports.
 
 ## 6. Tests

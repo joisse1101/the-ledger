@@ -53,7 +53,7 @@ to read events instead of logger names.
 Allowed attributes are identifiers, counts, sizes, durations, the names of changed settings and error types. For a
 failure the helper is given `error_type` (and `errno` for an `OSError`); the message text of an exception is not an
 attribute, because it can carry a user's path, and `exc_info=True` is used only for unexpected failures. The
-catalog of events is in the spec by area, and `wiki/Backend/Logging.md` is its readable copy.
+catalog of events is in the spec by area, and `wiki/contributing/backend/Logging.md` is its readable copy.
 
 Three rules about attribute names come from the built formatter. First, it writes `***` for any attribute whose name
 contains `token`, `secret`, `key`, `ticket`, `authorization`, `cookie` or `password`, so an attribute called

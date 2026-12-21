@@ -24,6 +24,6 @@ None.
 ## Impact
 
 - Code: `api/app/repositories/db/scanner.py` (the cost choice in `_scan_transcript_file` and the two pricing loops), plus its tests in `api/tests/test_api_data.py`.
-- Docs: `wiki/Backend/Data-Layer.md` (the "What the parsing derives" section).
+- Docs: `wiki/contributing/backend/Data-Layer.md` (the "What the parsing derives" section).
 - Data: after the next scan, affected live rows change from $0 to the estimate and lose the false asterisk. Rows already copied into `history.db` for pruned sessions keep their old value. Sessions whose transcript is still on disk are corrected by the next backup run.
 - Out of scope: backing up full transcripts, the 55 sessions with an empty model name, and a stale `claude-haiku-5-5` flag on one old session (a rescan should clear it).

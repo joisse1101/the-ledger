@@ -13,7 +13,7 @@ Apply one group at a time. Each group ends with its tests passing; run one test 
 - [x] 2.1 In `api/app/terminal_host/server.py` add `HEARTBEAT_INTERVAL_S = 2` and change `_pump_output` to wait on `viewer.queue.get()` with that timeout and send `{"type": "heartbeat"}` on a timeout, keeping the exit handling.
 - [x] 2.2 Add tests to `api/tests/test_terminal_host_server.py`: an idle viewer receives at least two heartbeats in a shortened interval (patch the constant), a viewer receiving events gets none, and an `ExitEvent` still ends the pump.
 - [x] 2.3 Add a test to `api/tests/test_terminal_websocket.py` that a heartbeat from a fake host reaches the browser socket unchanged.
-- [x] 2.4 Update the frame list in `wiki/Backend/Live-Sessions-And-Prompts.md` with the heartbeat frame and its interval.
+- [x] 2.4 Update the frame list in `wiki/contributing/backend/Live-Sessions-And-Prompts.md` with the heartbeat frame and its interval.
 
 ## 3. Frame type and link state in the page
 
@@ -36,7 +36,7 @@ Apply one group at a time. Each group ends with its tests passing; run one test 
 
 ## 6. Docs and review
 
-- [x] 6.1 Update `wiki/Frontend/Terminals-Page.md` (socket frames, the connection states and their timings, the retry rule, how they differ from the server banner, the history window) and run `python scripts/check_docs.py` from the repo root.
+- [x] 6.1 Update `wiki/contributing/frontend/Terminals-Page.md` (socket frames, the connection states and their timings, the retry rule, how they differ from the server banner, the history window) and run `python scripts/check_docs.py` from the repo root.
 - [x] 6.2 Run the `ui-reviewer` agent against the files in `.scratch/terminals-session-design/` at 1440 px, tablet width and 390 x 844, for the reconnecting, unreachable and window-note states. Fix what it reports or record each deviation in the pull request.
 
 ## 7. Tests

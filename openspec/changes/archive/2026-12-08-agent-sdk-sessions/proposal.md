@@ -67,4 +67,4 @@ None. The conversation view replaces the terminal inside the existing `browser-t
   - Removes `@xterm/xterm` and `@xterm/addon-fit` from `web/package.json`.
   - Still needs the `claude` CLI on the PC.
 - **Kept:** the guard hook (`api/app/terminal_guard.py`), tickets, device pairing, the Remote mode gate, and the relay hook for sessions outside the Ledger.
-- **Docs:** `wiki/Frontend/Terminals-Page.md`, `wiki/Backend/Security.md` (terminal WebSocket), `wiki/Backend/API-Routes.md`, `wiki/Backend/Live-Sessions-And-Prompts.md` and the Settings page docs.
+- **Docs:** `wiki/contributing/frontend/Terminals-Page.md`, `wiki/contributing/backend/Security.md` (terminal WebSocket), `wiki/contributing/backend/API-Routes.md`, `wiki/contributing/backend/Live-Sessions-And-Prompts.md` and the Settings page docs.

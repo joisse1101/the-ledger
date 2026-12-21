@@ -24,7 +24,7 @@ None.
 
 - Backend: `api/app/terminal_host/server.py` (inbound frame parsing, acknowledgement frame, duplicate suppression), `api/app/terminal_host/sessions.py` only if the acknowledgement needs a hook, tests in `api/tests/test_terminal_host_server.py` and `api/tests/test_terminal_websocket.py`.
 - Frontend: `web/src/api/types.ts`, `web/src/api/terminalSocket.ts`, `web/src/hooks/useTerminalSession.ts`, `web/src/components/terminals/MessageBox.tsx`, `ConversationEntry`, `PromptDock.tsx` and its CSS, with tests.
-- Docs: `wiki/Backend/API-Routes.md`, `wiki/Backend/Security.md`, `wiki/Frontend/Api-Layer.md`, `wiki/Frontend/Terminals-Page.md`.
+- Docs: `wiki/contributing/backend/API-Routes.md`, `wiki/contributing/backend/Security.md`, `wiki/contributing/frontend/Api-Layer.md`, `wiki/contributing/frontend/Terminals-Page.md`.
 - The socket stays backward compatible: `id` on `send` is optional and new frames are ignored by an older page.
 
 ## Depends on / Unblocks

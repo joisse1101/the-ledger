@@ -52,7 +52,7 @@ None.
   `api/app/domain/overview_stats.py` (the `scratch <name>` work stream).
 - Frontend: `web/src/pages/SettingsPage.tsx` (a second folder card), `web/src/api/types.ts` and
   `web/src/api/queries.ts`.
-- Docs: `wiki/User-Guide/Settings.md`, `wiki/User-Guide/Projects.md`, `wiki/Backend/Data-Layer.md`,
-  `wiki/Backend/History-Store.md`, `wiki/Backend/API-Routes.md`.
+- Docs: `wiki/User-Guide/Settings.md`, `wiki/User-Guide/Projects.md`, `wiki/contributing/backend/Data-Layer.md`,
+  `wiki/contributing/backend/History-Store.md`, `wiki/contributing/backend/API-Routes.md`.
 - No new dependency. Existing settings files and history stores keep working: the new key and column
   are additive and default safely.

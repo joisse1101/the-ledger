@@ -35,7 +35,7 @@
 
 ## 6. Spec text and docs
 
-- [x] 6.1 Update `wiki/Frontend/Terminals-Page.md`, `wiki/Frontend/Api-Layer.md`, `wiki/Backend/API-Routes.md` and `wiki/Backend/Security.md` (frames: no `interrupt`, new `ended_by`/`crash_tool`) and `wiki/Backend/Logging.md` (the `terminal.input` ops and `terminal.end_step_failed`/`exit_timeout` wording), then run `python scripts/check_docs.py`.
+- [x] 6.1 Update `wiki/contributing/frontend/Terminals-Page.md`, `wiki/contributing/frontend/Api-Layer.md`, `wiki/contributing/backend/API-Routes.md` and `wiki/contributing/backend/Security.md` (frames: no `interrupt`, new `ended_by`/`crash_tool`) and `wiki/contributing/backend/Logging.md` (the `terminal.input` ops and `terminal.end_step_failed`/`exit_timeout` wording), then run `python scripts/check_docs.py`.
 - [x] 6.2 Run the `ui-reviewer` agent against the files in `.scratch/terminals-session-design/` at phone, tablet and desktop widths for the End dialog, the Ended screen and the Crashed screen, and fix what it reports.
 
 ## 7. Tests

@@ -11,7 +11,7 @@ stdin and does two independent things with the payload's session_id:
      to that file. Claude Code sources the file before every command the session runs (Bash and
      PowerShell tools alike), so a `claude -p` started by such a command inherits the variable. This
      relies on CLAUDE_ENV_FILE, which Claude Code does not document as a stable interface; if it
-     stops working, links stop being recorded and nothing else changes (see wiki/Services/Hooks.md).
+     stops working, links stop being recorded and nothing else changes (see wiki/contributing/services/Hooks.md).
   2. Records a link. When the inherited $env:LEDGER_PARENT_SESSION is well-formed and differs from this
      session's own id, it appends one JSON line to -LinksFile:
          {"child": <own id>, "parent": <inherited id>, "at": <UTC ISO time>, "source": "hook"}
@@ -24,7 +24,7 @@ stdin and does two independent things with the payload's session_id:
          {"session", "at", "cwd", "chain": [{"pid", "name", "start"}...], "vscode_pid"}
      The chain is the hook's chain of parent processes (nearest first, at most 12, UTC start times).
      The backend reads it to find the VS Code window the session runs in and bring it to the front
-     (see wiki/Services/Hooks.md). The latest line per session wins.
+     (see wiki/contributing/services/Hooks.md). The latest line per session wins.
 
 Whatever happens - no payload, a malformed id, an unwritable file - it prints NOTHING and exits 0. Claude
 Code reads hook output, so silence keeps a session start exactly as it is without this hook.

@@ -28,7 +28,7 @@ against its final code with `/opsx:update` on 2026-12-09.
   two screens, so it is treated as a credential. The pairing request keeps its ID.
 - Add a guard test that fails when a module under `api/app/` names a logger with a string literal or logs through a
   bare `log.info(...)` style call instead of the event helper.
-- Document each area's events in `wiki/Backend/Logging.md` and in the area's own wiki page.
+- Document each area's events in `wiki/contributing/backend/Logging.md` and in the area's own wiki page.
 
 Out of scope: read-only routes (the access line from change 1 already records them), the frontend, the scheduled
 backup script's own log, and any log viewer.
@@ -49,6 +49,6 @@ None. `file-drop` already forbids writing download links to logs, and this chang
   `terminal_host/` change their logging calls only; no behavior, route or response changes.
 - Tests: new assertions per area through a small shared test helper, one guard test, and edits to the existing
   tests that read old message text.
-- Docs: `wiki/Backend/Logging.md` gains the event catalog; the area pages for file drop, device pairing, terminals,
+- Docs: `wiki/contributing/backend/Logging.md` gains the event catalog; the area pages for file drop, device pairing, terminals,
   MCP, settings, live prompts and Remote mode gain a line each.
 - No new dependencies and no data changes.

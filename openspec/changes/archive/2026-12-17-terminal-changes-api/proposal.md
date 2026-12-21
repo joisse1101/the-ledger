@@ -30,7 +30,7 @@ None.
 - `api/app/infra/` : a new `git_changes.py` beside `git_diff.py`; `terminal_host_client.py` passes `base_commit` on start.
 - `api/app/services/terminal_service.py`, `api/app/routers/terminals.py`, `api/app/schemas/terminals.py`: the two routes and their shapes.
 - `web/src/api/types.ts`, `web/src/api/queries.ts`: types and two query hooks.
-- `wiki/Backend/API-Routes.md`, `wiki/Backend/Live-Sessions-And-Prompts.md`: the new routes and the recorded commit.
+- `wiki/contributing/backend/API-Routes.md`, `wiki/contributing/backend/Live-Sessions-And-Prompts.md`: the new routes and the recorded commit.
 - Tests: `api/tests/` (new `test_git_changes.py`, additions to `test_terminal_routes.py`, `test_terminal_host_sessions.py`, `test_terminal_host_server.py`) and `web/src/api/queries.test.tsx`.
 
 Depends on: changes 1 to 8 in order. The data does not need their features, but they also edit `sessions.py`, `terminal_service.py` and `types.ts`, so this change is applied after them to avoid conflicts.

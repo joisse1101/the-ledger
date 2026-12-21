@@ -36,7 +36,7 @@
 
 ## 6. Documentation
 
-- [x] 6.1 Update `wiki/Backend/API-Routes.md` (the row fields near the `changes` paragraph: `model`, `task_count`) and `wiki/Frontend/Terminals-Page.md` (the `SessionRow` fields, tags, crashed status, legend list, empty state, rail rows), then run `python scripts/check_docs.py` from the repo root.
+- [x] 6.1 Update `wiki/contributing/backend/API-Routes.md` (the row fields near the `changes` paragraph: `model`, `task_count`) and `wiki/contributing/frontend/Terminals-Page.md` (the `SessionRow` fields, tags, crashed status, legend list, empty state, rail rows), then run `python scripts/check_docs.py` from the repo root.
 
 ## 7. Review and tests
 

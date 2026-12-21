@@ -10,62 +10,69 @@ It shows Overview, Sessions (Live and All), and Projects. It is an API-only Fast
 
 ## User guide
 
+- [Getting started](user-guide/Getting-Started.md): install, start, open the dashboard, sign in
+
+### Navigating the ledger
+
+- [Overview](user-guide/navigating-the-ledger/Overview.md): counts, time, cost, tokens and working hours across projects
+- [Live sessions](user-guide/navigating-the-ledger/Live-Sessions.md): see running sessions, answer a prompt, auto-approve, compact badges
+- [All sessions](user-guide/navigating-the-ledger/All-Sessions.md): search, filter, sort, open and delete past sessions
+- [Projects](user-guide/navigating-the-ledger/Projects.md): browse projects, open their charts, delete one
+- [Files](user-guide/navigating-the-ledger/Files.md): move files between the PC and another device
+- [Terminals](user-guide/navigating-the-ledger/Terminals.md): start Claude Code sessions in the browser, pair a phone
+- [Settings](user-guide/navigating-the-ledger/Settings.md): worktree grouping and widget behavior
+- [Remote access](user-guide/navigating-the-ledger/Remote-Access.md): open the dashboard from a phone or another computer
+
 Start here to use the dashboard. Each page gives numbered steps for one task.
 
-- [Getting started](User-Guide/Getting-Started.md): install, start, open the dashboard, sign in
-- [Overview](User-Guide/Navigating-The-Ledger/Overview.md): counts, time, cost, tokens and working hours across projects
-- [Live sessions](User-Guide/Navigating-The-Ledger/Live-Sessions.md): see running sessions, answer a prompt, auto-approve, compact badges
-- [All sessions](User-Guide/Navigating-The-Ledger/All-Sessions.md): search, filter, sort, open and delete past sessions
-- [Projects](User-Guide/Navigating-The-Ledger/Projects.md): browse projects, open their charts, delete one
-- [Files](User-Guide/Navigating-The-Ledger/Files.md): move files between the PC and another device
-- [Terminals](User-Guide/Navigating-The-Ledger/Terminals.md): start Claude Code sessions in the browser, pair a phone
-- [Settings](User-Guide/Navigating-The-Ledger/Settings.md): worktree grouping and widget behavior
-- [Remote access](User-Guide/Navigating-The-Ledger/Remote-Access.md): open the dashboard from a phone or another computer
-- [MCP server](User-Guide/Additional-Services/MCP-Server.md): let Claude Code ask the Ledger about your sessions, here or from another device
-- [Desktop widget](User-Guide/Additional-Services/Widget.md): floating live-sessions window and break timer
-- [Notifications](User-Guide/Additional-Services/Notifications.md): toasts and chimes when a session finishes or needs you
+### Additional services
+
+- [MCP server](user-guide/additional-services/MCP-Server.md): let Claude Code ask the Ledger about your sessions, here or from another device
+- [Desktop widget](user-guide/additional-services/Widget.md): floating live-sessions window and break timer
+- [Notifications](user-guide/additional-services/Notifications.md): toasts and chimes when a session finishes or needs you
+
+## Contributing
+
+- [Setup and run](contributing/Setup-And-Run.md): install, start, ports, history backup task
+- [Install and release](contributing/Install-And-Release.md): the release package, tagging a release, downloading a pull request build
+- [Testing](contributing/Testing.md): running the Python and frontend suites
+- [Repository layout](contributing/Repository-Layout.md): folders, gitignored state, OpenSpec, how the wiki is organized
+- [Coding standards](contributing/Coding-Standards.md): what "human-understandable" means here
+
+### Backend
+
+- [Data layer](contributing/backend/Data-Layer.md): SQLite snapshot, projects, transcripts, live sessions, context
+- [History store](contributing/backend/History-Store.md): durable history and the backup script
+- [API routes](contributing/backend/API-Routes.md): the route table and server startup
+- [Security](contributing/backend/Security.md): access token, local vs. remote, CSRF header
+- [Live sessions and prompts](contributing/backend/Live-Sessions-And-Prompts.md): live snapshot, pending decisions, Remote mode
+- [Stats and queries](contributing/backend/Stats-And-Queries.md): aggregation and filter/sort modules
+- [MCP server](contributing/backend/MCP-Server.md): the `/api/mcp` endpoint, its tools, the message reader, MCP keys
+- [Logging](contributing/backend/Logging.md): the log record, the request ID, `log_event`, redaction
+
+### Frontend
+
+- [API layer](contributing/frontend/Api-Layer.md): stack, sign-in token, fetch client, query hooks
+- [Shell and theme](contributing/frontend/Shell-And-Theme.md): app shell, viewport classes, theme tokens, local-only Settings page
+- [Shared components](contributing/frontend/Shared-Components.md): responsive list, ButtonSelector, ConfirmDialog, formatting
+- [Overview page](contributing/frontend/Overview-Page.md): charts and summary stats
+- [Sessions page](contributing/frontend/Sessions-Page.md): Live and All pages, dialogs, prompts
+- [Projects page](contributing/frontend/Projects-Page.md): project list, detail panel, delete
+- [Files page](contributing/frontend/Files-Page.md): file-drop page, upload, single-use download links
+- [Terminals pages](contributing/frontend/Terminals-Page.md): session list, terminal view, devices tab, device proofs
+
+### Services
+
+- [Gateway](contributing/services/Gateway.md): LAN access through the Nginx container
+- [Hooks](contributing/services/Hooks.md): toast hooks, relay hook, scheduled-task scripts
+- [Widget](contributing/services/Widget.md): floating live-sessions widget, startup shortcut, process ownership
 
 ## Contributor pages
 
 Read these to change the code. Requirements live in `openspec/specs/`, not here.
-Docs conventions are in [Coding standards](Contributing/Coding-Standards.md).
-
-### Set up
-
-- [Setup and run](Contributing/Setup-And-Run.md): install, start, ports, history backup task
-- [Install and release](Contributing/Install-And-Release.md): the release package, tagging a release, downloading a pull request build
-- [Testing](Contributing/Testing.md): running the Python and frontend suites
-- [Repository layout](Contributing/Repository-Layout.md): folders, gitignored state, OpenSpec, how the wiki is organized
-- [Coding standards](Contributing/Coding-Standards.md): what "human-understandable" means here
-
-### Backend
-
-- [Data layer](Backend/Data-Layer.md): SQLite snapshot, projects, transcripts, live sessions, context
-- [History store](Backend/History-Store.md): durable history and the backup script
-- [API routes](Backend/API-Routes.md): the route table and server startup
-- [Security](Backend/Security.md): access token, local vs. remote, CSRF header
-- [Live sessions and prompts](Backend/Live-Sessions-And-Prompts.md): live snapshot, pending decisions, Remote mode
-- [Stats and queries](Backend/Stats-And-Queries.md): aggregation and filter/sort modules
-- [MCP server](Backend/MCP-Server.md): the `/api/mcp` endpoint, its tools, the message reader, MCP keys
-- [Logging](Backend/Logging.md): the log record, the request ID, `log_event`, redaction
-
-### Frontend
-
-- [API layer](Frontend/Api-Layer.md): stack, sign-in token, fetch client, query hooks
-- [Shell and theme](Frontend/Shell-And-Theme.md): app shell, viewport classes, theme tokens, local-only Settings page
-- [Shared components](Frontend/Shared-Components.md): responsive list, ButtonSelector, ConfirmDialog, formatting
-- [Overview page](Frontend/Overview-Page.md): charts and summary stats
-- [Sessions page](Frontend/Sessions-Page.md): Live and All pages, dialogs, prompts
-- [Projects page](Frontend/Projects-Page.md): project list, detail panel, delete
-- [Files page](Frontend/Files-Page.md): file-drop page, upload, single-use download links
-- [Terminals pages](Frontend/Terminals-Page.md): session list, terminal view, devices tab, device proofs
-
-### Services
-
-- [Gateway](Services/Gateway.md): LAN access through the Nginx container
-- [Hooks](Services/Hooks.md): toast hooks, relay hook, scheduled-task scripts
-- [Widget](Services/Widget.md): floating live-sessions widget, startup shortcut, process ownership
+Docs conventions are in [Coding standards](contributing/Coding-Standards.md).
 
 ## About the docs
 
+- [Glossary](Glossary.md)
 - [Writing the docs](Writing-The-Docs.md): page kinds, audience, readability rules, glossary and certainty labels

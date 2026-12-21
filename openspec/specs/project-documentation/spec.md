@@ -37,7 +37,7 @@ Each wiki page SHALL cover one topic and be stored in a folder under `wiki/` nam
 - **THEN** the docs check fails and names the orphan page
 
 #### Scenario: A page is published
-- **WHEN** `wiki/User-Guide/Getting-Started.md` is published to the GitHub wiki
+- **WHEN** `wiki/user-guide/Getting-Started.md` is published to the GitHub wiki
 - **THEN** it appears there as `User-Guide-Getting-Started`, and links to it from other pages point at that name
 
 ### Requirement: CLAUDE.md routes to the wiki instead of holding it
@@ -97,7 +97,7 @@ configuration, to update the affected wiki page.
 - **THEN** the archive guidance directs the archiver to update the affected wiki page
 
 ### Requirement: Wiki pages follow the readability rules
-Every wiki page SHALL put its purpose or result first, give each topic its own header nested by hierarchy, and keep each bullet to one idea in one short sentence. A technical term SHALL be defined where it is first used, or link to the glossary page. The rules SHALL be written in `wiki/Contributing/Coding-Standards.md`.
+Every wiki page SHALL put its purpose or result first, give each topic its own header nested by hierarchy, and keep each bullet to one idea in one short sentence. A technical term SHALL be defined where it is first used, or link to the glossary page. The rules SHALL be written in `wiki/contributing/Coding-Standards.md`.
 
 #### Scenario: A reader opens any page
 - **WHEN** a reader opens a wiki page
@@ -108,7 +108,7 @@ Every wiki page SHALL put its purpose or result first, give each topic its own h
 - **THEN** the page defines it in a short phrase at first use, or links to its entry in `wiki/Glossary.md`
 
 #### Scenario: A reader looks up the rules
-- **WHEN** a contributor opens "Documentation" in `wiki/Contributing/Coding-Standards.md`
+- **WHEN** a contributor opens "Documentation" in `wiki/contributing/Coding-Standards.md`
 - **THEN** it lists the readability rules next to the link and size rules
 
 ### Requirement: Wiki pages mark what is known, assumed and unchecked
@@ -119,14 +119,14 @@ When a wiki page states something that is assumed or has not been checked agains
 - **THEN** the statement is labeled "assumed" or "unchecked"
 
 ### Requirement: The wiki has a user guide
-The wiki SHALL include a user guide made of the pages in `wiki/User-Guide/`, one per task a person does with the dashboard. The guide SHALL cover starting and signing in, the Overview, Live sessions, All sessions, Projects, Files, Settings, Remote access from another device, the desktop widget, and notifications. `Home.md` and `_Sidebar.md` SHALL list the guide pages under a "User guide" heading.
+The wiki SHALL include a user guide made of the pages in `wiki/user-guide/`, one per task a person does with the dashboard. The guide SHALL cover starting and signing in, the Overview, Live sessions, All sessions, Projects, Files, Settings, Remote access from another device, the desktop widget, and notifications. `Home.md` and `_Sidebar.md` SHALL list the guide pages under a "User guide" heading.
 
 #### Scenario: A person wants to use the dashboard
 - **WHEN** a person opens `Home.md`
 - **THEN** they see a "User guide" section linking to each guide page, before any contributor-facing section
 
 #### Scenario: A guide page is added without a link
-- **WHEN** a page in `wiki/User-Guide/` is not linked from `_Sidebar.md`
+- **WHEN** a page in `wiki/user-guide/` is not linked from `_Sidebar.md`
 - **THEN** the docs check fails and names the orphan page
 
 ### Requirement: Guide pages describe steps a person can follow

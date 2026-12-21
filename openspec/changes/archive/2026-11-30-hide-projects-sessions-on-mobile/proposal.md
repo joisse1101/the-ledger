@@ -25,5 +25,5 @@ None.
 ## Impact
 
 - `web/src/components/Nav.tsx` (hide the two entries on narrow) and `web/src/App.tsx` (wrap the two routes), plus a new `DesktopOnly` component and its tests.
-- `wiki/Frontend/Shell-And-Theme.md`, `Projects-Page.md` and `Sessions-Page.md` updated in the same change.
+- `wiki/contributing/frontend/Shell-And-Theme.md`, `Projects-Page.md` and `Sessions-Page.md` updated in the same change.
 - No API, dependency or data changes.

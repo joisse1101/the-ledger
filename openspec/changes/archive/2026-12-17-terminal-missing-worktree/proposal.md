@@ -30,7 +30,7 @@ None.
 - `api/app/terminal_host/sessions.py`, `server.py`: folder check, `folder_missing` on record and status frame, refused input.
 - `api/app/services/terminal_service.py`, `api/app/routers/terminals.py`, `api/app/schemas/terminals.py`: `start_fresh`, the start-in-missing-folder refusal, the new route.
 - `web/src/api/types.ts`, `terminalSocket.ts`, `web/src/pages/TerminalViewPage.tsx`, `web/src/components/terminals/` (a new missing-folder panel), the Changes tab and the tasks list.
-- `wiki/Frontend/Terminals-Page.md`, `wiki/Backend/Live-Sessions-And-Prompts.md`, `wiki/Backend/API-Routes.md`.
+- `wiki/contributing/frontend/Terminals-Page.md`, `wiki/contributing/backend/Live-Sessions-And-Prompts.md`, `wiki/contributing/backend/API-Routes.md`.
 
 ## Depends on / Unblocks
 
