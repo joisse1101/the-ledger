@@ -9,9 +9,9 @@
 
 ## 2. Start folder
 
-- [ ] 2.1 Add `transcripts.start_folder` to both stores, fill it in the scanner, and write it in the snapshot insert and the history upsert, keeping a stored value when a scan finds none; the new `ALTER TABLE` ignores only the duplicate column error. Verify with tests: a transcript that `cd`s out of its start folder, one whose first folder is not the start folder, an older store gaining the column, and a pruned row keeping its value.
-- [ ] 2.2 Make `ClaudeTranscript.folder` return the column with today's derivation as the fallback, and make `_session_facts` use `folder` and `folder_exists`. Verify with tests in `api/tests/test_folder_fields.py` that the sessions list, session card, Timeline card and handover issue trace all report the start folder after a `cd` out of it and after a `cd` into a subfolder.
-- [ ] 2.3 Docs task: modified `wiki/contributing/backend/Data-Layer.md` (the start folder is stored) and modified `wiki/contributing/backend/History-Store.md` (the new column). Verify: `python scripts/check_docs.py` passes.
+- [x] 2.1 Add `transcripts.start_folder` to both stores, fill it in the scanner, and write it in the snapshot insert and the history upsert, keeping a stored value when a scan finds none; the new `ALTER TABLE` ignores only the duplicate column error. Verify with tests: a transcript that `cd`s out of its start folder, one whose first folder is not the start folder, an older store gaining the column, and a pruned row keeping its value.
+- [x] 2.2 Make `ClaudeTranscript.folder` return the column with today's derivation as the fallback, and make `_session_facts` use `folder` and `folder_exists`. Verify with tests in `api/tests/test_folder_fields.py` that the sessions list, session card, Timeline card and handover issue trace all report the start folder after a `cd` out of it and after a `cd` into a subfolder.
+- [x] 2.3 Docs task: modified `wiki/contributing/backend/Data-Layer.md` (the start folder is stored) and modified `wiki/contributing/backend/History-Store.md` (the new column). Verify: `python scripts/check_docs.py` passes.
 
 ## 3. Real run of `claude` and `gh`
 

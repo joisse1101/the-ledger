@@ -301,6 +301,7 @@ def ensure_history_schema(conn: sqlite3.Connection) -> None:
             project TEXT NOT NULL,
             worktree TEXT NOT NULL DEFAULT '',
             scratch TEXT NOT NULL DEFAULT '',
+            start_folder TEXT NOT NULL DEFAULT '',
             title TEXT NOT NULL DEFAULT '',
             last_message TEXT NOT NULL DEFAULT '',
             first_prompt TEXT NOT NULL DEFAULT '',
@@ -341,3 +342,9 @@ def ensure_history_schema(conn: sqlite3.Connection) -> None:
             conn.execute(ddl)
         except sqlite3.OperationalError:
             pass
+    try:
+        conn.execute("ALTER TABLE transcripts ADD COLUMN start_folder TEXT NOT NULL DEFAULT ''")
+    except sqlite3.OperationalError as err:
+        # Only "already there" is expected; a locked or damaged database must not be hidden.
+        if "duplicate column name" not in str(err):
+            raise

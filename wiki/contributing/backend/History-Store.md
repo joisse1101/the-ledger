@@ -10,6 +10,10 @@ This page explains the durable history database, which keeps transcripts after C
 
 `api/app/repositories/db/` also owns a second, durable store at `history_db_path()`. The file is `history.db` inside the `.history` folder of the data folder, which is `api/.history/history.db` (gitignored) by default. `LEDGER_DATA_DIR` moves it, and the stable copy keeps it under its own data folder, so an upgrade never touches it. See [Data layer](Data-Layer.md). It holds the same `transcripts` table shape as `ledger.db`'s. `_ensure_history_schema()` shares that shape, and also adds the `worktree`, `scratch` and `parent_session_id` columns to an older file. Every existing row starts with an empty `scratch` until it is reconciled.
 
+### The start folder
+
+`transcripts.start_folder` is the folder a session was started in (see [Data layer](Data-Layer.md#the-started-in-folder)). It is `TEXT NOT NULL DEFAULT ''` in both stores. An older `history.db` gains it by an `ALTER TABLE` that ignores only the duplicate column error, so a locked database is not hidden. An existing row starts empty and is filled by the next backup that finds its transcript on disk. A row whose transcript was pruned before that stays empty.
+
 ### Lineage
 
 Two additions keep a session's place in the session tree after Claude Code prunes its transcript. Both are additive, so an older `history.db` is upgraded in place and keeps its rows.
@@ -35,6 +39,8 @@ Unlike `ledger.db`, nothing ever wipes this file or its rows. There is no `atexi
 ### Writing
 
 `upsert_history_transcripts()` writes rows with `INSERT ... ON CONFLICT(session_id) DO UPDATE SET ...`. So re-backing-up a still-growing session overwrites its row in place rather than duplicating it.
+
+A scan that finds no start folder keeps the stored `start_folder`.
 
 The same call upserts the session's subagent rows by `(session_id, agent_id)`. The live scan wins, but a scan with no parent link keeps the stored `parent_session_id`, and a subagent whose transcript file is gone stays. So a pruned session keeps its parent and its subagents.
 
