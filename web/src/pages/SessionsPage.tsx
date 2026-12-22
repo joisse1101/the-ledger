@@ -16,6 +16,9 @@ import type { TranscriptItem } from "../api/types";
 export function SessionsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const sessionId = searchParams.get("session");
+  const messageParam = Number(searchParams.get("message"));
+  // `?message=<index>` is the Issues view's Open message: the card opens with that message in view.
+  const focusMessage = searchParams.get("message") !== null && Number.isInteger(messageParam) && messageParam >= 0 ? messageParam : null;
   const filterState = useSessionFilters();
 
   const openSession = useCallback(
@@ -33,9 +36,26 @@ export function SessionsPage() {
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev);
       next.delete("session");
+      next.delete("message");
       return next;
     });
   }, [setSearchParams]);
+
+  // Show issue and Show in Issues: leave the card and open the Issues view, on one issue when known.
+  const showIssues = useCallback(
+    (issueId?: number) => {
+      setSearchParams((prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete("session");
+        next.delete("message");
+        next.set("view", "issues");
+        if (issueId === undefined) next.delete("issue");
+        else next.set("issue", String(issueId));
+        return next;
+      });
+    },
+    [setSearchParams],
+  );
 
   const handleSelectAll = (session: TranscriptItem) => openSession(session.session_id);
 
@@ -51,7 +71,13 @@ export function SessionsPage() {
       ) : (
         <IssuesView filterState={filterState} onOpenSession={openSession} />
       )}
-      <SessionDialog sessionId={sessionId} onClose={closeSession} onOpenSession={openSession} />
+      <SessionDialog
+        sessionId={sessionId}
+        onClose={closeSession}
+        onOpenSession={openSession}
+        focusMessage={focusMessage}
+        onShowIssues={showIssues}
+      />
     </section>
   );
 }

@@ -8,6 +8,11 @@ import { humanizeTokens } from "../../lib/tokens";
 import { CostFigure } from "../CostFigure";
 import { CloseIcon } from "../icons";
 import { ContextBreakdownPanel } from "./ContextBreakdownPanel";
+import { useSessionNote } from "./QuickNote";
+import { CopyResumePrompt } from "./CopyResumePrompt";
+import { HandoverIssueLine, ResumesChip } from "./HandoverIssueLine";
+import { CopyResumeButton, ResumeStatusLine, resumeCommandText, useCopyResume } from "./CopyResumeCommand";
+import { MessagesSection } from "./MessagesSection";
 import { TokensChart } from "./TokensChart";
 
 export interface SessionDialogProps {
@@ -16,6 +21,10 @@ export interface SessionDialogProps {
   onClose: () => void;
   /** Opens another session's card, for the "Started by" link and a child session in Helpers. */
   onOpenSession: (sessionId: string) => void;
+  /** The message a deep link asks for (`?message=<index>`): its page loads and it is scrolled to. */
+  focusMessage?: number | null;
+  /** Opens the Issues view, on one issue when an id is given. Closes the card. */
+  onShowIssues?: (issueId?: number) => void;
 }
 
 function compactionCaptions(detail: SessionDetail): string[] {
@@ -391,6 +400,34 @@ function Detail({ detail }: { detail: SessionDetail }) {
   );
 }
 
+/** Copy resume command with the exact two lines it copies. The session response carries no status,
+ *  only whether the session is live, and a live session is working: the caller hides this then. */
+function ResumeBlock({ sessionId, recap }: { sessionId: string; recap: SessionRecap }) {
+  const resume = useCopyResume({ sessionId, folder: recap.folder, folderExists: recap.folder_exists });
+  return (
+    <div className="resume-block">
+      <CopyResumeButton resume={resume} />
+      <ResumeStatusLine resume={resume} />
+      {resume.available && (
+        <pre className="resume-command" aria-label="Command that Copy resume command copies">
+          {resumeCommandText(recap.folder, sessionId)}
+        </pre>
+      )}
+    </div>
+  );
+}
+
+/** The Add note button of the session card and the quick field it opens, tied to this session. */
+function SessionNote({ sessionId, title }: { sessionId: string; title: string }) {
+  const note = useSessionNote({ id: sessionId, title });
+  return (
+    <>
+      {note.button && <div className="detail-actions">{note.button}</div>}
+      {note.field}
+    </>
+  );
+}
+
 /** The delete flow for an All-list session. A live session is always disabled here, in case a
  *  race makes it live between load and click.
  *  `key={sessionId}` on the call site resets `confirming` when a different session's dialog opens. */
@@ -440,7 +477,7 @@ function DeleteControls({ sessionId, live, onDeleted }: { sessionId: string; liv
 /** The session detail view: a native `<dialog>` kept mounted so opening/closing never remounts
  *  it, which is what lets a Live poll update its content in place without disturbing scroll
  *  position. */
-export function SessionDialog({ sessionId, onClose, onOpenSession }: SessionDialogProps) {
+export function SessionDialog({ sessionId, onClose, onOpenSession, focusMessage = null, onShowIssues }: SessionDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [live, setLive] = useState(false);
 
@@ -478,7 +515,15 @@ export function SessionDialog({ sessionId, onClose, onOpenSession }: SessionDial
   const heading = data?.recap?.title || sessionId || "Session";
 
   return (
-    <dialog ref={dialogRef} className="session-dialog" aria-label="Session detail">
+    <dialog
+      ref={dialogRef}
+      className="session-dialog"
+      aria-label="Session detail"
+      onCancel={(event) => {
+        // Escape closes the topmost dialog only: while a dialog opened from this card is up, this one stays.
+        if (event.currentTarget.querySelector("dialog[open]")) event.preventDefault();
+      }}
+    >
       <div className="session-dialog-scroll">
         <header className="session-dialog-header">
           <div className="session-dialog-heading">
@@ -504,9 +549,35 @@ export function SessionDialog({ sessionId, onClose, onOpenSession }: SessionDial
               )}
               {data && (
                 <>
+                  {data.recap && !data.live && <ResumeBlock sessionId={data.session_id} recap={data.recap} />}
+                  {(data.handover || data.handover_issue) && (
+                    <div className="resume-block">
+                      {data.handover && <CopyResumePrompt handover={data.handover} />}
+                      <ResumesChip issue={data.handover_issue} />
+                      <HandoverIssueLine
+                        sessionId={data.session_id}
+                        handover={data.handover ?? null}
+                        issue={data.handover_issue}
+                        canAct={isLocal}
+                        onShowIssue={(issueId) => onShowIssues?.(issueId)}
+                      />
+                    </div>
+                  )}
+                  <SessionNote sessionId={data.session_id} title={data.recap?.title || data.session_id} />
                   {data.recap && <Recap response={data} recap={data.recap} onOpenSession={onOpenSession} />}
                   {!data.readable && <p className="detail-notice">Couldn't read this session's transcript.</p>}
                   {data.readable && data.detail && <Detail key={data.session_id} detail={data.detail} />}
+                  {data.readable && (
+                    <MessagesSection
+                      key={`messages-${data.session_id}-${focusMessage ?? ""}`}
+                      sessionId={data.session_id}
+                      sessionTitle={data.recap?.title || data.session_id}
+                      focusIndex={focusMessage}
+                      canChange={isLocal}
+                      onShowIssue={(issueId) => onShowIssues?.(issueId)}
+                      onShowIssues={() => onShowIssues?.()}
+                    />
+                  )}
                   <Helpers key={`helpers-${data.session_id}`} response={data} onOpenSession={onOpenSession} />
                   {isLocal && (
                     <DeleteControls

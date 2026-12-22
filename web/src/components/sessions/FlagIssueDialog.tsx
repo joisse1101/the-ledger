@@ -2,20 +2,20 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   useDraftIssue,
   useFlagIssue,
-  useStartIssueSession,
-  useTerminalTargets,
+  useFlagMessage,
+  useRepoTargets,
   useWriteIssue,
+  type SessionOrigin,
 } from "../../api/queries";
-import type { FlaggedIssue, IssueKind, TimelineCard } from "../../api/types";
-import { ISSUE_TAG_LABELS, NEW_WORKTREE_TYPE, foundSession, issueNumber, worktreeName, worktreeSlug } from "../../lib/issues";
-import { groupByProject } from "../../lib/startTargets";
+import type { FlaggedIssue, IssueKind, SessionMessage, TimelineCard } from "../../api/types";
+import { ISSUE_TAG_LABELS, foundSession, issueNumber } from "../../lib/issues";
+import { groupByProject } from "../../lib/repoTargets";
 import { clock } from "../../lib/timeline";
 import { ButtonSelector } from "../ButtonSelector";
 import { StatusBadge } from "./StatusBadge";
 import styles from "./FlagIssueDialog.module.css";
 
-export type FlagStep = "session" | "issue" | "bookmark";
-type WorktreeMode = "new" | "existing";
+export type FlagStep = "prompt" | "issue" | "bookmark";
 
 interface Done {
   heading: string;
@@ -23,15 +23,20 @@ interface Done {
 }
 
 const STEP_COPY: Record<FlagStep, { title: string; hint: string; primary: string }> = {
-  session: { title: "Start a new session", hint: "Make a prompt and run it in a fresh session.", primary: "Start session" },
+  prompt: { title: "Copy a prompt", hint: "Make a prompt to paste into a new session of your own.", primary: "Copy prompt" },
   issue: { title: "Write an issue", hint: "Draft a tracker issue in any repo.", primary: "Create issue" },
   bookmark: { title: "Just bookmark", hint: "Keep the flag under Issues. Decide later.", primary: "Save bookmark" },
 };
+/** The hints of the Next step choices when the flag is on one message (FlagIssue board, state 6). */
+const MESSAGE_STEP_HINTS: Record<FlagStep, string> = {
+  prompt: "Make a prompt for a fresh session and copy it.",
+  issue: "Draft a tracker issue in any repo.",
+  bookmark: "Only the flag is kept. It is not an issue.",
+};
+const ROLE_LABELS = { user: "Your prompt", assistant: "Assistant reply" } as const;
+const EXCERPT_SHOWN = 400;
+const CREATE_FAILED = "Couldn't create the issue. The message is not flagged and nothing was saved. Try again.";
 const TAG_OPTIONS = (Object.keys(ISSUE_TAG_LABELS) as IssueKind[]).map((value) => ({ value, label: ISSUE_TAG_LABELS[value] }));
-const WORKTREE_OPTIONS: { value: WorktreeMode; label: string }[] = [
-  { value: "new", label: "New worktree" },
-  { value: "existing", label: "Existing branch" },
-];
 const PIN_ICON = "M12 21s-6-5.3-6-10a6 6 0 0 1 12 0c0 4.7-6 10-6 10zM12 8.5v5";
 const DOC_ICON = "M7 3h8l4 4v14H7zM14 3v5h5";
 
@@ -47,9 +52,22 @@ function Icon({ path }: { path: string }) {
   );
 }
 
+/** The message a flag is raised from, in the session card's Messages section. */
+export interface FlagMessageTarget {
+  sessionId: string;
+  sessionTitle: string;
+  message: SessionMessage;
+  /** Where the session ran and its status, when a loaded list knows them. */
+  origin?: SessionOrigin;
+}
+
 export interface FlagIssueDialogProps {
   /** The Timeline card a new flag is raised from. */
   card?: TimelineCard;
+  /** Message mode: the flag is raised from one message. Saves only through the message-flag route. */
+  message?: FlagMessageTarget;
+  /** Shows "Tag to an existing issue instead" in message mode; left out, the link is hidden. */
+  onTagInstead?: (note: string) => void;
   /** An existing issue to act on, from the Issues view. */
   issue?: FlaggedIssue;
   /** The step chosen when it opens (the Issues view's buttons). */
@@ -58,10 +76,10 @@ export interface FlagIssueDialogProps {
   onShowIssues: () => void;
 }
 
-/** The Flag an issue dialog: a tag and a note, then one next step (start a new session, write an issue
+/** The Flag an issue dialog: a tag and a note, then one next step (copy a prompt, write an issue
  *  or just bookmark). Nothing is saved or run before the primary button; Cancel keeps no flag. With
  *  `issue` it acts on a flag that already exists and skips the tag and note. */
-export function FlagIssueDialog({ card, issue, initialStep, onClose, onShowIssues }: FlagIssueDialogProps) {
+export function FlagIssueDialog({ card, message, onTagInstead, issue, initialStep, onClose, onShowIssues }: FlagIssueDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const [tag, setTag] = useState<IssueKind>(issue?.kind ?? "issue");
@@ -73,29 +91,26 @@ export function FlagIssueDialog({ card, issue, initialStep, onClose, onShowIssue
   const [prompt, setPrompt] = useState("");
   const [body, setBody] = useState("");
   const [repoPath, setRepoPath] = useState<string | null>(null);
-  const [mode, setMode] = useState<WorktreeMode>("new");
-  const [existingId, setExistingId] = useState<string | null>(null);
   const [savedId, setSavedId] = useState<number | null>(issue?.id ?? null);
   const [done, setDone] = useState<Done | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [messageFlagged, setMessageFlagged] = useState(false);
+  const [createdIssueUrl, setCreatedIssueUrl] = useState("");
+  const isMessage = message !== undefined;
 
   const draft = useDraftIssue();
+  const flagMessage = useFlagMessage();
   const flag = useFlagIssue();
-  const startSession = useStartIssueSession();
   const writeIssue = useWriteIssue();
-  const targets = useTerminalTargets(true);
-  const busy = flag.isPending || startSession.isPending || writeIssue.isPending;
+  const targets = useRepoTargets(true);
+  const busy = flag.isPending || writeIssue.isPending || flagMessage.isPending;
 
   const found = issue ? foundSession(issue) : undefined;
-  const sessionId = card?.session_id ?? found?.session_id;
-  const sessionTitle = card?.title ?? found?.title ?? "";
+  const sessionId = message?.sessionId ?? card?.session_id ?? found?.session_id;
+  const sessionTitle = message?.sessionTitle ?? card?.title ?? found?.title ?? "";
   const projects = useMemo(() => groupByProject(targets.data?.targets ?? []), [targets.data]);
   const wantedProject = card?.project ?? found?.project;
   const project = projects.find((p) => p.path === repoPath) ?? projects.find((p) => p.label === wantedProject) ?? projects[0];
-  const choices = project ? [...(project.main ? [project.main] : []), ...project.worktrees] : [];
-  const worktreeMode: WorktreeMode = project?.main ? mode : "existing";
-  const existing = choices.find((t) => t.id === existingId) ?? choices[0];
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -103,9 +118,11 @@ export function FlagIssueDialog({ card, issue, initialStep, onClose, onShowIssue
   }, []);
 
   function requestDraft(forStep: FlagStep, forNote: string) {
+    // A bookmark needs no draft.
+    if (isMessage && forStep === "bookmark") return;
     if (!forNote.trim() || draftedNote === forNote) return;
     draft.mutate(
-      { note: forNote, session_id: sessionId },
+      { note: forNote, session_id: sessionId, message_index: message?.message.index },
       {
         onSuccess: (made) => {
           setDraftedNote(forNote);
@@ -135,12 +152,52 @@ export function FlagIssueDialog({ card, issue, initialStep, onClose, onShowIssue
     if (step) requestDraft(step, note);
   }
 
-  async function copyPrompt() {
-    await navigator.clipboard.writeText(prompt);
-    setCopied(true);
+  /** Message mode saves only here, through the message-flag route; the issue ending creates the repo
+   *  issue first on the server, so a failure leaves nothing saved. */
+  async function submitMessage() {
+    if (!step || !message) return;
+    setError(null);
+    try {
+      let createdUrl = createdIssueUrl;
+      if (!messageFlagged) {
+        const target = project ? (project.main ?? project.worktrees[0]) : undefined;
+        const issueFields = step === "issue" && target ? { target_id: target.id, title: title.trim(), body } : {};
+        const made = await flagMessage.mutateAsync({
+          sessionId: message.sessionId,
+          index: message.message.index,
+          ending: step,
+          note: note.trim(),
+          ...issueFields,
+        });
+        createdUrl = made.issue?.issue_url ?? "";
+        setCreatedIssueUrl(createdUrl);
+        setMessageFlagged(true);
+      }
+      const label = project?.label ?? "the repo";
+      if (step === "prompt") {
+        await navigator.clipboard.writeText(prompt.trim());
+        setDone({
+          heading: "Prompt copied",
+          detail: `Paste it into a new Claude Code session in ${label}. No issue was made: the flag is kept on its own, with no issue.`,
+        });
+      } else if (step === "bookmark") {
+        setDone({ heading: "Bookmark saved", detail: "The message now shows a filled flag." });
+      } else {
+        const number = issueNumber(createdUrl);
+        setDone({
+          heading: `Issue ${number ? `#${number} ` : ""}created in ${label}`,
+          detail: "It now shows under Issues, with this message as its first evidence.",
+        });
+      }
+    } catch (failure) {
+      if (messageFlagged) setError(`${messageOf(failure)} The message is flagged.`);
+      else if (step === "issue" && !/already flagged/i.test(messageOf(failure))) setError(CREATE_FAILED);
+      else setError(`${messageOf(failure)} Nothing was saved.`);
+    }
   }
 
   async function submit() {
+    if (isMessage) return submitMessage();
     if (!step) return;
     setError(null);
     let flagSaved = savedId !== null;
@@ -160,19 +217,9 @@ export function FlagIssueDialog({ card, issue, initialStep, onClose, onShowIssue
       }
       if (step === "bookmark") {
         setDone({ heading: "Bookmark saved", detail: "It now shows under Issues." });
-      } else if (step === "session") {
-        const target = worktreeMode === "new" ? project?.main : existing;
-        if (!target) throw new Error("Choose a repo first.");
-        await startSession.mutateAsync({
-          id,
-          target_id: target.id,
-          prompt: prompt.trim(),
-          new_worktree: worktreeMode === "new" ? { name: worktreeName(title, id), type: NEW_WORKTREE_TYPE } : undefined,
-        });
-        setDone({
-          heading: `Session started: ${title}`,
-          detail: `Started in ${worktreeMode === "new" ? `a new worktree of ${project?.label}` : existing?.label}. It is listed under Now in the Timeline.`,
-        });
+      } else if (step === "prompt") {
+        await navigator.clipboard.writeText(prompt.trim());
+        setDone({ heading: "Prompt copied", detail: "Paste it into a new Claude Code session. The flag shows under Issues." });
       } else {
         if (!project) throw new Error("Choose a repo first.");
         const target = project.main ?? project.worktrees[0];
@@ -194,12 +241,32 @@ export function FlagIssueDialog({ card, issue, initialStep, onClose, onShowIssue
     }
   }
 
+  // A message flag ended as a bookmark or a prompt makes no issue, so there is nothing to show under Issues.
+  const noIssueMade = isMessage && step !== "issue";
   const noteMissing = !issue && !note.trim();
-  const disabledReason = !step ? "Choose a next step first." : noteMissing ? "Describe what you noticed first." : draft.isPending ? "Making the draft…" : draft.isError ? "The draft could not be made." : !title.trim() ? "A title is needed." : null;
-  const showFields = !issue && (editing || (!step && !done));
-  const steps: FlagStep[] = issue ? (issue.status === "written" ? ["session"] : ["session", "issue"]) : ["session", "issue", "bookmark"];
+  const messageReason = !step
+    ? "Choose a next step first."
+    : step !== "bookmark" && noteMissing
+      ? "Describe what you noticed first."
+      : draft.isPending
+        ? "Making the draft…"
+        : draft.isError && step !== "bookmark"
+          ? "The draft could not be made."
+          : step === "issue" && !title.trim()
+            ? "A title is needed."
+            : null;
+  const cardReason = !step ? "Choose a next step first." : noteMissing ? "Describe what you noticed first." : draft.isPending ? "Making the draft…" : draft.isError ? "The draft could not be made." : !title.trim() ? "A title is needed." : null;
+  const disabledReason = isMessage ? messageReason : cardReason;
+  const showFields = !issue && (isMessage || editing || (!step && !done));
+  const steps: FlagStep[] = issue ? (issue.status === "written" ? ["prompt"] : ["prompt", "issue"]) : ["prompt", "issue", "bookmark"];
 
-  const repoSelect = (
+  const noRepos = !targets.isPending && projects.length === 0;
+  const repoSelect = noRepos ? (
+    <div className={styles.field}>
+      <span className={styles.label}>Repo</span>
+      <span className={styles.hint} role="status">No repos are available. Add a project first.</span>
+    </div>
+  ) : (
     <div className={styles.field}>
       <label htmlFor={`${titleId}-repo`}>{step === "issue" ? "Repo for the issue" : "Repo"}</label>
       <select
@@ -208,7 +275,6 @@ export function FlagIssueDialog({ card, issue, initialStep, onClose, onShowIssue
         value={project?.path ?? ""}
         onChange={(event) => {
           setRepoPath(event.target.value);
-          setExistingId(null);
         }}
       >
         {projects.map((p) => (
@@ -218,6 +284,7 @@ export function FlagIssueDialog({ card, issue, initialStep, onClose, onShowIssue
         ))}
       </select>
       {step === "issue" && <span className={styles.hint}>It can be a different codebase from the session&apos;s own.</span>}
+      {step === "prompt" && <span className={styles.hint}>The prompt names this repo. Open the session there yourself.</span>}
     </div>
   );
 
@@ -226,8 +293,13 @@ export function FlagIssueDialog({ card, issue, initialStep, onClose, onShowIssue
       ref={dialogRef}
       className={styles.root}
       aria-labelledby={titleId}
+      onKeyDown={(event) => {
+        // Escape belongs to this dialog alone: the session card behind it stays open.
+        if (event.key === "Escape") event.stopPropagation();
+      }}
       onCancel={(event) => {
         event.preventDefault();
+        event.stopPropagation();
         if (!busy) onClose();
       }}
       onClick={(event) => {
@@ -252,14 +324,39 @@ export function FlagIssueDialog({ card, issue, initialStep, onClose, onShowIssue
               <button type="button" className="button" onClick={onClose}>
                 Close
               </button>
-              <button type="button" className="button button-primary" onClick={onShowIssues}>
-                Show in Issues
-              </button>
+              {!noIssueMade && (
+                <button type="button" className="button button-primary" onClick={onShowIssues}>
+                  Show in Issues
+                </button>
+              )}
             </div>
           </>
         ) : (
           <>
             <h2 id={titleId}>{issue ? "Act on this issue" : "Flag an issue"}</h2>
+            {message && (
+              <div className={styles.origin}>
+                <div className={styles.originRow}>
+                  <b>{message.sessionTitle}</b>
+                  {message.origin && <StatusBadge session={message.origin} />}
+                </div>
+                <span className={styles.path}>
+                  {[
+                    message.origin?.project,
+                    message.origin?.branch,
+                    message.message.kind === "tool_result" ? "Tool result" : ROLE_LABELS[message.message.role],
+                    clock(message.message.time),
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </span>
+                <span className={styles.excerptLabel}>The message</span>
+                <blockquote className={styles.excerpt}>
+                  {message.message.text.length > EXCERPT_SHOWN ? `${message.message.text.slice(0, EXCERPT_SHOWN)}…` : message.message.text}
+                </blockquote>
+                <span className={styles.hint}>Kept with the issue as evidence: this excerpt, who said it, and when.</span>
+              </div>
+            )}
             {card && (
               <div className={styles.origin}>
                 <div className={styles.originRow}>
@@ -271,14 +368,34 @@ export function FlagIssueDialog({ card, issue, initialStep, onClose, onShowIssue
             )}
             {showFields && (
               <>
-                <div className={styles.field}>
-                  <span className={styles.label} id={`${titleId}-tag`}>Tag</span>
-                  <ButtonSelector label="Tag" hideLabel options={TAG_OPTIONS} value={tag} onChange={setTag} />
-                </div>
+                {!isMessage && (
+                  <div className={styles.field}>
+                    <span className={styles.label} id={`${titleId}-tag`}>Tag</span>
+                    <ButtonSelector label="Tag" hideLabel options={TAG_OPTIONS} value={tag} onChange={setTag} />
+                  </div>
+                )}
                 <div className={styles.field}>
                   <label htmlFor={`${titleId}-note`}>What did you notice?</label>
-                  <textarea id={`${titleId}-note`} className="field" rows={3} value={note} onChange={(event) => setNote(event.target.value)} />
+                  <textarea
+                    id={`${titleId}-note`}
+                    className="field"
+                    rows={3}
+                    value={note}
+                    disabled={messageFlagged}
+                    onChange={(event) => setNote(event.target.value)}
+                    onBlur={() => {
+                      if (isMessage && step) requestDraft(step, note);
+                    }}
+                  />
                 </div>
+                {message && (
+                  <p className={styles.points}>
+                    <Icon path={PIN_ICON} />
+                    <span>
+                      Points to: <b>{message.sessionTitle}, message at {clock(message.message.time)}</b>
+                    </span>
+                  </p>
+                )}
                 {card && (
                   <p className={styles.points}>
                     <Icon path={PIN_ICON} />
@@ -311,52 +428,27 @@ export function FlagIssueDialog({ card, issue, initialStep, onClose, onShowIssue
               <legend className={styles.label}>Next step</legend>
               {steps.map((option) => (
                 <label key={option} className={step === option ? `${styles.opt} ${styles.optOn}` : styles.opt}>
-                  <input type="radio" name={`${titleId}-step`} checked={step === option} disabled={busy || noteMissing} onChange={() => chooseStep(option)} />
+                  <input type="radio" name={`${titleId}-step`} checked={step === option} disabled={busy || messageFlagged || (!isMessage && noteMissing)} onChange={() => chooseStep(option)} />
                   <span className={styles.optText}>
                     <b>{STEP_COPY[option].title}</b>
-                    <span>{STEP_COPY[option].hint}</span>
+                    <span>{isMessage ? MESSAGE_STEP_HINTS[option] : STEP_COPY[option].hint}</span>
                   </span>
                 </label>
               ))}
             </fieldset>
-            {step === "session" && (
+            {message && onTagInstead && (
+              <button type="button" className={styles.link} disabled={busy} onClick={() => onTagInstead(note.trim())}>
+                Tag to an existing issue instead
+              </button>
+            )}
+            {step === "prompt" && (
               <div className={styles.reveal}>
                 <div className={styles.field}>
-                  <label htmlFor={`${titleId}-prompt`}>Prompt for the new session</label>
+                  <label htmlFor={`${titleId}-prompt`}>Prompt for a new session</label>
                   <textarea id={`${titleId}-prompt`} className={`field ${styles.mono}`} rows={8} value={prompt} onChange={(event) => setPrompt(event.target.value)} />
                   <span className={styles.hint}>Made from the flag and the session. You can edit it.</span>
                 </div>
-                <div className={styles.two}>
-                  {repoSelect}
-                  <div className={styles.field}>
-                    <span className={styles.label} id={`${titleId}-wt`}>Worktree</span>
-                    <ButtonSelector
-                      label="Worktree"
-                      hideLabel
-                      className={styles.worktreeChoice}
-                      options={WORKTREE_OPTIONS.map((o) => ({ ...o, disabled: o.value === "new" && !project?.main }))}
-                      value={worktreeMode}
-                      onChange={setMode}
-                    />
-                  </div>
-                </div>
-                {worktreeMode === "existing" && choices.length > 0 && (
-                  <div className={styles.field}>
-                    <label htmlFor={`${titleId}-folder`}>Folder</label>
-                    <select id={`${titleId}-folder`} className="field" value={existing?.id ?? ""} onChange={(event) => setExistingId(event.target.value)}>
-                      {choices.map((t) => (
-                        <option key={t.id} value={t.id}>
-                          {t.kind === "project" ? `${t.label} (project folder)` : t.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-                <span className={styles.hint}>
-                  {worktreeMode === "new"
-                    ? `New worktree of ${project?.label ?? "the repo"} on a new branch ${NEW_WORKTREE_TYPE}/${worktreeSlug(title)}-<issue number>. Your current checkout stays untouched.`
-                    : "The session starts in the folder you chose, on its current branch."}
-                </span>
+                {repoSelect}
               </div>
             )}
             {step === "issue" && (
@@ -364,16 +456,22 @@ export function FlagIssueDialog({ card, issue, initialStep, onClose, onShowIssue
                 {repoSelect}
                 <p className={styles.drafted}>
                   <Icon path={DOC_ICON} />
-                  <span>Drafted from your note and the session. Nothing is created until you press Create issue.</span>
+                  <span>
+                    {isMessage
+                      ? "The body is drafted by the write-issue command from your note and the message. Nothing is created until you press Create issue."
+                      : "Drafted from your note and the session. Nothing is created until you press Create issue."}
+                  </span>
                 </p>
                 <div className={styles.field}>
                   <label htmlFor={`${titleId}-title`}>Title</label>
                   <input id={`${titleId}-title`} className="field" type="text" value={title} onChange={(event) => setTitle(event.target.value)} />
                 </div>
-                <div className={styles.field}>
-                  <label htmlFor={`${titleId}-body`}>Body</label>
-                  <textarea id={`${titleId}-body`} className="field" rows={8} value={body} onChange={(event) => setBody(event.target.value)} />
-                </div>
+                {!isMessage && (
+                  <div className={styles.field}>
+                    <label htmlFor={`${titleId}-body`}>Body</label>
+                    <textarea id={`${titleId}-body`} className="field" rows={8} value={body} onChange={(event) => setBody(event.target.value)} />
+                  </div>
+                )}
               </div>
             )}
             {error && (
@@ -385,19 +483,14 @@ export function FlagIssueDialog({ card, issue, initialStep, onClose, onShowIssue
               <button type="button" className="button" disabled={busy} onClick={onClose}>
                 Cancel
               </button>
-              {step === "session" && (
-                <button type="button" className="button" disabled={!prompt.trim()} onClick={() => void copyPrompt()}>
-                  {copied ? "Copied" : "Copy prompt"}
-                </button>
-              )}
               <button
                 type="button"
                 className="button button-primary"
-                disabled={busy || disabledReason !== null || (step === "session" && !project)}
+                disabled={busy || disabledReason !== null || ((step === "prompt" || step === "issue") && !project)}
                 aria-describedby={disabledReason ? `${titleId}-why` : undefined}
                 onClick={() => void submit()}
               >
-                {busy ? "Working…" : error ? "Retry" : step ? STEP_COPY[step].primary : "Save flag"}
+                {busy ? "Working…" : error ? (isMessage ? "Try again" : "Retry") : step ? STEP_COPY[step].primary : "Save flag"}
               </button>
               {disabledReason && (
                 <span className={styles.why} id={`${titleId}-why`}>

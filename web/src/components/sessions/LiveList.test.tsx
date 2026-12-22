@@ -25,7 +25,6 @@ function session(id: string, autoApprove: boolean): LiveSession {
     compact: null,
     pending_decision: null,
     auto_approve: autoApprove,
-    auto_approve_by: null,
     last_auto_approved: null,
   };
 }
@@ -235,10 +234,10 @@ describe("the Live list's status column", () => {
   }
 
   it("shows the label, never the raw registry word", async () => {
-    stubStatus({ status: "needs-you", status_label: "Needs permission", status_raw: "waiting" });
+    stubStatus({ status: "needs-you", status_label: "Needs decision: Bash", status_raw: "waiting" });
     renderList();
 
-    expect(await screen.findByText("Needs permission")).toHaveClass("status-needs-you");
+    expect(await screen.findByText("Needs decision: Bash")).toHaveClass("status-needs-you");
     expect(screen.queryByText("waiting")).not.toBeInTheDocument();
   });
 
@@ -256,10 +255,37 @@ describe("the Live list's status column", () => {
     expect(await screen.findByText("Quiet for 32 min")).toHaveClass("status-quiet");
   });
 
-  it("shows an unknown status with its raw text", async () => {
-    stubStatus({ status: "unknown", status_label: "sleeping", status_raw: "sleeping" });
+  it("shows the pending text once when the status label already carries it", async () => {
+    stubStatus({
+      status: "needs-you",
+      status_label: "Needs decision: Bash",
+      status_raw: "waiting",
+      pending_decision: { tool_name: "Bash" } as LiveSession["pending_decision"],
+    });
     renderList();
 
-    expect(await screen.findByText("sleeping")).toHaveClass("status-unknown");
+    await screen.findByText("Needs decision: Bash");
+    expect(screen.getAllByText("Needs decision: Bash")).toHaveLength(1);
+  });
+
+  it("keeps the pending badge when its text differs from the status label", async () => {
+    stubStatus({
+      status: "needs-you",
+      status_label: "Needs you",
+      status_raw: "waiting",
+      pending_decision: { tool_name: "Bash" } as LiveSession["pending_decision"],
+    });
+    renderList();
+
+    expect(await screen.findByText("Needs you")).toBeInTheDocument();
+    expect(screen.getByText("Needs decision: Bash")).toHaveClass("pending-badge");
+  });
+
+  it("shows no badge when the status could not be read", async () => {
+    stubStatus({ status: null, status_label: "sleeping", status_raw: "sleeping" });
+    renderList();
+
+    await screen.findByText("proj-a");
+    expect(screen.queryByText("sleeping")).not.toBeInTheDocument();
   });
 });

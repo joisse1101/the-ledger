@@ -9,10 +9,7 @@ import { MEDIA_ALIASES } from "./src/lib/breakpoints.ts";
 // environment (not baked into the client bundle, unlike the removed VITE_API_PORT) so
 // direct (non-gateway) frontend access keeps working when BACKEND_PORT is customized.
 const backendTarget = `http://127.0.0.1:${process.env.BACKEND_PORT ?? 8501}`;
-// `ws: true` also forwards the browser terminal's WebSocket (/api/terminals/<id>/ws); without it the
-// upgrade never reaches the API. The Host header stays the page's own, which the API compares with
-// the browser's Origin.
-const apiProxy = { "/api": { target: backendTarget, ws: true } };
+const apiProxy = { "/api": { target: backendTarget } };
 
 export default defineConfig({
   plugins: [react()],

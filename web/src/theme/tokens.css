@@ -265,6 +265,7 @@
 
 :root {
   --tap: 2.75rem; /* minimum touch target */
+  --tap-flag: 44px; /* flag buttons: a true 44 CSS px, whatever the root font size */
   --gutter: 1rem;
   /* Left and right page padding, shared by the header row and the page so brand, title, tables and
      the right-hand controls sit on the same two edges: the gutter on a phone, more on medium and wide. */

@@ -1,8 +1,8 @@
 import { useEffect, useId, useState, type ReactNode } from "react";
+import type { StatusCounts } from "../../api/types";
 import {
   GROUP_LABELS,
   RANGE_LABELS,
-  STATUS_LABELS,
   monthLabel,
   monthName,
   recentMonths,
@@ -11,11 +11,11 @@ import {
   type RangeName,
   type SessionFilters,
   type SessionsView,
-  type StatusFilter,
 } from "../../lib/sessionFilters";
 import { ButtonSelector } from "../ButtonSelector";
 import { ChevronDownIcon } from "../icons";
 import { FilterMultiselect } from "./FilterMultiselect";
+import { StatusFilterRow } from "./StatusFilterRow";
 
 type RangeChoice = RangeName | "months";
 
@@ -25,10 +25,6 @@ const RANGE_OPTIONS: { value: RangeChoice; label: string }[] = [
   { value: "month", label: RANGE_LABELS.month },
   { value: "months", label: "Months" },
 ];
-const STATUS_OPTIONS = (Object.keys(STATUS_LABELS) as StatusFilter[]).map((value) => ({
-  value,
-  label: STATUS_LABELS[value],
-}));
 const GROUP_OPTIONS = (Object.keys(GROUP_LABELS) as GroupBy[]).map((value) => ({ value, label: GROUP_LABELS[value] }));
 
 const FILTER_ICON = <path d="M4 5h16l-6 7.5V19l-4 2v-8.5z" />;
@@ -125,6 +121,8 @@ export interface SessionsFilterBarProps {
   onClearExtras?: () => void;
   /** More multiselects for the filter panel, drawn after Project. */
   multiselects?: ReactNode;
+  /** Sessions per Status option for the Status row (All sessions, Timeline, Report); the Issues view has no such row. */
+  statusCounts?: StatusCounts;
   /** Sits at the right of the bar (the All sessions search box). */
   trailing?: ReactNode;
 }
@@ -132,8 +130,8 @@ export interface SessionsFilterBarProps {
 /**
  * The collapsed Filters bar shared by every view: a Filters button with a count, a one-line summary,
  * Clear, and (on the Timeline) Group by, which stays visible while the panel is closed. The panel
- * holds Range (the Timeline and Issues only: the All list has no time window), Project, Status and
- * Flagged only.
+ * holds Range (the Timeline and Issues only: the All list has no time window), Project and Flagged
+ * only. The Status row sits beside the button, outside the panel (not on Issues, which has its own chips).
  */
 export function SessionsFilterBar({
   view,
@@ -144,6 +142,7 @@ export function SessionsFilterBar({
   extraSummary = [],
   onClearExtras,
   multiselects,
+  statusCounts,
   trailing,
 }: SessionsFilterBarProps) {
   const [open, setOpen] = useState(false);
@@ -198,6 +197,9 @@ export function SessionsFilterBar({
             </button>
           )}
         </div>
+        {view !== "issues" && (
+          <StatusFilterRow value={filters.status} onChange={(status) => onChange({ status })} counts={statusCounts} />
+        )}
         {view === "timeline" && (
           <div className="fl-group">
             <span className="fl-label">Group by</span>
@@ -246,14 +248,6 @@ export function SessionsFilterBar({
               />
               {multiselects}
             </div>
-          </div>
-          <div className="fl-field">
-            <ButtonSelector
-              label="Status"
-              options={STATUS_OPTIONS}
-              value={filters.status}
-              onChange={(status) => onChange({ status })}
-            />
           </div>
           <div className="fl-field fl-flagged">
             <button

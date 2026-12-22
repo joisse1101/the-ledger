@@ -14,11 +14,10 @@ import { StatusBadge } from "./StatusBadge";
 function PendingBadge({ session }: { session: LiveSession }) {
   const pending = session.pending_decision;
   if (!pending) return null;
-  return (
-    <span className="pending-badge">
-      {pending.tool_name === QUESTION_TOOL ? "Asking a question" : `Needs decision: ${pending.tool_name}`}
-    </span>
-  );
+  const text = pending.tool_name === QUESTION_TOOL ? "Asking a question" : `Needs decision: ${pending.tool_name}`;
+  // The status badge already says this when its label carries the same text.
+  if (session.status_label === text) return null;
+  return <span className="pending-badge">{text}</span>;
 }
 
 const COMPACT_LABELS = { should: "Should compact", needs: "Needs compact" } as const;
@@ -73,14 +72,14 @@ const baseColumns: ListColumn<LiveSession>[] = [
     key: "title",
     header: "Title",
     priority: "high",
-    weight: 1.3,
+    weight: 1.1,
     render: (s) => formatText(s.title),
   },
   {
     key: "status",
     header: "Status",
     priority: "high",
-    weight: 1.7,
+    weight: 2.6,
     render: (s) => <StatusBadge session={s} />,
   },
   {

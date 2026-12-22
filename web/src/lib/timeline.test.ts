@@ -22,6 +22,8 @@ function card(over: Partial<TimelineCard>): TimelineCard {
     flag_count: 0,
     handover: null,
     handover_failure: null,
+    folder: "C:\\work\\alpha",
+    folder_exists: true,
     ...over,
   };
 }

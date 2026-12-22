@@ -6,10 +6,6 @@ import { createQueryClient } from "../../api/queryClient";
 import type { ProgressReport } from "../../api/types";
 import { SessionsPage } from "../../pages/SessionsPage";
 
-vi.mock("../../api/deviceStorage", () => ({
-  indexedDbDeviceStorage: { load: async () => null, save: async () => {}, clear: async () => {} },
-}));
-
 const MARKDOWN = "# Progress report: Past week, 8 Dec to 15 Dec 2026\n\n## alpha\n\n1 completed, 1 ongoing\n";
 
 const REPORT: ProgressReport = {
@@ -17,6 +13,7 @@ const REPORT: ProgressReport = {
   markdown: MARKDOWN,
   completed_count: 1,
   ongoing_count: 1,
+  status_counts: { all: 2, ongoing: 1, "handed-over": 0, ended: 1 },
   projects: [
     {
       name: "alpha",

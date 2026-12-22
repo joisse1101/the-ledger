@@ -1,57 +1,40 @@
 import { useMemo, useState } from "react";
-import { useIssues, useMeta, useTranscripts, useUpdateIssue } from "../../api/queries";
+import { useSearchParams } from "react-router-dom";
+import { useIssues, useMeta, useRemoveLink, useReopenIssue, useTranscripts, useUpdateIssue } from "../../api/queries";
 import type { FlaggedIssue, IssueStatus } from "../../api/types";
 import type { SessionFiltersState } from "../../hooks/useSessionFilters";
 import {
-  ISSUE_STATUS_LABELS,
   ISSUE_TAG_LABELS,
   carriers,
   filterIssues,
   foundSession,
   traceEvents,
+  withStatus,
 } from "../../lib/issues";
 import { clockWithDay } from "../../lib/timeline";
-import { ButtonSelector } from "../ButtonSelector";
 import { FlagIssueDialog, type FlagStep } from "./FlagIssueDialog";
+import { IssueStatusBadge } from "./IssueStatusBadge";
+import { IssueEvidenceList } from "./IssueEvidenceList";
+import { NoteCard } from "./NoteCard";
+import { ForToolsPanel, HandoverActions, HandoverCarrierLine, carrierOf, originOf } from "./HandoverIssueParts";
+import { LinkSessionDialog } from "./LinkSessionDialog";
+import { IssueStatusChips, useIssueStatusChip } from "./IssueStatusChips";
+import { evidenceCountText } from "./IssuePicker";
 import { SessionsFilterBar } from "./SessionsFilterBar";
 import styles from "./IssuesView.module.css";
 
-type Show = "open" | "all";
-
-const SHOW_OPTIONS: { value: Show; label: string }[] = [
-  { value: "open", label: "Open" },
-  { value: "all", label: "All" },
-];
 const LEGEND: { status: IssueStatus; text: string }[] = [
   { status: "open", text: "Flagged, nobody is working on it yet." },
-  { status: "started", text: "A session was started for it." },
+  { status: "handed-over", text: "Handover issues only: a handover was written and the work is paused. The issue is to be resumed." },
+  {
+    status: "resumed",
+    text: "Handover issues only: the work was resumed. The same session was resumed, or a new session carried on from the handover or the prompt.",
+  },
   { status: "written", text: "Written up in the repo's tracker." },
-  { status: "closed", text: "You marked it done. Hidden under Open." },
+  { status: "closed", text: "You marked it done." },
 ];
-const TRACE_NOTE = "Resolving an issue only hides it under Open. It never changes a session or a repo.";
-
-function badgeClass(status: IssueStatus): string {
-  const tone = { open: styles.bOpen, started: styles.bSession, written: styles.bFiled, closed: styles.bResolved }[status];
-  return `${styles.badge} ${tone}`;
-}
-
-const BADGE_ICONS: Record<IssueStatus, string> = {
-  open: "M5 21V4m0 0h11l-2 4 2 4H5",
-  started: "M7 4v16l13-8z",
-  written: "M7 3h8l4 4v14H7zM14 3v5h5",
-  closed: "m5 12 5 5 9-10",
-};
-
-function Badge({ status }: { status: IssueStatus }) {
-  return (
-    <span className={badgeClass(status)}>
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d={BADGE_ICONS[status]} />
-      </svg>
-      {ISSUE_STATUS_LABELS[status]}
-    </span>
-  );
-}
+const LEGEND_NOTE = "The number on the Issues tab counts issues not resolved. The All chip counts every issue, resolved ones too.";
+const TRACE_NOTE = "Resolving an issue never changes a session or a repo.";
 
 function when(value: string, now: Date): string {
   return clockWithDay(new Date(value), now);
@@ -62,6 +45,34 @@ function SessionLink({ id, children, onOpen }: { id: string; children: string; o
     <button type="button" className={styles.linkBtn} onClick={() => onOpen(id)}>
       {children}
     </button>
+  );
+}
+
+/** A handover issue's first session: who wrote the handover, and when the issue was made. */
+function HandoverSession({ issue, now, onOpen }: { issue: FlaggedIssue; now: Date; onOpen: (id: string) => void }) {
+  const origin = originOf(issue);
+  if (!origin) return <>No session, {when(issue.created_at, now)}</>;
+  return (
+    <>
+      {origin.deleted ? <span>{origin.title} (session deleted)</span> : <SessionLink id={origin.sessionId} onOpen={onOpen}>{origin.title}</SessionLink>}
+      , {when(issue.created_at, now)}
+    </>
+  );
+}
+
+/** The chip of the session carrying a handover issue now, or "No session yet" before it is resumed. */
+function HandoverCarrier({ issue, onOpen }: { issue: FlaggedIssue; onOpen: (id: string) => void }) {
+  const carrier = carrierOf(issue);
+  const origin = originOf(issue);
+  const resumedOrMoved = issue.trace?.now_in || (carrier && carrier.session_id !== origin?.sessionId);
+  if (!carrier || !resumedOrMoved) return <span className={styles.none}>No session yet</span>;
+  return (
+    <div className={styles.chips}>
+      <button type="button" className={styles.chip} disabled={carrier.deleted} onClick={() => onOpen(carrier.session_id)}>
+        {carrier.title}
+        <small>{carrier.deleted ? "Deleted" : carrier.status === "ended" ? "Ended" : carrier.status_label}</small>
+      </button>
+    </div>
   );
 }
 
@@ -84,15 +95,49 @@ export function IssuesView({
   const meta = useMeta();
   const query = useIssues();
   const update = useUpdateIssue();
-  const [show, setShow] = useState<Show>("open");
-  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const reopen = useReopenIssue();
+  const removeLink = useRemoveLink();
+  const [linking, setLinking] = useState<FlaggedIssue | null>(null);
+  const [chip, setChip] = useIssueStatusChip();
+  const [searchParams, setSearchParams] = useSearchParams();
+  // `?issue=<id>` opens the view with that issue selected (Show issue on a flagged message).
+  const [selectedId, setSelectedId] = useState<number | null>(() => {
+    const wanted = Number(searchParams.get("issue"));
+    return Number.isInteger(wanted) && wanted > 0 ? wanted : null;
+  });
   const [pending, setPending] = useState<Pending | null>(null);
+  // Open message: the Sessions page opens that session's card with the message in view.
+  const openMessage = (sessionId: string, index: number) =>
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.set("session", sessionId);
+      next.set("message", String(index));
+      return next;
+    });
+  // Open checkpoint: the Timeline opens that session's history at the row.
+  const openCheckpoint = (sessionId: string, checkpointId: number | null) =>
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.set("view", "timeline");
+      next.delete("issue");
+      // Group by Project draws the progress report, which has no cards to open.
+      next.delete("group");
+      next.set("checkpoint_session", sessionId);
+      next.set("checkpoint", checkpointId === null ? "started" : String(checkpointId));
+      return next;
+    });
+  // See how: flagging a checkpoint and tagging it happens on the Timeline's cards.
+  const seeHow = () =>
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.set("view", "timeline");
+      next.delete("issue");
+      return next;
+    });
   const canAct = meta.data?.is_local === true;
   const now = useMemo(() => new Date(), [query.dataUpdatedAt]);
-  const rows = useMemo(
-    () => filterIssues(query.data ?? [], filters, show === "all", now),
-    [query.data, filters, show, now],
-  );
+  const inFilters = useMemo(() => filterIssues(query.data ?? [], filters, now), [query.data, filters, now]);
+  const rows = useMemo(() => withStatus(inFilters, chip), [inFilters, chip]);
   const selected = rows.find((issue) => issue.id === selectedId) ?? null;
 
   return (
@@ -103,8 +148,8 @@ export function IssuesView({
         onChange={filterState.setFilters}
         onClear={filterState.clear}
         projectOptions={projects}
-        trailing={<ButtonSelector label="Filter issues" hideLabel options={SHOW_OPTIONS} value={show} onChange={setShow} />}
       />
+      <IssueStatusChips className={styles.chipRow} issues={inFilters} value={chip} onChange={setChip} />
       <p className={styles.lead}>
         Problems found while sessions were working. Select one to see where it was flagged and which sessions have
         worked on it since.
@@ -116,12 +161,14 @@ export function IssuesView({
           <div className={styles.list}>
             {rows.length === 0 && (
               <div className={styles.empty} role="status">
-                <b>{show === "open" ? "No open issues" : "No issues"}</b>
-                <span>
-                  {show === "open"
-                    ? "Everything found so far is resolved, or the filters hide it. Switch to All to see them."
-                    : "Flag an issue from a card on the Timeline and it shows here."}
-                </span>
+                {inFilters.length === 0 ? (
+                  <>
+                    <b>No issues</b>
+                    <span>Flag an issue from a card on the Timeline and it shows here, unless the filters hide it.</span>
+                  </>
+                ) : (
+                  <b>No issue has that status.</b>
+                )}
               </div>
             )}
             {rows.map((issue) => {
@@ -147,16 +194,27 @@ export function IssuesView({
                     >
                       {issue.title}
                     </button>
-                    <Badge status={issue.status} />
+                    <IssueStatusBadge status={issue.status} />
+                    {issue.added_by_user && <span className={styles.added}>Added by you</span>}
                   </div>
                   <dl className={styles.facts}>
+                    {issue.added_by_user && issue.next_action && (
+                      <>
+                        <dt>Next action</dt>
+                        <dd className={styles.nextAction}>{issue.next_action}</dd>
+                      </>
+                    )}
                     <dt>Repo</dt>
                     <dd>
                       <span className={styles.mono}>{issue.repo || "Not chosen yet"}</span>
                     </dd>
-                    <dt>Found in</dt>
+                    <dt>{issue.handover ? "Session" : "Found in"}</dt>
                     <dd>
-                      {found ? (
+                      {issue.handover ? (
+                        <HandoverSession issue={issue} now={now} onOpen={onOpenSession} />
+                      ) : issue.added_by_user ? (
+                        <>Added by you, {when(issue.created_at, now)}</>
+                      ) : found ? (
                         <>
                           <SessionLink id={found.session_id} onOpen={onOpenSession}>
                             {found.title}
@@ -167,9 +225,19 @@ export function IssuesView({
                         <>No session, {when(issue.created_at, now)}</>
                       )}
                     </dd>
-                    <dt>Carried by</dt>
+                    <dt>Evidence</dt>
                     <dd>
-                      {carried.length === 0 ? (
+                      {issue.evidence_count === 0 ? (
+                        <span className={styles.none}>{issue.added_by_user ? "None yet" : "No evidence yet"}</span>
+                      ) : (
+                        evidenceCountText(issue.evidence_count)
+                      )}
+                    </dd>
+                    <dt>{issue.handover && !issue.trace?.now_in ? "Last carrier" : "Carried by"}</dt>
+                    <dd>
+                      {issue.handover ? (
+                        <HandoverCarrier issue={issue} onOpen={onOpenSession} />
+                      ) : carried.length === 0 ? (
                         <span className={styles.none}>No session yet</span>
                       ) : (
                         <div className={styles.chips}>
@@ -181,18 +249,29 @@ export function IssuesView({
                               onClick={() => onOpenSession(session.session_id)}
                             >
                               {session.title}
-                              <small>{session.status === "ended" ? "Completed" : session.status_label}</small>
+                              <small>{session.status === "ended" ? "Ended" : session.status_label}</small>
                             </button>
                           ))}
                         </div>
                       )}
                     </dd>
                   </dl>
-                  {canAct && (
+                  {issue.handover && (
+                    <HandoverActions
+                      issue={issue}
+                      canAct={canAct}
+                      busy={update.isPending || reopen.isPending}
+                      onOpenSession={onOpenSession}
+                      onLink={() => setLinking(issue)}
+                      onResolve={() => update.mutate({ id: issue.id, status: "closed" })}
+                      onReopen={() => reopen.mutate(issue.id)}
+                    />
+                  )}
+                  {canAct && !issue.handover && (
                     <div className={styles.actions}>
                       {issue.status !== "closed" && (
-                        <button type="button" className="button" onClick={() => setPending({ issue, step: "session" })}>
-                          Start a session
+                        <button type="button" className="button" onClick={() => setPending({ issue, step: "prompt" })}>
+                          Copy a prompt
                         </button>
                       )}
                       {issue.status !== "closed" && issue.status !== "written" && (
@@ -205,7 +284,7 @@ export function IssuesView({
                         type="button"
                         className={styles.linkAction}
                         disabled={update.isPending}
-                        onClick={() => update.mutate({ id: issue.id, status: issue.status === "closed" ? "open" : "closed" })}
+                        onClick={() => (issue.status === "closed" ? reopen.mutate(issue.id) : update.mutate({ id: issue.id, status: "closed" }))}
                       >
                         {issue.status === "closed" ? "Reopen" : "Mark resolved"}
                       </button>
@@ -216,10 +295,11 @@ export function IssuesView({
             })}
             <section className={styles.legend} aria-label="Issue statuses">
               <h2>What the statuses mean</h2>
+              <p className={styles.legendNote}>{LEGEND_NOTE}</p>
               <ul>
                 {LEGEND.map((item) => (
                   <li key={item.status}>
-                    <Badge status={item.status} />
+                    <IssueStatusBadge status={item.status} />
                     {item.text}
                   </li>
                 ))}
@@ -232,9 +312,11 @@ export function IssuesView({
                 <p className={styles.eyebrow}>Trace</p>
                 <h2>{selected.title}</h2>
                 <div>
-                  <Badge status={selected.status} />
+                  <IssueStatusBadge status={selected.status} />
                 </div>
+                {selected.handover && <HandoverCarrierLine issue={selected} onOpenSession={onOpenSession} />}
               </div>
+              {!selected.handover && (
               <section aria-label="Where it was flagged">
                 <h3>Where it was flagged</h3>
                 <div className={styles.flagBox}>
@@ -250,6 +332,8 @@ export function IssuesView({
                   <p>{selected.description || "No note was written."}</p>
                 </div>
               </section>
+              )}
+              <IssueEvidenceList evidence={selected.evidence} now={now} onOpenMessage={openMessage} onOpenCheckpoint={openCheckpoint} onSeeHow={seeHow} />
               <section aria-label="What happened since">
                 <h3>What happened since</h3>
                 {traceEvents(selected).length === 0 ? (
@@ -257,15 +341,22 @@ export function IssuesView({
                 ) : (
                   <ol className={styles.trace}>
                     {traceEvents(selected).map((event) => (
-                      <li key={event.key}>
+                      <li key={event.key} className={event.note ? styles.noteRow : undefined}>
+                        {event.note ? (
+                          <NoteCard
+                            note={event.note}
+                            now={now}
+                            sessionPrefix="From"
+                            sessionTitle={selected.sessions.find((s) => s.session_id === event.note?.session_id)?.title}
+                          />
+                        ) : (
+                          <>
                         <div className={styles.rail}>
                           <i className={event.kind === "session" ? undefined : styles.dotDone} />
                           <span />
                         </div>
                         <div className={styles.event}>
-                          <span className={styles.when}>{when(event.when, now)}</span>
-                          <span className={styles.who}>{event.who}</span>
-                          <p>
+                          <p className={styles.eventHead}>
                             {event.text}
                             {event.link?.startsWith("https://") && (
                               <>
@@ -276,22 +367,40 @@ export function IssuesView({
                               </>
                             )}
                           </p>
+                          <span className={styles.when}>
+                            {when(event.when, now)}
+                            {event.who && <> · {event.who}</>}
+                          </span>
                           {event.sessionId && (
                             <button type="button" className={styles.openCard} onClick={() => onOpenSession(event.sessionId ?? "")}>
                               Open session card
                             </button>
                           )}
+                          {event.trace?.removable && canAct && (
+                            <button
+                              type="button"
+                              className={styles.removeLink}
+                              disabled={removeLink.isPending}
+                              onClick={() => removeLink.mutate({ id: selected.id, eventId: event.trace?.id ?? 0 })}
+                            >
+                              Remove link
+                            </button>
+                          )}
                         </div>
+                          </>
+                        )}
                       </li>
                     ))}
                   </ol>
                 )}
               </section>
+              {selected.handover && <ForToolsPanel issue={selected} now={now} />}
               <p className={styles.note}>{TRACE_NOTE}</p>
             </aside>
           )}
         </div>
       )}
+      {linking && <LinkSessionDialog issue={linking} onClose={() => setLinking(null)} />}
       {pending && (
         <FlagIssueDialog
           issue={pending.issue}

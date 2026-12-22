@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { SessionDetail, SessionRecap, SessionResponse, SubagentNode, TranscriptItem } from "../../api/types";
 import { SessionDialog } from "./SessionDialog";
@@ -17,11 +17,27 @@ vi.mock("./TokensChart", () => ({
 }));
 
 let response: SessionResponse;
+const messagesSpy = vi.hoisted(() => vi.fn());
 
 vi.mock("../../api/queries", () => ({
   LIVE_POLL_MS: 2000,
   useSession: () => ({ data: response, isPending: false, isError: false, refetch: () => {} }),
   useMeta: () => ({ data: { is_local: false } }),
+  MESSAGES_PAGE_SIZE: 100,
+  useSessionMessages: (...args: unknown[]) => {
+    messagesSpy(...args);
+    return { data: { pages: [] }, isPending: false, isError: false, hasNextPage: false };
+  },
+  useRemoveMessageFlag: () => ({ mutate: () => {}, isPending: false, isError: false }),
+  useTagFlag: () => ({ mutate: () => {}, mutateAsync: async () => ({}), isPending: false, isError: false }),
+  useIssues: () => ({ data: [], isPending: false, isSuccess: true, isError: false }),
+  useSessionOrigin: () => undefined,
+  useRetryHandoverIssue: () => ({ mutate: () => {}, isPending: false, isError: false }),
+  useFlagMessage: () => ({ mutateAsync: async () => ({}), isPending: false }),
+  useDraftIssue: () => ({ mutate: () => {}, isPending: false, isError: false }),
+  useFlagIssue: () => ({ mutateAsync: async () => ({}), isPending: false }),
+  useWriteIssue: () => ({ mutateAsync: async () => ({}), isPending: false }),
+  useRepoTargets: () => ({ data: { targets: [] } }),
   useDeleteSession: () => ({ mutate: () => {}, isPending: false, isError: false }),
 }));
 
@@ -88,6 +104,8 @@ function recapOf(overrides: Partial<SessionRecap>): SessionRecap {
     cost_state_flagged: false,
     context: 94_000,
     avg_tokens_per_message: 662,
+    folder: "C:\\work\\alpha",
+    folder_exists: true,
     ...overrides,
   };
 }
@@ -129,6 +147,8 @@ const childSession: TranscriptItem = {
   parent_session_id: "s1",
   subagent_count: 0,
   child_count: 0,
+  folder: "C:\\work\\alpha",
+  folder_exists: true,
 };
 
 beforeAll(() => {
@@ -154,6 +174,23 @@ describe("SessionDialog session id", () => {
     open(false);
 
     expect(document.querySelector(".session-dialog-id")).not.toBeInTheDocument();
+  });
+});
+
+describe("SessionDialog messages", () => {
+  it("lists the Messages section, starting at the page of a deep-linked message", () => {
+    open(false, "My session", {});
+    cleanup();
+    render(<SessionDialog sessionId="s1" onClose={() => {}} onOpenSession={() => {}} focusMessage={342} />);
+
+    expect(screen.getByRole("heading", { name: "Messages" })).toBeInTheDocument();
+    expect(messagesSpy).toHaveBeenLastCalledWith("s1", 300);
+  });
+
+  it("leaves the Messages section out when the transcript could not be read", () => {
+    open(false, "My session", { readable: false, detail: null });
+
+    expect(screen.queryByRole("heading", { name: "Messages" })).not.toBeInTheDocument();
   });
 });
 
@@ -304,5 +341,72 @@ describe("SessionDialog session card", () => {
     const costTooltip = screen.getAllByRole("tooltip", { hidden: true })[0];
     expect(costTooltip).toHaveTextContent("main thread and its subagents");
     expect(within(screen.getByRole("group", { name: "Cost" })).getByText("$2.00*")).toBeInTheDocument();
+  });
+});
+
+describe("SessionDialog Copy resume command", () => {
+  const COMMAND = 'cd "C:\\work\\alpha"\nclaude --resume s1';
+
+  it("shows the button and the exact command for a session that is not live", () => {
+    open(false, "Fix rounding", { recap: recapOf({}) });
+
+    expect(screen.getByRole("button", { name: "Copy resume command" })).toBeEnabled();
+    expect(screen.getByLabelText("Command that Copy resume command copies").textContent).toBe(COMMAND);
+  });
+
+  it("is hidden while the session is live, because a live session is working", () => {
+    open(false, "Fix rounding", { live: true, recap: recapOf({}) });
+
+    expect(screen.queryByRole("button", { name: "Copy resume command" })).toBeNull();
+  });
+
+  it("is disabled with Folder no longer exists, and shows no command, when the folder is gone", () => {
+    open(false, "Fix rounding", { recap: recapOf({ folder_exists: false }) });
+
+    expect(screen.getByRole("button", { name: "Copy resume command" })).toBeDisabled();
+    expect(screen.getByText("Folder no longer exists")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Command that Copy resume command copies")).toBeNull();
+  });
+});
+
+describe("SessionDialog Escape", () => {
+  it("ignores Escape while a dialog opened from the card is up, and honours it otherwise", () => {
+    open(false);
+    const dialog = document.querySelector<HTMLDialogElement>("dialog.session-dialog") as HTMLDialogElement;
+    const nested = document.createElement("dialog");
+    nested.setAttribute("open", "");
+    dialog.appendChild(nested);
+
+    const blocked = new Event("cancel", { cancelable: true });
+    dialog.dispatchEvent(blocked);
+    expect(blocked.defaultPrevented).toBe(true);
+
+    nested.remove();
+    const allowed = new Event("cancel", { cancelable: true });
+    dialog.dispatchEvent(allowed);
+    expect(allowed.defaultPrevented).toBe(false);
+  });
+});
+
+
+describe("SessionDialog handover lines", () => {
+  const handover = { created_at: "2026-12-15T03:12:00Z", pointer: "h.md", issue: { id: 9, title: "Resume: Fix rounding", status: "handed-over" as const }, issue_failed: false, resume_prompt: "Resume the work", resume_prompt_reason: "" };
+
+  it("shows Copy resume prompt and the issue line when the session has a handover", () => {
+    open(false, "Fix rounding", {
+      recap: recapOf({}), handover, handover_issue: { id: 9, title: "Resume: Fix rounding", status: "handed-over", role: "origin" },
+    });
+
+    expect(screen.getByRole("button", { name: "Copy resume prompt" })).toBeEnabled();
+    expect(screen.getByText(/Handover issue:/)).toBeInTheDocument();
+  });
+
+  it("shows the chip Resumes: <issue title> on a carrier and no Copy resume prompt without a handover", () => {
+    open(false, "Fix rounding", {
+      recap: recapOf({}), handover: null, handover_issue: { id: 9, title: "Resume: Other", status: "resumed", role: "carrier" },
+    });
+
+    expect(screen.queryByRole("button", { name: "Copy resume prompt" })).toBeNull();
+    expect(screen.getByText("Resumes: Resume: Other")).toBeInTheDocument();
   });
 });

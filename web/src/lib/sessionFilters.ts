@@ -4,7 +4,7 @@
 
 export type SessionsView = "all" | "timeline" | "issues";
 export type RangeName = "day" | "week" | "month";
-export type StatusFilter = "all" | "ongoing" | "completed" | "handed-over";
+export type StatusFilter = "all" | "ongoing" | "handed-over" | "ended";
 export type GroupBy = "time" | "project";
 
 export interface SessionFilters {
@@ -23,9 +23,11 @@ export const RANGE_LABELS: Record<RangeName, string> = { day: "Past day", week: 
 export const STATUS_LABELS: Record<StatusFilter, string> = {
   all: "All",
   ongoing: "Ongoing",
-  completed: "Completed",
   "handed-over": "Handed over",
+  ended: "Ended",
 };
+/** Older saved URLs say `?status=completed`; it means `ended`. */
+const STATUS_ALIASES: Record<string, StatusFilter> = { completed: "ended" };
 export const GROUP_LABELS: Record<GroupBy, string> = { time: "Time", project: "Project" };
 
 export const DEFAULT_FILTERS: SessionFilters = {
@@ -50,6 +52,11 @@ export function parseView(params: URLSearchParams): SessionsView {
   return oneOf(params.get("view"), VIEWS, "all");
 }
 
+function parseStatus(value: string | null): StatusFilter {
+  const alias = value === null ? undefined : STATUS_ALIASES[value];
+  return alias ?? oneOf(value, Object.keys(STATUS_LABELS) as StatusFilter[], DEFAULT_FILTERS.status);
+}
+
 /** Reads the filters from the URL; an unknown or missing value falls back to the default. */
 export function parseFilters(params: URLSearchParams): SessionFilters {
   const months = (params.get("months") ?? "").split(",").filter((m) => MONTH_PATTERN.test(m));
@@ -57,7 +64,7 @@ export function parseFilters(params: URLSearchParams): SessionFilters {
     range: oneOf(params.get("range"), Object.keys(RANGE_LABELS) as RangeName[], DEFAULT_FILTERS.range),
     months: [...new Set(months)].sort(),
     projects: params.getAll("project"),
-    status: oneOf(params.get("status"), Object.keys(STATUS_LABELS) as StatusFilter[], DEFAULT_FILTERS.status),
+    status: parseStatus(params.get("status")),
     flaggedOnly: params.get("flagged") === "1",
     groupBy: oneOf(params.get("group"), Object.keys(GROUP_LABELS) as GroupBy[], DEFAULT_FILTERS.groupBy),
   };
@@ -137,7 +144,7 @@ export interface FilterSummary {
   count: number;
 }
 
-/** The one-line summary and the active count. `extras` are filters only one view has, already
+/** The one-line summary and the active count. Status is not part of either: it has its own row. `extras` are filters only one view has, already
  *  worded (for example "Branch: main"); each counts as one. */
 export function summarizeFilters(filters: SessionFilters, view: SessionsView, extras: string[] = []): FilterSummary {
   const parts: string[] = [];
@@ -148,8 +155,6 @@ export function summarizeFilters(filters: SessionFilters, view: SessionsView, ex
   }
   parts.push(projectText(filters.projects));
   if (filters.projects.length) count += 1;
-  parts.push(filters.status === "all" ? "All statuses" : STATUS_LABELS[filters.status]);
-  if (filters.status !== "all") count += 1;
   if (filters.flaggedOnly) {
     parts.push("Flagged only");
     count += 1;

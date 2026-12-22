@@ -1,8 +1,16 @@
 import { useState } from "react";
-import { useCheckpoints, useHandover, useOutcome, useRetryCheckpoint, useRetryHandover } from "../../api/queries";
-import type { Checkpoint, TimelineCard as Card } from "../../api/types";
-import { clock, clockWithDay, firstSummaryDue, metaText } from "../../lib/timeline";
+import { useOutcome } from "../../api/queries";
+import type { TimelineCard as Card } from "../../api/types";
+import { claudeFailureReason } from "../../lib/claudeFailure";
+import { clock, metaText } from "../../lib/timeline";
+import { useClaudeActions } from "./ClaudeActions";
+import { CopyResumeButton, ResumeStatusLine, showsResumeCommand, useCopyResume } from "./CopyResumeCommand";
+import { CheckpointHistory } from "./CheckpointHistory";
+import { HandoverText } from "./HandoverText";
+import { HandoverIssueLine, ResumesChip } from "./HandoverIssueLine";
+import { CopyResumePrompt } from "./CopyResumePrompt";
 import { StatusBadge } from "./StatusBadge";
+import { useSessionNote } from "./QuickNote";
 
 const SVG = {
   width: 16,
@@ -16,101 +24,8 @@ const SVG = {
   "aria-hidden": true,
 } as const;
 
-/** A finished session reads "Completed" on the Timeline, not the status set's "Ended". */
-function CompletedBadge() {
-  return (
-    <span className="status-cell">
-      <span className="status-badge status-completed" data-status="ended">
-        <svg {...SVG}>
-          <circle cx="12" cy="12" r="9" />
-          <path d="m8 12 3 3 5-6" />
-        </svg>
-        Completed
-      </span>
-    </span>
-  );
-}
-
 function branchText(card: Card): string {
   return [card.project, card.git_branch].filter(Boolean).join(" · ");
-}
-
-function kindText(checkpoint: Checkpoint): string {
-  if (checkpoint.state === "failed") return "Summary failed";
-  return checkpoint.source === "session" ? "Note from the session" : "Checkpoint · by the Ledger";
-}
-
-function CheckpointHistory({ card, now }: { card: Card; now: Date }) {
-  const query = useCheckpoints(card.session_id, true);
-  if (query.isPending) return <p className="lg-hint">Loading checkpoints…</p>;
-  if (query.isError) return <p className="lg-hint">The checkpoints could not be loaded.</p>;
-  const ordered = [...query.data].reverse();
-  const latestId = ordered.length ? ordered[ordered.length - 1].id : null;
-  const rows = [
-    {
-      key: "start",
-      time: card.started_at,
-      kind: "Started",
-      text: card.why,
-      cls: "is-first",
-    },
-    ...ordered.map((cp) => ({
-      key: String(cp.id),
-      time: cp.created_at,
-      kind:
-        cp.id === latestId && cp.state === "ok"
-          ? `Latest ${kindText(cp).replace(/^./, (c) => c.toLowerCase())}`
-          : kindText(cp),
-      text: cp.state === "failed" ? cp.error || "The summary could not be written." : cp.summary,
-      cls: cp.id === latestId ? "is-last" : "",
-    })),
-  ];
-  if (rows.length === 1) rows[0].cls = "is-first is-last";
-  return (
-    <div className="lg-cps">
-      <h4>
-        Checkpoint history · {ordered.length} {ordered.length === 1 ? "entry" : "entries"}
-      </h4>
-      <ol className="lg-tl">
-        {rows.map((row) => (
-          <li key={row.key} className={`lg-cp ${row.cls}`.trim()}>
-            <time className="lg-t" dateTime={row.time ?? undefined}>
-              {row.time ? clockWithDay(new Date(row.time), now) : "--"}
-            </time>
-            <span>
-              {row.text} <span className="lg-by">· {row.kind}</span>
-            </span>
-          </li>
-        ))}
-      </ol>
-    </div>
-  );
-}
-
-function HandoverText({
-  sessionId,
-  handover,
-}: {
-  sessionId: string;
-  handover: { created_at: string; pointer: string };
-}) {
-  const query = useHandover(sessionId, true);
-  if (query.isPending) return <p className="lg-hint">Loading the handover…</p>;
-  if (query.isError) return <p className="lg-hint">The handover could not be loaded.</p>;
-  return (
-    <section className="lg-hosec" aria-label="Handover">
-      <div className="lg-ho-top">
-        <h4>Handover, written {clock(handover.created_at)} by the Ledger</h4>
-        <span className="lg-by">
-          {handover.pointer && <code>{handover.pointer} · </code>}
-          read-only here
-        </span>
-      </div>
-      <pre className="lg-ho" aria-label="Handover text">
-        {query.data.text}
-      </pre>
-    </section>
-  );
 }
 
 /** The pull request of an Ended card's branch, under its Result. */
@@ -134,7 +49,7 @@ function OutcomeLine({ sessionId }: { sessionId: string }) {
 }
 
 /** What the "Now" row says: the latest summary, or why there is none yet. */
-function NowRow({ card, now }: { card: Card; now: Date }) {
+function NowRow({ card }: { card: Card }) {
   const latest = card.latest_checkpoint;
   if (card.status === "handed-over") {
     return (
@@ -158,65 +73,54 @@ function NowRow({ card, now }: { card: Card; now: Date }) {
     );
   }
   if (card.status === "ended") return <>Finished without a summary.</>;
-  const due = firstSummaryDue(card);
-  return (
-    <>
-      Nothing to report yet.
-      {due && due.getTime() > now.getTime() && (
-        <span className="lg-when">First summary by the Ledger at {clock(due)}</span>
-      )}
-    </>
-  );
+  return <>No summary yet. Press Summarise when you want one.</>;
 }
 
 export interface TimelineCardProps {
   card: Card;
   now: Date;
   onOpenSession: (id: string) => void;
-  /** Brings the session's terminal to the front. Left out where that is not possible (a remote device). */
-  onOpenTerminal?: (card: Card) => void;
-  terminalPending?: boolean;
-  /** Starts a fresh session seeded with the card's handover. Left out where that is not possible (a remote device). */
-  onResumeFromHandover?: (card: Card) => void;
   /** Opens the Flag an issue dialog. Left out where that is not possible (a remote device). */
   onFlag?: (card: Card) => void;
-  /** Resumes the session itself, with its full context. */
-  onResumeSession?: (card: Card) => void;
-  resumePending?: boolean;
-  /** Why the last Resume from handover on this card failed. */
-  resumeError?: string | null;
-  /** Whether Retry is offered for a failed handover: only on this PC, where the server accepts it. */
-  canRetryHandover?: boolean;
+  /** A local request may flag, tag and unflag checkpoint rows; a remote device only sees the flags. */
+  canFlagRows?: boolean;
+  /** Opens the Issues view on one issue. */
+  onShowIssue?: (issueId: number) => void;
+  /** Opens the checkpoint history at this row (a checkpoint id, or "started"). */
+  focusCheckpoint?: string | null;
 }
 
 /** One session on the Timeline: status, why it started, the latest summary, and what to open. */
-export function TimelineCard({
-  card,
-  now,
-  onOpenSession,
-  onOpenTerminal,
-  terminalPending = false,
-  onResumeFromHandover,
-  onFlag,
-  onResumeSession,
-  resumePending = false,
-  resumeError = null,
-  canRetryHandover = true,
-}: TimelineCardProps) {
-  const [showCheckpoints, setShowCheckpoints] = useState(false);
+export function TimelineCard({ card, now, onOpenSession, onFlag, canFlagRows = false, onShowIssue, focusCheckpoint = null }: TimelineCardProps) {
+  const [showCheckpoints, setShowCheckpoints] = useState(focusCheckpoint !== null);
   const [showHandover, setShowHandover] = useState(false);
-  const retry = useRetryCheckpoint();
-  const retryHandover = useRetryHandover();
+  const claude = useClaudeActions(card);
+  const note = useSessionNote({ id: card.session_id, title: card.title });
+  const resume = useCopyResume({ sessionId: card.session_id, folder: card.folder, folderExists: card.folder_exists });
+  const offersResume = showsResumeCommand(card);
   const meta = metaText(card, now);
-  const failed = card.latest_checkpoint?.state === "failed" ? card.latest_checkpoint : null;
+  // A failure the run line already reports (same session, this page) is not shown twice.
+  const failed =
+    card.latest_checkpoint?.state === "failed" && !claude.runFailed("summarise") ? card.latest_checkpoint : null;
   const handoverFailed = card.handover_failure;
+  const handoverAlert = handoverFailed && !claude.runFailed("handover") ? handoverFailed : null;
   const nowLabel = card.status === "ended" ? "Result" : "Now";
+  const issue = card.latest_issue;
   return (
     <article className={card.status === "needs-you" ? "lg-card is-needs" : "lg-card"} aria-label={card.title}>
       <header className="lg-head">
         <div className="lg-title-row">
           <h3 className="lg-title">{card.title}</h3>
-          {card.status === "ended" ? <CompletedBadge /> : <StatusBadge session={card} />}
+          <StatusBadge session={card} />
+          {card.flag_count > 0 && (
+            <span className="lg-flagtag">
+              <svg {...SVG} width={12} height={12} strokeWidth={2} fill="currentColor">
+                <path d="M5 21V4m0 0h11l-2 4 2 4H5" />
+              </svg>
+              {card.flag_count} flagged
+            </span>
+          )}
+          <ResumesChip issue={card.handover_issue} />
           {handoverFailed && (
             <span className="lg-chip-bad">
               <svg {...SVG} width={14} height={14}>
@@ -239,7 +143,7 @@ export function TimelineCard({
         </dd>
         <dt>{nowLabel}</dt>
         <dd>
-          <NowRow card={card} now={now} />
+          <NowRow card={card} />
           {card.status === "ended" && <OutcomeLine sessionId={card.session_id} />}
         </dd>
       </dl>
@@ -270,100 +174,89 @@ export function TimelineCard({
             Couldn’t write the summary ({clock(failed.created_at)})
           </b>
           <p>
-            {failed.error || "The Ledger could not write this summary."} Nothing was saved and the session is untouched.
+            {claudeFailureReason(failed.error)} Nothing was saved and the session is untouched.
           </p>
-          {retry.isError && <p role="status">{retry.error instanceof Error ? retry.error.message : "Retry failed."}</p>}
-          <div className="lg-alert-actions">
-            <button
-              type="button"
-              className="button button-primary"
-              disabled={retry.isPending}
-              onClick={() => retry.mutate(card.session_id)}
-            >
-              {retry.isPending ? "Retrying…" : "Retry"}
-            </button>
-          </div>
+          {!claude.remote && (
+            <div className="lg-alert-actions">
+              <button
+                type="button"
+                className="button button-primary"
+                disabled={!claude.canStart("summarise")}
+                onClick={() => claude.open("summarise")}
+              >
+                Retry
+              </button>
+            </div>
+          )}
         </div>
       )}
-      {handoverFailed && (
+      {handoverAlert && (
         <div className="lg-alert" role="alert">
           <b>
             <svg {...SVG} strokeWidth={2} stroke="var(--danger-text)">
               <path d="M12 3 2 20h20z" />
               <path d="M12 10v4M12 17h.01" />
             </svg>{" "}
-            Couldn’t write the handover ({clock(handoverFailed.created_at)})
+            Couldn’t write the handover ({clock(handoverAlert.created_at)})
           </b>
           <p>
-            {handoverFailed.error || "The Ledger could not write this handover."} Nothing was saved and the session is
+            {claudeFailureReason(handoverAlert.error)} Nothing was saved and the session is
             untouched.
           </p>
-          {retryHandover.isError && (
-            <p role="status">{retryHandover.error instanceof Error ? retryHandover.error.message : "Retry failed."}</p>
-          )}
-          {canRetryHandover && (
+          {!claude.remote && (
             <div className="lg-alert-actions">
               <button
                 type="button"
                 className="button button-primary"
-                disabled={retryHandover.isPending}
-                onClick={() => retryHandover.mutate(card.session_id)}
+                disabled={!claude.canStart("handover")}
+                onClick={() => claude.open("handover")}
               >
-                {retryHandover.isPending ? "Retrying…" : "Retry"}
+                Retry
               </button>
             </div>
           )}
         </div>
       )}
-      {resumeError && (
-        <p className="lg-hint" role="alert">
-          {resumeError}
-        </p>
+      {card.handover && (
+        <HandoverIssueLine
+          sessionId={card.session_id}
+          handover={card.handover}
+          issue={card.handover_issue}
+          canAct={!claude.remote}
+          onShowIssue={onShowIssue}
+        />
       )}
       {showHandover && card.handover && <HandoverText sessionId={card.session_id} handover={card.handover} />}
-      {card.flag_count > 0 && (
+      {issue && (
         <p className="lg-issue">
           <svg {...SVG} strokeWidth={2}>
             <path d="M5 21V4m0 0h11l-2 4 2 4H5" />
           </svg>
-          <span>{card.flag_count === 1 ? "1 issue flagged" : `${card.flag_count} issues flagged`} in this session</span>
+          <span>
+            Issue:{" "}
+            {onShowIssue ? (
+              <button type="button" className="lg-link" onClick={() => onShowIssue(issue.id)}>
+                {issue.title}
+              </button>
+            ) : (
+              issue.title
+            )}
+          </span>
         </p>
       )}
-      {showCheckpoints && <CheckpointHistory card={card} now={now} />}
+      {showCheckpoints && (
+        <CheckpointHistory
+          card={card}
+          now={now}
+          canFlag={canFlagRows}
+          onShowIssue={onShowIssue}
+          focusRow={focusCheckpoint}
+        />
+      )}
       <div className="lg-actions">
-        {card.handover && onResumeFromHandover && (
-          <span className="lg-act-col">
-            <button
-              type="button"
-              className="button"
-              disabled={resumePending}
-              onClick={() => onResumeFromHandover(card)}
-            >
-              <svg {...SVG} strokeWidth={2}>
-                <path d="M3 12a9 9 0 1 0 3-6.7M3 4v5h5M12 8v4l3 2" />
-              </svg>
-              {resumePending ? "Starting…" : "Resume from handover"}
-            </button>
-            <span className="lg-act-hint">A fresh session, seeded with the handover</span>
-          </span>
-        )}
-        {card.handover && onResumeSession && (
-          <button type="button" className="button" onClick={() => onResumeSession(card)}>
-            <svg {...SVG} strokeWidth={2}>
-              <path d="M7 4v16l13-8z" />
-            </svg>
-            Resume session
-          </button>
-        )}
-        {onOpenTerminal && card.status !== "ended" && (
-          <button type="button" className="button" disabled={terminalPending} onClick={() => onOpenTerminal(card)}>
-            <svg {...SVG} strokeWidth={2}>
-              <rect x="3" y="4" width="18" height="16" rx="2" />
-              <path d="m7 9 3 3-3 3M13 15h4" />
-            </svg>
-            Open in terminal
-          </button>
-        )}
+        {offersResume && <CopyResumeButton resume={resume} />}
+        {card.handover && <CopyResumePrompt handover={card.handover} />}
+        {claude.buttons}
         <button type="button" className="button" onClick={() => onOpenSession(card.session_id)}>
           <svg {...SVG} strokeWidth={2} width={18} height={18}>
             <rect x="5" y="3" width="14" height="18" rx="2" />
@@ -397,7 +290,7 @@ export function TimelineCard({
             {showHandover ? "Hide handover" : "Read handover"}
           </button>
         )}
-        {card.checkpoint_count > 0 && (
+        {(card.checkpoint_count > 0 || card.started_at !== null) && (
           <button
             type="button"
             className="button lg-quiet"
@@ -410,7 +303,12 @@ export function TimelineCard({
             {showCheckpoints ? "Hide checkpoints" : "Show checkpoints"}
           </button>
         )}
+        {note.button}
       </div>
+      {note.field}
+      {offersResume && <ResumeStatusLine resume={resume} />}
+      {claude.notes}
+      {claude.dialog}
     </article>
   );
 }

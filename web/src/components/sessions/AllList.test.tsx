@@ -7,12 +7,6 @@ import type { SessionHelpersResponse, SubagentNode, TranscriptItem } from "../..
 import { useSessionFilters } from "../../hooks/useSessionFilters";
 import { AllList } from "./AllList";
 
-// jsdom has no IndexedDB: a stand-in for the device key store (nothing paired), which the terminal
-// routes read before they ask the server.
-vi.mock("../../api/deviceStorage", () => ({
-  indexedDbDeviceStorage: { load: async () => null, save: async () => {}, clear: async () => {} },
-}));
-
 function item(id: string, worktree: string, costSource: TranscriptItem["cost_source"] = "exact"): TranscriptItem {
   return {
     session_id: id,
@@ -35,6 +29,8 @@ function item(id: string, worktree: string, costSource: TranscriptItem["cost_sou
     parent_session_id: null,
     subagent_count: 0,
     child_count: 0,
+    folder: "C:\\work\\alpha",
+    folder_exists: true,
   };
 }
 
@@ -54,21 +50,11 @@ function subagent(id: string, type: string, cost: number, children: SubagentNode
   };
 }
 
-interface Known {
-  /** Live items: a `terminal_id` means a portal session runs it. */
-  live: { session_id: string; terminal_id?: string }[];
-  /** Terminals-list rows, which say whether a session's folder exists. */
-  terminals: { session_id: string; folder_exists: boolean }[];
-  /** The list's running count and the limit; leave out for a list below its limit. */
-  counts?: { running: number; max_running: number };
-}
-
 const REMOTE_OFF = { enabled: false, expires_at: null, state: "off", step: null, reason: null };
 
 /** jsdom has no matchMedia; every query "matches", so the list renders as the wide table. */
 function stubApi(
   items: TranscriptItem[] = [item("a", "add-wiki-docs", "estimated"), item("b", "")],
-  known: Known = { live: [], terminals: [] },
   helpers: Record<string, Partial<SessionHelpersResponse>> = {},
 ) {
   vi.stubGlobal("matchMedia", (query: string) => ({
@@ -83,8 +69,6 @@ function stubApi(
       const respond = (data: unknown) =>
         new Response(JSON.stringify(data), { status: 200, headers: { "content-type": "application/json" } });
       if (input === "/api/meta") return respond({ refreshed_at: null, is_local: true, remote_mode: REMOTE_OFF });
-      if (input === "/api/live") return respond({ sessions: known.live });
-      if (input === "/api/terminals") return respond({ sessions: known.terminals, running: 1, max_running: 4, ...known.counts });
       const helpersMatch = /^\/api\/sessions\/([^/]+)\/helpers$/.exec(input);
       if (helpersMatch) return respond({ session_id: helpersMatch[1], subagents: [], children: [], ...helpers[helpersMatch[1]] });
       const body = {
@@ -107,7 +91,6 @@ function renderList(onSelect: (session: TranscriptItem) => void = () => undefine
       <MemoryRouter>
         <Routes>
           <Route path="/" element={<ListWithFilters onSelect={onSelect} />} />
-          <Route path="/terminals/:id" element={<div>terminal view</div>} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -198,14 +181,23 @@ describe("the Status column", () => {
     quiet_minutes: quiet,
   });
 
-  it("badges each session with its typed status and leaves an ended session blank", async () => {
+  it("badges each session with its typed status, an ended session included", async () => {
     stubApi([typed("a", "working", "Working", 32), typed("b", "your-turn", "Your turn"), typed("c", "ended", "Ended")]);
     renderList();
 
     expect(await screen.findByText("Working")).toBeInTheDocument();
     expect(screen.getByText("Your turn")).toBeInTheDocument();
     expect(screen.getByText("Quiet for 32 min")).toBeInTheDocument();
-    expect(screen.queryByText("Ended")).toBeNull();
+    expect(document.querySelector(".status-ended")).toHaveTextContent("Ended");
+  });
+
+  it("shows no badge for a session whose status could not be read", async () => {
+    stubApi([{ ...item("a", ""), live: true }]);
+    renderList();
+
+    await screen.findByText("title-a");
+    expect(document.querySelector(".status-badge")).toBeNull();
+    expect(screen.queryByText("Live")).toBeNull();
   });
 
   it("asks the API for the chosen status and flagged filters", async () => {
@@ -222,132 +214,25 @@ describe("the Status column", () => {
 });
 
 describe("the Actions column", () => {
-  it("offers Resume on a session that runs nowhere", async () => {
-    stubApi([item("a", "")]);
+  it("has no resume control, play icon or Terminals link on any row", async () => {
+    stubApi([item("a", ""), item("b", "")]);
     renderList();
 
-    expect(await screen.findByRole("button", { name: "Resume title-a in Terminals" })).toBeEnabled();
+    await screen.findByText("title-a");
     expect(screen.getByRole("columnheader", { name: "Actions" })).toBeInTheDocument();
-  });
-
-  it("shows an open arrow, not Resume, for a session the portal already runs", async () => {
-    stubApi([item("a", "")], { live: [{ session_id: "a", terminal_id: "a" }], terminals: [] });
-    renderList();
-
-    const link = await screen.findByRole("link", { name: "Open title-a in Terminals" });
-    expect(link).toHaveAttribute("href", "/terminals/a");
     expect(screen.queryByRole("button", { name: /^Resume/ })).toBeNull();
+    expect(screen.queryByRole("link", { name: /in Terminals/ })).toBeNull();
+    expect(screen.queryByText("In Terminals")).toBeNull();
+    expect(screen.queryByText(/play icon resumes/)).toBeNull();
   });
 
-  it("badges a session the portal runs as In Terminals, and none that it does not", async () => {
-    stubApi([item("a", ""), item("b", "")], { live: [{ session_id: "a", terminal_id: "a" }], terminals: [] });
-    renderList();
-
-    await screen.findByRole("link", { name: "Open title-a in Terminals" });
-    expect(screen.getAllByText("In Terminals")).toHaveLength(1);
-  });
-
-  it("explains the play icon and the arrow under the table", async () => {
-    stubApi([item("a", "")]);
-    renderList();
-
-    expect(
-      await screen.findByText("The play icon resumes a session in Terminals; the arrow opens one already there."),
-    ).toBeInTheDocument();
-  });
-
-  it("disables Resume with a reason when the folder is gone", async () => {
-    stubApi([item("a", "")], { live: [], terminals: [{ session_id: "a", folder_exists: false }] });
-    renderList();
-
-    const name = "Resume title-a in Terminals";
-    await waitFor(() => expect(screen.getByRole("button", { name })).toBeDisabled());
-    expect(screen.getByRole("button", { name })).toHaveAttribute("title", "Folder is gone");
-    expect(screen.getByText("Folder is gone")).toBeInTheDocument();
-  });
-
-  describe("at the session limit", () => {
-    const LIMIT = "You have reached the limit of running sessions. End one to start another.";
-    const AT_LIMIT = { running: 4, max_running: 4 };
-    const name = "Resume title-a in Terminals";
-
-    it("disables Resume with the limit sentence as its reason, and a click sends no request", async () => {
-      stubApi([item("a", "")], { live: [], terminals: [], counts: AT_LIMIT });
-      renderList();
-
-      await waitFor(() => expect(screen.getByRole("button", { name })).toBeDisabled());
-      expect(screen.getByRole("button", { name })).toHaveAttribute("title", LIMIT);
-      fireEvent.click(screen.getByRole("button", { name }));
-
-      const urls = vi.mocked(fetch).mock.calls.map((call) => call[0] as string);
-      expect(urls.some((url) => url.includes("/api/terminals/resume"))).toBe(false);
-    });
-
-    it("keeps the folder-gone reason first when both reasons apply", async () => {
-      stubApi([item("a", "")], {
-        live: [],
-        terminals: [{ session_id: "a", folder_exists: false }],
-        counts: AT_LIMIT,
-      });
-      renderList();
-
-      await waitFor(() => expect(screen.getByRole("button", { name })).toBeDisabled());
-      expect(screen.getByRole("button", { name })).toHaveAttribute("title", "Folder is gone");
-    });
-
-    it("leaves the open arrow of a session the portal already runs enabled", async () => {
-      stubApi([item("a", "")], { live: [{ session_id: "a", terminal_id: "a" }], terminals: [], counts: AT_LIMIT });
-      renderList();
-
-      expect(await screen.findByRole("link", { name: "Open title-a in Terminals" })).toHaveAttribute(
-        "href",
-        "/terminals/a",
-      );
-    });
-  });
-
-  it("does not select the row when Resume or the open arrow is pressed", async () => {
-    const onSelect = vi.fn();
-    stubApi([item("a", ""), item("b", "")], { live: [{ session_id: "b", terminal_id: "b" }], terminals: [] });
-    renderList(onSelect);
-
-    const open = await screen.findByRole("link", { name: "Open title-b in Terminals" });
-    fireEvent.click(screen.getByRole("button", { name: "Resume title-a in Terminals" }));
-    fireEvent.click(open);
-
-    expect(onSelect).not.toHaveBeenCalled();
-  });
-
-  it("shows the transfer dialog's reassurance as a quiet note, not an alert", async () => {
-    stubApi([item("a", "")]);
-    const listFetch = vi.mocked(fetch);
-    const json = (data: unknown, status = 200) =>
-      new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string, init?: RequestInit) => {
-        if (input === "/api/terminals/resume") return json({ state: "running_elsewhere", session_id: "a" }, 409);
-        if (input.endsWith("/state")) {
-          return json({ state: "running_elsewhere", folder_exists: true, running: 0, max_running: 5 });
-        }
-        return listFetch(input, init);
-      }),
-    );
-    renderList();
-
-    fireEvent.click(await screen.findByRole("button", { name: "Resume title-a in Terminals" }));
-
-    const note = await screen.findByText("Your conversation is kept. Nothing is lost by exiting.");
-    expect(note).not.toHaveAttribute("role", "alert");
-  });
-
-  it("does not ask the state route for every row on load", async () => {
+  it("asks for no Live or Terminals list", async () => {
     stubApi();
     renderList();
-    await screen.findAllByRole("button", { name: /^Resume/ });
+    await screen.findByText("title-a");
 
     const urls = vi.mocked(fetch).mock.calls.map((call) => call[0] as string);
-    expect(urls.some((url) => url.includes("/state"))).toBe(false);
+    expect(urls.some((url) => url.startsWith("/api/terminals") || url === "/api/live")).toBe(false);
   });
 });
 
@@ -387,7 +272,7 @@ describe("expanding a session in the All list", () => {
   const child = { ...withHelpers("mock-child", 0, 0, 0.4), title: "Child session title", model: "claude-haiku-5-5" };
 
   it("shows each helper beneath the session with its cost, model and start time", async () => {
-    stubApi([parent], undefined, {
+    stubApi([parent], {
       "mock-parent": {
         subagents: [subagent("mock-agent-a", "Explore", 0.31), subagent("mock-agent-b", "Plan", 0.55)],
         children: [child],
@@ -408,7 +293,7 @@ describe("expanding a session in the All list", () => {
   });
 
   it("keeps the session's own cost on its row, not a sum with its children", async () => {
-    stubApi([parent], undefined, { "mock-parent": { children: [child] } });
+    stubApi([parent], { "mock-parent": { children: [child] } });
     renderList();
     fireEvent.click(await screen.findByRole("button", { name: "Helpers of title-mock-parent" }));
 
@@ -425,7 +310,7 @@ describe("expanding a session in the All list", () => {
   });
 
   it("shows a nested subagent beneath its parent subagent with no expand control of its own", async () => {
-    stubApi([withHelpers("mock-parent", 2, 0)], undefined, {
+    stubApi([withHelpers("mock-parent", 2, 0)], {
       "mock-parent": { subagents: [subagent("mock-agent-a", "Explore", 0.3, [subagent("mock-agent-b", "Plan", 0.1)])] },
     });
     renderList();
@@ -439,7 +324,7 @@ describe("expanding a session in the All list", () => {
 
   it("shows a child's own subagent beneath it once the child is expanded", async () => {
     const childWithAgent = { ...child, subagent_count: 1 };
-    stubApi([parent], undefined, {
+    stubApi([parent], {
       "mock-parent": { children: [childWithAgent] },
       "mock-child": { subagents: [subagent("mock-agent-c", "Explore", 0.09)] },
     });
@@ -453,7 +338,7 @@ describe("expanding a session in the All list", () => {
   });
 
   it("adds the child's cost to the session's in a Total with children row", async () => {
-    stubApi([parent], undefined, { "mock-parent": { children: [child] } });
+    stubApi([parent], { "mock-parent": { children: [child] } });
     renderList();
     fireEvent.click(await screen.findByRole("button", { name: "Helpers of title-mock-parent" }));
 
@@ -462,7 +347,7 @@ describe("expanding a session in the All list", () => {
   });
 
   it("shows no Total with children row when the session started subagents only", async () => {
-    stubApi([withHelpers("mock-parent", 1, 0)], undefined, {
+    stubApi([withHelpers("mock-parent", 1, 0)], {
       "mock-parent": { subagents: [subagent("mock-agent-a", "Explore", 0.3)] },
     });
     renderList();
@@ -480,5 +365,83 @@ describe("expanding a session in the All list", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Helpers of title-mock-parent" }));
 
     expect(onSelect).not.toHaveBeenCalled();
+  });
+});
+
+describe("the All list's Actions column", () => {
+  const withStatus = (id: string, status: NonNullable<TranscriptItem["status"]>, over: Partial<TranscriptItem> = {}) => ({
+    ...item(id, ""),
+    status,
+    status_label: status,
+    ...over,
+  });
+  const copyButtons = () => screen.queryAllByRole("button", { name: "Copy resume command" });
+
+  it("shows Copy resume command on an ended row and hides it on working rows", async () => {
+    stubApi([
+      withStatus("ended-1", "ended"),
+      withStatus("work-1", "working", { live: true }),
+      withStatus("bg-1", "working-in-background", { live: true }),
+    ]);
+    renderList();
+
+    await screen.findAllByRole("row");
+    expect(copyButtons()).toHaveLength(1);
+    expect(within(rowOf("title-ended-1")).getByRole("button", { name: "Copy resume command" })).toBeEnabled();
+  });
+
+  it("shows it on a row waiting for you", async () => {
+    stubApi([withStatus("wait-1", "needs-you", { live: true })]);
+    renderList();
+
+    await screen.findAllByRole("row");
+    expect(copyButtons()).toHaveLength(1);
+  });
+
+  it("hides it on a live row that has no typed status, and shows it on an idle one", async () => {
+    stubApi([item("idle-1", ""), { ...item("live-1", ""), live: true }]);
+    renderList();
+
+    await screen.findAllByRole("row");
+    expect(within(rowOf("title-idle-1")).getByRole("button", { name: "Copy resume command" })).toBeInTheDocument();
+    expect(within(rowOf("title-live-1")).queryByRole("button", { name: "Copy resume command" })).toBeNull();
+  });
+
+  it("shows Copy resume prompt on a handed-over row with a handover and on no other row", async () => {
+    const handover = { created_at: "2026-12-15T03:12:00Z", pointer: "h.md", resume_prompt: "Resume the work", resume_prompt_reason: "" };
+    stubApi([
+      withStatus("handed-1", "handed-over", { handover }),
+      withStatus("ended-1", "ended"),
+      withStatus("handed-2", "handed-over", { handover: { ...handover, resume_prompt: null, resume_prompt_reason: "No handover file was saved" } }),
+    ]);
+    renderList();
+
+    await screen.findAllByRole("row");
+    expect(within(rowOf("title-handed-1")).getByRole("button", { name: "Copy resume prompt" })).toBeEnabled();
+    expect(within(rowOf("title-handed-2")).getByRole("button", { name: "Copy resume prompt" })).toBeDisabled();
+    expect(within(rowOf("title-ended-1")).queryByRole("button", { name: "Copy resume prompt" })).toBeNull();
+  });
+
+  it("disables it when the folder is gone", async () => {
+    stubApi([withStatus("gone-1", "ended", { folder_exists: false })]);
+    renderList();
+
+    await screen.findAllByRole("row");
+    expect(copyButtons()[0]).toBeDisabled();
+    expect(within(rowOf("title-gone-1")).getByRole("status")).toHaveTextContent("Folder no longer exists");
+  });
+
+  it("does not open the session card when pressed", async () => {
+    const onSelect = vi.fn();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    stubApi([withStatus("ended-1", "ended")]);
+    renderList(onSelect);
+
+    await screen.findAllByRole("row");
+    fireEvent.click(copyButtons()[0]);
+
+    expect(onSelect).not.toHaveBeenCalled();
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith('cd "C:\\work\\alpha"\nclaude --resume ended-1'));
   });
 });

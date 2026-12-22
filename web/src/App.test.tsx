@@ -7,6 +7,7 @@ import { App } from "./App";
 
 // The shell fetches its own data (server meta); leave it out so any fetch seen is a page's.
 vi.mock("./components/AppShell", () => ({ AppShell: () => <Outlet /> }));
+vi.mock("./pages/LiveSessionsPage", () => ({ LiveSessionsPage: () => <p>live page</p> }));
 
 /** A matchMedia stub for a window of the given width. */
 function stubWidth(width: number) {
@@ -44,5 +45,13 @@ describe("App", () => {
     expect(screen.queryByRole("heading", { name: pageHeading })).not.toBeInTheDocument();
     await Promise.resolve();
     expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it.each(["/terminals", "/terminals/devices", "/terminals/s1"])("shows the Live page at the old address %s", (path) => {
+    stubWidth(1440);
+
+    renderAt(path);
+
+    expect(screen.getByText("live page")).toBeInTheDocument();
   });
 });

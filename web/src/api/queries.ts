@@ -1,5 +1,6 @@
 import {
   keepPreviousData,
+  type InfiniteData,
   type QueryClient,
   useInfiniteQuery,
   useMutation,
@@ -9,15 +10,13 @@ import {
 import { startDownload } from "../lib/download";
 import type { FilterApiParams } from "../lib/sessionFilters";
 import { apiFetch, withQuery } from "./client";
-import { deviceAuth } from "./deviceAuth";
 import { uploadFile } from "./upload";
 import type {
   DecisionAnswer,
-  Device,
-  DevicesResponse,
   FilesResponse,
   CreatedMcpKey,
   LiveResponse,
+  LiveStatus,
   McpKeysResponse,
   Meta,
   OverviewGroupBy,
@@ -30,30 +29,32 @@ import type {
   RemoteQr,
   SessionHelpersResponse,
   SessionResponse,
-  SessionRunState,
   Settings,
-  StartFreshRequest,
-  StartTerminalRequest,
-  TerminalChangesResponse,
-  TerminalFileDiff,
-  TerminalHistoryPage,
-  TerminalSession,
-  TaskOutputResponse,
-  TerminalTargetsResponse,
+  RepoTargetsResponse,
+  Note,
+  NoteChanges,
+  NoteRequest,
   FlagIssueRequest,
+  MessageFlagRequest,
+  MessageFlagResult,
+  SessionMessagesPage,
   FlaggedIssue,
   IssueDraft,
-  IssueStartRequest,
   IssueStatus,
   IssueWriteRequest,
-  TerminalTicket,
-  TerminalsResponse,
   TimeRange,
   TranscriptQuery,
   TimelineResponse,
   ProgressReport,
+  ReportEstimate,
+  ReportRun,
   PullRequestOutcome,
   Checkpoint,
+  CheckpointFlag,
+  CheckpointFlagRequest,
+  ClaudeAction,
+  ClaudeEstimate,
+  ClaudeRun,
   Handover,
   TranscriptsResponse,
 } from "./types";
@@ -67,14 +68,41 @@ export const PROJECT_REPOS_STALE_MS = 300_000;
 export const PAGE_SIZE = 50;
 // Walking a session's children reuses a helpers response this fresh instead of asking again.
 const HELPERS_STALE_MS = 30_000;
-const TERMINALS_POLL_MS = 3000;
-export const SESSION_STATE_POLL_MS = 2000; // the transfer dialog watching for a terminal session to end
-const DEVICES_POLL_MS = 5000;
-export const TASK_OUTPUT_POLL_MS = 3000; // an open task view refreshing the output of a running task
-export const END_TASK_TIMEOUT_MS = 10_000; // how long "Ending..." waits for the SDK before it resets
+const ISSUES_POLL_MS = 3000;
+export const MESSAGES_PAGE_SIZE = 100;
 // Matches the server's own default (overview_stats.BUCKET_MINUTES), so an unscoped cache key
 // collides with one that named it explicitly.
 const DEFAULT_BUCKET_MINUTES = 30;
+
+/** Where a session ran and how it stands, as the lists the user already loaded show it. */
+export interface SessionOrigin {
+  project: string;
+  branch: string;
+  status?: LiveStatus | null;
+  status_label: string;
+  quiet_minutes?: number | null;
+}
+
+/** The session's project, branch and status from a Timeline, Live or All list already in the cache;
+ *  undefined when none holds it. Reads the cache only: it asks the server for nothing. */
+export function useSessionOrigin(sessionId: string): SessionOrigin | undefined {
+  const client = useQueryClient();
+  const fromCards = client.getQueriesData<TimelineResponse>({ queryKey: ["timeline"] });
+  for (const [, data] of fromCards) {
+    const card = data?.cards?.find((c) => c.session_id === sessionId);
+    if (card) return { project: card.project, branch: card.git_branch ?? "", status: card.status, status_label: card.status_label };
+  }
+  const liveSession = client.getQueryData<LiveResponse>(["live"])?.sessions.find((s) => s.session_id === sessionId);
+  if (liveSession) {
+    return { project: liveSession.project, branch: liveSession.git_branch, status: liveSession.status, status_label: liveSession.status_label, quiet_minutes: liveSession.quiet_minutes };
+  }
+  const fromRows = client.getQueriesData<InfiniteData<TranscriptsResponse>>({ queryKey: ["transcripts"] });
+  for (const [, data] of fromRows) {
+    const row = data?.pages?.flatMap((page) => page.items).find((item) => item.session_id === sessionId);
+    if (row) return { project: row.project, branch: row.git_branch, status: row.status, status_label: row.status_label ?? "", quiet_minutes: row.quiet_minutes };
+  }
+  return undefined;
+}
 
 export const keys = {
   meta: ["meta"] as const,
@@ -95,14 +123,13 @@ export const keys = {
   files: ["files"] as const,
   settings: ["settings"] as const,
   mcpKeys: ["mcp-keys"] as const,
-  terminals: ["terminals"] as const,
-  terminalTargets: ["terminal-targets"] as const,
-  sessionState: (id: string) => ["terminal-session-state", id] as const,
-  taskOutput: (sessionId: string, taskId: string) => ["terminal-task-output", sessionId, taskId] as const,
-  terminalChanges: (portalId: string) => ["terminal-changes", portalId] as const,
-  terminalFileDiff: (portalId: string, path: string) => ["terminal-file-diff", portalId, path] as const,
-  devices: ["devices"] as const,
-  deviceId: ["device-id"] as const,
+  repoTargets: ["repo-targets"] as const,
+  // Always starts ["session-messages"], so one invalidation covers every session's pages.
+  messages: (id: string, startOffset: number) => ["session-messages", id, startOffset] as const,
+  checkpointFlags: (id: string) => ["checkpoint-flags", id] as const,
+  // Always starts ["notes"], so one invalidation covers the due list and every filtered list.
+  notes: (sessionId?: string, issueId?: number) => ["notes", sessionId ?? null, issueId ?? null] as const,
+  dueNotes: ["notes", "due"] as const,
 };
 
 export function useMeta() {
@@ -200,6 +227,7 @@ export function useTranscripts(query: TranscriptQuery) {
 }
 
 const TIMELINE_POLL_MS = 15_000;
+const CLAUDE_RUN_POLL_MS = 2_000;
 
 /** The Timeline cards for the shared filters (`GET /api/timeline`), refreshed while the tab is visible. */
 export function useTimeline(params: FilterApiParams) {
@@ -215,7 +243,8 @@ export function useTimeline(params: FilterApiParams) {
           flagged_only: params.flagged_only ? "true" : undefined,
         }),
       ),
-    refetchInterval: TIMELINE_POLL_MS,
+    // A run in flight is polled every 2 s so Running turns into Done or Failed promptly.
+    refetchInterval: (query) => (hasRunningClaudeRun(query.state.data) ? CLAUDE_RUN_POLL_MS : TIMELINE_POLL_MS),
     refetchIntervalInBackground: false,
     placeholderData: keepPreviousData,
   });
@@ -236,7 +265,8 @@ export function useProgressReport(params: FilterApiParams) {
           include_ongoing: "true",
         }),
       ),
-    refetchInterval: TIMELINE_POLL_MS,
+    // A batch in flight is polled every 2 s so Running k of N moves and turns into Done promptly.
+    refetchInterval: (query) => (query.state.data?.run?.state === "running" ? CLAUDE_RUN_POLL_MS : TIMELINE_POLL_MS),
     refetchIntervalInBackground: false,
     placeholderData: keepPreviousData,
   });
@@ -265,10 +295,13 @@ export function useCheckpoints(sessionId: string, enabled: boolean) {
 }
 
 /** A session's latest handover; asked for only while its card shows it. */
-export function useHandover(sessionId: string, enabled: boolean) {
+export function useHandover(sessionId: string, enabled: boolean, file = "") {
   return useQuery({
-    queryKey: ["handover", sessionId],
-    queryFn: () => apiFetch<Handover>(`/api/sessions/${encodeURIComponent(sessionId)}/handover`),
+    queryKey: ["handover", sessionId, file],
+    queryFn: () =>
+      apiFetch<Handover>(
+        `/api/sessions/${encodeURIComponent(sessionId)}/handover${file ? `?file=${encodeURIComponent(file)}` : ""}`,
+      ),
     enabled,
     retry: false,
   });
@@ -280,7 +313,7 @@ export function useIssues() {
     queryKey: keys.issues,
     queryFn: () => apiFetch<{ issues: FlaggedIssue[] }>("/api/issues"),
     select: (data) => data.issues,
-    refetchInterval: TERMINALS_POLL_MS,
+    refetchInterval: ISSUES_POLL_MS,
     refetchIntervalInBackground: false,
   });
 }
@@ -302,7 +335,7 @@ function refreshIssues(client: ReturnType<typeof useQueryClient>) {
 /** Drafts the session prompt and the tracker issue from a note. Local requests only. */
 export function useDraftIssue() {
   return useMutation({
-    mutationFn: (request: { note: string; session_id?: string }) =>
+    mutationFn: (request: { note: string; session_id?: string; message_index?: number }) =>
       apiFetch<IssueDraft>("/api/issues/draft", { method: "POST", headers: JSON_HEADERS, body: JSON.stringify(request) }),
   });
 }
@@ -317,6 +350,148 @@ export function useFlagIssue() {
   });
 }
 
+/** A session's messages, a page at a time. `startOffset` is where the first page starts (a deep link starts
+ *  at the page holding its message); `fetchNextPage` follows each page's `next_offset`. */
+export function useSessionMessages(id: string | null, startOffset = 0) {
+  return useInfiniteQuery({
+    queryKey: keys.messages(id ?? "", startOffset),
+    queryFn: ({ pageParam }) =>
+      apiFetch<SessionMessagesPage>(
+        `/api/sessions/${encodeURIComponent(id ?? "")}/messages?offset=${pageParam}&limit=${MESSAGES_PAGE_SIZE}`,
+      ),
+    initialPageParam: startOffset,
+    getNextPageParam: (last) => (last.has_more ? last.next_offset : undefined),
+    enabled: id !== null,
+    retry: false,
+  });
+}
+
+function refreshMessageFlags(client: ReturnType<typeof useQueryClient>) {
+  void client.invalidateQueries({ queryKey: ["session-messages"] });
+  refreshIssues(client);
+}
+
+/** Flags one message. Local requests only; 409 when it is already flagged or the issue could not be created. */
+export function useFlagMessage() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ sessionId, ...request }: MessageFlagRequest & { sessionId: string }) =>
+      apiFetch<MessageFlagResult>(`/api/sessions/${encodeURIComponent(sessionId)}/message-flags`, {
+        method: "POST",
+        headers: JSON_HEADERS,
+        body: JSON.stringify(request),
+      }),
+    onSuccess: () => refreshMessageFlags(client),
+  });
+}
+
+/** Removes a message flag. Its issue stays. */
+export function useRemoveMessageFlag() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (flagId: number) => apiFetch<{ deleted: number }>(`/api/message-flags/${flagId}`, { method: "DELETE" }),
+    onSuccess: () => refreshMessageFlags(client),
+  });
+}
+
+/** Makes a flag evidence for an existing issue (or moves it), or with `issueId: null` takes it out again. */
+export function useTagFlag() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ flagId, issueId, evidenceNote }: { flagId: number; issueId: number | null; evidenceNote?: string }) =>
+      issueId === null
+        ? apiFetch<unknown>(`/api/message-flags/${flagId}/issue`, { method: "DELETE" })
+        : apiFetch<unknown>(`/api/message-flags/${flagId}/issue`, {
+            method: "PUT",
+            headers: JSON_HEADERS,
+            body: JSON.stringify({ issue_id: issueId, evidence_note: evidenceNote }),
+          }),
+    onSuccess: () => refreshMessageFlags(client),
+  });
+}
+
+/** The flags on a session's checkpoint history rows; asked for only while the history is shown. */
+export function useCheckpointFlags(sessionId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: keys.checkpointFlags(sessionId),
+    queryFn: () => apiFetch<{ flags: CheckpointFlag[] }>(`/api/sessions/${encodeURIComponent(sessionId)}/checkpoint-flags`),
+    select: (data) => data.flags,
+    enabled,
+  });
+}
+
+function refreshCheckpointFlags(client: ReturnType<typeof useQueryClient>) {
+  void client.invalidateQueries({ queryKey: ["checkpoint-flags"] });
+  refreshIssues(client);
+}
+
+/** Flags one checkpoint history row. Local requests only; 409 when the row is already flagged, 422 for a long note. */
+export function useFlagCheckpoint() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ sessionId, ...request }: CheckpointFlagRequest & { sessionId: string }) =>
+      apiFetch<{ flag: CheckpointFlag }>(`/api/sessions/${encodeURIComponent(sessionId)}/checkpoint-flags`, {
+        method: "POST",
+        headers: JSON_HEADERS,
+        body: JSON.stringify(request),
+      }).then((result) => result.flag),
+    onSuccess: () => refreshCheckpointFlags(client),
+  });
+}
+
+/** Changes the note of a checkpoint flag. */
+export function useEditCheckpointNote() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ flagId, note }: { flagId: number; note: string }) =>
+      apiFetch<{ flag: CheckpointFlag }>(`/api/checkpoint-flags/${flagId}`, {
+        method: "PATCH",
+        headers: JSON_HEADERS,
+        body: JSON.stringify({ note }),
+      }).then((result) => result.flag),
+    onSuccess: () => refreshCheckpointFlags(client),
+  });
+}
+
+/** Removes a checkpoint flag and, with it, its evidence. Its issue stays. */
+export function useRemoveCheckpointFlag() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (flagId: number) => apiFetch<{ deleted: number }>(`/api/checkpoint-flags/${flagId}`, { method: "DELETE" }),
+    onSuccess: () => refreshCheckpointFlags(client),
+  });
+}
+
+/** Makes a checkpoint flag evidence for an existing issue (or moves it), or with `issueId: null` takes it out again. */
+export function useTagCheckpointFlag() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ flagId, issueId, evidenceNote }: { flagId: number; issueId: number | null; evidenceNote?: string }) =>
+      issueId === null
+        ? apiFetch<unknown>(`/api/checkpoint-flags/${flagId}/issue`, { method: "DELETE" })
+        : apiFetch<unknown>(`/api/checkpoint-flags/${flagId}/issue`, {
+            method: "PUT",
+            headers: JSON_HEADERS,
+            body: JSON.stringify({ issue_id: issueId, evidence_note: evidenceNote }),
+          }),
+    onSuccess: () => refreshCheckpointFlags(client),
+  });
+}
+
+/** Opens a new issue from a checkpoint flag (no tracker is called) with the flag as its first evidence. */
+export function useRaiseCheckpointIssue() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ flagId, title }: { flagId: number; title: string }) =>
+      apiFetch<{ flag: CheckpointFlag; issue: FlaggedIssue }>(`/api/checkpoint-flags/${flagId}/raise-issue`, {
+        method: "POST",
+        headers: JSON_HEADERS,
+        body: JSON.stringify({ title }),
+      }),
+    onSuccess: () => refreshCheckpointFlags(client),
+  });
+}
+
 /** Marks an issue resolved or open again. */
 export function useUpdateIssue() {
   const client = useQueryClient();
@@ -327,20 +502,58 @@ export function useUpdateIssue() {
   });
 }
 
-/** Starts a new session seeded with a prompt for an issue. Local requests only; 409 at the session limit. */
-export function useStartIssueSession() {
+/** Reopens a resolved issue: it returns to the status it had before. Local requests only. */
+export function useReopenIssue() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, ...request }: IssueStartRequest & { id: number }) =>
-      apiFetch<{ session: TerminalSession & { seeded: boolean }; issue: FlaggedIssue }>(`/api/issues/${id}/start-session`, {
+    mutationFn: (id: number) => apiFetch<FlaggedIssue>(`/api/issues/${id}/reopen`, { method: "POST" }),
+    onSettled: () => refreshIssues(client),
+  });
+}
+
+/** Links a session to a handover issue by hand; 404 when it was deleted meanwhile, 409 when already linked. */
+export function useLinkSession() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, sessionId }: { id: number; sessionId: string }) =>
+      apiFetch<FlaggedIssue>(`/api/issues/${id}/sessions`, {
         method: "POST",
         headers: JSON_HEADERS,
-        body: JSON.stringify(request),
+        body: JSON.stringify({ session_id: sessionId, role: "working" }),
       }),
     onSettled: () => {
       refreshIssues(client);
-      void client.invalidateQueries({ queryKey: keys.terminals });
-      void client.invalidateQueries({ queryKey: keys.live });
+      void client.invalidateQueries({ queryKey: ["timeline"] });
+    },
+  });
+}
+
+/** Removes a link made by hand from a handover issue's trace. */
+export function useRemoveLink() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, eventId }: { id: number; eventId: number }) =>
+      apiFetch<FlaggedIssue>(`/api/issues/${id}/events/${eventId}`, { method: "DELETE" }),
+    onSettled: () => {
+      refreshIssues(client);
+      void client.invalidateQueries({ queryKey: ["timeline"] });
+    },
+  });
+}
+
+/** Creates the issue of a session's latest handover again, after "The issue could not be created". */
+export function useRetryHandoverIssue() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (sessionId: string) =>
+      apiFetch<{ issue: { id: number; title: string; status: IssueStatus } }>(
+        `/api/sessions/${encodeURIComponent(sessionId)}/handover/issue`,
+        { method: "POST" },
+      ),
+    onSettled: (_data, _error, sessionId) => {
+      refreshIssues(client);
+      void client.invalidateQueries({ queryKey: ["timeline"] });
+      void client.invalidateQueries({ queryKey: ["handover", sessionId] });
     },
   });
 }
@@ -519,15 +732,14 @@ export function useAnswerDecision(sessionId: string) {
   });
 }
 
-/** Turns one session's auto-approve on or off. The machine running the app may, and so may a paired
- *  device while Remote mode is on (it goes through `terminalFetch`, which adds the device header);
- *  anything else gets a 403. The row in the cached Live list is updated at once so the switch doesn't
+/** Turns one session's auto-approve on or off. Only the machine running the app may; anything else
+ *  gets a 403. The row in the cached Live list is updated at once so the switch doesn't
  *  flicker. */
 export function useSetAutoApprove(sessionId: string) {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (enabled: boolean) =>
-      deviceAuth.terminalFetch<{ auto_approve: boolean }>(`/api/sessions/${encodeURIComponent(sessionId)}/auto-approve`, {
+      apiFetch<{ auto_approve: boolean }>(`/api/sessions/${encodeURIComponent(sessionId)}/auto-approve`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ enabled }),
@@ -578,15 +790,6 @@ export function useOpenRepo(id: string) {
   return useMutation({
     mutationFn: () =>
       apiFetch<{ opened: string }>(`/api/sessions/${encodeURIComponent(id)}/open-repo`, { method: "POST" }),
-  });
-}
-
-/** Brings the VS Code window of a live session to the front on the PC running the app. The server
- *  refuses (403) a remote device and answers 409 when no window could be found. */
-export function useFocusTerminal() {
-  return useMutation({
-    mutationFn: (id: string) =>
-      apiFetch<{ focused: string }>(`/api/sessions/${encodeURIComponent(id)}/focus-terminal`, { method: "POST" }),
   });
 }
 
@@ -746,22 +949,6 @@ export function useSaveRemoteDuration() {
   });
 }
 
-/** Saves how many portal sessions may run at once. It applies to the next start or resume and ends nothing,
- *  so nothing is reloaded. Rejects with an ApiError carrying the server's reason (422 for a value outside
- *  1 to 10 or not a whole number). */
-export function useSaveTerminalMaxSessions() {
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: (maxSessions: number) =>
-      apiFetch<Settings>("/api/settings", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ terminals: { max_sessions: maxSessions } }),
-      }),
-    onSuccess: (settings) => client.setQueryData(keys.settings, settings),
-  });
-}
-
 /** Saves the minutes of transcript silence before a working session shows Quiet. Rejects with an ApiError
  *  carrying the server's reason (422 for a value outside 1 to 240 or not a whole number). */
 export function useSaveQuietMinutes() {
@@ -777,81 +964,101 @@ export function useSaveQuietMinutes() {
   });
 }
 
-/** Saves the hours between the Ledger's checkpoint summaries (1 or 2). Rejects with an ApiError carrying
- *  the server's reason (422 for any other value). */
-export function useSaveCheckpointHours() {
-  const client = useQueryClient();
+/** The route pair of each Claude action: the estimate and the confirmed run. */
+const CLAUDE_ROUTES: Record<ClaudeAction, { estimate: string; run: string }> = {
+  summarise: { estimate: "checkpoints/estimate", run: "checkpoints/summarise" },
+  handover: { estimate: "handover/estimate", run: "handover/write" },
+};
+
+function claudePath(sessionId: string, route: string): string {
+  return `/api/sessions/${encodeURIComponent(sessionId)}/${route}`;
+}
+
+/** Whether any card on the Timeline has a Claude run in flight (so the page polls faster). */
+export function hasRunningClaudeRun(data: TimelineResponse | undefined): boolean {
+  return data?.cards.some((card) => card.claude?.run?.state === "running") ?? false;
+}
+
+/** Works out what a Claude action would send, without calling Claude (`POST .../estimate`). Rejects with an
+ *  ApiError: 403 for another device, 409 with the reason for a status that turns the action off, and 500
+ *  `estimate_failed` when the transcript could not be read. */
+export function useClaudeEstimate() {
   return useMutation({
-    mutationFn: (hours: number) =>
-      apiFetch<Settings>("/api/settings", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ checkpoints: { interval_hours: hours } }),
-      }),
-    onSuccess: (settings) => client.setQueryData(keys.settings, settings),
+    mutationFn: ({ sessionId, action }: { sessionId: string; action: ClaudeAction }) =>
+      apiFetch<ClaudeEstimate>(claudePath(sessionId, CLAUDE_ROUTES[action].estimate), { method: "POST" }),
   });
 }
 
-/** Saves the minutes a session waits in Your turn before its handover is written. Rejects with an ApiError
- *  carrying the server's reason (422 for a value outside 5 to 240 or not a whole number). */
-export function useSaveHandoverMinutes() {
+/** Starts a confirmed Claude run (`POST .../summarise` or `.../handover/write`, 202). The run continues on
+ *  the server; the Timeline is reloaded before the mutation settles, so the card already shows Running. */
+export function useStartClaudeRun() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (minutes: number) =>
-      apiFetch<Settings>("/api/settings", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ handover: { after_minutes: minutes } }),
-      }),
-    onSuccess: (settings) => client.setQueryData(keys.settings, settings),
-  });
-}
-
-/** Asks the Ledger to write a session's handover now, after a failed one. The server refuses (403) a remote
- *  device and answers 409 with the reason when it fails or the session is not waiting for you. */
-export function useRetryHandover() {
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: (sessionId: string) =>
-      apiFetch<Handover>(`/api/sessions/${encodeURIComponent(sessionId)}/handover/retry`, { method: "POST" }),
-    onSettled: (_data, _error, sessionId) => {
-      void client.invalidateQueries({ queryKey: ["handover", sessionId] });
-      void client.invalidateQueries({ queryKey: ["timeline"] });
-      void client.invalidateQueries({ queryKey: keys.live });
-    },
-  });
-}
-
-/** Starts a fresh session in the folder a session ran in, seeded with its handover. Local requests only
- *  (403 elsewhere). Resolves to the new portal session, with `seeded` false when the handover could not be sent. */
-export function useResumeFromHandover() {
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: (sessionId: string) =>
-      apiFetch<TerminalSession & { seeded: boolean }>(`/api/sessions/${encodeURIComponent(sessionId)}/resume-from-handover`, {
+    mutationFn: ({ sessionId, action }: { sessionId: string; action: ClaudeAction }) =>
+      apiFetch<{ run: ClaudeRun }>(claudePath(sessionId, CLAUDE_ROUTES[action].run), {
         method: "POST",
-        headers: JSON_HEADERS,
-        body: JSON.stringify({}),
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ confirmed: true }),
       }),
-    onSettled: () => {
-      void client.invalidateQueries({ queryKey: keys.terminals });
-      void client.invalidateQueries({ queryKey: keys.live });
-    },
+    onSuccess: () => client.invalidateQueries({ queryKey: ["timeline"] }),
   });
 }
 
-/** Asks the Ledger to write a session's summary now, after a failed one. The server refuses (403) a remote
- *  device and answers 409 when the session has nothing new. The Timeline and the checkpoint list reload after. */
-export function useRetryCheckpoint() {
+/** The report's range filters as the two Summarise missing notes routes take them, plus the ids Retry failed ones narrows to. */
+export interface ReportRunRequest {
+  params: FilterApiParams;
+  sessionIds?: string[];
+}
+
+function reportRunBody({ params, sessionIds }: ReportRunRequest): Record<string, unknown> {
+  return { ...params, ...(sessionIds ? { session_ids: sessionIds } : {}) };
+}
+
+/** Works out one combined estimate for the sessions a press would summarise, without calling Claude. */
+export function useReportEstimate() {
+  return useMutation({
+    mutationFn: (request: ReportRunRequest) =>
+      apiFetch<ReportEstimate>("/api/progress-report/summarise-missing/estimate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(reportRunBody(request)),
+      }),
+  });
+}
+
+/** Starts the confirmed batch (202). The report is reloaded before the mutation settles, so it already shows Running. */
+export function useStartReportRun() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (sessionId: string) =>
-      apiFetch<Checkpoint>(`/api/sessions/${encodeURIComponent(sessionId)}/checkpoints/retry`, { method: "POST" }),
-    onSettled: (_data, _error, sessionId) => {
-      void client.invalidateQueries({ queryKey: ["checkpoints", sessionId] });
-      void client.invalidateQueries({ queryKey: ["timeline"] });
-    },
+    mutationFn: (request: ReportRunRequest) =>
+      apiFetch<{ run: ReportRun }>("/api/progress-report/summarise-missing", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...reportRunBody(request), confirmed: true }),
+      }),
+    onSuccess: () => client.invalidateQueries({ queryKey: ["progress-report"] }),
   });
+}
+
+/** Reloads what a finished batch changed: the Timeline cards and their checkpoints. */
+export function useRefreshAfterReportRun() {
+  const client = useQueryClient();
+  return () => {
+    void client.invalidateQueries({ queryKey: ["checkpoints"] });
+    void client.invalidateQueries({ queryKey: ["timeline"] });
+    void client.invalidateQueries({ queryKey: keys.live });
+  };
+}
+
+/** Reloads what a finished run changed: the checkpoint list, the handover and the Timeline. */
+export function useRefreshAfterClaudeRun() {
+  const client = useQueryClient();
+  return (sessionId: string) => {
+    void client.invalidateQueries({ queryKey: ["checkpoints", sessionId] });
+    void client.invalidateQueries({ queryKey: ["handover", sessionId] });
+    void client.invalidateQueries({ queryKey: ["timeline"] });
+    void client.invalidateQueries({ queryKey: keys.live });
+  };
 }
 
 /** This copy's MCP keys: name, created and last used, never the value. Local requests only, so pass
@@ -898,228 +1105,100 @@ export function useOpenWorkoutsFolder() {
   });
 }
 
-// ---- Terminals. Their routes need this device's proof when it isn't the PC, so they go through
-// `deviceAuth.terminalFetch` (which adds the credential header) instead of `apiFetch` directly.
-
 const JSON_HEADERS = { "Content-Type": "application/json" };
 
-/** The portal sessions, polled while the page is open. `enabled` stays false until this device may ask. */
-export function useTerminals(enabled: boolean) {
+/** The repos Write an issue can file to. Asked for only while the picker is open. */
+export function useRepoTargets(enabled: boolean) {
   return useQuery({
-    queryKey: keys.terminals,
-    queryFn: () => deviceAuth.terminalFetch<TerminalsResponse>("/api/terminals"),
+    queryKey: keys.repoTargets,
+    queryFn: () => apiFetch<RepoTargetsResponse>("/api/repo-targets"),
     enabled,
     retry: false,
-    refetchInterval: TERMINALS_POLL_MS,
+  });
+}
+
+const DUE_NOTES_POLL_MS = 60_000;
+
+/** Notes, all of them or those of one session or one issue. */
+export function useNotes(params: { sessionId?: string; issueId?: number } = {}, enabled = true) {
+  const search = new URLSearchParams();
+  if (params.sessionId) search.set("session_id", params.sessionId);
+  if (params.issueId !== undefined) search.set("issue_id", String(params.issueId));
+  const query = search.toString();
+  return useQuery({
+    queryKey: keys.notes(params.sessionId, params.issueId),
+    queryFn: () => apiFetch<{ notes: Note[] }>(`/api/notes${query ? `?${query}` : ""}`),
+    select: (data) => data.notes,
+    enabled,
+  });
+}
+
+/** The notes whose reminder day has come and that are not Done. */
+export function useDueNotes(enabled = true) {
+  return useQuery({
+    queryKey: keys.dueNotes,
+    queryFn: () => apiFetch<{ notes: Note[] }>("/api/notes/due"),
+    select: (data) => data.notes,
+    enabled,
+    refetchInterval: DUE_NOTES_POLL_MS,
     refetchIntervalInBackground: false,
   });
 }
 
-/** The folders a session can start in. Asked for only while the picker is open. */
-export function useTerminalTargets(enabled: boolean) {
-  return useQuery({
-    queryKey: keys.terminalTargets,
-    queryFn: () => deviceAuth.terminalFetch<TerminalTargetsResponse>("/api/terminals/targets"),
-    enabled,
-    retry: false,
+// A note shows in the Timeline, in a session's history and in an issue's trace; an Issue note adds an issue.
+function refreshNotes(client: ReturnType<typeof useQueryClient>) {
+  void client.invalidateQueries({ queryKey: ["notes"] });
+  refreshIssues(client);
+}
+
+/** Saves a note. Local requests only; 422 when the text is empty, the day is past or an Issue note has no repo. */
+export function useCreateNote() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (request: NoteRequest) =>
+      apiFetch<{ note: Note }>("/api/notes", { method: "POST", headers: JSON_HEADERS, body: JSON.stringify(request) }),
+    onSuccess: () => refreshNotes(client),
   });
 }
 
-/** Starts a session. The body holds a target id, a mode and, to create a worktree first, its name
- *  and type; never a path (the server turns the id into a folder). Rejects with an ApiError: 409
- *  when the limit of four running sessions is reached, 4xx with git's or the validator's message
- *  when the new worktree is refused. */
-export function useStartTerminal() {
+/** Edits a saved note (Add details). Only the keys given change; null clears a session, an issue or the reminder. */
+export function useUpdateNote() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (request: StartTerminalRequest) =>
-      deviceAuth.terminalFetch<TerminalSession>("/api/terminals", {
+    mutationFn: ({ id, ...changes }: { id: number } & NoteChanges) =>
+      apiFetch<{ note: Note }>(`/api/notes/${id}`, { method: "PATCH", headers: JSON_HEADERS, body: JSON.stringify(changes) }),
+    onSuccess: () => refreshNotes(client),
+  });
+}
+
+/** Removes a note just saved (Undo). An Issue note's issue goes with it on the server. */
+export function useUndoNote() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => apiFetch<{ deleted: number }>(`/api/notes/${id}`, { method: "DELETE" }),
+    onSuccess: () => refreshNotes(client),
+  });
+}
+
+/** Marks a reminder Done. */
+export function useDoneNote() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => apiFetch<{ note: Note }>(`/api/notes/${id}/done`, { method: "POST" }),
+    onSuccess: () => refreshNotes(client),
+  });
+}
+
+/** Moves a reminder one hour on, or to 08:00 tomorrow. */
+export function useSnoozeNote() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, until }: { id: number; until: "hour" | "tomorrow" }) =>
+      apiFetch<{ note: Note }>(`/api/notes/${id}/snooze`, {
         method: "POST",
         headers: JSON_HEADERS,
-        body: JSON.stringify(request),
+        body: JSON.stringify({ until }),
       }),
-    onSettled: () => {
-      void client.invalidateQueries({ queryKey: keys.terminals });
-      void client.invalidateQueries({ queryKey: keys.terminalTargets });
-    },
-  });
-}
-
-/** Resumes a listed session in the folder it ran in. The body is the session id and nothing else. */
-export function useResumeTerminal() {
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: (sessionId: string) =>
-      deviceAuth.terminalFetch<TerminalSession>("/api/terminals/resume", {
-        method: "POST",
-        headers: JSON_HEADERS,
-        body: JSON.stringify({ session_id: sessionId }),
-      }),
-    onSettled: () => {
-      void client.invalidateQueries({ queryKey: keys.terminals });
-      void client.invalidateQueries({ queryKey: keys.live });
-    },
-  });
-}
-
-/** The terminal size Start fresh asks for; the page resizes the real terminal after it opens. */
-const START_FRESH_SIZE: StartFreshRequest = { cols: 120, rows: 32 };
-
-/** Starts a new empty session in the project folder of a session whose own folder was removed. The
- *  body is the terminal size and nothing else: the server reads the folder from the session. Rejects
- *  with an ApiError; 422 with reason `folder_missing` when the project folder is gone too. */
-export function useStartFreshTerminal() {
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: (id: string) =>
-      deviceAuth.terminalFetch<TerminalSession>(`/api/terminals/${encodeURIComponent(id)}/start-fresh`, {
-        method: "POST",
-        headers: JSON_HEADERS,
-        body: JSON.stringify(START_FRESH_SIZE),
-      }),
-    onSettled: () => {
-      void client.invalidateQueries({ queryKey: keys.terminals });
-      void client.invalidateQueries({ queryKey: keys.terminalTargets });
-    },
-  });
-}
-
-/** Where a Claude session runs now, polled every two seconds while `sessionId` is set (the transfer
- *  dialog is open) and not at all otherwise. Nothing is cached once the dialog closes. */
-export function useSessionRunState(sessionId: string | null) {
-  return useQuery({
-    queryKey: keys.sessionState(sessionId ?? ""),
-    queryFn: () =>
-      deviceAuth.terminalFetch<SessionRunState>(
-        `/api/terminals/sessions/${encodeURIComponent(sessionId ?? "")}/state`,
-      ),
-    enabled: sessionId !== null,
-    retry: false,
-    gcTime: 0,
-    refetchInterval: SESSION_STATE_POLL_MS,
-    refetchIntervalInBackground: false,
-  });
-}
-
-/** Ends a session and every process it started. */
-export function useEndTerminal() {
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: (id: string) =>
-      deviceAuth.terminalFetch<TerminalSession>(`/api/terminals/${encodeURIComponent(id)}`, { method: "DELETE" }),
-    onSettled: () => {
-      void client.invalidateQueries({ queryKey: keys.terminals });
-      void client.invalidateQueries({ queryKey: keys.live });
-    },
-  });
-}
-
-/** A single-use ticket for one WebSocket connection. Fetched at connect time, never kept. */
-export function fetchTerminalTicket(id: string): Promise<TerminalTicket> {
-  return deviceAuth.terminalFetch<TerminalTicket>(`/api/terminals/${encodeURIComponent(id)}/ticket`, {
-    method: "POST",
-  });
-}
-
-/** One page of a session's saved conversation: the newest `limit` entries, or the ones just before
- *  the cursor `before` (a page's `next_before`). */
-export function fetchTerminalHistory(id: string, before: number | null, limit: number): Promise<TerminalHistoryPage> {
-  const params = new URLSearchParams({ limit: String(limit) });
-  if (before !== null) params.set("before", String(before));
-  return deviceAuth.terminalFetch<TerminalHistoryPage>(`/api/terminals/${encodeURIComponent(id)}/history?${params}`);
-}
-
-/** The output of one background task: its file's newest text, or the host's progress lines. Rejects
- *  with an ApiError; 404 when the task or the session is gone. */
-export function fetchTaskOutput(sessionId: string, taskId: string): Promise<TaskOutputResponse> {
-  return deviceAuth.terminalFetch<TaskOutputResponse>(
-    `/api/terminals/${encodeURIComponent(sessionId)}/tasks/${encodeURIComponent(taskId)}/output`,
-  );
-}
-
-/** The files a session changed since it started. An unavailable answer (200, `available: false`) is
- *  returned as data; a 404 (unknown session) rejects. No polling: the caller refetches when it wants. */
-export function useTerminalChanges(portalId: string, enabled: boolean) {
-  return useQuery({
-    queryKey: keys.terminalChanges(portalId),
-    queryFn: () =>
-      deviceAuth.terminalFetch<TerminalChangesResponse>(`/api/terminals/${encodeURIComponent(portalId)}/changes`),
-    enabled,
-    retry: false,
-  });
-}
-
-/** One changed file's diff. `path` is one of the entries of the changed list, URL-encoded here. */
-export function useTerminalFileDiff(portalId: string, path: string, enabled: boolean) {
-  return useQuery({
-    queryKey: keys.terminalFileDiff(portalId, path),
-    queryFn: () =>
-      deviceAuth.terminalFetch<TerminalFileDiff>(
-        `/api/terminals/${encodeURIComponent(portalId)}/changes/diff?path=${encodeURIComponent(path)}`,
-      ),
-    enabled,
-    retry: false,
-  });
-}
-
-/** Whether this browser holds a paired device identity (the PC's browser never does). */
-export function useDeviceId() {
-  return useQuery({ queryKey: keys.deviceId, queryFn: () => deviceAuth.deviceId(), staleTime: Infinity });
-}
-
-/** Paired devices, and on the PC the pending requests. Another device needs its proof for this. */
-export function useDevices(enabled: boolean) {
-  return useQuery({
-    queryKey: keys.devices,
-    queryFn: () => deviceAuth.terminalFetch<DevicesResponse>("/api/devices"),
-    enabled,
-    retry: false,
-    refetchInterval: DEVICES_POLL_MS,
-    refetchIntervalInBackground: false,
-  });
-}
-
-function usePairingAction(action: "approve" | "reject") {
-  const client = useQueryClient();
-  return useMutation({
-    // Local requests only, so no device credential: a plain `apiFetch`.
-    mutationFn: (requestId: string) =>
-      apiFetch<Device | { rejected: string }>(
-        `/api/devices/pair-requests/${encodeURIComponent(requestId)}/${action}`,
-        { method: "POST" },
-      ),
-    onSettled: () => void client.invalidateQueries({ queryKey: keys.devices }),
-  });
-}
-
-/** The PC approves a pending pairing request. */
-export function useApprovePairing() {
-  return usePairingAction("approve");
-}
-
-/** The PC rejects a pending pairing request. */
-export function useRejectPairing() {
-  return usePairingAction("reject");
-}
-
-/** The PC revokes a device. Its terminal connections close at once; its sessions keep running. */
-export function useRevokeDevice() {
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: (id: string) =>
-      apiFetch<{ revoked: string }>(`/api/devices/${encodeURIComponent(id)}`, { method: "DELETE" }),
-    onSettled: () => void client.invalidateQueries({ queryKey: keys.devices }),
-  });
-}
-
-/** This device removes its own pairing, then must pair again to use terminals. */
-export function useRemoveThisDevice() {
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: () => deviceAuth.removeSelf(),
-    onSettled: () => {
-      void client.invalidateQueries({ queryKey: keys.deviceId });
-      void client.invalidateQueries({ queryKey: keys.devices });
-    },
+    onSuccess: () => refreshNotes(client),
   });
 }

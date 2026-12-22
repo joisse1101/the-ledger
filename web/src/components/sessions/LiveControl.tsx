@@ -1,12 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
 import { ApiError } from "../../api/client";
 import { useAnswerDecision, useMeta, useOpenRepo, usePendingDecision } from "../../api/queries";
 import type { DecisionAnswer, LiveSession } from "../../api/types";
 import { formatDateTime, formatText } from "../../lib/format";
 import { DecisionPrompt } from "./DecisionPrompt";
-import { useSessionLimit } from "../terminals/useSessionLimit";
-import { useResumeFlow } from "./ResumeDialog";
 
 export interface LiveControlProps {
   sessionId: string;
@@ -20,16 +17,13 @@ export interface LiveControlProps {
 }
 
 /** The control-only view opened from the Live list: the session's oldest pending prompt (a
- *  permission request or a question), an "Open terminal" button when a portal terminal runs the
- *  session, and an "Open repo window" button. `answer` lives here, not in
+ *  permission request or a question) and an "Open repo window" button. `answer` lives here, not in
  *  the prompt: the prompt unmounts the moment it is gone, and a "too late" (409) has to outlive that. */
 export function LiveControl({ sessionId, session, liveLoaded, onAnswered }: LiveControlProps) {
   const pending = usePendingDecision(sessionId);
   const answer = useAnswerDecision(sessionId);
   const openRepo = useOpenRepo(sessionId);
   const meta = useMeta();
-  const resumeFlow = useResumeFlow();
-  const limit = useSessionLimit();
 
   const decision = pending.data?.pending_decision ?? null;
   const decisionId = decision?.id ?? null;
@@ -124,25 +118,6 @@ export function LiveControl({ sessionId, session, liveLoaded, onAnswered }: Live
       {answer.isError && !tooLate && <p className="detail-caption">{answer.error.message}</p>}
 
       <div className="detail-actions">
-        {/* Only a session a portal terminal runs has one to open (a terminal-started session has none). */}
-        {session?.terminal_id && (
-          <Link className="button" to={`/terminals/${encodeURIComponent(session.terminal_id)}`}>
-            Open terminal
-          </Link>
-        )}
-        {/* A live session no portal terminal runs can be moved into one: the server answers
-            running_elsewhere and the transfer dialog guides the user out of the other copy. */}
-        {session && !session.terminal_id && (
-          <button
-            type="button"
-            className="button"
-            disabled={limit.atLimit || resumeFlow.pending}
-            title={limit.reason ?? undefined}
-            onClick={() => resumeFlow.resume({ sessionId, title: formatText(session.title), folder: session.project })}
-          >
-            Resume
-          </button>
-        )}
         <button
           type="button"
           className="button"
@@ -154,7 +129,6 @@ export function LiveControl({ sessionId, session, liveLoaded, onAnswered }: Live
       </div>
       {openRepo.isError && <p className="detail-caption">{openRepo.error.message}</p>}
       {openRepo.isSuccess && <p className="detail-caption">Opened on the machine running the app.</p>}
-      {resumeFlow.dialog}
     </>
   );
 }

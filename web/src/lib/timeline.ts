@@ -69,7 +69,7 @@ export function duration(ms: number): string {
 }
 
 /** Statuses of a finished session: they leave the Now band. */
-export function isFinished(status: LiveStatus): boolean {
+export function isFinished(status: LiveStatus | null | undefined): boolean {
   return status === "ended" || status === "handed-over";
 }
 
@@ -129,7 +129,7 @@ export interface SummaryTile {
   attention: boolean;
 }
 
-/** The five tiles of the summary strip. `finishedSince` counts completed sessions newer than the last visit. */
+/** The five tiles of the summary strip. `finishedSince` counts ended sessions newer than the last visit. */
 export function summaryTiles(
   counts: TimelineResponse["counts"],
   cards: TimelineCard[],
@@ -148,7 +148,7 @@ export function summaryTiles(
     { key: "handed-over", label: "Handed over", count: count("handed-over"), sub: count("handed-over") ? "ready to resume" : "", attention: false },
     {
       key: "ended",
-      label: "Completed",
+      label: "Ended",
       count: count("ended"),
       sub: lastVisit ? `${finishedSince} since ${clockWithDay(lastVisit, now)}` : "in this range",
       attention: false,

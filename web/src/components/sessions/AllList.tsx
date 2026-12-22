@@ -1,9 +1,5 @@
-import { useMemo, useState, type ReactNode } from "react";
-import { Link } from "react-router-dom";
-import { useLive, useTerminals, useTranscripts } from "../../api/queries";
-import { useTerminalAccess } from "../../hooks/useTerminalAccess";
-import { isAtLimit, LIMIT_SENTENCE } from "../terminals/useSessionLimit";
-import { useResumeFlow } from "./ResumeDialog";
+import { useMemo, useState } from "react";
+import { useTranscripts } from "../../api/queries";
 import type { SortDirection, SortField, TranscriptItem } from "../../api/types";
 import { useDebouncedValue } from "../../hooks/useDebouncedValue";
 import { useViewportClass } from "../../hooks/useViewportClass";
@@ -13,6 +9,8 @@ import { ResponsiveList } from "../list/ResponsiveList";
 import type { ListColumn } from "../list/types";
 import type { SessionFiltersState } from "../../hooks/useSessionFilters";
 import { toApiParams } from "../../lib/sessionFilters";
+import { CopyResumeCommand, showsResumeCommand } from "./CopyResumeCommand";
+import { CopyResumePrompt } from "./CopyResumePrompt";
 import { FilterMultiselect } from "./FilterMultiselect";
 import { SessionsFilterBar } from "./SessionsFilterBar";
 import { StatusBadge } from "./StatusBadge";
@@ -20,7 +18,7 @@ import { ExpandToggle, ExpanderSpacer, HelperRows, hasHelpers, helperCountSummar
 
 const columns: ListColumn<TranscriptItem>[] = [
   { key: "project", header: "Project", priority: "high", weight: 7, sortKey: "project", render: (t) => formatText(t.project) },
-  { key: "title", header: "Title", priority: "high", weight: 27.5, sortKey: "title", render: (t) => formatText(t.title) },
+  { key: "title", header: "Title", priority: "high", weight: 20, sortKey: "title", render: (t) => formatText(t.title) },
   {
     key: "updated_at",
     header: "Updated",
@@ -94,121 +92,43 @@ const columns: ListColumn<TranscriptItem>[] = [
   },
 ];
 
-/** The row's typed status as a badge (nothing for an ended session, as in the design), with
- *  "In Terminals" under it when the portal runs the session. A backend that sends no `status` gets
- *  the old "Live" pill. */
-function StatusCell({ item, inTerminals }: { item: TranscriptItem; inTerminals: boolean }) {
-  const typed = item.status !== undefined;
-  const showBadge = typed ? item.status !== "ended" : item.live;
-  if (!showBadge && !inTerminals) return null;
+/** The row's typed status as a badge, Ended included. A session with no readable status shows none. */
+function StatusCell({ item }: { item: TranscriptItem }) {
+  if (!item.status) return null;
   return (
     <span className="stcell">
-      {showBadge &&
-        (typed ? (
-          <StatusBadge session={{ status: item.status!, status_label: item.status_label ?? "", quiet_minutes: item.quiet_minutes }} />
-        ) : (
-          <span className="live-badge">Live</span>
-        ))}
-      {inTerminals && <span className="sub">In Terminals</span>}
+      <StatusBadge session={{ status: item.status, status_label: item.status_label ?? "", quiet_minutes: item.quiet_minutes }} />
     </span>
   );
 }
 
-function liveColumn(inTerminals: (sessionId: string) => boolean): ListColumn<TranscriptItem> {
-  return {
-    key: "live",
-    header: "Status",
-    priority: "high",
-    weight: 9,
-    cardPriority: "hidden",
-    render: (t) => <StatusCell item={t} inTerminals={inTerminals(t.session_id)} />,
-  };
-}
+const liveColumn: ListColumn<TranscriptItem> = {
+  key: "live",
+  header: "Status",
+  priority: "high",
+  weight: 16.5,
+  cardPriority: "hidden",
+  render: (t) => <StatusCell item={t} />,
+};
 
 const sortableColumns = columns.filter((column) => column.sortKey);
 
-const PLAY_ICON = <path d="M7 4l13 8-13 8z" />;
-const OPEN_ICON = <path d="M7 17L17 7M8 7h9v9" />;
-
-function ActionIcon({ children }: { children: ReactNode }) {
-  return (
-    <svg
-      width="24"
-      height="24"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      {children}
-    </svg>
-  );
-}
-
-/** The row opens the detail panel on a click; the action controls must not also trigger that. */
-function stopRowSelect(event: { stopPropagation: () => void }): void {
-  event.stopPropagation();
-}
-
-/** The Actions column: Resume (the play icon), an open arrow for a session the portal already runs,
- *  or a disabled Resume that says the folder is gone or, at the session limit, gives the limit
- *  sentence as its reason (the folder reason wins when both apply). */
-function actionsColumn(
-  portalIdOf: (sessionId: string) => string | undefined,
-  isFolderGone: (sessionId: string) => boolean,
-  onResume: (session: TranscriptItem) => void,
-  limitReason: string | null,
-): ListColumn<TranscriptItem> {
-  return {
-    key: "actions",
-    header: "Actions",
-    priority: "high",
-    weight: 5,
-    cardPriority: "hidden",
-    render: (t) => <span className="act" onClick={stopRowSelect} onKeyDown={stopRowSelect}>{controls(t)}</span>,
-  };
-
-  function controls(t: TranscriptItem) {
-    const portalId = portalIdOf(t.session_id);
-    if (portalId !== undefined) {
-      const label = `Open ${t.title} in Terminals`;
-      return (
-        <Link className="icon-button" to={`/terminals/${encodeURIComponent(portalId)}`} aria-label={label} title={label}>
-          <ActionIcon>{OPEN_ICON}</ActionIcon>
-        </Link>
-      );
-    }
-    const label = `Resume ${t.title} in Terminals`;
-    if (isFolderGone(t.session_id)) {
-      return (
-        <>
-          <button type="button" className="icon-button" disabled aria-label={label} title="Folder is gone">
-            <ActionIcon>{PLAY_ICON}</ActionIcon>
-          </button>
-          <span className="muted act-reason">Folder is gone</span>
-        </>
-      );
-    }
-    if (limitReason !== null) {
-      return (
-        <>
-          <button type="button" className="icon-button" disabled aria-label={label} title={limitReason}>
-            <ActionIcon>{PLAY_ICON}</ActionIcon>
-          </button>
-          <span className="muted act-reason">Limit reached</span>
-        </>
-      );
-    }
-    return (
-      <button type="button" className="icon-button" aria-label={label} title={label} onClick={() => onResume(t)}>
-        <ActionIcon>{PLAY_ICON}</ActionIcon>
-      </button>
-    );
-  }
-}
+/** The Actions column: Copy resume command, except on a session that is working, and Copy resume prompt on a handed-over one. */
+const actionsColumn: ListColumn<TranscriptItem> = {
+  key: "actions",
+  header: "Actions",
+  priority: "high",
+  weight: 5,
+  cardPriority: "hidden",
+  render: (t) => (
+    <>
+      {showsResumeCommand(t) && (
+        <CopyResumeCommand target={{ sessionId: t.session_id, folder: t.folder, folderExists: t.folder_exists }} compact />
+      )}
+      {t.status === "handed-over" && t.handover && <CopyResumePrompt handover={t.handover} compact />}
+    </>
+  ),
+};
 
 export interface AllListProps {
   onSelect: (session: TranscriptItem) => void;
@@ -247,31 +167,7 @@ export function AllList({ onSelect, filterState }: AllListProps) {
 
   const transcripts = useTranscripts(query);
 
-  // Resume needs terminal access (the PC, or a paired device). What the page already knows decides
-  // each row: a Live item's `terminal_id` means the portal runs it, a Terminals row says whether its
-  // folder exists, and a refused Resume remembers the folder is gone. Nothing is asked per row.
-  const ready = useTerminalAccess() === "ready";
-  const live = useLive({ auto: false, enabled: ready });
-  const terminals = useTerminals(ready);
-  const [goneIds, setGoneIds] = useState<ReadonlySet<string>>(new Set());
-  const resumeFlow = useResumeFlow({ onFolderGone: (id) => setGoneIds((ids) => new Set(ids).add(id)) });
-  const portalIds = new Map<string, string>();
-  for (const item of live.data?.sessions ?? []) {
-    if (item.terminal_id) portalIds.set(item.session_id, item.terminal_id);
-  }
-  const goneFromList = new Set((terminals.data?.sessions ?? []).filter((r) => !r.folder_exists).map((r) => r.session_id));
-  const baseColumns = [...columns, liveColumn((id) => portalIds.has(id))];
-  const tableColumns = ready
-    ? [
-        ...baseColumns,
-        actionsColumn(
-          (id) => portalIds.get(id),
-          (id) => goneIds.has(id) || goneFromList.has(id),
-          (t) => resumeFlow.resume({ sessionId: t.session_id, title: t.title, folder: t.project }),
-          isAtLimit(terminals.data) ? LIMIT_SENTENCE : null,
-        ),
-      ]
-    : baseColumns;
+  const tableColumns = [...columns, liveColumn, actionsColumn];
 
   const extraSummary = [
     versions.length ? `Version: ${versions.join(", ")}` : "",
@@ -313,6 +209,7 @@ export function AllList({ onSelect, filterState }: AllListProps) {
         onChange={filterState.setFilters}
         onClear={filterState.clear}
         projectOptions={options.projects}
+        statusCounts={pages[0]?.status_counts}
         extraSummary={extraSummary}
         onClearExtras={() => {
           setVersions([]);
@@ -386,7 +283,7 @@ export function AllList({ onSelect, filterState }: AllListProps) {
         ariaLabel="All sessions"
         sort={{ field: sortField, dir: sortDir, onChange: handleSortChange }}
         rowClassName={(t) => [t.live ? "row-live" : "", openIds.has(t.session_id) ? "row-open" : ""].filter(Boolean).join(" ") || undefined}
-        rowBadge={(t) => <StatusCell item={t} inTerminals={portalIds.has(t.session_id)} />}
+        rowBadge={(t) => <StatusCell item={t} />}
         selectColumn="title"
         expandedIds={openIds}
         rowLeading={(t) =>
@@ -409,11 +306,7 @@ export function AllList({ onSelect, filterState }: AllListProps) {
         )}
       />
 
-      {ready && (
-        <p className="detail-caption">The play icon resumes a session in Terminals; the arrow opens one already there.</p>
-      )}
       {hasEstimatedCost && <p className="detail-caption">* Estimated cost.</p>}
-      {resumeFlow.dialog}
 
       {rows.length > 0 && (
         <div className="sessions-load-more">

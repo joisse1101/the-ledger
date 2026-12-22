@@ -38,6 +38,6 @@ Not captured here. The source tokens carry no icon set.
 
 - The library's component variables (`--btn-*`) and the `-rgb` channel variables are left out; they are not colours a page can use directly.
 - Breakpoints live in `web/src/lib/breakpoints.ts`, not in tokens.
-- Components are built from the app's own source (`web/src/components/`, `web/src/styles/app.css`) by `npm run design-system` in `web/`, so they match the app. React 19 in the app, React 18 in the previews. Not included: app-specific components (Nav, StatGrid, session and terminal views).
+- Components are built from the app's own source (`web/src/components/`, `web/src/styles/app.css`) by `npm run design-system` in `web/`, so they match the app. React 19 in the app, React 18 in the previews. Not included: app-specific components (Nav, StatGrid, session views).
 - No assets yet.
 - The source says it is a manual copy of `@joisse1101/ui-library` v2.0.0 theme variables, so names follow that library.

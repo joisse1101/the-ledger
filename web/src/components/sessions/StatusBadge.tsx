@@ -2,7 +2,8 @@ import type { LiveStatus } from "../../api/types";
 
 /** What a badge needs; a live session and a list row both carry it. */
 export interface StatusFields {
-  status: LiveStatus;
+  /** Absent when the status could not be read: the badge then shows nothing. */
+  status?: LiveStatus | null;
   status_label: string;
   quiet_minutes?: number | null;
 }
@@ -51,21 +52,15 @@ function StatusIcon({ status }: { status: LiveStatus }) {
     case "handed-over":
       return (
         <svg {...SVG}>
-          <path d="M4 12h14M13 6l6 6-6 6" />
+          <rect x="6" y="5" width="4" height="14" rx="1" />
+          <rect x="14" y="5" width="4" height="14" rx="1" />
         </svg>
       );
     case "ended":
       return (
         <svg {...SVG}>
-          <path d="M12 3v8" />
-          <path d="M6.3 6.3a8 8 0 1 0 11.4 0" />
-        </svg>
-      );
-    case "unknown":
-      return (
-        <svg {...SVG}>
           <circle cx="12" cy="12" r="9" />
-          <path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .8-1 1.5M12 17h.01" />
+          <path d="m8 12 3 3 5-6" />
         </svg>
       );
   }
@@ -80,12 +75,14 @@ export function quietText(session: Pick<StatusFields, "quiet_minutes">): string 
 
 /** The session's status as an icon and its word, with the Quiet warning (amber, never red) under it. */
 export function StatusBadge({ session }: { session: StatusFields }) {
+  const { status } = session;
+  if (!status) return null;
   const quiet = quietText(session);
   return (
     <span className="status-cell">
-      <span className={`status-badge status-${session.status}`} data-status={session.status}>
-        <StatusIcon status={session.status} />
-        {session.status_label || session.status}
+      <span className={`status-badge status-${status}`} data-status={status}>
+        <StatusIcon status={status} />
+        {session.status_label || status}
       </span>
       {quiet && (
         <span className="status-quiet">

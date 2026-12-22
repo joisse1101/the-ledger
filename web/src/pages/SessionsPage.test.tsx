@@ -5,10 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createQueryClient } from "../api/queryClient";
 import { SessionsPage } from "./SessionsPage";
 
-vi.mock("../api/deviceStorage", () => ({
-  indexedDbDeviceStorage: { load: async () => null, save: async () => {}, clear: async () => {} },
-}));
-
+const STATUS_COUNTS = { all: 16, ongoing: 9, "handed-over": 2, ended: 5 };
 const OPTIONS = { projects: ["alpha", "beta"], versions: [], branches: ["main"], worktrees: [] };
 
 function stubApi(openIssues = 3) {
@@ -24,9 +21,9 @@ function stubApi(openIssues = 3) {
       const respond = (data: unknown) =>
         new Response(JSON.stringify(data), { status: 200, headers: { "content-type": "application/json" } });
       if (input === "/api/meta") return respond({ refreshed_at: null, is_local: true, remote_mode: { enabled: false } });
-      if (input.startsWith("/api/progress-report")) return respond({ range_label: "", markdown: "", projects: [], completed_count: 0, ongoing_count: 0 });
-      if (input.startsWith("/api/timeline")) return respond({ cards: [], counts: {}, range: "week", months: [] });
-      if (input.startsWith("/api/transcripts")) return respond({ items: [], total: 0, options: OPTIONS });
+      if (input.startsWith("/api/progress-report")) return respond({ range_label: "", markdown: "", projects: [], completed_count: 0, ongoing_count: 0, status_counts: STATUS_COUNTS });
+      if (input.startsWith("/api/timeline")) return respond({ cards: [], counts: {}, status_counts: STATUS_COUNTS, range: "week", months: [] });
+      if (input.startsWith("/api/transcripts")) return respond({ items: [], total: 0, options: OPTIONS, status_counts: STATUS_COUNTS });
       if (input.startsWith("/api/issues")) return respond({ issues: Array.from({ length: openIssues }, (_, id) => ({ id })) });
       if (input.startsWith("/api/session")) return respond({});
       return respond({ sessions: [] });
@@ -94,7 +91,7 @@ describe("the Filters bar", () => {
 
     const button = await screen.findByRole("button", { name: /^Filters/ });
     expect(button).toHaveAttribute("aria-expanded", "false");
-    expect(screen.getByText("Past week · All projects · All statuses")).toBeInTheDocument();
+    expect(screen.getByText("Past week · All projects")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Clear" })).toBeNull();
     expect(screen.queryByRole("region", { name: "Filters" })).toBeNull();
   });
@@ -104,15 +101,15 @@ describe("the Filters bar", () => {
     renderPage("/sessions?view=timeline");
     fireEvent.click(await screen.findByRole("button", { name: /^Filters/ }));
     fireEvent.click(screen.getByRole("radio", { name: "Past day" }));
-    fireEvent.click(screen.getByRole("radio", { name: "Completed" }));
+    fireEvent.click(screen.getByRole("radio", { name: /^Ended/ }));
     fireEvent.click(screen.getByRole("button", { name: "Flagged only" }));
 
-    expect(screen.getByText("Past day · All projects · Completed · Flagged only")).toBeInTheDocument();
-    expect(screen.getByLabelText("3 filters set")).toBeInTheDocument();
-    expect(search()).toBe("?view=timeline&range=day&status=completed&flagged=1");
+    expect(screen.getByText("Past day · All projects · Flagged only")).toBeInTheDocument();
+    expect(screen.getByLabelText("2 filters set")).toBeInTheDocument();
+    expect(search()).toBe("?view=timeline&range=day&status=ended&flagged=1");
 
     fireEvent.click(screen.getByRole("button", { name: "Clear" }));
-    expect(screen.getByText("Past week · All projects · All statuses")).toBeInTheDocument();
+    expect(screen.getByText("Past week · All projects")).toBeInTheDocument();
     expect(search()).toBe("?view=timeline");
   });
 
@@ -144,7 +141,7 @@ describe("the Filters bar", () => {
 
   it("shows Group by beside the bar on the Timeline, and Clear keeps it", async () => {
     stubApi();
-    renderPage("/sessions?view=timeline&group=project&status=ongoing");
+    renderPage("/sessions?view=timeline&group=project&status=ongoing&flagged=1");
 
     expect(await screen.findByRole("radio", { name: "Project" })).toHaveAttribute("aria-checked", "true");
     fireEvent.click(screen.getByRole("button", { name: "Clear" }));
@@ -156,9 +153,63 @@ describe("the Filters bar", () => {
     renderPage("/sessions?status=ongoing");
     fireEvent.click(await screen.findByRole("button", { name: /^Filters/ }));
     expect(screen.queryByRole("radio", { name: "Past week" })).toBeNull();
-    expect(screen.getByRole("radio", { name: "Ongoing" })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByRole("radio", { name: /^Ongoing/ })).toHaveAttribute("aria-checked", "true");
 
     fireEvent.click(screen.getByRole("radio", { name: /^Timeline/ }));
-    expect(await screen.findByText("Past week · All projects · Ongoing")).toBeInTheDocument();
+    expect(await screen.findByText("Past week · All projects")).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: /^Ongoing/ })).toHaveAttribute("aria-checked", "true");
+  });
+});
+
+describe("the Status row", () => {
+  it("is visible with the panel closed and shows the counts of each view's response", async () => {
+    stubApi();
+    renderPage();
+
+    expect(await screen.findByRole("radio", { name: "All 16" })).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "Ongoing 9" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Filters/ })).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("is shown on the Timeline and the Report, and not on the Issues view", async () => {
+    stubApi();
+    renderPage("/sessions?view=timeline");
+    expect(await screen.findByRole("radio", { name: "Handed over 2" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("radio", { name: "Project" }));
+    expect(await screen.findByRole("region", { name: "Progress report" })).toBeInTheDocument();
+    expect(await screen.findByRole("radio", { name: "Ended 5" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("radio", { name: /^Issues/ }));
+    expect(await screen.findByRole("region", { name: "Issues" })).toBeInTheDocument();
+    expect(screen.queryByRole("radiogroup", { name: "Status" })).toBeNull();
+  });
+
+  it("keeps the choice in the URL and shares it between the views", async () => {
+    stubApi();
+    renderPage("/sessions?view=timeline");
+    fireEvent.click(await screen.findByRole("radio", { name: "Handed over 2" }));
+    expect(search()).toBe("?view=timeline&status=handed-over");
+
+    fireEvent.click(screen.getByRole("radio", { name: "All sessions" }));
+    expect(await screen.findByRole("radio", { name: "Handed over 2" })).toHaveAttribute("aria-checked", "true");
+  });
+
+  it("is not counted as a filter, and Clear resets it with the others", async () => {
+    stubApi();
+    renderPage("/sessions?view=timeline&status=ended&flagged=1");
+
+    expect(await screen.findByLabelText("1 filters set")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+    expect(search()).toBe("?view=timeline");
+    expect(screen.getByRole("radio", { name: "All 16" })).toHaveAttribute("aria-checked", "true");
+  });
+
+  it("does not offer Clear when only the Status is set", async () => {
+    stubApi();
+    renderPage("/sessions?view=timeline&status=ended");
+
+    expect(await screen.findByRole("radio", { name: "Ended 5" })).toHaveAttribute("aria-checked", "true");
+    expect(screen.queryByRole("button", { name: "Clear" })).toBeNull();
   });
 });

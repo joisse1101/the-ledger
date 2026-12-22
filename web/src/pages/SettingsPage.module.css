@@ -117,11 +117,6 @@
   }
 }
 
-.checkpointChoice {
-  width: fit-content;
-  margin: 0.5rem 0 0.75rem;
-}
-
 .labelRow {
   display: flex;
   align-items: center;
