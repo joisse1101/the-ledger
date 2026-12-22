@@ -79,3 +79,35 @@ describe("Copy resume command on a Timeline card", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Folder no longer exists");
   });
 });
+
+describe("what a card says as the boards draw it", () => {
+  const handover = { created_at: "2026-12-15T03:12:00", pointer: "handover-flaky.md", issue: null, issue_failed: false, resume_prompt: "Resume", resume_prompt_reason: "" };
+
+  it("says there is no resume command while the session is working", () => {
+    show({ status: "working" });
+    expect(screen.getByText("No resume command while this session is working.")).toBeInTheDocument();
+  });
+
+  it("puts Read handover right after Copy resume prompt and words the handover line", () => {
+    show({ status: "handed-over", handover });
+    const names = screen.getAllByRole("button").map((b) => b.textContent);
+    expect(names.indexOf("Read handover")).toBe(names.indexOf("Copy resume prompt") + 1);
+    expect(screen.getByText(/Handover written Tue 15 Dec 03:12/)).toBeInTheDocument();
+    expect(screen.getByText("Result")).toBeInTheDocument();
+  });
+
+  it("shows a Summary failed chip beside the status and the issue's status on the Issue line", () => {
+    show({
+      status: "your-turn",
+      latest_checkpoint: { id: 1, created_at: "2026-12-15T01:00:00", state: "failed", source: "ledger", summary: "", error: "Claude did not answer." } as unknown as Card["latest_checkpoint"],
+      latest_issue: { id: 4, title: "Focus ring", status: "written" },
+    });
+    expect(screen.getByText("Summary failed")).toBeInTheDocument();
+    expect(screen.getByText(/· Filed as issue/)).toBeInTheDocument();
+  });
+
+  it("words the chip of a session that carries a handover issue", () => {
+    show({ status: "working", handover_issue: { id: 3, title: "Resume: Flaky", status: "resumed", role: "carrier" } });
+    expect(screen.getByText("Resumes issue: Resume: Flaky")).toBeInTheDocument();
+  });
+});

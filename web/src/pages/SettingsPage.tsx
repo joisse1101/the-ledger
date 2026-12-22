@@ -211,6 +211,8 @@ export function SettingsPage() {
             <div className={styles.addRow}>
               <input
                 id="widget-max-projects"
+                aria-invalid={saveWidget.isError || undefined}
+                aria-describedby={saveWidget.isError ? "widget-max-projects-error" : undefined}
                 className={`field ${styles.number}`}
                 type="number"
                 min={1}
@@ -225,7 +227,16 @@ export function SettingsPage() {
               </button>
             </div>
           </form>
-          {saveWidget.isError && <p role="alert">{messageOf(saveWidget.error)}</p>}
+          {saveWidget.isError && (
+            <p role="alert" id="widget-max-projects-error">
+              {messageOf(saveWidget.error)}
+            </p>
+          )}
+          {saveWidget.isSuccess && maxProjectsDraft === null && (
+            <p role="status" className="detail-caption">
+              Saved
+            </p>
+          )}
 
           <form className={styles.add} onSubmit={onSaveAfk} noValidate>
             <div className={styles.labelRow}>
@@ -239,6 +250,8 @@ export function SettingsPage() {
             <div className={styles.addRow}>
               <input
                 id="widget-afk-minutes"
+                aria-invalid={saveAfk.isError || undefined}
+                aria-describedby={saveAfk.isError ? "widget-afk-minutes-error" : undefined}
                 className={`field ${styles.number}`}
                 type="number"
                 min={1}
@@ -258,7 +271,16 @@ export function SettingsPage() {
               </button>
             </div>
           </form>
-          {saveAfk.isError && <p role="alert">{messageOf(saveAfk.error)}</p>}
+          {saveAfk.isError && (
+            <p role="alert" id="widget-afk-minutes-error">
+              {messageOf(saveAfk.error)}
+            </p>
+          )}
+          {saveAfk.isSuccess && afkMinutesDraft === null && (
+            <p role="status" className="detail-caption">
+              Saved
+            </p>
+          )}
         </section>
 
         <section className={styles.card} aria-labelledby="break-heading">
@@ -277,6 +299,8 @@ export function SettingsPage() {
             <div className={styles.addRow}>
               <input
                 id="widget-break-minutes"
+                aria-invalid={saveBreak.isError || undefined}
+                aria-describedby={saveBreak.isError ? "widget-break-minutes-error" : undefined}
                 className={`field ${styles.number}`}
                 type="number"
                 min={1}
@@ -296,7 +320,16 @@ export function SettingsPage() {
               </button>
             </div>
           </form>
-          {saveBreak.isError && <p role="alert">{messageOf(saveBreak.error)}</p>}
+          {saveBreak.isError && (
+            <p role="alert" id="widget-break-minutes-error">
+              {messageOf(saveBreak.error)}
+            </p>
+          )}
+          {saveBreak.isSuccess && breakMinutesDraft === null && (
+            <p role="status" className="detail-caption">
+              Saved
+            </p>
+          )}
 
           <p className={`${styles.hint} ${styles.folderHint}`}>Your own workout videos or image folders go here and join the starter workouts.</p>
           <div className={`${styles.addRow} ${styles.folderRow}`}>
@@ -339,6 +372,8 @@ export function SettingsPage() {
             <div className={styles.addRow}>
               <input
                 id="remote-hours"
+                aria-invalid={saveRemote.isError || undefined}
+                aria-describedby={saveRemote.isError ? "remote-hours-error" : undefined}
                 className={`field ${styles.number}`}
                 type="number"
                 min={1}
@@ -358,7 +393,16 @@ export function SettingsPage() {
               </button>
             </div>
           </form>
-          {saveRemote.isError && <p role="alert">{messageOf(saveRemote.error)}</p>}
+          {saveRemote.isError && (
+            <p role="alert" id="remote-hours-error">
+              {messageOf(saveRemote.error)}
+            </p>
+          )}
+          {saveRemote.isSuccess && remoteHoursDraft === null && (
+            <p role="status" className="detail-caption">
+              Saved
+            </p>
+          )}
         </section>
 
         <section className={styles.card} aria-labelledby="session-status-heading">
@@ -377,6 +421,8 @@ export function SettingsPage() {
             <div className={styles.addRow}>
               <input
                 id="quiet-minutes"
+                aria-invalid={saveQuiet.isError || undefined}
+                aria-describedby={saveQuiet.isError ? "quiet-minutes-error" : undefined}
                 className={`field ${styles.number}`}
                 type="number"
                 min={1}
@@ -397,7 +443,16 @@ export function SettingsPage() {
             </div>
             <p className={styles.hint}>Default 30. Applies to Working and Working in background sessions.</p>
           </form>
-          {saveQuiet.isError && <p role="alert">{messageOf(saveQuiet.error)}</p>}
+          {saveQuiet.isError && (
+            <p role="alert" id="quiet-minutes-error">
+              {messageOf(saveQuiet.error)}
+            </p>
+          )}
+          {saveQuiet.isSuccess && quietMinutesDraft === null && (
+            <p role="status" className="detail-caption">
+              Saved
+            </p>
+          )}
         </section>
 
         <section className={styles.card} aria-labelledby="mcp-heading">

@@ -19,6 +19,7 @@ export function SessionsHeader({ view, onViewChange }: SessionsHeaderProps) {
       label: (
         <>
           Issues {openIssues > 0 && <span className="lgcount">{openIssues}</span>}
+          {view === "issues" && openIssues > 0 && " not resolved"}
         </>
       ),
     },

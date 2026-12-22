@@ -81,16 +81,16 @@ function stubApi(
   );
 }
 
-function ListWithFilters({ onSelect }: { onSelect: (session: TranscriptItem) => void }) {
-  return <AllList onSelect={onSelect} filterState={useSessionFilters()} />;
+function ListWithFilters({ onSelect, onReadHandover }: { onSelect: (session: TranscriptItem) => void; onReadHandover?: (session: TranscriptItem) => void }) {
+  return <AllList onSelect={onSelect} onReadHandover={onReadHandover} filterState={useSessionFilters()} />;
 }
 
-function renderList(onSelect: (session: TranscriptItem) => void = () => undefined) {
+function renderList(onSelect: (session: TranscriptItem) => void = () => undefined, onReadHandover?: (session: TranscriptItem) => void) {
   render(
     <QueryClientProvider client={createQueryClient()}>
       <MemoryRouter>
         <Routes>
-          <Route path="/" element={<ListWithFilters onSelect={onSelect} />} />
+          <Route path="/" element={<ListWithFilters onSelect={onSelect} onReadHandover={onReadHandover} />} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -121,7 +121,7 @@ describe("the All list's table", () => {
     stubApi();
     renderList();
 
-    expect(await screen.findByText("* Estimated cost.")).toBeInTheDocument();
+    expect(await screen.findByText(/^\* Estimated cost\./)).toBeInTheDocument();
   });
 
   it("omits the estimated cost note when no listed session has an estimated cost", async () => {
@@ -129,7 +129,7 @@ describe("the All list's table", () => {
     renderList();
 
     await screen.findAllByRole("row");
-    expect(screen.queryByText("* Estimated cost.")).toBeNull();
+    expect(screen.queryByText(/^\* Estimated cost\./)).toBeNull();
   });
 
   it("marks the default sort on the Updated header and none on the others", async () => {
@@ -420,6 +420,35 @@ describe("the All list's Actions column", () => {
     expect(within(rowOf("title-handed-1")).getByRole("button", { name: "Copy resume prompt" })).toBeEnabled();
     expect(within(rowOf("title-handed-2")).getByRole("button", { name: "Copy resume prompt" })).toBeDisabled();
     expect(within(rowOf("title-ended-1")).queryByRole("button", { name: "Copy resume prompt" })).toBeNull();
+  });
+
+  it("prints what a row means for resuming: In your terminal and no command while working, Folder gone, copied", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    stubApi([withStatus("work-1", "working", { live: true }), withStatus("gone-1", "ended", { folder_exists: false }), withStatus("ended-1", "ended")]);
+    renderList();
+
+    await screen.findAllByRole("row");
+    const working = rowOf("title-work-1");
+    expect(within(working).getByText("In your terminal")).toBeInTheDocument();
+    expect(within(working).getByText("No resume command while this session is working.")).toBeInTheDocument();
+    expect(within(rowOf("title-gone-1")).getByText("Folder no longer exists", { selector: ".rs" })).toBeInTheDocument();
+    fireEvent.click(within(rowOf("title-ended-1")).getByRole("button", { name: "Copy resume command" }));
+    expect(await within(rowOf("title-ended-1")).findByText("Resume command copied. Paste it in a terminal.", { selector: ".rs" })).toBeInTheDocument();
+  });
+
+  it("offers a Read handover link on a handed-over row that opens the card with the handover", async () => {
+    const onSelect = vi.fn();
+    const onReadHandover = vi.fn();
+    const handover = { created_at: "2026-12-15T03:12:00Z", pointer: "h.md", resume_prompt: "Resume the work", resume_prompt_reason: "" };
+    stubApi([withStatus("handed-1", "handed-over", { handover }), withStatus("ended-1", "ended")]);
+    renderList(onSelect, onReadHandover);
+
+    await screen.findAllByRole("row");
+    expect(within(rowOf("title-ended-1")).queryByRole("button", { name: "Read handover" })).toBeNull();
+    fireEvent.click(within(rowOf("title-handed-1")).getByRole("button", { name: "Read handover" }));
+    expect(onReadHandover).toHaveBeenCalledTimes(1);
+    expect(onSelect).not.toHaveBeenCalled();
   });
 
   it("disables it when the folder is gone", async () => {

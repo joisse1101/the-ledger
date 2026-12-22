@@ -159,3 +159,7 @@
   gap: 0.15rem;
   overflow-wrap: anywhere;
 }
+
+.addRow input[aria-invalid="true"] {
+  border-color: var(--color-danger);
+}

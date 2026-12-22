@@ -126,8 +126,21 @@ export function ResumeStatusLine({ resume, hidden = false }: { resume: CopyResum
 }
 
 /** Button and status line together, for a place that has room for both. */
-export function CopyResumeCommand({ target, compact = false }: { target: ResumeTarget; compact?: boolean }) {
+export function CopyResumeCommand({
+  target,
+  compact = false,
+  onMessage,
+}: {
+  target: ResumeTarget;
+  compact?: boolean;
+  /** Told the status line whenever it changes, so a list row can print it in its Status cell. */
+  onMessage?: (message: string) => void;
+}) {
   const resume = useCopyResume(target);
+  const { message } = resume;
+  useEffect(() => {
+    onMessage?.(message);
+  }, [message, onMessage]);
   return (
     <span className={compact ? "resume-copy is-compact" : "resume-copy"}>
       <CopyResumeButton resume={resume} compact={compact} />

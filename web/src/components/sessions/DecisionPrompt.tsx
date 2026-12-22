@@ -23,7 +23,7 @@ function PermissionPrompt({ decision, busy, onAnswer }: DecisionPromptProps) {
 
   return (
     <div className="detail-notice decision-card">
-      <p className="detail-heading">Waiting for your decision</p>
+      <p className="detail-heading">Needs your decision</p>
       <p>
         <strong>{decision.tool_name}</strong>
       </p>
@@ -171,11 +171,17 @@ function QuestionPrompt({ decision, busy, onAnswer, questions }: DecisionPromptP
           type="button"
           className="button button-primary"
           disabled={busy || answers === null}
+          aria-describedby={answers === null && !busy ? `${decision.id}-send-hint` : undefined}
           onClick={() => answers && onAnswer({ decision: "answer", answers })}
         >
           {busy ? "Sending…" : "Send answer"}
         </button>
       </div>
+      {answers === null && !busy && (
+        <p className="detail-caption" id={`${decision.id}-send-hint`}>
+          Answer every question to send.
+        </p>
+      )}
     </div>
   );
 }

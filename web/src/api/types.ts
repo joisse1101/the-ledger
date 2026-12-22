@@ -443,6 +443,21 @@ export interface SessionResponse {
   handover?: HandoverView | null;
   /** The handover issue the session wrote or carries; null when it has none. */
   handover_issue?: HandoverIssueRef | null;
+  /** The issue's one-line trace: when the handover was written and which session carries it now. */
+  handover_trace?: HandoverTrace | null;
+  /** The session's typed status, for the card's header badge. Absent when it could not be read. */
+  status?: LiveStatus | null;
+  status_label?: string;
+  quiet_minutes?: number | null;
+  /** Flags on the session (messages, checkpoints, open linked issues), for the header tag. */
+  flag_count?: number;
+}
+
+/** What the session card says of a handover issue's trace. */
+export interface HandoverTrace {
+  written_at: string | null;
+  resumed_in: { session_id: string; title: string } | null;
+  resumed_at: string | null;
 }
 
 /** `GET /api/sessions/{id}/helpers`: what expanding a row shows. */
@@ -718,7 +733,7 @@ export interface TimelineCard {
   checkpoint_count: number;
   flag_count: number;
   /** The issue of the session's latest flag, when it has one; a bookmark or copied prompt names none. */
-  latest_issue?: { id: number; title: string } | null;
+  latest_issue?: { id: number; title: string; status?: IssueStatus } | null;
   handover: HandoverView | null;
   /** The handover issue this session wrote (`origin`) or carries (`carrier`); null when it has none. */
   handover_issue?: HandoverIssueRef | null;
@@ -759,6 +774,8 @@ export interface ReportCompletedItem {
   /** The time as the server wrote it into the Markdown, for example "Mon 14 Dec, 12:43". */
   when: string;
   status?: LiveStatus | null;
+  /** The resume issue of a Handed over session, for the "Open resume issue" chip. */
+  handover_issue?: HandoverIssueRef | null;
   outcome: PullRequestOutcome | null;
   outcome_text: string;
 }

@@ -112,3 +112,46 @@ describe("LiveControl actions", () => {
     expect(screen.queryByRole("button", { name: "Resume" })).not.toBeInTheDocument();
   });
 });
+
+describe("LiveControl phone states", () => {
+  function renderWith(handler: (url: string, init?: RequestInit) => Response) {
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => handler(url, init)));
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <MemoryRouter>
+          <LiveControl sessionId="abc" session={session(null)} liveLoaded />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+  }
+  const json = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+
+  it("says the question already moved on in an alert with a Refresh button after a 409", async () => {
+    renderWith((url, init) => {
+      if (url.endsWith("/pending-decision")) {
+        return json({ pending_decision: { id: "p1", tool_name: "Bash", tool_input: { command: "ls" } } });
+      }
+      if (init?.method === "POST") return json({ detail: "gone" }, 409);
+      return json({ refreshed_at: null, is_local: true, remote_mode: REMOTE_OFF, relay_hook_seen: true });
+    });
+
+    fireEvent.click(await screen.findByRole("button", { name: "Approve" }));
+
+    const alert = await screen.findByRole("alert", {}, { timeout: 5000 });
+    expect(alert).toHaveTextContent("This question was already answered or has timed out (409). Nothing was sent.");
+    expect(screen.getByRole("button", { name: "Refresh" })).toBeEnabled();
+  });
+
+  it("shows the Remote-off status line on another device", async () => {
+    renderWith((url) => {
+      if (url.endsWith("/pending-decision")) return json({ pending_decision: null });
+      return json({ refreshed_at: null, is_local: false, remote_mode: REMOTE_OFF, relay_hook_seen: true });
+    });
+
+    const line = await screen.findByRole("status");
+    expect(line).toHaveTextContent(
+      "Remote mode is off. Answering from this device is unavailable. Turn it on from the PC the Ledger runs on.",
+    );
+  });
+});

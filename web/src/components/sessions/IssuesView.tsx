@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useIssues, useMeta, useRemoveLink, useReopenIssue, useTranscripts, useUpdateIssue } from "../../api/queries";
 import type { FlaggedIssue, IssueStatus } from "../../api/types";
@@ -8,6 +8,7 @@ import {
   carriers,
   filterIssues,
   foundSession,
+  issueNumber,
   traceEvents,
   withStatus,
 } from "../../lib/issues";
@@ -33,6 +34,14 @@ const LEGEND: { status: IssueStatus; text: string }[] = [
   { status: "written", text: "Written up in the repo's tracker." },
   { status: "closed", text: "You marked it done." },
 ];
+/** What an empty chip says, per the board: the status, then where to look. */
+const EMPTY_BY_CHIP: Record<string, [string, string]> = {
+  open: ["No open issues", "Everything found so far is resolved. Switch to All to see them."],
+  "handed-over": ["No issues are handed over", "Switch to All to see every issue."],
+  resumed: ["No issues are resumed", "Switch to All to see every issue."],
+  written: ["No issues have been filed", "Switch to All to see every issue."],
+  closed: ["No issues are resolved", "Switch to All to see every issue."],
+};
 const LEGEND_NOTE = "The number on the Issues tab counts issues not resolved. The All chip counts every issue, resolved ones too.";
 const TRACE_NOTE = "Resolving an issue never changes a session or a repo.";
 
@@ -139,6 +148,13 @@ export function IssuesView({
   const inFilters = useMemo(() => filterIssues(query.data ?? [], filters, now), [query.data, filters, now]);
   const rows = useMemo(() => withStatus(inFilters, chip), [inFilters, chip]);
   const selected = rows.find((issue) => issue.id === selectedId) ?? null;
+  // Open on the first issue so its trace shows, as the board draws it. Once: the user may close the trace.
+  const autoSelected = useRef(false);
+  useEffect(() => {
+    if (autoSelected.current || !query.data) return;
+    autoSelected.current = true;
+    if (selectedId === null && rows.length > 0) setSelectedId(rows[0].id);
+  }, [query.data, rows, selectedId]);
 
   return (
     <section aria-label="Issues">
@@ -151,8 +167,9 @@ export function IssuesView({
       />
       <IssueStatusChips className={styles.chipRow} issues={inFilters} value={chip} onChange={setChip} />
       <p className={styles.lead}>
-        Problems found while sessions were working. Select one to see where it was flagged and which sessions have
-        worked on it since.
+        Problems found while sessions were working, and issues you add yourself. Select one to see where it came from,
+        its evidence and which sessions have worked on it since. The Filters panel holds only Range and Project: issues
+        have no flagged state and are not grouped.
       </p>
       {query.isError && <p className="lg-empty" role="alert">The issues could not be loaded.</p>}
       {query.isPending && <p className="lg-empty">Loading the issues…</p>}
@@ -167,7 +184,10 @@ export function IssuesView({
                     <span>Flag an issue from a card on the Timeline and it shows here, unless the filters hide it.</span>
                   </>
                 ) : (
-                  <b>No issue has that status.</b>
+                  <>
+                    <b>{(EMPTY_BY_CHIP[chip] ?? ["No issue has that status."])[0]}</b>
+                    {EMPTY_BY_CHIP[chip] && <span>{EMPTY_BY_CHIP[chip][1]}</span>}
+                  </>
                 )}
               </div>
             )}
@@ -182,7 +202,7 @@ export function IssuesView({
                   aria-label={issue.title}
                   onClick={(event) => {
                     // A click on the card selects it; a click on a button or link inside keeps its own job.
-                    if (!(event.target as HTMLElement).closest("button, a, select")) setSelectedId(isSelected ? null : issue.id);
+                    if (!(event.target as HTMLElement).closest("button, a, select")) setSelectedId(issue.id);
                   }}
                 >
                   <div className={styles.top}>
@@ -190,7 +210,7 @@ export function IssuesView({
                       type="button"
                       className={styles.titleBtn}
                       aria-pressed={isSelected}
-                      onClick={() => setSelectedId(isSelected ? null : issue.id)}
+                      onClick={() => setSelectedId(issue.id)}
                     >
                       {issue.title}
                     </button>
@@ -271,13 +291,18 @@ export function IssuesView({
                     <div className={styles.actions}>
                       {issue.status !== "closed" && (
                         <button type="button" className="button" onClick={() => setPending({ issue, step: "prompt" })}>
-                          Copy a prompt
+                          Copy a prompt for this issue
                         </button>
                       )}
                       {issue.status !== "closed" && issue.status !== "written" && (
                         <button type="button" className="button" onClick={() => setPending({ issue, step: "issue" })}>
                           Write an issue
                         </button>
+                      )}
+                      {issue.status === "written" && issueNumber(issue.issue_url) !== null && issue.issue_url.startsWith("https://") && (
+                        <a className="button" href={issue.issue_url} target="_blank" rel="noopener noreferrer">
+                          View issue #{issueNumber(issue.issue_url)}
+                        </a>
                       )}
                       <span className={styles.grow} />
                       <button

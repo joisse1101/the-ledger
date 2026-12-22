@@ -150,7 +150,8 @@ describe("the Flag an issue dialog", () => {
 
     expect(await screen.findByText("Prompt copied")).toBeInTheDocument();
     expect(writeText).toHaveBeenCalledWith("Fix it please");
-    expect(calls.some((c) => c.url === "/api/issues" && c.method === "POST")).toBe(true);
+    // The prompt keeps only a flag, saved as a bookmark so that it never shows under Issues.
+    expect(calls.find((c) => c.url === "/api/issues" && c.method === "POST")?.body).toMatchObject({ kind: "bookmark" });
     expect(calls.some((c) => c.url.endsWith("/start-session"))).toBe(false);
   });
 
@@ -207,15 +208,39 @@ describe("the Flag an issue dialog", () => {
     expect(calls.some((c) => c.method === "POST")).toBe(false);
   });
 
-  it("Show in Issues switches the view", async () => {
+  it("a card bookmark and a card prompt leave only a flag: no issue is made and Show in Issues is not offered", async () => {
+    const writeText = vi.fn(async () => undefined);
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+    stubApi({ issues: [] });
+    renderPage("/sessions?view=timeline");
+    let dialog = await openDialog();
+    typeNote();
+    fireEvent.click(within(dialog).getByLabelText(/Just bookmark/));
+    expect(within(dialog).getByText("Only the flag is kept. It is not an issue.")).toBeInTheDocument();
+    const save = await within(dialog).findByRole("button", { name: "Save bookmark" });
+    await waitFor(() => expect(save).toBeEnabled());
+    fireEvent.click(save);
+    expect(await screen.findByText(/It is not an issue, so it does not appear under Issues/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Show in Issues" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+
+    dialog = await openDialog();
+    typeNote();
+    fireEvent.click(within(dialog).getByLabelText(/Copy a prompt/));
+    await waitFor(() => expect(within(dialog).getByLabelText("Prompt for a new session")).toHaveValue("Fix it please"));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Copy prompt" }));
+    expect(await screen.findByText(/No issue was made: the flag is kept on its own, with no issue\./)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Show in Issues" })).toBeNull();
+  });
+
+  it("Show in Issues switches the view after an issue was written", async () => {
     stubApi({ issues: [] });
     renderPage("/sessions?view=timeline");
     const dialog = await openDialog();
     typeNote();
-    fireEvent.click(within(dialog).getByLabelText(/Just bookmark/));
-    const save = await within(dialog).findByRole("button", { name: "Save bookmark" });
-    await waitFor(() => expect(save).toBeEnabled());
-    fireEvent.click(save);
+    fireEvent.click(within(dialog).getByLabelText(/Write an issue/));
+    await waitFor(() => expect(within(dialog).getByLabelText("Title")).toHaveValue("Focus ring missing"));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Create issue" }));
     fireEvent.click(await screen.findByRole("button", { name: "Show in Issues" }));
     expect(screen.getByTestId("search")).toHaveTextContent("view=issues");
   });
@@ -262,7 +287,7 @@ describe("the Issues view", () => {
   it("says no issue has that status for an empty chip", async () => {
     stubApi({ issues: [issue()] });
     renderPage("/sessions?view=issues&issue_status=resumed");
-    expect(await screen.findByText("No issue has that status.")).toBeInTheDocument();
+    expect(await screen.findByText("No issues are resumed")).toBeInTheDocument();
   });
 
   it("does not filter by the status of the session an issue was found in", async () => {
@@ -280,7 +305,16 @@ describe("the Issues view", () => {
     expect(within(legend).getByText(/^Handover issues only: the work was resumed\./)).toBeInTheDocument();
     expect(within(legend).getByText("Written up in the repo's tracker.")).toBeInTheDocument();
     expect(within(legend).getByText("You marked it done.")).toBeInTheDocument();
-    expect(screen.queryByText(/In a session/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^In a session$/i)).not.toBeInTheDocument();
+  });
+
+  it("opens on the first issue so its trace shows, names the tab and offers View issue #N", async () => {
+    stubApi({ issues: [issue({ status: "written", issue_url: "https://example.com/acme/app/issues/9", updated_at: iso(14, 12, 0) })] });
+    renderPage("/sessions?view=issues");
+    expect(await screen.findByRole("complementary", { name: "Issue trace" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "View issue #9" })).toHaveAttribute("href", "https://example.com/acme/app/issues/9");
+    expect(screen.getByRole("radio", { name: /^Issues.*not resolved/ })).toBeInTheDocument();
+    expect(screen.getByText(/issues you add yourself\. Select one to see where it came from/)).toBeInTheDocument();
   });
 
   it("shows the trace of a selected issue", async () => {
@@ -406,7 +440,7 @@ describe("the Issues view", () => {
     const calls = stubApi({ issues: [issue()] });
     renderPage("/sessions?view=issues");
     expect(screen.queryByRole("button", { name: "Start a session" })).toBeNull();
-    fireEvent.click(await screen.findByRole("button", { name: "Copy a prompt" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Copy a prompt for this issue" }));
     const dialog = await screen.findByRole("dialog", { name: "Act on this issue" });
     const prompt = await within(dialog).findByLabelText("Prompt for a new session");
     await waitFor(() => expect(prompt).toHaveValue("Fix it please"));
@@ -420,7 +454,7 @@ describe("the Issues view", () => {
     stubApi({ issues: [issue()], isLocal: false });
     renderPage("/sessions?view=issues");
     await screen.findByRole("article", { name: "Focus ring missing" });
-    expect(screen.queryByRole("button", { name: "Copy a prompt" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Copy a prompt for this issue" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Write an issue" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Mark resolved" })).not.toBeInTheDocument();
   });

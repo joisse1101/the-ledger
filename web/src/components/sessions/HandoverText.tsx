@@ -1,3 +1,4 @@
+import { useState, type ReactNode } from "react";
 import { useHandover } from "../../api/queries";
 import { clock } from "../../lib/timeline";
 
@@ -30,4 +31,26 @@ export function HandoverText({
       </pre>
     </section>
   );
+}
+
+/** The Read handover button and the read-only text it opens, for a card that shows the button next to Copy
+ *  resume prompt and the text lower down. `startOpen` opens it at once (a row's Read handover link). */
+export function useReadHandover(
+  sessionId: string,
+  handover: { created_at?: string; pointer: string } | null | undefined,
+  startOpen = false,
+): { button: ReactNode; text: ReactNode } {
+  const [open, setOpen] = useState(startOpen);
+  if (!handover) return { button: null, text: null };
+  return {
+    button: (
+      <button type="button" className="button lg-quiet" aria-expanded={open} onClick={() => setOpen((was) => !was)}>
+        <svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="m9 6 6 6-6 6" />
+        </svg>
+        {open ? "Hide handover" : "Read handover"}
+      </button>
+    ),
+    text: open ? <HandoverText sessionId={sessionId} handover={handover} /> : null,
+  };
 }

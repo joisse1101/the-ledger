@@ -74,7 +74,7 @@ describe("buildTimeline with notes", () => {
     const { bands } = buildTimeline(cards, last, NOW, notes);
     expect(bands[0].entries.map((e) => e.key)).toEqual(["note-1", "card-a", "note-2"]);
     expect(bands[0].notes.map((n) => n.id)).toEqual([1, 2]);
-    expect(bands[0].sub).toBe("1 running or waiting · 2 notes");
+    expect(bands[0].sub).toBe("working right now · 2 notes");
   });
 
   it("puts a note with no live session in Since you left when it is newer than the last visit, else in its day", () => {
@@ -94,14 +94,22 @@ describe("buildTimeline with notes", () => {
 });
 
 describe("summaryTiles", () => {
-  it("counts from the API counts and the completed ones since the last visit", () => {
-    const counts = { working: 3, "working-in-background": 1, "needs-you": 1, "your-turn": 0, "handed-over": 2, ended: 2, unknown: 0 };
-    const cards = [card({ status: "ended", updated_at: at(15, 1) }), card({ status: "working", quiet_minutes: 32 })];
+  it("draws six tiles in the board order, with since-times for the waiting ones", () => {
+    const counts = { working: 3, "working-in-background": 1, "needs-you": 1, "your-turn": 2, "handed-over": 2, ended: 2, unknown: 0 };
+    const cards = [
+      card({ status: "needs-you", updated_at: at(15, 1, 22) }),
+      card({ status: "your-turn", updated_at: at(15, 0, 40) }),
+      card({ status: "working", quiet_minutes: 32 }),
+    ];
     const tiles = summaryTiles(counts, cards, new Date(2026, 11, 14, 23, 40), NOW);
-    expect(tiles.map((t) => t.count)).toEqual([3, 1, 1, 2, 2]);
+    expect(tiles.map((t) => t.label)).toEqual(["Working", "Working in background", "Needs you", "Your turn", "Ended", "Handed over"]);
+    expect(tiles.map((t) => t.count)).toEqual([3, 1, 1, 2, 2, 2]);
     expect(tiles[0].sub).toBe("1 quiet");
+    expect(tiles[1].sub).toBe("right now");
     expect(tiles[2].attention).toBe(true);
-    expect(tiles[4].sub).toBe("1 since Mon 23:40");
+    expect(tiles[2].sub).toBe("since 01:22");
+    expect(tiles[3].sub).toBe("since 00:40");
+    expect(tiles[4].sub).toBe("in this range");
   });
 });
 
@@ -116,9 +124,9 @@ describe("time words", () => {
 
   it("words the meta line by status", () => {
     expect(metaText(card({ status: "ended", started_at: at(14, 23, 5), updated_at: at(15, 0, 15) }), NOW)).toBe(
-      "Mon 23:05 to 00:15 · took 1 h 10 min",
+      "Started Mon 23:05 · ran 1 h 10 min",
     );
-    expect(metaText(card({ status: "working", started_at: at(15, 7, 52) }), NOW)).toBe("Started 07:52 · running 18 min");
+    expect(metaText(card({ status: "working", started_at: at(15, 7, 52) }), NOW)).toBe("Started 07:52 · working 18 min");
   });
 });
 

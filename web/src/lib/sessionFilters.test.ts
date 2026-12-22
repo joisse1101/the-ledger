@@ -80,7 +80,7 @@ describe("the API parameters", () => {
 describe("the summary", () => {
   it("is quiet when nothing is set", () => {
     expect(summarizeFilters(DEFAULT_FILTERS, "timeline")).toEqual({
-      text: "Past week · All projects",
+      text: "Past week · All projects · All statuses",
       count: 0,
     });
   });
@@ -90,20 +90,21 @@ describe("the summary", () => {
       filters({ range: "day", projects: ["alpha"], status: "handed-over", flaggedOnly: true }),
       "timeline",
     );
-    expect(summary.text).toBe("Past day · alpha · Flagged only");
-    expect(summary.count).toBe(3);
+    expect(summary.text).toBe("Past day · alpha · Handed over · Flagged only");
+    expect(summary.count).toBe(4);
   });
 
-  it("leaves Status out of the text and the count", () => {
-    expect(summarizeFilters(filters({ status: "ended" }), "timeline")).toEqual({
-      text: "Past week · All projects",
-      count: 0,
+  it("names a chosen Status and counts it, and leaves it out of the Issues view", () => {
+    expect(summarizeFilters(filters({ status: "ended", flaggedOnly: true }), "timeline")).toEqual({
+      text: "Past week · All projects · Ended · Flagged only",
+      count: 2,
     });
+    expect(summarizeFilters(filters({ status: "ended" }), "issues")).toEqual({ text: "Past week · All projects", count: 0 });
   });
 
   it("leaves the range out of the All sessions list and counts its extras", () => {
     const summary = summarizeFilters(filters({ range: "month", projects: ["a", "b"] }), "all", ["Branch: main"]);
-    expect(summary).toEqual({ text: "2 projects · Branch: main", count: 2 });
+    expect(summary).toEqual({ text: "2 projects · All statuses · Branch: main", count: 2 });
   });
 
   it("lists up to three chosen months and then counts them", () => {

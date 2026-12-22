@@ -233,11 +233,12 @@ describe("the Live list's status column", () => {
     );
   }
 
-  it("shows the label, never the raw registry word", async () => {
+  it("shows Needs you in the status cell and the waiting text in the decision pill, never the raw word", async () => {
     stubStatus({ status: "needs-you", status_label: "Needs decision: Bash", status_raw: "waiting" });
     renderList();
 
-    expect(await screen.findByText("Needs decision: Bash")).toHaveClass("status-needs-you");
+    expect(await screen.findByText("Needs you")).toHaveClass("status-needs-you");
+    expect(screen.getByText("Needs decision: Bash")).toHaveClass("pending-badge");
     expect(screen.queryByText("waiting")).not.toBeInTheDocument();
   });
 
@@ -255,7 +256,7 @@ describe("the Live list's status column", () => {
     expect(await screen.findByText("Quiet for 32 min")).toHaveClass("status-quiet");
   });
 
-  it("shows the pending text once when the status label already carries it", async () => {
+  it("shows the pending text once, in the pill", async () => {
     stubStatus({
       status: "needs-you",
       status_label: "Needs decision: Bash",

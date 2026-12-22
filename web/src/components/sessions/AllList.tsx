@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useMemo, useState } from "react";
 import { useTranscripts } from "../../api/queries";
 import type { SortDirection, SortField, TranscriptItem } from "../../api/types";
 import { useDebouncedValue } from "../../hooks/useDebouncedValue";
@@ -92,12 +92,28 @@ const columns: ListColumn<TranscriptItem>[] = [
   },
 ];
 
-/** The row's typed status as a badge, Ended included. A session with no readable status shows none. */
+/** What each row's resume status line says right now ("Resume command copied. ..."), told by the Actions
+ *  cell and printed in the Status cell, as the Sessions board draws it. */
+const ResumeMessages = createContext<Record<string, string>>({});
+
+const WORKING_NOTE = "No resume command while this session is working.";
+
+/** The row's typed status as a badge, Ended included, with what it means for resuming: "In your terminal"
+ *  and no command while it works, "Folder no longer exists", or the copied line. A session with no readable
+ *  status shows none. */
 function StatusCell({ item }: { item: TranscriptItem }) {
+  const messages = useContext(ResumeMessages);
   if (!item.status) return null;
+  const working = !showsResumeCommand(item);
+  const note = working ? WORKING_NOTE : messages[item.session_id] ?? "";
   return (
     <span className="stcell">
       <StatusBadge session={{ status: item.status, status_label: item.status_label ?? "", quiet_minutes: item.quiet_minutes }} />
+      {working && <span className="sub">In your terminal</span>}
+      {/* Spoken once, by the Actions cell's own status line. */}
+      <span className="rs" aria-hidden="true">
+        {note}
+      </span>
     </span>
   );
 }
@@ -106,32 +122,61 @@ const liveColumn: ListColumn<TranscriptItem> = {
   key: "live",
   header: "Status",
   priority: "high",
-  weight: 16.5,
+  weight: 19,
   cardPriority: "hidden",
   render: (t) => <StatusCell item={t} />,
 };
 
 const sortableColumns = columns.filter((column) => column.sortKey);
 
-/** The Actions column: Copy resume command, except on a session that is working, and Copy resume prompt on a handed-over one. */
-const actionsColumn: ListColumn<TranscriptItem> = {
-  key: "actions",
-  header: "Actions",
-  priority: "high",
-  weight: 5,
-  cardPriority: "hidden",
-  render: (t) => (
-    <>
-      {showsResumeCommand(t) && (
-        <CopyResumeCommand target={{ sessionId: t.session_id, folder: t.folder, folderExists: t.folder_exists }} compact />
-      )}
-      {t.status === "handed-over" && t.handover && <CopyResumePrompt handover={t.handover} compact />}
-    </>
-  ),
-};
+/** The Actions column: Copy resume command, except on a session that is working, and on a handed-over one
+ *  Copy resume prompt and the Read handover link (it opens the card with the handover showing). */
+function actionsColumnFor(
+  onMessage: (sessionId: string, message: string) => void,
+  onReadHandover?: (session: TranscriptItem) => void,
+): ListColumn<TranscriptItem> {
+  return {
+    key: "actions",
+    header: "Actions",
+    priority: "high",
+    weight: 9,
+    cardPriority: "hidden",
+    render: (t) => (
+      <>
+        {showsResumeCommand(t) && (
+          <CopyResumeCommand
+            target={{ sessionId: t.session_id, folder: t.folder, folderExists: t.folder_exists }}
+            compact
+            onMessage={(message) => onMessage(t.session_id, message)}
+          />
+        )}
+        {t.status === "handed-over" && t.handover && <CopyResumePrompt handover={t.handover} compact />}
+        {t.status === "handed-over" && t.handover && onReadHandover && (
+          <button
+            type="button"
+            className="icon-button"
+            aria-label="Read handover"
+            title="Read handover (it has the resume prompt)"
+            onClick={(event) => {
+              event.stopPropagation();
+              onReadHandover(t);
+            }}
+          >
+            <svg width={20} height={20} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M6 3h9l4 4v14H6z" />
+              <path d="M14 3v5h5M9 13h7M9 17h7" />
+            </svg>
+          </button>
+        )}
+      </>
+    ),
+  };
+}
 
 export interface AllListProps {
   onSelect: (session: TranscriptItem) => void;
+  /** Opens a handed-over session's card with its handover showing. */
+  onReadHandover?: (session: TranscriptItem) => void;
   /** The shared view and filters (Project, Status, Flagged only); the page owns them. */
   filterState: SessionFiltersState;
 }
@@ -139,7 +184,7 @@ export interface AllListProps {
 /** The Sessions page's "All" list: debounced search, Project/Version/Branch/Worktree filters, sortable
  *  columns (a "Sort by" select on narrow screens, since cards have no headers), and 50-at-a-time
  *  paging via "Load more". */
-export function AllList({ onSelect, filterState }: AllListProps) {
+export function AllList({ onSelect, onReadHandover, filterState }: AllListProps) {
   const { filters } = filterState;
   const viewport = useViewportClass();
   const [search, setSearch] = useState("");
@@ -167,7 +212,16 @@ export function AllList({ onSelect, filterState }: AllListProps) {
 
   const transcripts = useTranscripts(query);
 
-  const tableColumns = [...columns, liveColumn, actionsColumn];
+  const [resumeMessages, setResumeMessages] = useState<Record<string, string>>({});
+  const setResumeMessage = useCallback(
+    (sessionId: string, message: string) =>
+      setResumeMessages((was) => (was[sessionId] === message ? was : { ...was, [sessionId]: message })),
+    [],
+  );
+  const tableColumns = useMemo(
+    () => [...columns, liveColumn, actionsColumnFor(setResumeMessage, onReadHandover)],
+    [setResumeMessage, onReadHandover],
+  );
 
   const extraSummary = [
     versions.length ? `Version: ${versions.join(", ")}` : "",
@@ -202,6 +256,7 @@ export function AllList({ onSelect, filterState }: AllListProps) {
   };
 
   return (
+    <ResumeMessages.Provider value={resumeMessages}>
     <section aria-label="All sessions">
       <SessionsFilterBar
         view={filterState.view}
@@ -306,12 +361,15 @@ export function AllList({ onSelect, filterState }: AllListProps) {
         )}
       />
 
-      {hasEstimatedCost && <p className="detail-caption">* Estimated cost.</p>}
+      {hasEstimatedCost && <p className="detail-caption">
+          * Estimated cost. Subagent costs are always estimates and are already inside their session's cost; child
+          sessions are added in its total.
+        </p>}
 
       {rows.length > 0 && (
         <div className="sessions-load-more">
           <span className="muted">
-            Showing {rows.length} of {total}
+            Showing {rows.length} of {total}. Child sessions are listed under the session that started them.
           </span>
           {transcripts.hasNextPage && (
             <button
@@ -326,5 +384,6 @@ export function AllList({ onSelect, filterState }: AllListProps) {
         </div>
       )}
     </section>
+    </ResumeMessages.Provider>
   );
 }

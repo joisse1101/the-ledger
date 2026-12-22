@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { ApiError } from "../../api/client";
-import { useAnswerDecision, useMeta, useOpenRepo, usePendingDecision } from "../../api/queries";
+import { useAnswerDecision, useMeta, useOpenRepo, usePendingDecision, useRefresh } from "../../api/queries";
 import type { DecisionAnswer, LiveSession } from "../../api/types";
 import { formatDateTime, formatText } from "../../lib/format";
+import { liveStatusLabel } from "../../lib/sessionStatus";
 import { DecisionPrompt } from "./DecisionPrompt";
 
 export interface LiveControlProps {
@@ -24,6 +25,7 @@ export function LiveControl({ sessionId, session, liveLoaded, onAnswered }: Live
   const answer = useAnswerDecision(sessionId);
   const openRepo = useOpenRepo(sessionId);
   const meta = useMeta();
+  const refresh = useRefresh();
 
   const decision = pending.data?.pending_decision ?? null;
   const decisionId = decision?.id ?? null;
@@ -68,7 +70,7 @@ export function LiveControl({ sessionId, session, liveLoaded, onAnswered }: Live
           </div>
           <div className="session-recap-stat">
             <dt>Status</dt>
-            <dd>{formatText(session.status_label)}</dd>
+            <dd>{formatText(liveStatusLabel(session))}</dd>
           </div>
           <div className="session-recap-stat">
             <dt>Started At</dt>
@@ -104,16 +106,27 @@ export function LiveControl({ sessionId, session, liveLoaded, onAnswered }: Live
         />
       ) : (
         !exited && (
-          <p className="muted">
+          <p className="muted" role={hiddenHere ? "status" : undefined}>
             {hiddenHere
-              ? "Remote mode is off, so this device isn't shown this session's prompts. Turn it on from the PC that runs the app."
+              ? "Remote mode is off. Answering from this device is unavailable. Turn it on from the PC the Ledger runs on."
               : "Nothing is waiting on you. A permission prompt or question will show up here as it happens, if the relay hook is installed."}
           </p>
         )
       )}
 
       {(tooLate || (movedOn && !answer.isSuccess)) && (
-        <p className="detail-caption">This session already moved on{tooLate ? ", so your answer wasn't used" : ""}.</p>
+        <div className="detail-caption decision-moved-on" role="alert">
+          <p>
+            {tooLate
+              ? "This question was already answered or has timed out (409). Nothing was sent. The page shows what Claude is doing now."
+              : "This session already moved on."}
+          </p>
+          {tooLate && (
+            <button type="button" className="button" disabled={refresh.isPending} onClick={() => refresh.mutate()}>
+              Refresh
+            </button>
+          )}
+        </div>
       )}
       {answer.isError && !tooLate && <p className="detail-caption">{answer.error.message}</p>}
 

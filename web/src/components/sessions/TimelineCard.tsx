@@ -2,11 +2,12 @@ import { useState } from "react";
 import { useOutcome } from "../../api/queries";
 import type { TimelineCard as Card } from "../../api/types";
 import { claudeFailureReason } from "../../lib/claudeFailure";
-import { clock, metaText } from "../../lib/timeline";
+import { ISSUE_STATUS_LABELS } from "../../lib/issues";
+import { clock, dateWithClock, metaText } from "../../lib/timeline";
 import { useClaudeActions } from "./ClaudeActions";
 import { CopyResumeButton, ResumeStatusLine, showsResumeCommand, useCopyResume } from "./CopyResumeCommand";
 import { CheckpointHistory } from "./CheckpointHistory";
-import { HandoverText } from "./HandoverText";
+import { useReadHandover } from "./HandoverText";
 import { HandoverIssueLine, ResumesChip } from "./HandoverIssueLine";
 import { CopyResumePrompt } from "./CopyResumePrompt";
 import { StatusBadge } from "./StatusBadge";
@@ -23,6 +24,11 @@ const SVG = {
   strokeLinejoin: "round",
   "aria-hidden": true,
 } as const;
+
+/** A session that is working has no resume command; the card says so, as the boards draw it. */
+function showsWorkingNote(card: Card): boolean {
+  return card.status === "working" || card.status === "working-in-background";
+}
 
 function branchText(card: Card): string {
   return [card.project, card.git_branch].filter(Boolean).join(" · ");
@@ -51,16 +57,6 @@ function OutcomeLine({ sessionId }: { sessionId: string }) {
 /** What the "Now" row says: the latest summary, or why there is none yet. */
 function NowRow({ card }: { card: Card }) {
   const latest = card.latest_checkpoint;
-  if (card.status === "handed-over") {
-    return (
-      <>
-        Nothing is running. The session was waiting for you, so the Ledger wrote a handover from its transcript.
-        {latest?.state === "ok" && (
-          <span className="lg-when">Checkpoint {clock(latest.created_at)} · by the Ledger</span>
-        )}
-      </>
-    );
-  }
   if (latest?.state === "ok") {
     return (
       <>
@@ -72,7 +68,7 @@ function NowRow({ card }: { card: Card }) {
       </>
     );
   }
-  if (card.status === "ended") return <>Finished without a summary.</>;
+  if (card.status === "ended" || card.status === "handed-over") return <>Finished without a summary.</>;
   return <>No summary yet. Press Summarise when you want one.</>;
 }
 
@@ -93,7 +89,6 @@ export interface TimelineCardProps {
 /** One session on the Timeline: status, why it started, the latest summary, and what to open. */
 export function TimelineCard({ card, now, onOpenSession, onFlag, canFlagRows = false, onShowIssue, focusCheckpoint = null }: TimelineCardProps) {
   const [showCheckpoints, setShowCheckpoints] = useState(focusCheckpoint !== null);
-  const [showHandover, setShowHandover] = useState(false);
   const claude = useClaudeActions(card);
   const note = useSessionNote({ id: card.session_id, title: card.title });
   const resume = useCopyResume({ sessionId: card.session_id, folder: card.folder, folderExists: card.folder_exists });
@@ -104,8 +99,11 @@ export function TimelineCard({ card, now, onOpenSession, onFlag, canFlagRows = f
     card.latest_checkpoint?.state === "failed" && !claude.runFailed("summarise") ? card.latest_checkpoint : null;
   const handoverFailed = card.handover_failure;
   const handoverAlert = handoverFailed && !claude.runFailed("handover") ? handoverFailed : null;
-  const nowLabel = card.status === "ended" ? "Result" : "Now";
+  const nowLabel = card.status === "ended" || card.status === "handed-over" ? "Result" : "Now";
   const issue = card.latest_issue;
+  const read = useReadHandover(card.session_id, card.handover);
+  // The card's own summary could not be written: a chip beside the status, with the alert and Retry below.
+  const summaryFailed = failed !== null;
   return (
     <article className={card.status === "needs-you" ? "lg-card is-needs" : "lg-card"} aria-label={card.title}>
       <header className="lg-head">
@@ -121,6 +119,14 @@ export function TimelineCard({ card, now, onOpenSession, onFlag, canFlagRows = f
             </span>
           )}
           <ResumesChip issue={card.handover_issue} />
+          {summaryFailed && (
+            <span className="lg-chip-bad">
+              <svg {...SVG} width={14} height={14}>
+                <path d="M6 6l12 12M18 6 6 18" />
+              </svg>
+              Summary failed
+            </span>
+          )}
           {handoverFailed && (
             <span className="lg-chip-bad">
               <svg {...SVG} width={14} height={14}>
@@ -144,7 +150,7 @@ export function TimelineCard({ card, now, onOpenSession, onFlag, canFlagRows = f
         <dt>{nowLabel}</dt>
         <dd>
           <NowRow card={card} />
-          {card.status === "ended" && <OutcomeLine sessionId={card.session_id} />}
+          {(card.status === "ended" || card.status === "handed-over") && <OutcomeLine sessionId={card.session_id} />}
         </dd>
       </dl>
       {card.handover && (
@@ -154,11 +160,11 @@ export function TimelineCard({ card, now, onOpenSession, onFlag, canFlagRows = f
             <path d="M14 3v5h5M9 13h7M9 17h7" />
           </svg>
           <span>
-            Handover {clock(card.handover.created_at)} · by the Ledger
+            Handover written {dateWithClock(card.handover.created_at)}
             {card.handover.pointer && (
               <>
                 {" "}
-                · saved to memory <code>{card.handover.pointer}</code>
+                · <code>{card.handover.pointer}</code>
               </>
             )}
           </span>
@@ -226,7 +232,7 @@ export function TimelineCard({ card, now, onOpenSession, onFlag, canFlagRows = f
           onShowIssue={onShowIssue}
         />
       )}
-      {showHandover && card.handover && <HandoverText sessionId={card.session_id} handover={card.handover} />}
+      {read.text}
       {issue && (
         <p className="lg-issue">
           <svg {...SVG} strokeWidth={2}>
@@ -241,6 +247,7 @@ export function TimelineCard({ card, now, onOpenSession, onFlag, canFlagRows = f
             ) : (
               issue.title
             )}
+            {issue.status && ` · ${ISSUE_STATUS_LABELS[issue.status]}`}
           </span>
         </p>
       )}
@@ -256,6 +263,7 @@ export function TimelineCard({ card, now, onOpenSession, onFlag, canFlagRows = f
       <div className="lg-actions">
         {offersResume && <CopyResumeButton resume={resume} />}
         {card.handover && <CopyResumePrompt handover={card.handover} />}
+        {read.button}
         {claude.buttons}
         <button type="button" className="button" onClick={() => onOpenSession(card.session_id)}>
           <svg {...SVG} strokeWidth={2} width={18} height={18}>
@@ -277,19 +285,6 @@ export function TimelineCard({ card, now, onOpenSession, onFlag, canFlagRows = f
             </svg>
           </button>
         )}
-        {card.handover && (
-          <button
-            type="button"
-            className="button lg-quiet"
-            aria-expanded={showHandover}
-            onClick={() => setShowHandover((open) => !open)}
-          >
-            <svg {...SVG}>
-              <path d="m9 6 6 6-6 6" />
-            </svg>
-            {showHandover ? "Hide handover" : "Read handover"}
-          </button>
-        )}
         {(card.checkpoint_count > 0 || card.started_at !== null) && (
           <button
             type="button"
@@ -307,6 +302,9 @@ export function TimelineCard({ card, now, onOpenSession, onFlag, canFlagRows = f
       </div>
       {note.field}
       {offersResume && <ResumeStatusLine resume={resume} />}
+      {!offersResume && showsWorkingNote(card) && (
+        <p className="resume-status">No resume command while this session is working.</p>
+      )}
       {claude.notes}
       {claude.dialog}
     </article>

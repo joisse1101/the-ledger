@@ -91,7 +91,7 @@ describe("the Filters bar", () => {
 
     const button = await screen.findByRole("button", { name: /^Filters/ });
     expect(button).toHaveAttribute("aria-expanded", "false");
-    expect(screen.getByText("Past week · All projects")).toBeInTheDocument();
+    expect(screen.getByText("Past week · All projects · All statuses")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Clear" })).toBeNull();
     expect(screen.queryByRole("region", { name: "Filters" })).toBeNull();
   });
@@ -104,12 +104,12 @@ describe("the Filters bar", () => {
     fireEvent.click(screen.getByRole("radio", { name: /^Ended/ }));
     fireEvent.click(screen.getByRole("button", { name: "Flagged only" }));
 
-    expect(screen.getByText("Past day · All projects · Flagged only")).toBeInTheDocument();
-    expect(screen.getByLabelText("2 filters set")).toBeInTheDocument();
+    expect(screen.getByText("Past day · All projects · Ended · Flagged only")).toBeInTheDocument();
+    expect(screen.getByLabelText("3 filters set")).toBeInTheDocument();
     expect(search()).toBe("?view=timeline&range=day&status=ended&flagged=1");
 
     fireEvent.click(screen.getByRole("button", { name: "Clear" }));
-    expect(screen.getByText("Past week · All projects")).toBeInTheDocument();
+    expect(screen.getByText("Past week · All projects · All statuses")).toBeInTheDocument();
     expect(search()).toBe("?view=timeline");
   });
 
@@ -125,18 +125,24 @@ describe("the Filters bar", () => {
     expect(screen.getByText("1 month chosen")).toBeInTheDocument();
   });
 
-  it("lists bare month names under a legend for each year", async () => {
+  it("lists the months of one year with year arrows, and keeps Done off until a month is ticked", async () => {
     stubApi();
     renderPage("/sessions?view=timeline");
     fireEvent.click(await screen.findByRole("button", { name: /^Filters/ }));
     fireEvent.click(screen.getByRole("radio", { name: "Months" }));
     const dialog = screen.getByRole("dialog", { name: "Choose months" });
 
-    const groups = dialog.querySelectorAll("fieldset");
-    expect(groups.length).toBeGreaterThanOrEqual(1);
-    expect(groups[0].querySelector("legend")?.textContent).toMatch(/^\d{4}$/);
+    expect(dialog.querySelector("legend")?.textContent).toMatch(/\d{4}/);
     expect(dialog.querySelectorAll("input")).toHaveLength(12);
     dialog.querySelectorAll(".fl-month span").forEach((cell) => expect(cell.textContent).toMatch(/^[A-Z][a-z]{2}$/));
+    expect(screen.getByRole("button", { name: "Next year" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Done" })).toBeDisabled();
+    expect(screen.getByText(/Tick at least one month, then press Done/)).toBeInTheDocument();
+
+    fireEvent.click(dialog.querySelectorAll("input")[0]);
+    expect(screen.getByRole("button", { name: "Done" })).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "Previous year" }));
+    expect(screen.getByRole("button", { name: "Next year" })).toBeEnabled();
   });
 
   it("shows Group by beside the bar on the Timeline, and Clear keeps it", async () => {
@@ -156,7 +162,7 @@ describe("the Filters bar", () => {
     expect(screen.getByRole("radio", { name: /^Ongoing/ })).toHaveAttribute("aria-checked", "true");
 
     fireEvent.click(screen.getByRole("radio", { name: /^Timeline/ }));
-    expect(await screen.findByText("Past week · All projects")).toBeInTheDocument();
+    expect(await screen.findByText("Past week · All projects · Ongoing")).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: /^Ongoing/ })).toHaveAttribute("aria-checked", "true");
   });
 });
@@ -195,21 +201,21 @@ describe("the Status row", () => {
     expect(await screen.findByRole("radio", { name: "Handed over 2" })).toHaveAttribute("aria-checked", "true");
   });
 
-  it("is not counted as a filter, and Clear resets it with the others", async () => {
+  it("is counted as a filter, and Clear resets it with the others", async () => {
     stubApi();
     renderPage("/sessions?view=timeline&status=ended&flagged=1");
 
-    expect(await screen.findByLabelText("1 filters set")).toBeInTheDocument();
+    expect(await screen.findByLabelText("2 filters set")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Clear" }));
     expect(search()).toBe("?view=timeline");
     expect(screen.getByRole("radio", { name: "All 16" })).toHaveAttribute("aria-checked", "true");
   });
 
-  it("does not offer Clear when only the Status is set", async () => {
+  it("offers Clear when only the Status is set", async () => {
     stubApi();
     renderPage("/sessions?view=timeline&status=ended");
 
     expect(await screen.findByRole("radio", { name: "Ended 5" })).toHaveAttribute("aria-checked", "true");
-    expect(screen.queryByRole("button", { name: "Clear" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Clear" })).toBeInTheDocument();
   });
 });

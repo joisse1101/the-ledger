@@ -110,7 +110,7 @@ describe("Summarise and Write handover on a Timeline card", () => {
   });
 
   it("turns Summarise off with the Nothing new line while Write handover stays on", async () => {
-    const reason = "Nothing new since the last summary at 03:05. No call is made.";
+    const reason = "Nothing new was said since the last summary at 03:05, so there is nothing to summarise.";
     show({ claude: claude({ summarise: { enabled: false, reason } }) });
     await screen.findByText(reason);
     expect(screen.getByRole("button", { name: "Summarise" })).toBeDisabled();

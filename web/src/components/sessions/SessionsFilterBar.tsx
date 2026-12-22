@@ -5,7 +5,6 @@ import {
   RANGE_LABELS,
   monthLabel,
   monthName,
-  recentMonths,
   summarizeFilters,
   type GroupBy,
   type RangeName,
@@ -54,21 +53,17 @@ interface MonthsPickerProps {
   onClose: () => void;
 }
 
-/** The months grouped under their year, in the order given (newest first). */
-function groupByYear(choices: string[]): [string, string[]][] {
-  const groups = new Map<string, string[]>();
-  for (const month of choices) {
-    const year = month.slice(0, 4);
-    groups.set(year, [...(groups.get(year) ?? []), month]);
-  }
-  return [...groups.entries()];
-}
+const YEAR_MONTHS = ["01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12"];
 
-/** A small popover to tick the months the Timeline and the report cover. */
+/** A small popover to tick the months the Timeline and the report cover. It shows one year at a time with
+ *  Previous and Next year; months not yet reached cannot be ticked, and Done waits for a first month. */
 function MonthsPicker({ months, onChange, onClose }: MonthsPickerProps) {
-  const years = groupByYear(recentMonths(new Date()));
+  const today = new Date();
+  const latest = today.getFullYear();
+  const [year, setYear] = useState(months.length ? Math.min(latest, Number(months[months.length - 1].slice(0, 4))) : latest);
   const toggle = (month: string) =>
     onChange(months.includes(month) ? months.filter((m) => m !== month) : [...months, month].sort());
+  const reached = (month: string) => Number(month.slice(0, 4)) < latest || Number(month.slice(5)) <= today.getMonth() + 1;
 
   useEffect(() => {
     const closeOnEscape = (event: KeyboardEvent) => {
@@ -82,24 +77,42 @@ function MonthsPicker({ months, onChange, onClose }: MonthsPickerProps) {
     <div className="fl-pop" role="dialog" aria-label="Choose months">
       <h2>Choose months</h2>
       <p>Tick one or more months. The report and the timeline cover all of them.</p>
-      {years.map(([year, yearMonths]) => (
-        <fieldset key={year} className="fl-months">
-          <legend>{year}</legend>
-          {yearMonths.map((month) => (
+      <fieldset className="fl-months">
+        <legend>
+          <button type="button" className="lg-link" aria-label="Previous year" onClick={() => setYear(year - 1)}>
+            ‹
+          </button>
+          <span>{year}</span>
+          <button
+            type="button"
+            className="lg-link"
+            aria-label="Next year"
+            disabled={year >= latest}
+            onClick={() => setYear(year + 1)}
+          >
+            ›
+          </button>
+        </legend>
+        {YEAR_MONTHS.map((number) => {
+          const month = `${year}-${number}`;
+          return (
             <label key={month} className="fl-month">
-              <input type="checkbox" checked={months.includes(month)} onChange={() => toggle(month)} />
+              <input type="checkbox" checked={months.includes(month)} disabled={!reached(month)} onChange={() => toggle(month)} />
               <span>{monthName(month)}</span>
             </label>
-          ))}
-        </fieldset>
-      ))}
+          );
+        })}
+      </fieldset>
+      {months.length === 0 && (
+        <p className="fl-pop-why">Tick at least one month, then press Done. You can tick several, for example Nov and Dec.</p>
+      )}
       <div className="fl-pop-foot">
         <span role="status">{months.length === 1 ? "1 month chosen" : `${months.length} months chosen`}</span>
         <div className="fl-pop-acts">
           <button type="button" className="lg-link" onClick={() => onChange([])}>
             Clear
           </button>
-          <button type="button" className="button" onClick={onClose}>
+          <button type="button" className="button" disabled={months.length === 0} onClick={onClose}>
             Done
           </button>
         </div>

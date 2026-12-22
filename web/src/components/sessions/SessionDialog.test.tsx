@@ -354,7 +354,19 @@ describe("SessionDialog Copy resume command", () => {
     expect(screen.getByLabelText("Command that Copy resume command copies").textContent).toBe(COMMAND);
   });
 
-  it("is hidden while the session is live, because a live session is working", () => {
+  it.each(["working", "working-in-background"] as const)("is hidden while the session is %s", (status) => {
+    open(false, "Fix rounding", { live: true, status, recap: recapOf({}) });
+
+    expect(screen.queryByRole("button", { name: "Copy resume command" })).toBeNull();
+  });
+
+  it.each(["your-turn", "needs-you"] as const)("is shown for a live session whose status is %s", (status) => {
+    open(false, "Fix rounding", { live: true, status, recap: recapOf({}) });
+
+    expect(screen.getByRole("button", { name: "Copy resume command" })).toBeEnabled();
+  });
+
+  it("is hidden for a live session with no readable status", () => {
     open(false, "Fix rounding", { live: true, recap: recapOf({}) });
 
     expect(screen.queryByRole("button", { name: "Copy resume command" })).toBeNull();
@@ -401,12 +413,45 @@ describe("SessionDialog handover lines", () => {
     expect(screen.getByText(/Handover issue:/)).toBeInTheDocument();
   });
 
-  it("shows the chip Resumes: <issue title> on a carrier and no Copy resume prompt without a handover", () => {
+  it("shows the chip Resumes issue: <issue title> on a carrier and no Copy resume prompt without a handover", () => {
     open(false, "Fix rounding", {
       recap: recapOf({}), handover: null, handover_issue: { id: 9, title: "Resume: Other", status: "resumed", role: "carrier" },
     });
 
     expect(screen.queryByRole("button", { name: "Copy resume prompt" })).toBeNull();
-    expect(screen.getByText("Resumes: Resume: Other")).toBeInTheDocument();
+    expect(screen.getByText("Resumes issue: Resume: Other")).toBeInTheDocument();
+  });
+});
+
+describe("the card header and the resume area, as the SessionDetail board draws them", () => {
+  const handover = { created_at: "2026-12-15T03:12:00Z", pointer: "h.md", issue: null, issue_failed: false, resume_prompt: "Resume the work", resume_prompt_reason: "" };
+
+  it("shows the status badge and the N flagged tag in the header", () => {
+    open(false, "Fix rounding", { recap: recapOf({}), status: "handed-over", status_label: "Handed over", flag_count: 3 });
+    expect(screen.getByText("Handed over")).toBeInTheDocument();
+    expect(screen.getByText("3 flagged")).toBeInTheDocument();
+  });
+
+  it("captions the two clipboard lines and puts Read handover beside Copy resume prompt", () => {
+    open(false, "Fix rounding", { recap: recapOf({}), handover });
+    expect(screen.getByText("Two lines go on the clipboard: cd first, then claude --resume.")).toBeInTheDocument();
+    const prompt = screen.getByRole("button", { name: "Copy resume prompt" });
+    const read = screen.getByRole("button", { name: "Read handover" });
+    expect(prompt.closest(".resume-actions")).toBe(read.closest(".resume-actions"));
+  });
+
+  it("says there is no resume command while the session is working", () => {
+    open(false, "Fix rounding", { recap: recapOf({}), live: true, status: "working", status_label: "Working" });
+    expect(screen.getByText("No resume command while this session is working. It shows once the turn ends.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Copy resume command" })).toBeNull();
+  });
+
+  it("ends the handover issue line with the trace sentence", () => {
+    open(false, "Fix rounding", {
+      recap: recapOf({}), handover,
+      handover_issue: { id: 9, title: "Resume: Fix rounding", status: "resumed", role: "origin" },
+      handover_trace: { written_at: "2026-12-15T03:12:00", resumed_in: { session_id: "s2", title: "Day two" }, resumed_at: "2026-12-15T08:20:00" },
+    });
+    expect(screen.getByText(/Resumed in Day two\. Trace: handover written Tue 15 Dec 03:12, resumed 08:20\./)).toBeInTheDocument();
   });
 });

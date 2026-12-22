@@ -152,8 +152,8 @@ describe("the Timeline view", () => {
     stubApi([], { ended: 2 });
     renderTimeline("/sessions?view=timeline&status=completed&flagged=1");
 
-    expect(await screen.findByText("No sessions match these filters")).toBeInTheDocument();
-    expect(screen.getAllByText("Past week · All projects · Flagged only").length).toBeGreaterThan(0);
+    expect(await screen.findByText("No ended sessions are flagged")).toBeInTheDocument();
+    expect(screen.getAllByText("Past week · All projects · Ended · Flagged only").length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
     await waitFor(() => expect(screen.getByTestId("search").textContent).toBe("?view=timeline"));
   });

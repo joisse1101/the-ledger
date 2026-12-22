@@ -25,7 +25,21 @@ export function SessionsPage() {
     (id: string) => {
       setSearchParams((prev) => {
         const next = new URLSearchParams(prev);
+        next.delete("handover");
         next.set("session", id);
+        return next;
+      });
+    },
+    [setSearchParams],
+  );
+
+  // The Read handover link of a list row opens the card with the handover text showing.
+  const readHandover = useCallback(
+    (id: string) => {
+      setSearchParams((prev) => {
+        const next = new URLSearchParams(prev);
+        next.set("session", id);
+        next.set("handover", "1");
         return next;
       });
     },
@@ -35,6 +49,7 @@ export function SessionsPage() {
   const closeSession = useCallback(() => {
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev);
+      next.delete("handover");
       next.delete("session");
       next.delete("message");
       return next;
@@ -63,7 +78,7 @@ export function SessionsPage() {
     <section>
       <SessionsHeader view={filterState.view} onViewChange={filterState.setView} />
       {filterState.view === "all" ? (
-        <AllList onSelect={handleSelectAll} filterState={filterState} />
+        <AllList onSelect={handleSelectAll} onReadHandover={(session) => readHandover(session.session_id)} filterState={filterState} />
       ) : filterState.view === "timeline" && filterState.filters.groupBy === "project" ? (
         <ReportView filterState={filterState} onOpenSession={openSession} />
       ) : filterState.view === "timeline" ? (
@@ -76,6 +91,7 @@ export function SessionsPage() {
         onClose={closeSession}
         onOpenSession={openSession}
         focusMessage={focusMessage}
+        showHandover={searchParams.get("handover") === "1"}
         onShowIssues={showIssues}
       />
     </section>

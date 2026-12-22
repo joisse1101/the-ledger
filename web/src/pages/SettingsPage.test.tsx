@@ -533,6 +533,8 @@ describe("SettingsPage", () => {
     expect(world.maxProjects).toBe(3);
     expect(world.afkMinutes).toBe(10);
     await waitFor(() => expect(screen.getByLabelText("Break minutes (1 to 240)")).toHaveValue(45));
+    expect(await screen.findByRole("status", { name: "" })).toHaveTextContent("Saved");
+    expect(screen.getByLabelText("Break minutes (1 to 240)")).not.toHaveAttribute("aria-invalid");
   });
 
   it.each(["0", "241", "7.5"])("shows the server's reason for %s break minutes and keeps what was typed", async (typed) => {
@@ -543,8 +545,12 @@ describe("SettingsPage", () => {
     fireEvent.change(input, { target: { value: typed } });
     fireEvent.click(screen.getByRole("button", { name: "Save break minutes" }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("whole number from 1 to 240");
-    expect(screen.getByLabelText("Break minutes (1 to 240)")).toHaveValue(Number(typed));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("whole number from 1 to 240");
+    const field = screen.getByLabelText("Break minutes (1 to 240)");
+    expect(field).toHaveAttribute("aria-invalid", "true");
+    expect(field).toHaveAttribute("aria-describedby", alert.id);
+    expect(field).toHaveValue(Number(typed));
     expect(world.breakMinutes).toBe(60);
   });
 

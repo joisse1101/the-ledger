@@ -69,6 +69,13 @@ export function clockWithDay(date: Date, now: Date): string {
   return startOfDay(date) === startOfDay(now) ? clock(date) : `${WEEKDAYS[date.getDay()]} ${clock(date)}`;
 }
 
+/** "Tue 15 Dec 03:12": a moment with its day, for a trace line. */
+export function dateWithClock(value: Date | string): string {
+  const date = typeof value === "string" ? new Date(value) : value;
+  if (Number.isNaN(date.getTime())) return "--";
+  return `${WEEKDAYS[date.getDay()]} ${date.getDate()} ${MONTHS[date.getMonth()]} ${clock(date)}`;
+}
+
 /** "3 min", "1 h 10 min", "10 h" for a length of time. */
 export function duration(ms: number): string {
   const minutes = Math.max(0, Math.round(ms / 60_000));
@@ -131,20 +138,20 @@ export function buildTimeline(cards: TimelineCard[], lastVisit: Date | null, now
   if (nowCards.length || nowNotes.length) {
     const waiting = nowCards.filter((c) => c.status === "needs-you").length;
     const sub = nowCards.length
-      ? waiting ? `${nowCards.length} running or waiting, ${waiting} needs you` : `${nowCards.length} running or waiting`
+      ? waiting ? `working right now · ${waiting} needs you` : "working right now"
       : "";
     bands.push(makeBand("now", "now", "Now", sub, nowCards, nowNotes));
   }
   if (lastVisit) {
     bands.push(
-      makeBand("since", "since", `Since you left (${clockWithDay(lastVisit, now)})`, sinceCards.length ? `${sinceCards.length} finished or handed over` : "", sinceCards, sinceNotes),
+      makeBand("since", "since", `Since you left (${clockWithDay(lastVisit, now)})`, sinceCards.length ? "changed while you were away" : "", sinceCards, sinceNotes),
     );
   }
   const dayKeys = [...new Set([...days.keys(), ...dayNotes.keys()])].sort((a, b) => b - a);
   for (const day of dayKeys) {
     const dayCards = days.get(day) ?? [];
     const date = new Date(day);
-    const sub = dayCards.length ? `${dayCards.length} ${dayCards.length === 1 ? "session" : "sessions"}` : "";
+    const sub = dayCards.length ? (dayLabel(date, now) === "Yesterday" ? `${WEEKDAYS[date.getDay()]} ${date.getDate()} ${MONTHS[date.getMonth()]} · seen before` : "seen before") : "";
     bands.push(makeBand(`day-${day}`, "day", dayLabel(date, now), sub, dayCards, dayNotes.get(day) ?? []));
   }
   return { bands, lastVisit };
@@ -159,30 +166,27 @@ export interface SummaryTile {
   attention: boolean;
 }
 
-/** The five tiles of the summary strip. `finishedSince` counts ended sessions newer than the last visit. */
+/** The six tiles of the summary strip, in the order of the boards: the four ongoing statuses, then Ended and
+ *  Handed over. Needs you and Your turn say since when the oldest such session has waited. */
 export function summaryTiles(
   counts: TimelineResponse["counts"],
   cards: TimelineCard[],
-  lastVisit: Date | null,
+  _lastVisit: Date | null,
   now: Date,
 ): SummaryTile[] {
   const quiet = cards.filter((c) => c.quiet_minutes !== null && c.quiet_minutes !== undefined).length;
-  const finishedSince = lastVisit
-    ? cards.filter((c) => c.status === "ended" && stamp(c.updated_at) > lastVisit.getTime()).length
-    : null;
   const count = (status: LiveStatus) => counts[status] ?? 0;
+  const since = (status: LiveStatus): string => {
+    const times = cards.filter((c) => c.status === status).map((c) => stamp(c.updated_at)).filter((t) => t > 0);
+    return times.length ? `since ${clockWithDay(new Date(Math.min(...times)), now)}` : count(status) ? "waiting" : "";
+  };
   return [
-    { key: "working", label: "Working", count: count("working"), sub: quiet ? `${quiet} quiet` : count("working") ? "turn running" : "", attention: false },
-    { key: "working-in-background", label: "Working in background", count: count("working-in-background"), sub: count("working-in-background") ? "shell or monitor" : "", attention: false },
-    { key: "needs-you", label: "Needs you", count: count("needs-you"), sub: count("needs-you") ? "waiting for an answer" : "", attention: count("needs-you") > 0 },
-    { key: "handed-over", label: "Handed over", count: count("handed-over"), sub: count("handed-over") ? "ready to resume" : "", attention: false },
-    {
-      key: "ended",
-      label: "Ended",
-      count: count("ended"),
-      sub: lastVisit ? `${finishedSince} since ${clockWithDay(lastVisit, now)}` : "in this range",
-      attention: false,
-    },
+    { key: "working", label: "Working", count: count("working"), sub: quiet ? `${quiet} quiet` : "right now", attention: false },
+    { key: "working-in-background", label: "Working in background", count: count("working-in-background"), sub: "right now", attention: false },
+    { key: "needs-you", label: "Needs you", count: count("needs-you"), sub: since("needs-you"), attention: count("needs-you") > 0 },
+    { key: "your-turn", label: "Your turn", count: count("your-turn"), sub: since("your-turn"), attention: false },
+    { key: "ended", label: "Ended", count: count("ended"), sub: "in this range", attention: false },
+    { key: "handed-over", label: "Handed over", count: count("handed-over"), sub: "in this range", attention: false },
   ];
 }
 
@@ -198,16 +202,16 @@ export function metaText(card: TimelineCard, now: Date): string {
   const updated = stamp(card.updated_at);
   if (!started) return "";
   const startDate = new Date(started);
-  if (card.status === "ended" && updated) {
-    return `${clockWithDay(startDate, now)} to ${clock(new Date(updated))} · took ${duration(updated - started)}`;
-  }
-  if (card.status === "handed-over" && card.handover) {
-    return `Started ${clockWithDay(startDate, now)} · handed over ${clock(card.handover.created_at)}`;
+  const head = `Started ${clockWithDay(startDate, now)}`;
+  if (card.status === "ended" && updated) return `${head} · ran ${duration(updated - started)}`;
+  if (card.status === "handed-over") {
+    const end = card.handover ? stamp(card.handover.created_at) || updated : updated;
+    return end ? `${head} · ran ${duration(end - started)}` : head;
   }
   if (card.status === "working" || card.status === "working-in-background") {
-    return `Started ${clockWithDay(startDate, now)} · running ${duration(now.getTime() - started)}`;
+    return `${head} · working ${duration(now.getTime() - started)}`;
   }
-  return `Started ${clockWithDay(startDate, now)}`;
+  return head;
 }
 
 export function readLastVisit(storage: Pick<Storage, "getItem">): Date | null {

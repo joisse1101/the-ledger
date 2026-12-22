@@ -93,6 +93,21 @@ describe("the progress report (Group by Project)", () => {
     expect(url).toContain("include_ongoing=true");
   });
 
+  it("says what Finished means, and marks a handed over line with its badge and Open resume issue chip", async () => {
+    const handed = {
+      ...REPORT.projects[0].completed[0], session_id: "mock-9", title: "Flaky test", status: "handed-over" as const,
+      handover_issue: { id: 7, title: "Resume: Flaky test", status: "handed-over" as const, role: "origin" as const },
+    };
+    stubApi({ ...REPORT, projects: [{ ...REPORT.projects[0], completed: [REPORT.projects[0].completed[0], handed] }, REPORT.projects[1]] });
+    renderReport();
+
+    const alpha = await screen.findByRole("region", { name: "alpha" });
+    expect(screen.getByText("Finished means Ended or Handed over. Sessions still running are listed separately.")).toBeInTheDocument();
+    expect(within(alpha).getAllByText("Handed over")).toHaveLength(1);
+    fireEvent.click(within(alpha).getByRole("button", { name: "Resume: Flaky test" }));
+    expect(screen.getByTestId("search").textContent).toContain("issue=7");
+  });
+
   it("copies the server's Markdown unchanged and shows it as a preview", async () => {
     stubApi(REPORT);
     renderReport();
@@ -102,8 +117,9 @@ describe("the progress report (Group by Project)", () => {
 
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(MARKDOWN));
     const toast = await screen.findByRole("status", { name: "Copied text preview" });
-    expect(toast).toHaveTextContent("Copied 1 completed task as Markdown");
+    expect(toast).toHaveTextContent("Copied 1 line as Markdown");
     expect(toast.querySelector("pre")?.textContent).toBe(MARKDOWN);
+    expect(screen.getByRole("button", { name: "Copied" })).toBeInTheDocument();
     fireEvent.click(within(toast).getByRole("button", { name: "Close preview" }));
     expect(screen.queryByRole("status", { name: "Copied text preview" })).toBeNull();
   });
@@ -113,8 +129,8 @@ describe("the progress report (Group by Project)", () => {
     renderReport("/sessions?view=timeline&group=project&range=day");
 
     const beta = await screen.findByRole("region", { name: "beta" });
-    expect(within(beta).getByText("No completed tasks in this range")).toBeInTheDocument();
-    expect(within(beta).getByText(/1 session still going/)).toBeInTheDocument();
+    expect(within(beta).getByText("No finished tasks in the past day")).toBeInTheDocument();
+    expect(within(beta).getByText(/One session is still going/)).toBeInTheDocument();
     fireEvent.click(within(beta).getByRole("button", { name: "Try Past week" }));
     expect(screen.getByTestId("search").textContent).not.toContain("range=day");
   });
@@ -124,7 +140,7 @@ describe("the progress report (Group by Project)", () => {
     renderReport();
 
     expect(await screen.findByRole("button", { name: "Copy as text" })).toBeDisabled();
-    expect(await screen.findByText("Nothing to copy: no completed tasks in this range.")).toBeInTheDocument();
+    expect(await screen.findByText("Nothing to copy: no ended sessions in this range.")).toBeInTheDocument();
   });
 
   it("shows an empty state with a way back when no session matches", async () => {

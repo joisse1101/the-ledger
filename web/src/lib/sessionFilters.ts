@@ -144,7 +144,7 @@ export interface FilterSummary {
   count: number;
 }
 
-/** The one-line summary and the active count. Status is not part of either: it has its own row. `extras` are filters only one view has, already
+/** The one-line summary and the active count. Status is part of both (the Timeline boards draw "All statuses" and count a chosen status) on every view that has the Status row; the Issues view has its own chips. `extras` are filters only one view has, already
  *  worded (for example "Branch: main"); each counts as one. */
 export function summarizeFilters(filters: SessionFilters, view: SessionsView, extras: string[] = []): FilterSummary {
   const parts: string[] = [];
@@ -155,6 +155,10 @@ export function summarizeFilters(filters: SessionFilters, view: SessionsView, ex
   }
   parts.push(projectText(filters.projects));
   if (filters.projects.length) count += 1;
+  if (view !== "issues") {
+    parts.push(filters.status === "all" ? "All statuses" : STATUS_LABELS[filters.status]);
+    if (filters.status !== "all") count += 1;
+  }
   if (filters.flaggedOnly) {
     parts.push("Flagged only");
     count += 1;

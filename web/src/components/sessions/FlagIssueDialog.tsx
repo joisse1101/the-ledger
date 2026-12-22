@@ -35,7 +35,7 @@ const MESSAGE_STEP_HINTS: Record<FlagStep, string> = {
 };
 const ROLE_LABELS = { user: "Your prompt", assistant: "Assistant reply" } as const;
 const EXCERPT_SHOWN = 400;
-const CREATE_FAILED = "Couldn't create the issue. The message is not flagged and nothing was saved. Try again.";
+const CREATE_FAILED = "Couldn't create the issue. The message is not flagged and nothing was saved. Your note and the title are still here. Try again.";
 const TAG_OPTIONS = (Object.keys(ISSUE_TAG_LABELS) as IssueKind[]).map((value) => ({ value, label: ISSUE_TAG_LABELS[value] }));
 const PIN_ICON = "M12 21s-6-5.3-6-10a6 6 0 0 1 12 0c0 4.7-6 10-6 10zM12 8.5v5";
 const DOC_ICON = "M7 3h8l4 4v14H7zM14 3v5h5";
@@ -205,7 +205,8 @@ export function FlagIssueDialog({ card, message, onTagInstead, issue, initialSte
       let id = savedId;
       if (id === null) {
         const made = await flag.mutateAsync({
-          kind: step === "bookmark" ? "bookmark" : tag,
+          // A bookmark or a prompt keeps only a flag on the card; the server leaves such a flag out of Issues.
+          kind: step === "issue" ? tag : "bookmark",
           title: title.trim(),
           description: note.trim(),
           repo: project?.label ?? "",
@@ -216,10 +217,21 @@ export function FlagIssueDialog({ card, message, onTagInstead, issue, initialSte
         flagSaved = true;
       }
       if (step === "bookmark") {
-        setDone({ heading: "Bookmark saved", detail: "It now shows under Issues." });
+        setDone(
+          issue
+            ? { heading: "Bookmark saved", detail: "It now shows under Issues." }
+            : { heading: "Bookmark saved", detail: "The card now shows a filled flag. It is not an issue, so it does not appear under Issues." },
+        );
       } else if (step === "prompt") {
         await navigator.clipboard.writeText(prompt.trim());
-        setDone({ heading: "Prompt copied", detail: "Paste it into a new Claude Code session. The flag shows under Issues." });
+        setDone(
+          issue
+            ? { heading: "Prompt copied", detail: "Paste it into a new Claude Code session. The flag shows under Issues." }
+            : {
+                heading: "Prompt copied",
+                detail: `Paste it into a new Claude Code session in ${project?.label ?? "the repo"}. No issue was made: the flag is kept on its own, with no issue.`,
+              },
+        );
       } else {
         if (!project) throw new Error("Choose a repo first.");
         const target = project.main ?? project.worktrees[0];
@@ -241,8 +253,8 @@ export function FlagIssueDialog({ card, message, onTagInstead, issue, initialSte
     }
   }
 
-  // A message flag ended as a bookmark or a prompt makes no issue, so there is nothing to show under Issues.
-  const noIssueMade = isMessage && step !== "issue";
+  // A message or card flag ended as a bookmark or a prompt makes no issue, so there is nothing to show under Issues.
+  const noIssueMade = (isMessage || (!issue && card !== undefined)) && step !== "issue";
   const noteMissing = !issue && !note.trim();
   const messageReason = !step
     ? "Choose a next step first."
@@ -431,7 +443,7 @@ export function FlagIssueDialog({ card, message, onTagInstead, issue, initialSte
                   <input type="radio" name={`${titleId}-step`} checked={step === option} disabled={busy || messageFlagged || (!isMessage && noteMissing)} onChange={() => chooseStep(option)} />
                   <span className={styles.optText}>
                     <b>{STEP_COPY[option].title}</b>
-                    <span>{isMessage ? MESSAGE_STEP_HINTS[option] : STEP_COPY[option].hint}</span>
+                    <span>{isMessage || !issue ? MESSAGE_STEP_HINTS[option] : STEP_COPY[option].hint}</span>
                   </span>
                 </label>
               ))}

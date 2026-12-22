@@ -86,10 +86,10 @@ describe("the card's handover issue lines", () => {
     expect(onShowIssue).toHaveBeenCalledWith(9);
   });
 
-  it("shows the chip Resumes: <issue title> on a session that carries the issue", () => {
+  it("shows the chip Resumes issue: <issue title> on a session that carries the issue", () => {
     show({ status: "working", status_label: "Working", handover_issue: { id: 9, title: "Resume: A", status: "resumed", role: "carrier" } });
 
-    expect(screen.getByText("Resumes: Resume: A")).toBeInTheDocument();
+    expect(screen.getByText("Resumes issue: Resume: A")).toBeInTheDocument();
   });
 
   it("says the issue failed, offers Read handover, and Retry creating the issue posts to the issue route", async () => {

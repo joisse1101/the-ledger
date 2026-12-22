@@ -4,7 +4,7 @@ import type { TimelineCard as Card, TimelineResponse } from "../../api/types";
 import { useDueNotes, useMeta, useNotes, useTimeline, useTranscripts } from "../../api/queries";
 import type { SessionFiltersState } from "../../hooks/useSessionFilters";
 import { bandNotes, notesShown } from "../../lib/notes";
-import { summarizeFilters, toApiParams } from "../../lib/sessionFilters";
+import { STATUS_LABELS, summarizeFilters, toApiParams } from "../../lib/sessionFilters";
 import { buildTimeline, clockWithDay, readLastVisit, summaryTiles, writeLastVisit } from "../../lib/timeline";
 import { FlagIssueDialog } from "./FlagIssueDialog";
 import { SessionsFilterBar } from "./SessionsFilterBar";
@@ -81,6 +81,11 @@ export function TimelineView({
   );
   const summary = summarizeFilters(filters, view);
   const unfiltered = summary.count === 0;
+  // The board names both filters when Status and Flagged only are on ("No ended sessions are flagged").
+  const noMatchTitle =
+    filters.status !== "all" && filters.flaggedOnly
+      ? `No ${STATUS_LABELS[filters.status].toLowerCase()} sessions are flagged`
+      : "No sessions match these filters";
   // Open checkpoint for a session these filters leave out: say so, with a way to show it.
   const focusHidden = query.data !== undefined && focusSession !== null && !cards.some((card) => card.session_id === focusSession);
 
@@ -100,7 +105,7 @@ export function TimelineView({
       {focusHidden && (
         <div className="lg-empty" role="status">
           <p>The session you opened is not on the Timeline with these filters.</p>
-          {(!unfiltered || filters.status !== "all") && (
+          {!unfiltered && (
             <button type="button" className="button" onClick={filterState.clear}>
               Clear filters to show it
             </button>
@@ -121,7 +126,7 @@ export function TimelineView({
           {total > 0 && <TimelineSummary tiles={tiles} />}
           {cards.length === 0 && total > 0 && (
             <div className="lg-empty lg-state">
-              <h3>No sessions match these filters</h3>
+              <h3>{noMatchTitle}</h3>
               <p>{summary.text}</p>
               <button type="button" className="button" onClick={filterState.clear}>
                 Clear filters
@@ -146,7 +151,7 @@ export function TimelineView({
                   {band.entries.length === 0 ? (
                     <div className="lg-empty lg-state">
                       <h3>Nothing new since {clockWithDay(lastVisit as Date, now)}</h3>
-                      <p>No session has finished or been handed over since you were last here.</p>
+                      <p>No session has started, stopped or finished since you were last here.</p>
                     </div>
                   ) : (
                     <ul className="lg-list">

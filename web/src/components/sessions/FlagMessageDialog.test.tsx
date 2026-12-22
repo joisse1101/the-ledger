@@ -253,7 +253,7 @@ describe("when Create issue fails", () => {
     fireEvent.click(screen.getByRole("button", { name: "Create issue" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Couldn't create the issue. The message is not flagged and nothing was saved. Try again.",
+      "Couldn't create the issue. The message is not flagged and nothing was saved. Your note and the title are still here. Try again.",
     );
     expect(screen.getByLabelText("What did you notice?")).toHaveValue("The retry hides the timeout.");
     expect(screen.getByLabelText("Title")).toHaveValue("My own title");

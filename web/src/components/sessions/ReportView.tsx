@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import type {
   ProgressReport,
   ReportCompletedItem,
@@ -43,10 +44,12 @@ function CompletedLine({
   item,
   noSummary,
   onOpen,
+  onShowIssue,
 }: {
   item: ReportCompletedItem;
   noSummary: boolean;
   onOpen: (id: string) => void;
+  onShowIssue: (issueId: number) => void;
 }) {
   return (
     <li className="tl-line">
@@ -60,7 +63,24 @@ function CompletedLine({
         >
           {item.title}
         </button>
+        {item.status === "handed-over" && (
+          <span className="tl-gap">
+            <StatusBadge session={{ status: "handed-over", status_label: "Handed over" }} />
+          </span>
+        )}
         {item.why && <span className="tl-note">Why: {item.why}</span>}
+        {item.status === "handed-over" && item.handover_issue && (
+          <span className="tl-note">
+            Open resume issue:{" "}
+            <button
+              type="button"
+              className="lg-link"
+              onClick={() => onShowIssue(item.handover_issue!.id)}
+            >
+              {item.handover_issue.title}
+            </button>
+          </span>
+        )}
         {noSummary && <span className="tl-note">No summary yet</span>}
       </span>
       <span className="lg-mono">{item.outcome_text}</span>
@@ -97,11 +117,13 @@ function GoingLine({
 function EmptyCompleted({
   section,
   report,
+  rangePhrase,
   nextRange,
   onTryRange,
 }: {
   section: ReportSection;
   report: ProgressReport;
+  rangePhrase: string;
   nextRange: RangeName | null;
   onTryRange: (range: RangeName) => void;
 }) {
@@ -111,11 +133,11 @@ function EmptyCompleted({
         <circle cx="12" cy="12" r="9" />
         <path d="m8 12 3 3 5-6" />
       </svg>
-      <h3>No completed tasks in this range</h3>
+      <h3>No finished tasks in {rangePhrase}</h3>
       <p>
-        Nothing in {section.name} was completed in {report.range_label}.
+        Nothing in {section.name} finished in {report.range_label}.
         {section.ongoing.length > 0 &&
-          ` ${plural(section.ongoing.length, "session")} still going.`}
+          ` ${section.ongoing.length === 1 ? "One session is" : `${plural(section.ongoing.length, "session")} are`} still going.`}
       </p>
       {nextRange && (
         <button
@@ -133,17 +155,21 @@ function EmptyCompleted({
 function Section({
   section,
   report,
+  rangePhrase,
   nextRange,
   missingIds,
   onTryRange,
   onOpen,
+  onShowIssue,
 }: {
   section: ReportSection;
   report: ProgressReport;
+  rangePhrase: string;
   nextRange: RangeName | null;
   missingIds: ReadonlySet<string>;
   onTryRange: (range: RangeName) => void;
   onOpen: (id: string) => void;
+  onShowIssue: (issueId: number) => void;
 }) {
   return (
     <section className="tl-sec" aria-label={section.name}>
@@ -170,6 +196,7 @@ function Section({
                 item={item}
                 noSummary={missingIds.has(item.session_id)}
                 onOpen={onOpen}
+                onShowIssue={onShowIssue}
               />
             ))}
           </ul>
@@ -178,6 +205,7 @@ function Section({
         <EmptyCompleted
           section={section}
           report={report}
+          rangePhrase={rangePhrase}
           nextRange={nextRange}
           onTryRange={onTryRange}
         />
@@ -219,6 +247,18 @@ export function ReportView({
     [report],
   );
   const nextRange = filters.months.length ? null : NEXT_RANGE[filters.range];
+  const rangePhrase = filters.months.length ? "the chosen months" : `the ${RANGE_LABELS[filters.range].toLowerCase()}`;
+
+  // Open resume issue: leave the report for the Issues view, on that issue.
+  const [, setSearchParams] = useSearchParams();
+  const showIssue = (issueId: number) =>
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.set("view", "issues");
+      next.set("issue", String(issueId));
+      next.delete("group");
+      return next;
+    });
 
   function copy(text: string) {
     navigator.clipboard.writeText(text).then(
@@ -244,6 +284,9 @@ export function ReportView({
         <div>
           <h2>Progress report</h2>
           <p>{report?.range_label ?? ""}</p>
+          <p>
+            Finished means Ended or Handed over. Sessions still running are listed separately.
+          </p>
         </div>
         <div className="tl-copybox">
           <div className="tl-copyrow">
@@ -258,13 +301,13 @@ export function ReportView({
                 <rect x="9" y="9" width="11" height="11" rx="2" />
                 <path d="M5 15V6a2 2 0 0 1 2-2h9" />
               </svg>
-              Copy as text
+              {preview !== null ? "Copied" : "Copy as text"}
             </button>
             {missing.button}
           </div>
           {report && report.completed_count === 0 && (
             <p className="tl-mcp" id="report-copy-why">
-              Nothing to copy: no completed tasks in this range.
+              Nothing to copy: no ended sessions in this range.
             </p>
           )}
           {missing.notes}
@@ -303,8 +346,7 @@ export function ReportView({
               </svg>
               Copied{" "}
               <span>
-                {plural(report.completed_count, "completed task")} as Markdown.
-                Preview:
+                {plural(report.completed_count, "line")} as Markdown. Preview:
               </span>
             </p>
             <button
@@ -334,12 +376,14 @@ export function ReportView({
               key={section.name}
               section={section}
               report={report}
+              rangePhrase={rangePhrase}
               nextRange={nextRange}
               missingIds={missingIds}
               onTryRange={(range) =>
                 filterState.setFilters({ range, months: [] })
               }
               onOpen={onOpenSession}
+              onShowIssue={showIssue}
             />
           ))}
         </div>

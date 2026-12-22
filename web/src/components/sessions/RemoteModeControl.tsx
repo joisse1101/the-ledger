@@ -62,7 +62,7 @@ export function RemoteModeControl() {
       )}
       {remote.state === "failed" && remote.reason && (
         <span role="alert" className="detail-caption">
-          {remote.reason}
+          Could not start Remote mode: {remote.reason}
         </span>
       )}
       {setRemoteMode.isError && <span className="detail-caption">{setRemoteMode.error.message}</span>}
