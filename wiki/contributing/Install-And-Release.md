@@ -16,7 +16,7 @@ The package holds:
 
 It never holds tests, `node_modules`, `.venv`, `.ledger`, `.history`, `.env` or `.git`, so no user data or state ships. The include and exclude lists are the `INCLUDE` and `EXCLUDED_NAMES` constants in the script.
 
-A package the app imports at runtime goes in `api/requirements.txt`, not only in the dev requirements file, because the installed copy installs from `requirements.txt` alone; `api/tests/test_runtime_requirements.py` checks it by reading the imports of the backend and the terminal host.
+A package the app imports at runtime goes in `api/requirements.txt`, not only in the dev requirements file, because the installed copy installs from `requirements.txt` alone; `api/tests/test_runtime_requirements.py` checks it by reading the imports of the backend.
 
 ## Build one locally
 
@@ -111,7 +111,7 @@ On the first install the stable data folder is empty, so a stable dashboard woul
 .\Install-Ledger.ps1 -Release ledger-1.4.0.zip -ImportDataFrom C:\Users\me\repos\the-ledger
 ```
 
-The import copies and never moves, so the checkout is unchanged. It skips `terminal-host.json`, which holds the pid and secret of a host process that belongs to the checkout. It runs only while `data\.ledger` and `data\.history` hold no files, so a data folder with data is never touched and a second run offers nothing.
+The import copies and never moves, so the checkout is unchanged. It skips `terminal-host.json` and the terminal host logs, which an older version's host process left in the checkout (this version has no host). It runs only while `data\.ledger` and `data\.history` hold no files, so a data folder with data is never touched and a second run offers nothing.
 
 With a console and no `-ImportDataFrom`, the installer asks for a checkout folder, and an empty answer skips the import. With `-Yes` or with no console, nothing is imported unless `-ImportDataFrom` is given. Stop the checkout's backend first, so its databases are not being written while they are copied.
 

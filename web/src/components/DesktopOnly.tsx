@@ -18,7 +18,7 @@ export function DesktopOnly({ title, children }: DesktopOnlyProps) {
     <section>
       <h1>{title} is desktop only</h1>
       <p className={styles.hint}>Reopen this page on a desktop to view it.</p>
-      <Link to="/">Back to Live sessions</Link>
+      <Link to="/" className={styles.back}>Back to Live sessions</Link>
     </section>
   );
 }

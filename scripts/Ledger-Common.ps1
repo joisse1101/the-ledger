@@ -374,7 +374,7 @@ function Wait-Until {
 }
 
 function Send-TerminalHostShutdown {
-    # Asks the host to end its sessions the clean way (each claude gets /exit) and exit. True when
+    # Legacy: stops a terminal host left by an older version. Asks the host to end its sessions the clean way (each claude gets /exit) and exit. True when
     # the request was sent; false when the host can't be reached, so the caller falls back to a kill.
     param([int]$Port, [string]$Secret)
     $timeoutMs = 3000
@@ -395,7 +395,8 @@ function Send-TerminalHostShutdown {
 }
 
 function Stop-TerminalHost {
-    # Stops the terminal session host named in <LedgerDir>\terminal-host.json, then removes the file.
+    # Legacy: stops a terminal host left by an older version (this version has none). Stops the
+    # terminal session host named in <LedgerDir>\terminal-host.json, then removes the file.
     # It first asks the host to shut down, which ends each browser-started claude session with its own
     # /exit, so they close like any other session. A host that can't be asked, or is still running
     # after the grace period, is killed with the claude processes under it. No file, a dead pid or a
@@ -569,12 +570,12 @@ $script:LedgerExtraCatalog = @(
         'Copies the toast scripts into %USERPROFILE%\.claude\hooks, registers the claudecode:// protocol handler for your user, and edits %USERPROFILE%\.claude\settings.json to add Notification and Stop hooks.' `
         'No toasts, and your Claude Code settings are left alone.'
     New-ExtraInfo 'relay' 'Relay hook' 'Claude Code hooks' `
-        'Lets you answer a live session''s permission prompts and questions from the Ledger dashboard, on this PC or another device. The terminal dialog keeps working either way.' `
+        'Lets you answer a live session''s permission prompts and questions from the Ledger dashboard, on this PC or another device. The dialog in your own console keeps working either way.' `
         'Copies the relay script into %USERPROFILE%\.claude\hooks\ledgerScripts and adds a PermissionRequest hook to %USERPROFILE%\.claude\settings.json with the backend port baked in. Reinstalling updates the port and refreshes the script, without adding the entry again.' `
-        'Prompts can only be answered in the terminal, and your Claude Code settings are left alone. An installed hook stays on its old port, so if the backend runs on another port, dashboard answers will not reach your sessions.'
+        'Prompts can only be answered in your own console, and your Claude Code settings are left alone. An installed hook stays on its old port, so if the backend runs on another port, dashboard answers will not reach your sessions.'
     New-ExtraInfo 'lineage' 'Lineage hook' 'Claude Code hooks' `
-        'Lets the dashboard show which session started which, for example a "claude -p" run from another session, and which VS Code window each session runs in, so the Open in terminal button on the Timeline can bring it to the front. It adds one short PowerShell start (about 0.3 s) to every Claude Code session start and never blocks one.' `
-        'Copies one script into %USERPROFILE%\.claude\hooks\ledgerScripts and edits %USERPROFILE%\.claude\settings.json to add a session-start hook (a SessionStart entry). The hook records links and terminal links in the history folder of the copy the extras target.' `
+        'Lets the dashboard show which session started which, for example a "claude -p" run from another session. It adds one short PowerShell start (about 0.3 s) to every Claude Code session start and never blocks one.' `
+        'Copies one script into %USERPROFILE%\.claude\hooks\ledgerScripts and edits %USERPROFILE%\.claude\settings.json to add a session-start hook (a SessionStart entry). The hook records links in the history folder of the copy the extras target.' `
         'Sessions started by other sessions are listed on their own, and your Claude Code settings are left alone.'
     New-ExtraInfo 'backup' 'History backup task' 'Scheduled' `
         'Runs api\backup_history.py every day at 14:00 so the session history database keeps growing even when the app is not running.' `

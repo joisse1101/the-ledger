@@ -7,7 +7,6 @@ from fastapi.testclient import TestClient
 
 from app import deps
 from app import main as app_main
-from app.domain.device_pairing import DeviceCredentials
 from app.services import mcp_key_service
 from log_events import events, named
 
@@ -20,8 +19,8 @@ def _local():
     )
 
 
-def _remote(bearer=TOKEN, extra=None):
-    headers = {"X-Requested-With": "ledger", "Authorization": f"Bearer {bearer}", **(extra or {})}
+def _remote(bearer=TOKEN):
+    headers = {"X-Requested-With": "ledger", "Authorization": f"Bearer {bearer}"}
     return TestClient(
         app_main.app, base_url="http://192.168.1.20:8501", client=("192.168.1.50", 5000), headers=headers
     )
@@ -30,7 +29,6 @@ def _remote(bearer=TOKEN, extra=None):
 @pytest.fixture(autouse=True)
 def state(monkeypatch):
     monkeypatch.setattr(deps, "access_token", TOKEN)
-    monkeypatch.setattr(deps, "device_credentials", DeviceCredentials())
     monkeypatch.setattr(mcp_key_service, "_stores", {})
     monkeypatch.setattr(mcp_key_service, "_cache", None)
     monkeypatch.setattr(mcp_key_service, "_last_persisted", {})
@@ -71,15 +69,6 @@ def test_a_non_local_request_with_the_token_gets_403_on_every_route():
     assert _remote().get("/api/mcp-keys").status_code == 403
     assert _remote().post("/api/mcp-keys", json={"name": "x"}).status_code == 403
     assert _remote().delete("/api/mcp-keys/abc").status_code == 403
-    assert _local().get("/api/mcp-keys").json() == {"keys": []}
-
-
-def test_a_non_local_request_with_a_device_credential_gets_403():
-    credential, _ = deps.device_credentials.issue("device-1")
-    client = _remote(extra={"X-Ledger-Device": credential})
-
-    assert client.get("/api/mcp-keys").status_code == 403
-    assert client.post("/api/mcp-keys", json={"name": "x"}).status_code == 403
     assert _local().get("/api/mcp-keys").json() == {"keys": []}
 
 

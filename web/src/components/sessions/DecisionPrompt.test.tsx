@@ -16,6 +16,27 @@ const question: PendingDecision = {
   },
 };
 
+describe("the prompt wording", () => {
+  it("heads a permission prompt Needs your decision", () => {
+    render(<DecisionPrompt decision={bash} busy={false} onAnswer={vi.fn()} />);
+
+    expect(screen.getByText("Needs your decision")).toBeInTheDocument();
+  });
+
+  it("hints under a disabled Send answer, and drops the hint once every question is answered", () => {
+    render(<DecisionPrompt decision={question} busy={false} onAnswer={vi.fn()} />);
+
+    const send = screen.getByRole("button", { name: "Send answer" });
+    expect(send).toBeDisabled();
+    expect(screen.getByText("Answer every question to send.")).toBeInTheDocument();
+    expect(send).toHaveAccessibleDescription("Answer every question to send.");
+    fireEvent.click(screen.getByLabelText("sqlite"));
+    fireEvent.click(screen.getByLabelText("auth"));
+    expect(screen.getByRole("button", { name: "Send answer" })).toBeEnabled();
+    expect(screen.queryByText("Answer every question to send.")).toBeNull();
+  });
+});
+
 describe("a permission prompt", () => {
   it("shows the tool and its input, and Approve sends allow", () => {
     const onAnswer = vi.fn();

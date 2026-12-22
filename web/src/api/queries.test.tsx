@@ -3,12 +3,13 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createQueryClient } from "./queryClient";
-import { ApiError, apiFetch } from "./client";
-import { DEVICE_HEADER } from "./deviceAuth";
+import { apiFetch } from "./client";
 import {
-  fetchTaskOutput,
+  hasRunningClaudeRun,
   keys,
   LIVE_POLL_MS,
+  useClaudeEstimate,
+  useStartClaudeRun,
   useAnswerDecision,
   useChildSessionsCost,
   useDeleteProject,
@@ -23,7 +24,6 @@ import {
   useProjectRepos,
   useRefresh,
   useRemoteQr,
-  useResumeTerminal,
   useRevokeMcpKey,
   useSaveSettings,
   useSaveWidgetAfkMinutes,
@@ -32,26 +32,23 @@ import {
   useSaveWidgetMaxProjects,
   useSetAutoApprove,
   useSessionHelpers,
+  useSessionMessages,
+  useFlagMessage,
+  useRemoveMessageFlag,
+  useTagFlag,
   useSetRemoteMode,
   useSettings,
-  useStartTerminal,
-  useTerminalChanges,
-  useTerminalFileDiff,
-  useTerminals,
+  useRepoTargets,
   useTranscripts,
+  useNotes,
+  useCreateNote,
+  useUndoNote,
+  useUpdateNote,
+  useDueNotes,
+  useDoneNote,
+  useSnoozeNote,
 } from "./queries";
-import type { DecisionAnswer, LiveResponse } from "./types";
-
-// jsdom has no IndexedDB: an in-memory device key store. It starts with nothing paired, so terminal
-// requests go out as the PC's; a test sets `deviceStore.current` to act as a paired device.
-const deviceStore = vi.hoisted(() => ({ current: null as import("./deviceStorage").StoredDevice | null }));
-vi.mock("./deviceStorage", () => ({
-  indexedDbDeviceStorage: {
-    load: async () => deviceStore.current,
-    save: async () => {},
-    clear: async () => {},
-  },
-}));
+import type { DecisionAnswer, LiveResponse, TimelineCard, TimelineResponse } from "./types";
 
 function jsonResponse(body: unknown): Response {
   return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
@@ -59,7 +56,6 @@ function jsonResponse(body: unknown): Response {
 
 afterEach(() => {
   vi.unstubAllGlobals();
-  deviceStore.current = null;
 });
 
 // Exercises the same QueryObserver configuration useLive() builds, without going
@@ -431,39 +427,13 @@ describe("the session control hooks", () => {
     expect(init.method).toBe("POST");
     expect(JSON.parse(init.body)).toEqual({ enabled: true });
     expect(init.headers.get("X-Requested-With")).toBe("ledger");
-    expect(init.headers.get(DEVICE_HEADER)).toBeNull();
     const live = client.getQueryData<{ sessions: { auto_approve: boolean }[] }>(keys.live);
     expect(live?.sessions.map((s) => s.auto_approve)).toEqual([true, false]);
     expect(invalidate).toHaveBeenCalledWith({ queryKey: keys.live });
     client.clear();
   });
 
-  it("sends the device credential when this browser holds a pairing", async () => {
-    const key = (await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, [
-      "sign",
-      "verify",
-    ])) as CryptoKeyPair;
-    deviceStore.current = { key, deviceId: "dev1" };
-    const fetchMock = vi.fn(async (url: string) => {
-      if (url === "/api/devices/challenge") return jsonResponse({ nonce: "n1", expires_at: 9999999999 });
-      if (url === "/api/devices/proof") return jsonResponse({ credential: "cred-1", expires_at: 9999999999 });
-      return jsonResponse({ auto_approve: true });
-    });
-    vi.stubGlobal("fetch", fetchMock);
-    const client = createQueryClient();
-
-    const { result } = renderHook(() => useSetAutoApprove("abc"), { wrapper: wrapper(client) });
-    await act(() => result.current.mutateAsync(true));
-
-    const post = fetchMock.mock.calls.find(([url]) => url === "/api/sessions/abc/auto-approve") as unknown as [
-      string,
-      RequestInit,
-    ];
-    expect(new Headers(post[1].headers).get(DEVICE_HEADER)).toBe("cred-1");
-    client.clear();
-  });
-
-  it("surfaces the server's 403 message when Remote mode is not ready for a device", async () => {
+  it("surfaces the server's 403 message when a remote device tries to switch it", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue(
@@ -847,111 +817,6 @@ describe("the project repos query", () => {
   });
 });
 
-describe("the terminal start and resume mutations", () => {
-  function wrapper(client: ReturnType<typeof createQueryClient>) {
-    return ({ children }: { children: ReactNode }) => (
-      <QueryClientProvider client={client}>{children}</QueryClientProvider>
-    );
-  }
-
-  function sentBody(fetchMock: ReturnType<typeof vi.fn>): unknown {
-    return JSON.parse(fetchMock.mock.calls[0][1].body as string);
-  }
-
-  it("starts with the mode and the new worktree in the body, and no path", async () => {
-    const fetchMock = vi.fn().mockImplementation(async () => jsonResponse({ id: "s1" }));
-    vi.stubGlobal("fetch", fetchMock);
-    const client = createQueryClient();
-    const { result } = renderHook(() => useStartTerminal(), { wrapper: wrapper(client) });
-
-    await act(async () => {
-      await result.current.mutateAsync({
-        target_id: "t1",
-        mode: "continue",
-        new_worktree: { name: "login", type: "feat" },
-      });
-    });
-
-    expect(fetchMock.mock.calls[0][0]).toBe("/api/terminals");
-    expect(fetchMock.mock.calls[0][1].method).toBe("POST");
-    expect(sentBody(fetchMock)).toEqual({
-      target_id: "t1",
-      mode: "continue",
-      new_worktree: { name: "login", type: "feat" },
-    });
-    client.clear();
-  });
-
-  it("starts with only the target id when no mode is given", async () => {
-    const fetchMock = vi.fn().mockImplementation(async () => jsonResponse({ id: "s1" }));
-    vi.stubGlobal("fetch", fetchMock);
-    const client = createQueryClient();
-    const { result } = renderHook(() => useStartTerminal(), { wrapper: wrapper(client) });
-
-    await act(async () => {
-      await result.current.mutateAsync({ target_id: "t1" });
-    });
-
-    expect(sentBody(fetchMock)).toEqual({ target_id: "t1" });
-    client.clear();
-  });
-
-  it("sends the permission mode next to the mode", async () => {
-    const fetchMock = vi.fn().mockImplementation(async () => jsonResponse({ id: "s1" }));
-    vi.stubGlobal("fetch", fetchMock);
-    const client = createQueryClient();
-    const { result } = renderHook(() => useStartTerminal(), { wrapper: wrapper(client) });
-
-    await act(async () => {
-      await result.current.mutateAsync({ target_id: "t1", mode: "new", permission_mode: "plan" });
-    });
-
-    expect(sentBody(fetchMock)).toEqual({ target_id: "t1", mode: "new", permission_mode: "plan" });
-    client.clear();
-  });
-
-  it("rejects a failed start with an ApiError that carries the server's reason", async () => {
-    const failure = new Response(JSON.stringify({ detail: "That folder no longer exists.", reason: "folder_missing" }), {
-      status: 422,
-      headers: { "content-type": "application/json" },
-    });
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(failure));
-    const client = createQueryClient();
-    const { result } = renderHook(() => useStartTerminal(), { wrapper: wrapper(client) });
-
-    let error: unknown;
-    await act(async () => {
-      error = await result.current.mutateAsync({ target_id: "t1" }).catch((e: unknown) => e);
-    });
-
-    expect(error).toBeInstanceOf(ApiError);
-    expect((error as ApiError).reason).toBe("folder_missing");
-    expect((error as ApiError).message).toBe("That folder no longer exists.");
-    client.clear();
-  });
-
-  it("gives no reason when the error body has none", () => {
-    expect(new ApiError(500, "boom").reason).toBeUndefined();
-    expect(new ApiError(409, "x", { reason: 3 }).reason).toBeUndefined();
-  });
-
-  it("resumes by posting the session id to the resume route", async () => {
-    const fetchMock = vi.fn().mockImplementation(async () => jsonResponse({ id: "s9" }));
-    vi.stubGlobal("fetch", fetchMock);
-    const client = createQueryClient();
-    const { result } = renderHook(() => useResumeTerminal(), { wrapper: wrapper(client) });
-
-    await act(async () => {
-      await result.current.mutateAsync("11111111-1111-1111-1111-111111111111");
-    });
-
-    expect(fetchMock.mock.calls[0][0]).toBe("/api/terminals/resume");
-    expect(fetchMock.mock.calls[0][1].method).toBe("POST");
-    expect(sentBody(fetchMock)).toEqual({ session_id: "11111111-1111-1111-1111-111111111111" });
-    client.clear();
-  });
-});
-
 describe("the MCP key calls", () => {
   function wrapper(client: ReturnType<typeof createQueryClient>) {
     return ({ children }: { children: ReactNode }) => (
@@ -1130,149 +995,281 @@ describe("the session helpers queries", () => {
   });
 });
 
-describe("the terminals list query", () => {
+describe("the repo targets query", () => {
   function wrapper(client: ReturnType<typeof createQueryClient>) {
     return ({ children }: { children: ReactNode }) => (
       <QueryClientProvider client={client}>{children}</QueryClientProvider>
     );
   }
 
-  it("returns the rows with the running count and the limit", async () => {
-    const body = { sessions: [{ id: "s1", origin: "portal", status: "running" }], running: 2, max_running: 4 };
-    const fetchMock = vi.fn().mockImplementation(async () => jsonResponse(body));
+  it("lists the repos from /api/repo-targets once enabled", async () => {
+    const targets = [{ id: "t1", label: "alpha", kind: "project", path: "C:\\work\\alpha", project_path: "C:\\work\\alpha" }];
+    const fetchMock = vi.fn().mockImplementation(async () => jsonResponse({ targets }));
     vi.stubGlobal("fetch", fetchMock);
     const client = createQueryClient();
 
-    const { result } = renderHook(() => useTerminals(true), { wrapper: wrapper(client) });
+    const { result } = renderHook(() => useRepoTargets(true), { wrapper: wrapper(client) });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
-    expect(fetchMock.mock.calls[0][0]).toBe("/api/terminals");
-    expect(result.current.data?.running).toBe(2);
-    expect(result.current.data?.max_running).toBe(4);
-    expect(result.current.data?.sessions).toHaveLength(1);
-    client.clear();
-  });
-});
-
-describe("the terminal changes queries", () => {
-  function wrapper(client: ReturnType<typeof createQueryClient>) {
-    return ({ children }: { children: ReactNode }) => (
-      <QueryClientProvider client={client}>{children}</QueryClientProvider>
-    );
-  }
-
-  async function pairDevice() {
-    const key = (await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, [
-      "sign",
-      "verify",
-    ])) as CryptoKeyPair;
-    deviceStore.current = { key, deviceId: "dev1" };
-  }
-
-  function pairedFetch(body: unknown) {
-    return vi.fn(async (url: string) => {
-      if (url === "/api/devices/challenge") return jsonResponse({ nonce: "n1", expires_at: 9999999999 });
-      if (url === "/api/devices/proof") return jsonResponse({ credential: "cred-1", expires_at: 9999999999 });
-      return jsonResponse(body);
-    });
-  }
-
-  const changes = {
-    available: true,
-    reason: null,
-    base_commit_short: "abc1234",
-    files: [{ path: "src/a.py", added: 3, deleted: 1, binary: false, committed: false }],
-    truncated: false,
-  };
-
-  it("asks the changes route with the device header and returns the list", async () => {
-    await pairDevice();
-    const fetchMock = pairedFetch(changes);
-    vi.stubGlobal("fetch", fetchMock);
-    const client = createQueryClient();
-
-    const { result } = renderHook(() => useTerminalChanges("mock-1", true), { wrapper: wrapper(client) });
-    await waitFor(() => expect(result.current.isSuccess).toBe(true));
-
-    const call = fetchMock.mock.calls.find(([url]) => url === "/api/terminals/mock-1/changes") as unknown as [
-      string,
-      RequestInit,
-    ];
-    expect(new Headers(call[1].headers).get(DEVICE_HEADER)).toBe("cred-1");
-    expect(result.current.data).toEqual(changes);
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/repo-targets");
+    expect(result.current.data?.targets).toEqual(targets);
     client.clear();
   });
 
-  it("asks the diff route with the device header and an encoded path", async () => {
-    await pairDevice();
-    const diff = { available: true, reason: null, path: "my dir/a&b.txt", binary: false, hunks: [], truncated: false };
-    const fetchMock = pairedFetch(diff);
+  it("asks for nothing while disabled", () => {
+    const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
     const client = createQueryClient();
 
-    const { result } = renderHook(() => useTerminalFileDiff("mock-1", "my dir/a&b.txt", true), {
-      wrapper: wrapper(client),
-    });
-    await waitFor(() => expect(result.current.isSuccess).toBe(true));
-
-    const url = "/api/terminals/mock-1/changes/diff?path=my%20dir%2Fa%26b.txt";
-    const call = fetchMock.mock.calls.find(([u]) => u === url) as unknown as [string, RequestInit];
-    expect(call).toBeDefined();
-    expect(new Headers(call[1].headers).get(DEVICE_HEADER)).toBe("cred-1");
-    expect(result.current.data).toEqual(diff);
-    client.clear();
-  });
-
-  it("sends nothing while disabled", async () => {
-    const fetchMock = vi.fn().mockImplementation(async () => jsonResponse(changes));
-    vi.stubGlobal("fetch", fetchMock);
-    const client = createQueryClient();
-
-    const list = renderHook(() => useTerminalChanges("mock-1", false), { wrapper: wrapper(client) });
-    const diff = renderHook(() => useTerminalFileDiff("mock-1", "a.py", false), { wrapper: wrapper(client) });
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    renderHook(() => useRepoTargets(false), { wrapper: wrapper(client) });
 
     expect(fetchMock).not.toHaveBeenCalled();
-    expect(list.result.current.fetchStatus).toBe("idle");
-    expect(diff.result.current.fetchStatus).toBe("idle");
-    client.clear();
-  });
-
-  it("returns an unavailable answer as data and does not throw", async () => {
-    const body = { available: false, reason: "no_baseline", base_commit_short: null, files: [], truncated: false };
-    vi.stubGlobal("fetch", vi.fn().mockImplementation(async () => jsonResponse(body)));
-    const client = createQueryClient();
-
-    const { result } = renderHook(() => useTerminalChanges("mock-1", true), { wrapper: wrapper(client) });
-    await waitFor(() => expect(result.current.isSuccess).toBe(true));
-
-    expect(result.current.isError).toBe(false);
-    expect(result.current.data?.available).toBe(false);
-    expect(result.current.data?.reason).toBe("no_baseline");
     client.clear();
   });
 });
 
-describe("fetchTaskOutput", () => {
-  it("asks the task output route and returns its text, truncated flag and source", async () => {
-    const body = { text: "line 1\nline 2", truncated: true, source: "progress" };
-    const fetchMock = vi.fn().mockImplementation(async () => jsonResponse(body));
+describe("the Claude run hooks", () => {
+  function wrapperFor(client: ReturnType<typeof createQueryClient>) {
+    return ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+  }
+
+  it("asks the estimate route of each action with a POST and no body", async () => {
+    const fetchMock = vi.fn(async () => jsonResponse({ model: "haiku", input_tokens: 6800, reply_cap_tokens: 300 }));
     vi.stubGlobal("fetch", fetchMock);
+    const { result } = renderHook(() => useClaudeEstimate(), { wrapper: wrapperFor(createQueryClient()) });
 
-    const result = await fetchTaskOutput("mock-1", "task a/1");
+    await act(async () => {
+      await result.current.mutateAsync({ sessionId: "mock-1", action: "summarise" });
+      await result.current.mutateAsync({ sessionId: "mock-1", action: "handover" });
+    });
 
-    expect(fetchMock.mock.calls[0][0]).toBe("/api/terminals/mock-1/tasks/task%20a%2F1/output");
-    expect(result).toEqual(body);
+    const calls = fetchMock.mock.calls as unknown as [string, RequestInit][];
+    expect(calls.map((c) => c[0])).toEqual([
+      "/api/sessions/mock-1/checkpoints/estimate",
+      "/api/sessions/mock-1/handover/estimate",
+    ]);
+    expect(calls.every((c) => c[1].method === "POST" && c[1].body === undefined)).toBe(true);
   });
 
-  it("rejects with an ApiError carrying 404 for an unknown task", async () => {
+  it("surfaces an estimate failure as an error", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn().mockResolvedValue(
-        new Response(JSON.stringify({ detail: "Unknown task" }), { status: 404, headers: { "content-type": "application/json" } }),
-      ),
+      vi.fn(async () => new Response(JSON.stringify({ error: "estimate_failed", message: "no" }), { status: 500, headers: { "content-type": "application/json" } })),
     );
+    const { result } = renderHook(() => useClaudeEstimate(), { wrapper: wrapperFor(createQueryClient()) });
+    await act(async () => {
+      await result.current.mutateAsync({ sessionId: "mock-1", action: "handover" }).catch(() => {});
+    });
+    await waitFor(() => expect(result.current.isError).toBe(true));
+  });
 
-    await expect(fetchTaskOutput("mock-1", "gone")).rejects.toMatchObject({ status: 404 });
+  it("starts a run with confirmed true on the run route, then reloads the Timeline", async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ run: { action: "handover", state: "running", model: "sonnet" } }), { status: 202, headers: { "content-type": "application/json" } }));
+    vi.stubGlobal("fetch", fetchMock);
+    const client = createQueryClient();
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    const { result } = renderHook(() => useStartClaudeRun(), { wrapper: wrapperFor(client) });
+
+    await act(async () => {
+      await result.current.mutateAsync({ sessionId: "mock-1", action: "handover" });
+    });
+
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("/api/sessions/mock-1/handover/write");
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(String(init.body))).toEqual({ confirmed: true });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["timeline"] });
+  });
+
+  it("uses the summarise route for a summary run", async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ run: {} }), { status: 202, headers: { "content-type": "application/json" } }));
+    vi.stubGlobal("fetch", fetchMock);
+    const { result } = renderHook(() => useStartClaudeRun(), { wrapper: wrapperFor(createQueryClient()) });
+    await act(async () => {
+      await result.current.mutateAsync({ sessionId: "mock-1", action: "summarise" });
+    });
+    expect((fetchMock.mock.calls[0] as unknown as [string])[0]).toBe("/api/sessions/mock-1/checkpoints/summarise");
+  });
+
+  it("polls only while a card has a run in flight", () => {
+    const withRun = (state: "running" | "done") =>
+      ({
+        cards: [{ claude: { run: { action: "handover", state, model: "sonnet" } } } as unknown as TimelineCard],
+      }) as TimelineResponse;
+    expect(hasRunningClaudeRun(withRun("running"))).toBe(true);
+    expect(hasRunningClaudeRun(withRun("done"))).toBe(false);
+    expect(hasRunningClaudeRun(undefined)).toBe(false);
+  });
+});
+
+describe("message flag hooks", () => {
+  function wrapper(client: ReturnType<typeof createQueryClient>) {
+    return ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+  }
+
+  const sent = (fetchMock: ReturnType<typeof vi.fn>) =>
+    fetchMock.mock.calls.map(([url, init]) => ({ url: url as string, method: (init as RequestInit | undefined)?.method ?? "GET", body: (init as RequestInit | undefined)?.body }));
+
+  it("pages a session's messages by next_offset, starting where it is told to", async () => {
+    const fetchMock = vi.fn().mockImplementation(async (url: string) => {
+      const offset = Number(new URL(url, "http://x").searchParams.get("offset"));
+      return jsonResponse(
+        offset === 200
+          ? { messages: [], offset, next_offset: 337, has_more: true }
+          : { messages: [], offset, next_offset: offset + 12, has_more: false },
+      );
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const { result } = renderHook(() => useSessionMessages("mock-1", 200), { wrapper: wrapper(createQueryClient()) });
+
+    await waitFor(() => expect(result.current.data?.pages).toHaveLength(1));
+    expect(result.current.hasNextPage).toBe(true);
+    await act(async () => {
+      await result.current.fetchNextPage();
+    });
+    expect(sent(fetchMock).map((call) => call.url)).toEqual([
+      "/api/sessions/mock-1/messages?offset=200&limit=100",
+      "/api/sessions/mock-1/messages?offset=337&limit=100",
+    ]);
+    await waitFor(() => expect(result.current.hasNextPage).toBe(false));
+  });
+
+  it("does not ask without a session id", () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    renderHook(() => useSessionMessages(null), { wrapper: wrapper(createQueryClient()) });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("flags a message with a POST and refreshes the messages, the timeline and the issues", async () => {
+    const fetchMock = vi.fn().mockImplementation(async () => jsonResponse({ flag: { id: 1 }, issue: null }));
+    vi.stubGlobal("fetch", fetchMock);
+    const client = createQueryClient();
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    const { result } = renderHook(() => useFlagMessage(), { wrapper: wrapper(client) });
+
+    await act(async () => {
+      await result.current.mutateAsync({ sessionId: "mock-1", index: 4, ending: "bookmark", note: "n" });
+    });
+
+    const call = sent(fetchMock)[0];
+    expect(call.url).toBe("/api/sessions/mock-1/message-flags");
+    expect(call.method).toBe("POST");
+    expect(JSON.parse(call.body as string)).toEqual({ index: 4, ending: "bookmark", note: "n" });
+    const keysInvalidated = invalidate.mock.calls.map(([filters]) => (filters as { queryKey: readonly unknown[] }).queryKey[0]);
+    expect(keysInvalidated).toEqual(expect.arrayContaining(["session-messages", "timeline", "issues"]));
+  });
+
+  it("removes a flag with a DELETE and refreshes the timeline and issues", async () => {
+    const fetchMock = vi.fn().mockImplementation(async () => jsonResponse({ deleted: 5 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const client = createQueryClient();
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    const { result } = renderHook(() => useRemoveMessageFlag(), { wrapper: wrapper(client) });
+
+    await act(async () => {
+      await result.current.mutateAsync(5);
+    });
+
+    expect(sent(fetchMock)[0]).toMatchObject({ url: "/api/message-flags/5", method: "DELETE" });
+    const keysInvalidated = invalidate.mock.calls.map(([filters]) => (filters as { queryKey: readonly unknown[] }).queryKey[0]);
+    expect(keysInvalidated).toEqual(expect.arrayContaining(["session-messages", "timeline", "issues"]));
+  });
+
+  it("tags a flag to an issue with a PUT, and untags it with a DELETE", async () => {
+    const fetchMock = vi.fn().mockImplementation(async () => jsonResponse({ flag: { id: 5 } }));
+    vi.stubGlobal("fetch", fetchMock);
+    const client = createQueryClient();
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    const { result } = renderHook(() => useTagFlag(), { wrapper: wrapper(client) });
+
+    await act(async () => {
+      await result.current.mutateAsync({ flagId: 5, issueId: 9, evidenceNote: "same port" });
+      await result.current.mutateAsync({ flagId: 5, issueId: null });
+    });
+
+    const calls = sent(fetchMock);
+    expect(calls[0]).toMatchObject({ url: "/api/message-flags/5/issue", method: "PUT" });
+    expect(JSON.parse(calls[0].body as string)).toEqual({ issue_id: 9, evidence_note: "same port" });
+    expect(calls[1]).toMatchObject({ url: "/api/message-flags/5/issue", method: "DELETE" });
+    const keysInvalidated = invalidate.mock.calls.map(([filters]) => (filters as { queryKey: readonly unknown[] }).queryKey[0]);
+    expect(keysInvalidated).toEqual(expect.arrayContaining(["session-messages", "timeline", "issues"]));
+  });
+});
+
+describe("note hooks", () => {
+  function wrapper(client: ReturnType<typeof createQueryClient>) {
+    return ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+  }
+
+  const sent = (fetchMock: ReturnType<typeof vi.fn>) =>
+    fetchMock.mock.calls.map(([url, init]) => ({ url: url as string, method: (init as RequestInit | undefined)?.method ?? "GET", body: (init as RequestInit | undefined)?.body }));
+
+  const NOTE = { id: 3, kind: "thought", text: "t", session_id: null, issue_id: null, next_action: "", remind_at: null, done_at: null, created_at: "", updated_at: "" };
+  const refreshed = (invalidate: { mock: { calls: unknown[][] } }) =>
+    invalidate.mock.calls.map(([filters]) => (filters as { queryKey: readonly unknown[] }).queryKey[0]);
+
+  it("lists notes filtered by session and issue, and the due ones", async () => {
+    const fetchMock = vi.fn().mockImplementation(async () => jsonResponse({ notes: [NOTE] }));
+    vi.stubGlobal("fetch", fetchMock);
+    const client = createQueryClient();
+    const all = renderHook(() => useNotes({ sessionId: "mock-1", issueId: 4 }), { wrapper: wrapper(client) });
+    const due = renderHook(() => useDueNotes(), { wrapper: wrapper(client) });
+    await waitFor(() => expect(all.result.current.data).toHaveLength(1));
+    await waitFor(() => expect(due.result.current.data).toHaveLength(1));
+    const urls = sent(fetchMock).map((call) => call.url);
+    expect(urls).toContain("/api/notes?session_id=mock-1&issue_id=4");
+    expect(urls).toContain("/api/notes/due");
+  });
+
+  it("creates a note with a POST and refreshes notes, the timeline and issues", async () => {
+    const fetchMock = vi.fn().mockImplementation(async () => jsonResponse({ note: NOTE }));
+    vi.stubGlobal("fetch", fetchMock);
+    const client = createQueryClient();
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    const { result } = renderHook(() => useCreateNote(), { wrapper: wrapper(client) });
+    await act(async () => {
+      await result.current.mutateAsync({ text: "t", kind: "log", remind_on: "2026-12-16" });
+    });
+    const call = sent(fetchMock)[0];
+    expect(call).toMatchObject({ url: "/api/notes", method: "POST" });
+    expect(JSON.parse(call.body as string)).toEqual({ text: "t", kind: "log", remind_on: "2026-12-16" });
+    expect(refreshed(invalidate)).toEqual(expect.arrayContaining(["notes", "timeline", "issues"]));
+  });
+
+  it("undoes, finishes and snoozes a note and refreshes the same keys", async () => {
+    const fetchMock = vi.fn().mockImplementation(async () => jsonResponse({ note: NOTE, deleted: 3 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const client = createQueryClient();
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    const undo = renderHook(() => useUndoNote(), { wrapper: wrapper(client) });
+    const done = renderHook(() => useDoneNote(), { wrapper: wrapper(client) });
+    const snooze = renderHook(() => useSnoozeNote(), { wrapper: wrapper(client) });
+    await act(async () => {
+      await undo.result.current.mutateAsync(3);
+      await done.result.current.mutateAsync(3);
+      await snooze.result.current.mutateAsync({ id: 3, until: "tomorrow" });
+    });
+    const calls = sent(fetchMock);
+    expect(calls[0]).toMatchObject({ url: "/api/notes/3", method: "DELETE" });
+    expect(calls[1]).toMatchObject({ url: "/api/notes/3/done", method: "POST" });
+    expect(calls[2]).toMatchObject({ url: "/api/notes/3/snooze", method: "POST" });
+    expect(JSON.parse(calls[2].body as string)).toEqual({ until: "tomorrow" });
+    expect(refreshed(invalidate)).toEqual(expect.arrayContaining(["notes", "timeline", "issues"]));
+  });
+
+  it("edits a note with a PATCH of only the keys given and refreshes the same keys", async () => {
+    const fetchMock = vi.fn().mockImplementation(async () => jsonResponse({ note: NOTE }));
+    vi.stubGlobal("fetch", fetchMock);
+    const client = createQueryClient();
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    const { result } = renderHook(() => useUpdateNote(), { wrapper: wrapper(client) });
+    await act(async () => {
+      await result.current.mutateAsync({ id: 3, next_action: "call", remind_on: null });
+    });
+    const call = sent(fetchMock)[0];
+    expect(call).toMatchObject({ url: "/api/notes/3", method: "PATCH" });
+    expect(JSON.parse(call.body as string)).toEqual({ next_action: "call", remind_on: null });
+    expect(refreshed(invalidate)).toEqual(expect.arrayContaining(["notes", "timeline", "issues"]));
   });
 });

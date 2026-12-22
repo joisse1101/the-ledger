@@ -178,10 +178,9 @@ button:hover { background: var(--bg-surface-hover); }
 .row.quiet .branch { color: inherit; opacity: 0.75; }
 .row.quiet .kind-pill { color: inherit; border-color: currentColor; opacity: 0.75; }
 
-/* Status icon, Quiet words and the raw text of an unknown status sit after the name. */
+/* Status icon and Quiet words sit after the name. */
 .status-icon { display: inline-flex; flex-shrink: 0; color: inherit; }
 .quiet-words { flex-shrink: 0; font-weight: 600; }
-.raw-status { flex-shrink: 0; font-style: italic; color: var(--text-muted); }
 
 /* Compact state: how long since the session started or was last compacted. Hollow while idle. */
 .compact-dot { flex-shrink: 0; width: 9px; height: 9px; border-radius: 50%; }
@@ -194,12 +193,30 @@ button:hover { background: var(--bg-surface-hover); }
 .compact-should.idle { border-color: var(--status-busy); }
 .compact-needs.idle { border-color: var(--status-bad); }
 
+/* A due reminder: one amber line above the list, like the warn tint of a waiting session. */
+.reminders:empty { display: none; }
+.reminder {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px 4px 10px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--warn-bg) calc(var(--bg-alpha) * 100%), transparent);
+  color: var(--warn-text);
+}
+.reminder-label { flex-shrink: 0; font-weight: 600; }
+.reminder-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.reminder-actions { display: flex; flex-shrink: 0; gap: 4px; }
+.reminder-button { padding: 0 6px; font-size: 11px; line-height: 1.6; color: inherit; border-color: currentColor; }
+.reminder-button:hover { background: transparent; text-decoration: underline; }
+
 .empty { margin: 0; padding: 14px 10px; color: var(--text-muted); }
 
 .note { min-height: 0; padding: 0 10px; color: var(--text-muted); }
 .note:not(:empty) { padding: 3px 10px; border-top: 1px solid var(--border-subtle); }
 
 body.collapsed .list,
+body.collapsed .reminders,
 body.collapsed .note,
 body.collapsed #remote,
 body.collapsed #more,

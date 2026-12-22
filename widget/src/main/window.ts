@@ -1,7 +1,7 @@
 import * as path from 'node:path'
 import { BrowserWindow, screen } from 'electron'
 import { CHANNELS } from '../shared/ipc'
-import type { AfkState, BreakCountdown, LiveState, RemoteStatus } from '../shared/types'
+import type { AfkState, BreakCountdown, DueReminder, LiveState, RemoteStatus } from '../shared/types'
 import { clampOpacity, clampToDisplays, saveState, stepOpacity as nextOpacity, type Rect, type WidgetState } from './state'
 
 const PILL_HEIGHT = 34
@@ -13,6 +13,8 @@ export interface WidgetWindow {
   sendState(state: LiveState): void
   sendRemote(status: RemoteStatus): void
   sendAfk(afk: AfkState): void
+  /** The due reminders for the widget's reminder lines; an empty list clears them. */
+  sendReminders(reminders: DueReminder[]): void
   sendBreakCountdown(countdown: BreakCountdown): void
   toggleCollapse(): void
   toggleVisible(): void
@@ -37,6 +39,7 @@ export function createWidgetWindow(stateFile: string, saved: WidgetState): Widge
   let lastState: LiveState | null = null
   let lastRemote: RemoteStatus | null = null
   let lastAfk: AfkState | null = null
+  let lastReminders: DueReminder[] = []
   let lastCountdown: BreakCountdown | null = null
   let menuOpen = false
   let contentHeight: number | null = null
@@ -84,6 +87,7 @@ export function createWidgetWindow(stateFile: string, saved: WidgetState): Widge
     if (lastState) window.webContents.send(CHANNELS.state, lastState)
     if (lastRemote) window.webContents.send(CHANNELS.remoteState, lastRemote)
     if (lastAfk) window.webContents.send(CHANNELS.afkState, lastAfk)
+    window.webContents.send(CHANNELS.reminders, lastReminders)
     if (lastCountdown) window.webContents.send(CHANNELS.breakCountdown, lastCountdown)
   }
   window.webContents.on('did-finish-load', () => {
@@ -121,6 +125,10 @@ export function createWidgetWindow(stateFile: string, saved: WidgetState): Widge
     sendBreakCountdown(countdown) {
       lastCountdown = countdown
       if (!window.isDestroyed()) window.webContents.send(CHANNELS.breakCountdown, countdown)
+    },
+    sendReminders(reminders) {
+      lastReminders = reminders
+      if (!window.isDestroyed()) window.webContents.send(CHANNELS.reminders, reminders)
     },
     sendAfk(afk) {
       lastAfk = afk

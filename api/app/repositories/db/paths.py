@@ -24,11 +24,6 @@ def session_links_path() -> Path:
     return data_dir.history_dir() / "session-links.jsonl"
 
 
-def session_terminals_path() -> Path:
-    """The file the lineage hook appends each session's terminal link (parent process chain) to."""
-    return data_dir.history_dir() / "session-terminals.jsonl"
-
-
 def config_path() -> Path:
     return Path.home() / ".claude.json"
 
@@ -103,3 +98,23 @@ def project_folder(transcript_path: Path, cwd: str, worktree: str, scratch: str 
         return repo_folder
     parsed = parse_placement(cwd, worktree_folders, scratch_folders)
     return sanitize_project_path(parsed.repo_root) if parsed else folder
+
+
+def started_in_folder(transcript_path: Path, cwd: str) -> str:
+    """The folder the session was started in, as a path; "" when it cannot be told.
+
+    `project_folder` gives a lossy folder *name*, and `cwd` is the last directory seen, which a `cd`
+    may have moved below the start. Claude Code files a transcript under the sanitized start folder,
+    and a `cd` goes into a subfolder, so the start folder is the `cwd` or the first of its parents
+    whose sanitized form is the transcript's own folder name. That also holds for a worktree or
+    scratch session, which Claude Code files under its own folder rather than the repo's. A session
+    that `cd`ed out of its start folder has no such parent, so it gets "".
+    """
+    if not cwd:
+        return ""
+    name = transcript_path.parent.name
+    here = Path(cwd)
+    for candidate in (here, *here.parents):
+        if sanitize_project_path(str(candidate)) == name:
+            return str(candidate)
+    return ""

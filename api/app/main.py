@@ -14,7 +14,7 @@ from starlette.exceptions import HTTPException
 from starlette.middleware.gzip import GZipMiddleware
 from starlette.staticfiles import StaticFiles
 
-from app import checkpoint_loop, deps, handover_loop, refresh
+from app import deps, refresh
 from app.core import instance, log_setup
 from app.core.config import parse_settings
 from app.core.log_context import log_event
@@ -22,14 +22,12 @@ from app.core.request_log import RequestLogMiddleware, unhandled_exception_handl
 from app.core.security import SecurityMiddleware
 from app.mcp import server as mcp_server
 from app.routers.errors import register_error_handlers
-from app.services import mcp_key_service, settings_service, terminal_service
-from app.routers import auto_approve, decisions, devices, files, live, mcp_keys, meta, overview, projects, remote_mode, session_log, sessions, settings, terminals, transcripts, widget
+from app.services import issue_trace_service, mcp_key_service, settings_service
+from app.routers import auto_approve, checkpoint_flags, decisions, files, live, mcp_keys, message_flags, meta, notes, overview, projects, remote_mode, repo_targets, session_log, sessions, settings, transcripts, widget
 
 log = logging.getLogger(__name__)
 
 APP_START_EVENT = "app.start"
-
-terminal_service.connect_device_events()
 
 
 def _log_start(setup: log_setup.LogSetup) -> None:
@@ -60,20 +58,18 @@ async def lifespan(app: FastAPI):
     await asyncio.to_thread(deps.remote.stop_leftovers)
 
     await asyncio.to_thread(refresh.startup_snapshot)
+    # A handed-over issue moves to Resumed when the live snapshot shows its session carrying on (no Claude call).
+    deps.live.add_listener(issue_trace_service.reconcile)
     task = asyncio.create_task(refresh.refresh_loop())
-    checkpoints_task = asyncio.create_task(checkpoint_loop.checkpoint_loop())
-    handovers_task = asyncio.create_task(handover_loop.handover_loop())
     try:
         # The SDK's own app is not mounted, so nothing else would start its session manager.
         async with app.state.mcp.running():
             yield
     finally:
         task.cancel()
-        checkpoints_task.cancel()
-        handovers_task.cancel()
 
 
-_ROUTERS = (meta, remote_mode, live, transcripts, sessions, session_log, decisions, auto_approve, devices, mcp_keys, files, projects, overview, settings, terminals, widget)
+_ROUTERS = (meta, remote_mode, live, transcripts, sessions, session_log, message_flags, checkpoint_flags, notes, decisions, auto_approve, mcp_keys, files, projects, repo_targets, overview, settings, widget)
 
 
 class BuiltPage(StaticFiles):

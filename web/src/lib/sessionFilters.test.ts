@@ -5,6 +5,7 @@ import {
   parseFilters,
   parseView,
   recentMonths,
+  STATUS_LABELS,
   summarizeFilters,
   toApiParams,
   writeFilters,
@@ -39,12 +40,30 @@ describe("reading and writing the URL", () => {
   });
 });
 
+describe("the Status value", () => {
+  it.each(["ongoing", "handed-over", "ended"] as const)("reads %s from the URL", (status) => {
+    expect(parseFilters(new URLSearchParams(`status=${status}`)).status).toBe(status);
+  });
+
+  it("reads the old ?status=completed as ended", () => {
+    expect(parseFilters(new URLSearchParams("status=completed")).status).toBe("ended");
+  });
+
+  it("writes ended, never completed", () => {
+    expect(writeFilters(new URLSearchParams("status=completed"), filters({ status: "ended" })).get("status")).toBe("ended");
+  });
+
+  it("words the options All, Ongoing, Handed over and Ended", () => {
+    expect(Object.values(STATUS_LABELS)).toEqual(["All", "Ongoing", "Handed over", "Ended"]);
+  });
+});
+
 describe("the API parameters", () => {
   it("names the parameters of GET /api/timeline", () => {
-    expect(toApiParams(filters({ projects: ["alpha"], status: "completed", flaggedOnly: true }), "timeline")).toEqual({
+    expect(toApiParams(filters({ projects: ["alpha"], status: "ended", flaggedOnly: true }), "timeline")).toEqual({
       range: "week",
       project: ["alpha"],
-      status: "completed",
+      status: "ended",
       flagged_only: true,
     });
   });
@@ -73,6 +92,14 @@ describe("the summary", () => {
     );
     expect(summary.text).toBe("Past day · alpha · Handed over · Flagged only");
     expect(summary.count).toBe(4);
+  });
+
+  it("names a chosen Status and counts it, and leaves it out of the Issues view", () => {
+    expect(summarizeFilters(filters({ status: "ended", flaggedOnly: true }), "timeline")).toEqual({
+      text: "Past week · All projects · Ended · Flagged only",
+      count: 2,
+    });
+    expect(summarizeFilters(filters({ status: "ended" }), "issues")).toEqual({ text: "Past week · All projects", count: 0 });
   });
 
   it("leaves the range out of the All sessions list and counts its extras", () => {

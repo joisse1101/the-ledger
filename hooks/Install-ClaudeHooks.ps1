@@ -54,11 +54,6 @@ Where the lineage hook records its links. Only used with -IncludeLineage; when o
 session-links.jsonl in this copy's history folder (LEDGER_DATA_DIR, else the stable home's data folder
 for a release, else api\.history). Install-Ledger.ps1 passes the stable copy's file.
 
-.PARAMETER TerminalsFile
-Where the lineage hook records each session's terminal link (the parent process chain the Open in
-terminal button follows). Only used with -IncludeLineage; when omitted it is session-terminals.jsonl
-beside the links file.
-
 .PARAMETER SkipToastHooks
 Leave the toast hooks alone: don't copy the toast scripts, register the claudecode:// handler, or
 touch the toast Notification/Stop hooks. Combine with -IncludeSessionControl, -IncludeChimes and/or
@@ -90,7 +85,6 @@ param(
     [switch]$SkipToastHooks,
     [int]$BackendPort,
     [string]$LinksFile,
-    [string]$TerminalsFile,
     [switch]$Help
 )
 
@@ -236,9 +230,9 @@ function Add-ChimeHook {
 }
 
 function Add-LineageHook {
-    param($Settings, [string]$ScriptPath, [string]$LinksPath, [string]$TerminalsPath)
+    param($Settings, [string]$ScriptPath, [string]$LinksPath)
 
-    $command = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$ScriptPath`" -LinksFile `"$LinksPath`" -TerminalsFile `"$TerminalsPath`""
+    $command = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$ScriptPath`" -LinksFile `"$LinksPath`""
 
     if (-not $Settings.hooks.PSObject.Properties['SessionStart']) {
         $Settings.hooks | Add-Member -NotePropertyName 'SessionStart' -NotePropertyValue @()
@@ -311,9 +305,7 @@ if ($IncludeLineage) {
     Copy-Item -Path (Join-Path $PSScriptRoot 'ledgerScripts\Register-SessionLineage.ps1') -Destination $ledgerScriptsDir -Force
     Write-Host "Copied the lineage script to $ledgerScriptsDir"
     $linksPath = if ($LinksFile) { $LinksFile } else { Join-Path (Get-LedgerHistoryDir -Root $repoRoot) 'session-links.jsonl' }
-    $terminalsPath = if ($TerminalsFile) { $TerminalsFile } else { Join-Path (Split-Path -Parent $linksPath) 'session-terminals.jsonl' }
-    Add-LineageHook -Settings $settings -ScriptPath $lineageScript -LinksPath $linksPath -TerminalsPath $terminalsPath
-    Write-Host "Lineage hook will record terminal links in $terminalsPath"
+    Add-LineageHook -Settings $settings -ScriptPath $lineageScript -LinksPath $linksPath
     Write-Host "Lineage hook will record links in $linksPath (it adds one PowerShell start to every session start)"
 }
 

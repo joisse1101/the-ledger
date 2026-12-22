@@ -1,4 +1,4 @@
-import { Outlet, useMatch } from "react-router-dom";
+import { Outlet } from "react-router-dom";
 import { useServerProblem } from "../api/serverStatus";
 import { useViewportClass } from "../hooks/useViewportClass";
 import { useTheme } from "../theme/theme";
@@ -14,13 +14,9 @@ export function AppShell() {
   const viewport = useViewportClass();
   const { theme, toggle } = useTheme();
   const { problem, retry } = useServerProblem();
-  // A conversation fills the phone screen: the tab bar is hidden and the view has a back arrow.
-  // `useMatch` reads the address, so it works whether `:id` is a top-level route or a child of `terminals`.
-  const sessionRoute = useMatch("/terminals/:id");
-  const inSession = sessionRoute !== null && sessionRoute.params.id !== "devices";
 
   return (
-    <div className="app" data-viewport={viewport} data-in-session={inSession ? "" : undefined}>
+    <div className="app" data-viewport={viewport}>
       <header className="topbar">
         <div className="topbar-inner">
           <Brand />
@@ -32,7 +28,7 @@ export function AppShell() {
       </header>
       <ServerBanner problem={problem} onRetry={retry} />
       <main className="content">{problem === "unauthorized" ? <SignInNeeded /> : <Outlet />}</main>
-      {viewport === "narrow" && !inSession && <Nav viewport={viewport} />}
+      {viewport === "narrow" && <Nav viewport={viewport} />}
     </div>
   );
 }

@@ -10,7 +10,6 @@
   - [All sessions](user-guide/navigating-the-ledger/All-Sessions.md)
   - [Projects](user-guide/navigating-the-ledger/Projects.md)
   - [Files](user-guide/navigating-the-ledger/Files.md)
-  - [Terminals](user-guide/navigating-the-ledger/Terminals.md)
   - [Settings](user-guide/navigating-the-ledger/Settings.md)
   - [Remote access](user-guide/navigating-the-ledger/Remote-Access.md)
 - Additional services
@@ -41,7 +40,6 @@
   - [Sessions page](contributing/frontend/Sessions-Page.md)
   - [Projects page](contributing/frontend/Projects-Page.md)
   - [Files page](contributing/frontend/Files-Page.md)
-  - [Terminals pages](contributing/frontend/Terminals-Page.md)
 - Services
   - [Gateway](contributing/services/Gateway.md)
   - [Hooks](contributing/services/Hooks.md)

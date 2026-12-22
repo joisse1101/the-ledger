@@ -71,6 +71,8 @@ def _completed_item(card: Mapping[str, Any], outcome: Optional[Mapping[str, Any]
         "completed_at": card["updated_at"],
         "when": _stamp(card["updated_at"], zone),
         "status": card["status"],
+        # The resume issue of a Handed over session, for the badge and the "Open resume issue" chip.
+        "handover_issue": card.get("handover_issue"),
         "outcome": dict(outcome) if outcome else None,
         "outcome_text": outcome_text,
     }

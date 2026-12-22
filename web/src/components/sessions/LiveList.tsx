@@ -3,22 +3,18 @@ import { useLive, useMeta } from "../../api/queries";
 import { formatText } from "../../lib/format";
 import type { ListColumn } from "../list/types";
 import { ResponsiveList } from "../list/ResponsiveList";
-import { QUESTION_TOOL } from "../../api/types";
 import type { LiveSession } from "../../api/types";
 import { RemoteModeControl } from "./RemoteModeControl";
 import { Switch } from "../Switch";
 import { StatusBadge } from "./StatusBadge";
+import { liveStatusLabel, waitingText } from "../../lib/sessionStatus";
 
 /** Shown on a row whose session is blocked on a permission prompt or a question, so it's visible
  *  without opening the control view. */
 function PendingBadge({ session }: { session: LiveSession }) {
-  const pending = session.pending_decision;
-  if (!pending) return null;
-  return (
-    <span className="pending-badge">
-      {pending.tool_name === QUESTION_TOOL ? "Asking a question" : `Needs decision: ${pending.tool_name}`}
-    </span>
-  );
+  const text = waitingText(session);
+  if (!text) return null;
+  return <span className="pending-badge">{text}</span>;
 }
 
 const COMPACT_LABELS = { should: "Should compact", needs: "Needs compact" } as const;
@@ -34,7 +30,7 @@ function CompactBadge({ session }: { session: LiveSession }) {
 
 /** The card-only marker for a session that auto-approves (its table column is hidden on a card). */
 function AutoApproveBadge({ session }: { session: LiveSession }) {
-  return session.auto_approve ? <span className="pending-badge">Auto-approve</span> : null;
+  return session.auto_approve ? <span className="pending-badge">Auto-approve on</span> : null;
 }
 
 /** Marks a background session (no window) beside its project name, on table rows and cards alike.
@@ -73,15 +69,15 @@ const baseColumns: ListColumn<LiveSession>[] = [
     key: "title",
     header: "Title",
     priority: "high",
-    weight: 1.3,
+    weight: 1.1,
     render: (s) => formatText(s.title),
   },
   {
     key: "status",
     header: "Status",
     priority: "high",
-    weight: 1.7,
-    render: (s) => <StatusBadge session={s} />,
+    weight: 2.6,
+    render: (s) => <StatusBadge session={{ ...s, status_label: liveStatusLabel(s) }} />,
   },
   {
     key: "kind",

@@ -100,23 +100,14 @@ describe("Nav", () => {
     }
   });
 
-  it("shows Terminals on the machine running the app even with Remote mode off", async () => {
-    stubMeta(false, true);
-    renderNav();
-
-    expect(await screen.findByRole("link", { name: "Terminals" })).toHaveAttribute("href", "/terminals");
-  });
-
-  it("shows Terminals on another device only while Remote mode is on", async () => {
-    stubMeta(false, false);
-    const { unmount } = renderNav();
-    await screen.findByRole("link", { name: "Overview" });
-    expect(screen.queryByRole("link", { name: "Terminals" })).not.toBeInTheDocument();
-    unmount();
-
-    stubMeta(true, false);
-    renderNav();
-    expect(await screen.findByRole("link", { name: "Terminals" })).toBeInTheDocument();
+  it("has no Terminals item on any device, with Remote mode on or off", async () => {
+    for (const [remote, local] of [[false, true], [false, false], [true, false], [true, true]]) {
+      stubMeta(remote, local);
+      const { unmount } = renderNav();
+      await screen.findByRole("link", { name: "Overview" });
+      expect(screen.queryByRole("link", { name: "Terminals" })).not.toBeInTheDocument();
+      unmount();
+    }
   });
 
   it("leaves out the Projects and Sessions pages at narrow width", async () => {

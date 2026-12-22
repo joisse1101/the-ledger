@@ -19,7 +19,7 @@ from test_mcp_endpoint import HEADERS
 
 EXPECTED_TOOLS = {
     "list_projects", "list_sessions", "get_session", "get_overview", "list_live_sessions", "read_messages",
-    "log_checkpoint", "get_progress_report",
+    "log_checkpoint", "get_progress_report", "get_issue_trace",
 }
 WRITE_TOOLS = {"log_checkpoint"}
 
@@ -119,7 +119,10 @@ def test_list_sessions_bad_arguments_error(client, arguments):
 def test_get_session_equals_the_session_route(client):
     body, error = call(client, "get_session", session_id="aaa-1")
     assert error is None
-    assert body == _route(client, "/api/sessions/aaa-1")
+    route = _route(client, "/api/sessions/aaa-1")
+    # The route adds what the card needs (handover, its issue and trace, status, flag count); the tool carries none of it.
+    card_only = ("handover", "handover_issue", "handover_trace", "status", "status_label", "quiet_minutes", "flag_count")
+    assert body == {k: v for k, v in route.items() if k not in card_only}
     assert body["session_id"] == "aaa-1"
 
 
@@ -183,6 +186,26 @@ def test_the_tool_list_is_exactly_the_expected_tools_and_only_log_checkpoint_wri
         assert tool["description"], tool["name"]
 
 
+def test_no_tool_starts_a_claude_run_and_the_progress_report_makes_no_cli_call(client, monkeypatch):
+    from app.services import checkpoint_service, claude_run_service, handover_service
+
+    asked = []
+
+    class Spy:
+        def ask(self, prompt, model="haiku"):
+            asked.append(model)
+            return "x"
+
+    monkeypatch.setattr(checkpoint_service, "cli", Spy())
+    monkeypatch.setattr(handover_service, "cli", Spy())
+    names = {t["name"] for t in _rpc(client, "tools/list")["tools"]}
+    claude_words = ("summar", "handover", "estimate", "claude")
+    assert not [n for n in names if any(word in n for word in claude_words)]
+    result, error = call(client, "get_progress_report", time_range="month", include_ongoing=True)
+    assert error is None and "missing_notes" not in result and "run" not in result
+    assert asked == [] and claude_run_service.get(claude_run_service.REPORT_KEY) is None
+
+
 def _stored_state(root):
     # The log folder is left out: the app logs each request, and a log line is not stored state.
     logs = root / "logs"
@@ -194,7 +217,9 @@ def _stored_state(root):
 
 
 def test_calling_every_tool_changes_no_state(client, seeded):
+    issue_id = _handover_issue(client)
     calls = {
+        "get_issue_trace": {"issue_id": issue_id},
         "list_projects": {},
         "list_sessions": {"project": "alpha"},
         "get_session": {"session_id": "aaa-1"},
@@ -564,3 +589,42 @@ def test_log_checkpoint_from_a_remote_key_is_refused(monkeypatch, seeded):
         assert "this machine" in str(err)
     else:
         raise AssertionError("a remote caller wrote a checkpoint")
+
+
+# --- get_issue_trace: where a handover issue went ---------------------------------------------------------------
+
+
+def _handover_issue(seeded_client):
+    from app.services import issue_trace_service, session_log_service
+    handover = session_log_service.save_handover("aaa-1", "## Goal\nsecret handover text", "handover-x.md", message_count=1)
+    return issue_trace_service.create_for_handover("aaa-1", handover)["id"]
+
+
+def test_get_issue_trace_returns_where_the_issue_went_and_no_handover_text(client):
+    from app.services import issue_trace_service
+    issue_id = _handover_issue(client)
+    issue_trace_service.link_by_hand(issue_id, "bbb-2")
+
+    body, error = call(client, "get_issue_trace", issue_id=issue_id)
+
+    assert error is None and body["issue"]["status"] == "resumed"
+    assert body["current_session"]["session_id"] == "bbb-2"
+    assert [e["kind"] for e in body["events"]] == ["handover_written", "linked"]
+    assert body["events"][0]["handover_file"] == "handover-x.md" and "secret handover text" not in json.dumps(body)
+    assert "current session: bbb-2" in body["markdown"]
+
+
+def test_get_issue_trace_equals_the_route_and_records_nothing(client):
+    from app.repositories import session_log_store as store
+    issue_id = _handover_issue(client)
+
+    body, _ = call(client, "get_issue_trace", issue_id=issue_id)
+    route = client.get(f"/api/issues/{issue_id}/trace", headers={"X-Requested-With": "ledger"}).json()
+
+    assert body == route and len(store.list_events([issue_id])[issue_id]) == 1
+
+
+@pytest.mark.parametrize("issue_id", [999, 0])
+def test_get_issue_trace_of_an_unknown_issue_is_an_error(client, issue_id):
+    body, error = call(client, "get_issue_trace", issue_id=issue_id)
+    assert body is None and error

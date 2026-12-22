@@ -1,14 +1,15 @@
-import { Link, useNavigate } from "react-router-dom";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ApiError } from "../../api/client";
+import { useSearchParams } from "react-router-dom";
 import type { TimelineCard as Card, TimelineResponse } from "../../api/types";
-import { useFocusTerminal, useMeta, useResumeFromHandover, useTimeline, useTranscripts } from "../../api/queries";
+import { useDueNotes, useMeta, useNotes, useTimeline, useTranscripts } from "../../api/queries";
 import type { SessionFiltersState } from "../../hooks/useSessionFilters";
-import { summarizeFilters, toApiParams } from "../../lib/sessionFilters";
+import { bandNotes, notesShown } from "../../lib/notes";
+import { STATUS_LABELS, summarizeFilters, toApiParams } from "../../lib/sessionFilters";
 import { buildTimeline, clockWithDay, readLastVisit, summaryTiles, writeLastVisit } from "../../lib/timeline";
 import { FlagIssueDialog } from "./FlagIssueDialog";
-import { useResumeFlow } from "./ResumeDialog";
 import { SessionsFilterBar } from "./SessionsFilterBar";
+import { DueToday, NotesEmpty, TimelineNote } from "./NotesSection";
+import { TimelineNoteBar } from "./QuickNote";
 import { TimelineCard } from "./TimelineCard";
 import { TimelineSummary } from "./TimelineSummary";
 
@@ -27,42 +28,25 @@ export function TimelineView({
   const projects = useTranscripts({ limit: 1 }).data?.pages[0]?.options.projects ?? [];
   const query = useTimeline(toApiParams(filters, view));
   const meta = useMeta();
-  const focus = useFocusTerminal();
-  const resumeFlow = useResumeFlow();
-  const navigate = useNavigate();
-  const fromHandover = useResumeFromHandover();
   // The card the Flag an issue dialog is open for.
   const [flagging, setFlagging] = useState<Card | null>(null);
-  // The card whose Resume from handover failed, and why.
-  const [handoverError, setHandoverError] = useState<{ id: string; message: string } | null>(null);
-  function resumeFromHandover(card: Card) {
-    setHandoverError(null);
-    fromHandover.mutate(card.session_id, {
-      onSuccess: (session) => navigate(`/terminals/${encodeURIComponent(session.id)}`),
-      onError: (error) =>
-        setHandoverError({
-          id: card.session_id,
-          message: error instanceof Error ? error.message : "The session could not be started.",
-        }),
+  // Flagging is the PC's own business: a remote device gets no button (the server refuses it too).
+  const isLocal = meta.data?.is_local === true;
+  // `?checkpoint=<id|started>&checkpoint_session=<id>` is the Issues view's Open checkpoint: that card
+  // opens its history at the row.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const focusSession = searchParams.get("checkpoint_session");
+  const focusCheckpoint = searchParams.get("checkpoint");
+  // Show issue on a flagged checkpoint: leave the Timeline for the Issues view, on that issue.
+  const showIssue = (issueId: number) =>
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.set("view", "issues");
+      next.set("issue", String(issueId));
+      next.delete("checkpoint");
+      next.delete("checkpoint_session");
+      return next;
     });
-  }
-  // Moving a window is the PC's own business: a remote device gets no button (the server refuses it too).
-  const canOpenTerminal = meta.data?.is_local === true;
-  // A 409 means no window could be found: the Resume dialog explains the way back in. Any other
-  // failure (server down, signed out) says so, because asking to exit a running session would mislead.
-  const [terminalError, setTerminalError] = useState<string | null>(null);
-  function openTerminal(card: Card) {
-    setTerminalError(null);
-    focus.mutate(card.session_id, {
-      onError: (error) => {
-        if (error instanceof ApiError && error.status === 409) {
-          resumeFlow.openTransfer({ sessionId: card.session_id, title: card.title, folder: card.worktree ?? undefined });
-        } else {
-          setTerminalError("Could not reach the Ledger to open the terminal. Try again.");
-        }
-      },
-    });
-  }
   const now = useMemo(() => new Date(), [query.dataUpdatedAt]);
   // The visit before this one, read once: the marker must not move while the user reads.
   const lastVisit = useRef(readLastVisit(window.localStorage)).current;
@@ -75,41 +59,74 @@ export function TimelineView({
     };
   }, []);
 
+  const total = query.data ? Object.values(query.data.counts ?? {}).reduce((sum, n) => sum + n, 0) : 0;
   const cards = useMemo(() => query.data?.cards ?? [], [query.data]);
-  const timeline = useMemo(() => buildTimeline(cards, lastVisit, now), [cards, lastVisit, now]);
+  const sessionTitles = useMemo(() => Object.fromEntries(cards.map((c) => [c.session_id, c.title])), [cards]);
+  const notes = useNotes();
+  const due = useDueNotes();
+  const dueNotes = useMemo(() => (notesShown(filters) ? (due.data ?? []) : []), [due.data, filters]);
+  const listed = useMemo(
+    () => bandNotes(notes.data ?? [], new Set(dueNotes.map((note) => note.id)), filters, cards, now),
+    [notes.data, dueNotes, filters, cards, now],
+  );
+  const timeline = useMemo(() => buildTimeline(cards, lastVisit, now, listed), [cards, lastVisit, now, listed]);
+  // With no sessions at all, only the bands that hold a note are worth drawing.
+  const bands = useMemo(
+    () => (total === 0 ? timeline.bands.filter((band) => band.entries.length > 0) : timeline.bands),
+    [timeline, total],
+  );
   const tiles = useMemo(
     () => summaryTiles(query.data?.counts ?? EMPTY_COUNTS, cards, lastVisit, now),
     [query.data, cards, lastVisit, now],
   );
   const summary = summarizeFilters(filters, view);
-  const total = query.data ? Object.values(query.data.counts ?? {}).reduce((sum, n) => sum + n, 0) : 0;
   const unfiltered = summary.count === 0;
+  // The board names both filters when Status and Flagged only are on ("No ended sessions are flagged").
+  const noMatchTitle =
+    filters.status !== "all" && filters.flaggedOnly
+      ? `No ${STATUS_LABELS[filters.status].toLowerCase()} sessions are flagged`
+      : "No sessions match these filters";
+  // Open checkpoint for a session these filters leave out: say so, with a way to show it.
+  const focusHidden = query.data !== undefined && focusSession !== null && !cards.some((card) => card.session_id === focusSession);
 
   return (
     <section aria-label="Timeline">
+      <TimelineNoteBar />
+      {notes.data && due.data && notes.data.length === 0 && due.data.length === 0 && isLocal && <NotesEmpty />}
+      <DueToday notes={dueNotes} sessionTitles={sessionTitles} now={now} />
       <SessionsFilterBar
         view={view}
         filters={filters}
         onChange={filterState.setFilters}
         onClear={filterState.clear}
         projectOptions={projects}
+        statusCounts={query.data?.status_counts}
       />
+      {focusHidden && (
+        <div className="lg-empty" role="status">
+          <p>The session you opened is not on the Timeline with these filters.</p>
+          {!unfiltered && (
+            <button type="button" className="button" onClick={filterState.clear}>
+              Clear filters to show it
+            </button>
+          )}
+        </div>
+      )}
       {query.isError && <p className="lg-empty" role="alert">The Timeline could not be loaded.</p>}
       {query.isPending && <p className="lg-empty">Loading the Timeline…</p>}
       {query.data && total === 0 && unfiltered && (
         <div className="lg-empty lg-state">
           <h3>No sessions in the Timeline yet</h3>
           <p>The Timeline lists Claude Code sessions that run on this PC. It fills as soon as a session starts.</p>
-          <p>Summaries appear after a session has run for an hour. The Ledger writes one every 1 h by default, or every 2 h if you change that.</p>
-          <Link to="/settings">Change the summary interval in Settings</Link>
+          <p>The Ledger writes a summary only when you press Summarise on the card, after you confirm the estimate.</p>
         </div>
       )}
-      {query.data && total > 0 && (
+      {query.data && (total > 0 || bands.length > 0) && (
         <>
-          <TimelineSummary tiles={tiles} />
-          {cards.length === 0 && (
+          {total > 0 && <TimelineSummary tiles={tiles} />}
+          {cards.length === 0 && total > 0 && (
             <div className="lg-empty lg-state">
-              <h3>No sessions match these filters</h3>
+              <h3>{noMatchTitle}</h3>
               <p>{summary.text}</p>
               <button type="button" className="button" onClick={filterState.clear}>
                 Clear filters
@@ -117,9 +134,9 @@ export function TimelineView({
             </div>
           )}
           <div className="lg-bands">
-            {timeline.bands.map((band, index) => (
+            {bands.map((band, index) => (
               <div key={band.key} className="lg-band-wrap">
-                {band.kind === "day" && timeline.bands[index - 1]?.kind !== "day" && lastVisit && (
+                {band.kind === "day" && bands[index - 1]?.kind !== "day" && lastVisit && (
                   <div className="lg-marker">
                     <i />
                     <span>You were last here at {clockWithDay(lastVisit, now)}</span>
@@ -131,37 +148,28 @@ export function TimelineView({
                     <h2>{band.label}</h2>
                     {band.sub && <span>{band.sub}</span>}
                   </div>
-                  {band.cards.length === 0 ? (
+                  {band.entries.length === 0 ? (
                     <div className="lg-empty lg-state">
                       <h3>Nothing new since {clockWithDay(lastVisit as Date, now)}</h3>
-                      <p>No session has finished or been handed over since you were last here.</p>
+                      <p>No session has started, stopped or finished since you were last here.</p>
                     </div>
                   ) : (
                     <ul className="lg-list">
-                      {band.cards.map((card) => (
-                        <li key={card.session_id}>
-                          <TimelineCard
-                            card={card}
-                            now={now}
-                            onOpenSession={onOpenSession}
-                            onOpenTerminal={canOpenTerminal ? openTerminal : undefined}
-                            terminalPending={focus.isPending && focus.variables === card.session_id}
-                            canRetryHandover={canOpenTerminal}
-                            onFlag={canOpenTerminal ? setFlagging : undefined}
-                            onResumeFromHandover={canOpenTerminal ? resumeFromHandover : undefined}
-                            onResumeSession={
-                              canOpenTerminal
-                                ? (target) =>
-                                    resumeFlow.resume({
-                                      sessionId: target.session_id,
-                                      title: target.title,
-                                      folder: target.worktree ?? undefined,
-                                    })
-                                : undefined
-                            }
-                            resumePending={fromHandover.isPending && fromHandover.variables === card.session_id}
-                            resumeError={handoverError?.id === card.session_id ? handoverError.message : null}
-                          />
+                      {band.entries.map((entry) => (
+                        <li key={entry.key}>
+                          {entry.type === "note" ? (
+                            <TimelineNote note={entry.note} sessionTitles={sessionTitles} now={now} />
+                          ) : (
+                            <TimelineCard
+                              card={entry.card}
+                              now={now}
+                              onOpenSession={onOpenSession}
+                              onFlag={isLocal ? setFlagging : undefined}
+                              canFlagRows={isLocal}
+                              onShowIssue={showIssue}
+                              focusCheckpoint={entry.card.session_id === focusSession ? focusCheckpoint : null}
+                            />
+                          )}
                         </li>
                       ))}
                     </ul>
@@ -171,11 +179,6 @@ export function TimelineView({
             ))}
           </div>
         </>
-      )}
-      {terminalError && (
-        <p className="lg-hint" role="alert">
-          {terminalError}
-        </p>
       )}
       {flagging && (
         <FlagIssueDialog
@@ -187,7 +190,6 @@ export function TimelineView({
           }}
         />
       )}
-      {resumeFlow.dialog}
     </section>
   );
 }

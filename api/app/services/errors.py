@@ -11,7 +11,6 @@ class ServiceError(Exception):
 
 # The stable `reason` keys of a failed start, so a page need not match message text.
 REASON_FOLDER_MISSING = "folder_missing"
-REASON_WORKTREE_EXISTS = "worktree_exists"
 REASON_LIMIT = "limit"
 
 
@@ -48,6 +47,10 @@ class NotFound(ServiceError):
 
 class OperationFailed(ServiceError):
     """The server could not carry the request out (HTTP 500)."""
+
+
+class EstimateFailed(OperationFailed):
+    """The estimate for a Claude run could not be worked out (HTTP 500); nothing was sent to Claude."""
 
 
 class Unavailable(ServiceError):

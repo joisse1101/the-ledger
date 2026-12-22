@@ -95,33 +95,14 @@ See [MCP server](../additional-services/MCP-Server.md) for connecting Claude Cod
 2. Click **Revoke** beside the key.
 3. Confirm in the window. The key is revoked only then, and its client is refused from its next request.
 
-## Choose how many sessions run at once
+## Read how the Ledger uses Claude
 
-The **Terminals** section sets how many sessions may run at once inside the Ledger. It counts only sessions started in the Ledger, not Claude Code running elsewhere.
+The **Claude calls** card, after **Break workouts**, is information only. It has no control and nothing to save.
 
-1. Find the **Terminals** section, right after **Remote mode**.
-2. Enter a whole number in **Sessions running at once (1 to 10)**. It shows 4 until you save another number. The hint under it reads "Default 4. Counts only sessions running inside the Ledger."
-3. Click **Save**. Its button is named "Save sessions running at once". A number outside 1 to 10, or one that is not whole, is refused with a message next to the field and the saved number stays as it was.
-4. Know that a new number applies to the next start or resume. Lowering it ends nothing already running.
+1. Find the **Claude calls** card.
+2. Read it: the Ledger calls Claude only when you ask, each run shows an estimate first, and each run counts against your Claude plan.
 
-The number is stored only on this PC, and the Settings page is the only place that changes it. When the limit is reached, the Terminals page shows a link on the PC that opens Settings at this section.
-
-## Choose how often checkpoints are written
-
-The **Checkpoints** section sets how often the Ledger writes a short summary of each session for the Timeline.
-
-1. Find the **Checkpoints** section, after **Session status**.
-2. Click **1 h** or **2 h** under "Write a checkpoint every". It shows 1 h until you pick another, and saving is immediate.
-3. Know the cost. Each checkpoint sends the session's new transcript lines to Claude (Haiku) through your own Claude Code login and counts against your Claude plan usage. A longer interval spends less. The session itself spends nothing.
-
-## Choose when a handover is written
-
-The **Handovers** section sets how long a session waits for you before the Ledger writes a handover for it.
-
-1. Find the **Handovers** section, after **Checkpoints**.
-2. Type a whole number from 5 to 240 under "Write a handover after" and click **Save**. It shows 20 until you save another.
-3. Know the cost. When a session has been waiting for you that long with nothing running, the Ledger sends its transcript to Claude (Sonnet) through your own Claude Code login and counts against your Claude plan usage. A handover reads the whole conversation, so it costs more than a checkpoint. A longer wait spends less. The session itself spends nothing.
-4. Know the result. The handover is saved in your project's Claude Code memory folder and the session shows as Handed over on the Timeline. Press **Resume from handover** on its card to start a fresh session that begins from it.
+The Ledger no longer writes checkpoints or handovers on a timer, so there is no interval or wait to set.
 
 ## Checked and unchecked
 

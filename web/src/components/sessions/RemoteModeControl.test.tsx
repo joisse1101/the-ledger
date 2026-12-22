@@ -114,7 +114,7 @@ describe("RemoteModeControl", () => {
     stubApi(true, { enabled: false, expires_at: null, state: "failed", reason: "Docker Desktop is not installed" });
     const client = renderControl();
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("Docker Desktop is not installed");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not start Remote mode: Docker Desktop is not installed");
     expect(screen.getByRole("switch", { name: /Remote mode/ })).not.toBeChecked();
     expect(screen.getByRole("button", { name: "QR code" })).toBeDisabled();
     client.clear();

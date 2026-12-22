@@ -181,83 +181,16 @@ def test_a_bad_payload_is_silent_and_writes_nothing(tmp_path, payload):
     assert not links.exists()
 
 
-# ---------------------------------------------------------------- recording the terminal link
-
-
-def _run_with_terminals(tmp_path: Path, payload, terminals: Path, *, start_pid: int | None = None):
-    stdin = payload if isinstance(payload, bytes) else json.dumps(payload).encode("utf-8")
-    args = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(SCRIPT), "-TerminalsFile", str(terminals)]
-    if start_pid is not None:
-        args += ["-StartPid", str(start_pid)]
-    base = {name: value for name, value in os.environ.items() if name.upper() in BASE_ENV}
-    result = subprocess.run(args, input=stdin, capture_output=True, env={**base, "VSCODE_PID": "4242"}, timeout=60, check=False, cwd=tmp_path)
-    return result.stdout.decode("utf-8"), result.returncode
-
-
-def test_a_terminal_link_line_holds_the_session_its_folder_and_a_process_chain(tmp_path):
-    terminals = tmp_path / "history" / "session-terminals.jsonl"
-
-    out, code = _run_with_terminals(tmp_path, {"session_id": OWN}, terminals)
-
-    assert (out, code) == ("", 0)
-    (line,) = _lines(terminals)
-    assert line["session"] == OWN and line["vscode_pid"] == 4242
-    assert Path(line["cwd"]).resolve() == tmp_path.resolve()
-    assert line["chain"], "the hook always has at least one parent process"
-    assert {"pid", "name", "start"} <= set(line["chain"][0])
-    datetime.fromisoformat(line["chain"][0]["start"].replace("Z", "+00:00"))
-
-
-def test_the_chain_starts_from_the_given_process_and_goes_up(tmp_path):
-    terminals = tmp_path / "t.jsonl"
-    _run_with_terminals(tmp_path, {"session_id": OWN}, terminals)
-    own_parent = _lines(terminals)[0]["chain"][0]["pid"]
-    terminals.unlink()
-
-    _run_with_terminals(tmp_path, {"session_id": OWN}, terminals, start_pid=own_parent)
-
-    chain = _lines(terminals)[0]["chain"]
-    assert chain[0]["pid"] != own_parent
-    assert len(chain) <= 12
-
-
-def test_an_unknown_start_process_records_an_empty_chain_and_still_exits_quietly(tmp_path):
-    terminals = tmp_path / "t.jsonl"
-
-    out, code = _run_with_terminals(tmp_path, {"session_id": OWN}, terminals, start_pid=999999)
-
-    assert (out, code) == ("", 0)
-    assert _lines(terminals)[0]["chain"] == []
-
-
-def test_an_unwritable_terminals_file_does_not_stop_the_lineage_link(tmp_path):
-    blocker = tmp_path / "blocker"
-    blocker.write_text("a file, not a folder", encoding="utf-8")
-    links = tmp_path / "session-links.jsonl"
-    args = [
-        "powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(SCRIPT),
-        "-LinksFile", str(links), "-TerminalsFile", str(blocker / "t.jsonl"),
-    ]
-    base = {name: value for name, value in os.environ.items() if name.upper() in BASE_ENV}
-    result = subprocess.run(
-        args, input=json.dumps({"session_id": OWN}).encode(), capture_output=True,
-        env={**base, "LEDGER_PARENT_SESSION": PARENT}, timeout=60, check=False, cwd=tmp_path,
-    )
-
-    assert (result.stdout, result.returncode) == (b"", 0)
-    assert [(line["child"], line["parent"]) for line in _lines(links)] == [(OWN, PARENT)]
-
-
-def test_without_a_terminals_file_nothing_is_recorded(tmp_path):
+def test_without_a_links_file_nothing_is_recorded(tmp_path):
     _run(tmp_path, {"session_id": OWN})
     assert list(tmp_path.iterdir()) == []
 
 
 def test_a_headless_run_of_the_ledger_records_nothing(tmp_path):
-    env_file, links, terminals = tmp_path / "env.sh", tmp_path / "links.jsonl", tmp_path / "t.jsonl"
+    env_file, links = tmp_path / "env.sh", tmp_path / "links.jsonl"
     args = [
         "powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(SCRIPT),
-        "-LinksFile", str(links), "-TerminalsFile", str(terminals),
+        "-LinksFile", str(links),
     ]
     base = {name: value for name, value in os.environ.items() if name.upper() in BASE_ENV}
     result = subprocess.run(
@@ -267,4 +200,4 @@ def test_a_headless_run_of_the_ledger_records_nothing(tmp_path):
     )
 
     assert (result.stdout, result.returncode) == (b"", 0)
-    assert not env_file.exists() and not links.exists() and not terminals.exists()
+    assert not env_file.exists() and not links.exists()

@@ -287,36 +287,32 @@ def test_hand_edited_scratch_entries_are_normalised_and_bad_ones_skipped(isolate
     ] * 2
 
 
-def test_terminal_max_sessions_default_to_four_when_the_file_is_missing(isolated_settings):
-    assert settings_store.load_terminal_max_sessions() == 4
+def test_a_file_that_still_holds_terminal_max_sessions_loads_and_the_key_is_ignored(isolated_settings, logged):
+    isolated_settings.write_text(
+        json.dumps({"terminal_max_sessions": 6, "remote_mode_hours": 12, "worktree_folders": [".trees"]}),
+        encoding="utf-8",
+    )
 
-
-def test_terminal_max_sessions_round_trip_and_survive_a_restart(isolated_settings, monkeypatch):
-    settings_store.save_terminal_max_sessions(6)
-    monkeypatch.setattr(settings_store, "_cache", None)
-    assert settings_store.load_terminal_max_sessions() == 6
-
-
-def test_saving_terminal_max_sessions_keeps_the_other_settings_and_the_other_way_round(isolated_settings):
-    settings_store.save_terminal_max_sessions(6)
-    settings_store.save_remote_hours(12)
-    settings_store.save_break_minutes(45)
-    settings_store.save_worktree_folders([".trees"])
-    assert settings_store.load_terminal_max_sessions() == 6
-
-    settings_store.save_terminal_max_sessions(2)
     assert settings_store.load_remote_hours() == 12
-    assert settings_store.load_break_minutes() == 45
     assert settings_store.load_worktree_folders() == (".trees",)
-    assert settings_store.load_terminal_max_sessions() == 2
+    assert events(logged) == []
 
 
-@pytest.mark.parametrize("stored", [0, 11, 2.5, True, "4", None, [4]])
-def test_an_invalid_stored_terminal_max_sessions_reads_as_the_default_and_logs_a_warning(
-    isolated_settings, logged, stored
-):
-    isolated_settings.write_text(json.dumps({"terminal_max_sessions": stored}), encoding="utf-8")
-    assert settings_store.load_terminal_max_sessions() == 4
-    assert events(logged) == [
-        ("settings.value_skipped", "WARNING", {"setting": "terminal_max_sessions", "result": "invalid"})
-    ]
+def test_saving_a_setting_leaves_a_leftover_terminal_max_sessions_key_in_the_file(isolated_settings):
+    isolated_settings.write_text(json.dumps({"terminal_max_sessions": 6}), encoding="utf-8")
+
+    settings_store.save_remote_hours(3)
+
+    assert json.loads(isolated_settings.read_text(encoding="utf-8")) == {"terminal_max_sessions": 6, "remote_mode_hours": 3}
+
+
+def test_old_timer_keys_in_the_file_load_without_error_and_are_kept(isolated_settings):
+    isolated_settings.parent.mkdir(parents=True, exist_ok=True)
+    isolated_settings.write_text(
+        '{"checkpoint_interval_hours": 2, "handover_after_minutes": 45, "widget_max_projects": 3}', encoding="utf-8"
+    )
+
+    assert settings_store.load_max_projects() == 3
+    settings_store.save_quiet_minutes(40)
+    saved = json.loads(isolated_settings.read_text(encoding="utf-8"))
+    assert saved["checkpoint_interval_hours"] == 2 and saved["session_quiet_minutes"] == 40

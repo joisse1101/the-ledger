@@ -1,6 +1,6 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
-import { MemoryRouter, Outlet, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createQueryClient } from "../api/queryClient";
 import { AppShell } from "./AppShell";
@@ -32,11 +32,7 @@ function renderShell(path: string, narrow: boolean) {
       <MemoryRouter initialEntries={[path]}>
         <Routes>
           <Route element={<AppShell />}>
-            <Route path="terminals" element={<Outlet />}>
-              <Route index element={<p>list</p>} />
-              <Route path="devices" element={<p>devices</p>} />
-              <Route path=":id" element={<p>conversation</p>} />
-            </Route>
+            <Route path="overview" element={<p>overview</p>} />
           </Route>
         </Routes>
       </MemoryRouter>
@@ -44,33 +40,19 @@ function renderShell(path: string, narrow: boolean) {
   );
 }
 
-const tabBar = () => screen.queryByRole("navigation");
-
 afterEach(() => vi.unstubAllGlobals());
 
 describe("the tab bar on a phone", () => {
-  it("is hidden while a conversation is open", () => {
-    renderShell("/terminals/s1", true);
+  it("is shown on every page, since no page takes the whole screen", () => {
+    renderShell("/overview", true);
 
-    expect(screen.getByText("conversation")).toBeInTheDocument();
-    expect(tabBar()).not.toBeInTheDocument();
-  });
-
-  it("is shown on the Terminals list", () => {
-    renderShell("/terminals", true);
-
-    expect(tabBar()).toBeInTheDocument();
-  });
-
-  it("is shown on the devices page, which is not a conversation", () => {
-    renderShell("/terminals/devices", true);
-
-    expect(tabBar()).toBeInTheDocument();
+    expect(screen.getByText("overview")).toBeInTheDocument();
+    expect(screen.getByRole("navigation")).toBeInTheDocument();
   });
 
   it("is not affected on a wide screen, where the nav is the top bar", () => {
-    renderShell("/terminals/s1", false);
+    renderShell("/overview", false);
 
-    expect(tabBar()).toBeInTheDocument();
+    expect(screen.getByRole("navigation")).toBeInTheDocument();
   });
 });

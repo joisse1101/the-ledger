@@ -18,7 +18,7 @@ Each log line that records an operation SHALL carry an event name of the form `<
 - **THEN** the line's logger name is that module's own dotted name
 
 ### Requirement: A change of state is logged once, after it succeeds
-Every operation that changes stored or running state SHALL log exactly one INFO event when it has succeeded: a file stored, downloaded or deleted, a download link issued, a device paired, approved, rejected or revoked, a terminal session started or ended, an MCP key created or revoked, settings saved, a prompt answered, auto-approve switched, Remote mode requested on or off, a session or project deleted, and a rescan completed.
+Every operation that changes stored or running state SHALL log exactly one INFO event when it has succeeded: a file stored, downloaded or deleted, a download link issued, an MCP key created or revoked, settings saved, a prompt answered, auto-approve switched, Remote mode requested on or off, a session or project deleted, and a rescan completed.
 
 #### Scenario: Session deleted
 - **WHEN** a session's transcript is deleted
@@ -29,15 +29,15 @@ Every operation that changes stored or running state SHALL log exactly one INFO 
 - **THEN** one INFO event `remote.enable` is logged with the request's `trace_id`
 
 ### Requirement: A refused or failed operation logs why
-An operation that is refused, skipped or fails SHALL log one event at WARNING for an expected refusal or skipped data (a full disk, a refused pairing proof, an unreadable state file, a skipped entry, an unreachable terminal host, a failed worktree add) and at ERROR for an unexpected failure, with `result` naming the reason and the error type as an attribute. An unexpected failure SHALL include its traceback.
+An operation that is refused, skipped or fails SHALL log one event at WARNING for an expected refusal or skipped data (a full disk, an unreadable state file, a skipped entry, a failed worktree add) and at ERROR for an unexpected failure, with `result` naming the reason and the error type as an attribute. An unexpected failure SHALL include its traceback.
 
 #### Scenario: Disk full
 - **WHEN** a file upload fails because the disk is full
 - **THEN** a WARNING event `file_drop.upload` with `result` `disk_full` is logged and the caller still receives its 507 response
 
 #### Scenario: Unreadable state file
-- **WHEN** the paired-device file cannot be read at startup
-- **THEN** a WARNING event `device_store.unreadable` names the file and the error type
+- **WHEN** the MCP key file cannot be read at startup
+- **THEN** a WARNING event `mcp_key.unreadable` names the file and the error type
 
 #### Scenario: Unexpected failure
 - **WHEN** Remote mode fails with an exception nobody planned for
@@ -49,34 +49,6 @@ The file drop SHALL log `file_drop.upload`, `file_drop.download`, `file_drop.del
 #### Scenario: Refused ticket
 - **WHEN** a device opens a download link that was already used
 - **THEN** a WARNING event `file_drop.ticket_refused` is logged and the ticket value appears nowhere in the line
-
-### Requirement: Device pairing events carry identifiers only
-Device pairing SHALL log `device_pairing.request`, `.approve`, `.reject`, `.revoke` and `.proof_refused` with the request or device identifier, and the device store SHALL log `device_store.unreadable` and `device_store.entry_skipped`. The short pairing code SHALL NOT be logged, because it is the code a person compares across two screens.
-
-#### Scenario: Pairing requested
-- **WHEN** a phone asks to pair
-- **THEN** `device_pairing.request` is logged with the request ID and no pairing code
-
-### Requirement: Terminal events name the session, target and caller
-Terminal activity SHALL log `terminal.start` (session, target, mode, caller), `terminal.end`, `terminal.create_worktree`, `terminal.live_lookup_failed` and `terminal.relay_closed`. A failed worktree add SHALL log `git_worktree.add_failed` with the exit code. No event SHALL contain terminal output or typed input.
-
-#### Scenario: Session started
-- **WHEN** a paired phone starts a terminal session
-- **THEN** `terminal.start` carries the session ID, target ID, mode and who started it
-
-### Requirement: The terminal host logs its lifecycle as events
-The session host SHALL log `terminal_host.idle_exit`, `terminal_host.shutdown_requested` and, for each session, `terminal.session_started`, `terminal.session_ended`, `terminal.cleared`, `terminal.input` and `terminal.decision` as named events with the session ID. The host's `terminal_host.control` line and its `trace_id` are required by `backend-logging` and are not changed here.
-
-#### Scenario: Host exits when idle
-- **WHEN** the host has had no sessions for its idle time and stops
-- **THEN** `terminal_host.idle_exit` is logged in `terminal-host.jsonl`
-
-### Requirement: The terminal host logs what goes wrong as warnings
-The session host SHALL log `terminal.spawn_failed`, `terminal.server_info_failed`, `terminal.process_error`, `terminal.end_step_failed`, `terminal.exit_timeout`, `terminal.kill_failed`, `terminal.tree_kill_failed` and a failed `terminal.input` or `terminal.decision` at WARNING, with the error type or exit code and never the error's text, the input or the answers.
-
-#### Scenario: Input the client refuses
-- **WHEN** the host cannot pass a message to Claude
-- **THEN** a WARNING `terminal.input` names the session, the operation and `result` `failed`, and does not hold the message
 
 ### Requirement: MCP keys and tool calls are logged without secrets or data
 The MCP server SHALL log `mcp_key.create` and `mcp_key.revoke` with the key ID, `mcp_key.unreadable` and `mcp_key.entry_skipped` for the key store, and one `mcp.tool_call` per tool call with the tool name, the key ID (or `local`), the duration and `result`. No event SHALL contain a key value, a tool argument value or a tool result.
@@ -125,7 +97,7 @@ A route or service that only reads or lists (the session list, a project list, t
 - **THEN** the only line logged for the request is its `http.request` access line
 
 ### Requirement: What no event may contain
-No log event SHALL contain a transcript's text, a file's contents, a tool's input, an access token, an MCP key value, a download or terminal ticket, the device pairing code or a sign-in code. A path under a user's folders SHALL be reduced to its last name segment unless the event is a failure that cannot be diagnosed without the full path.
+No log event SHALL contain a transcript's text, a file's contents, a tool's input, an access token, an MCP key value, a download ticket or a sign-in code. A path under a user's folders SHALL be reduced to its last name segment unless the event is a failure that cannot be diagnosed without the full path.
 
 #### Scenario: Worktree failure
 - **WHEN** a worktree add fails

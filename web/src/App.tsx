@@ -1,15 +1,11 @@
 import { Navigate, Route, Routes } from "react-router-dom";
 import { AppShell } from "./components/AppShell";
 import { DesktopOnly } from "./components/DesktopOnly";
-import { DevicesPage } from "./pages/DevicesPage";
 import { FilesPage } from "./pages/FilesPage";
 import { OverviewPage } from "./pages/OverviewPage";
 import { ProjectsPage } from "./pages/ProjectsPage";
 import { SessionsPage } from "./pages/SessionsPage";
 import { SettingsPage } from "./pages/SettingsPage";
-import { TerminalViewPage } from "./pages/TerminalViewPage";
-import { TerminalsLayout } from "./pages/TerminalsLayout";
-import { TerminalsIndex } from "./pages/TerminalsIndex";
 import { LiveSessionsPage } from "./pages/LiveSessionsPage";
 
 export function App() {
@@ -35,11 +31,6 @@ export function App() {
           }
         />
         <Route path="files" element={<FilesPage />} />
-        <Route path="terminals" element={<TerminalsLayout />}>
-          <Route index element={<TerminalsIndex />} />
-          <Route path="devices" element={<DevicesPage />} />
-          <Route path=":id" element={<TerminalViewPage />} />
-        </Route>
         <Route path="settings" element={<SettingsPage />} />
         {/* `vite preview` serves this app for any unknown path, so send those home. */}
         <Route path="*" element={<Navigate to="/" replace />} />

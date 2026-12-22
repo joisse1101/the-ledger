@@ -30,7 +30,7 @@ def data_dir(environ: Optional[Mapping[str, str]] = None, root: Optional[Path] =
 
 
 def ledger_dir(environ: Optional[Mapping[str, str]] = None, root: Optional[Path] = None) -> Path:
-    """`.ledger` inside the data folder: settings, devices, dropped files, terminal-host state."""
+    """`.ledger` inside the data folder: settings, dropped files."""
     return data_dir(environ, root) / LEDGER_FOLDER
 
 

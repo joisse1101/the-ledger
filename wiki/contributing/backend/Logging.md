@@ -2,7 +2,7 @@
 
 This page explains how the backend writes its log lines: the shape of one record, how a caller logs an event with key/value pairs, and which values are masked before anything is written. Terms such as "request ID" are explained where they first appear.
 
-> Requirements live in `openspec/specs/backend-logging/spec.md`. This page describes how the code meets them, not what it must do. It covers the record, its redaction, the files, level and rotation, the request ID and access lines, what is always logged, the convention for naming and writing events, startup and reload mode, and the terminal host. The catalog of events per area is filled in as each area of the backend moves to events (see [Catalog](#catalog)).
+> Requirements live in `openspec/specs/backend-logging/spec.md`. This page describes how the code meets them, not what it must do. It covers the record, its redaction, the files, level and rotation, the request ID and access lines, what is always logged, the convention for naming and writing events, and startup and reload mode. The catalog of events per area is filled in as each area of the backend moves to events (see [Catalog](#catalog)).
 
 ## Where the code lives
 
@@ -75,7 +75,7 @@ Which folder that is depends on how the dashboard runs:
 - **Installed with `Install-Ledger.ps1` (the stable copy):** `%LOCALAPPDATA%\Ledger\data\.ledger\logs\`. The stable home is `LEDGER_STABLE_HOME` when that variable is set, else the `Ledger` folder in `LOCALAPPDATA`, and the data folder is its `data` folder. See [Install and release](../Install-And-Release.md).
 - **Either, with a variable set:** `LEDGER_DATA_DIR` replaces the data folder, so the logs sit in `<that folder>\.ledger\logs\`. `LEDGER_LOG_DIR` replaces only the log folder.
 
-The backend writes `backend.jsonl` there and the terminal host writes `terminal-host.jsonl`. The host's raw output, `terminal-host.log`, is a different file one level up, in the `.ledger` folder itself, because a crash before the host sets up logging has no JSON log to go to (see [Setup and run](../Setup-And-Run.md)).
+The backend writes `backend.jsonl` there.
 
 ### The level
 
@@ -85,7 +85,7 @@ A value that is none of these leaves the level at `INFO` and writes one `WARNING
 
 ### Rotation
 
-Each file stops growing at 5 MB. It is then renamed to `<service>.jsonl.1`, older backups move up one number, and a new file starts. At most 5 backups are kept, so one process uses at most 6 files, 30 MB. The backend and the terminal host each have their own file, so together they stay under 60 MB.
+Each file stops growing at 5 MB. It is then renamed to `<service>.jsonl.1`, older backups move up one number, and a new file starts. At most 5 backups are kept, so one process uses at most 6 files, 30 MB.
 
 On Windows a rename fails while another program holds the file open, for example an editor. The write error is reported on the console and the application carries on. The next start rotates normally.
 
@@ -128,7 +128,7 @@ An unhandled exception is logged at ERROR with event `request.exception`, the ro
 
 ### What it never reads
 
-The middleware never reads a query string, a body or any header other than `X-Request-ID`. The WebSocket ticket in the query string therefore cannot reach a log line.
+The middleware never reads a query string, a body or any header other than `X-Request-ID`. A query string, such as a sign-in or file-download value, therefore cannot reach a log line.
 
 ## What is always logged
 
@@ -153,7 +153,7 @@ When the security checks in `api/app/core/security.py` refuse a request or a Web
 | `mcp_origin` | A request to `/api/mcp` that carries an `Origin` header, which is what a browser sends. |
 | `mcp_not_json` | A `POST` to `/api/mcp` whose content type is not JSON. |
 | `mcp_key_invalid` | A non-local request to `/api/mcp` with no valid MCP key, or while Remote mode is off. |
-| `websocket_refused` | Any WebSocket the gate closes with code 1008: a path other than the terminal socket, a local connection with a bad `Host`, or a non-local one while Remote mode is off. |
+| `websocket_refused` | Any WebSocket the gate closes with code 1008: every one, because the backend serves no WebSocket. |
 
 ### Never logged
 
@@ -162,7 +162,7 @@ Whatever the level, these never reach a log line:
 - a query string or the raw path (the route template is logged instead)
 - a request or response body
 - a cookie or an `Authorization` value
-- the access token, an MCP key, a file-download ticket or a terminal ticket
+- the access token, an MCP key, or a file-download ticket
 
 The two layers that enforce this are the middleware, which never reads these values, and the formatters, which mask a secret by attribute name and by the `Bearer` and `token=` shapes (see [Redaction](#redaction)).
 
@@ -172,7 +172,7 @@ An event is one log line that records one operation, such as a file being stored
 
 ### Naming
 
-An event name is `<area>.<action>`, for example `file_drop.upload` or `device_pairing.approve`. Where the outcome can vary, the event carries a `result` attribute, for example `ok` or `disk_full`. An old message such as `file_drop op=upload name=a.txt` therefore becomes the event `file_drop.upload` with the attributes `name` and `result`.
+An event name is `<area>.<action>`, for example `file_drop.upload` or `auto_approve.set`. Where the outcome can vary, the event carries a `result` attribute, for example `ok` or `disk_full`. An old message such as `file_drop op=upload name=a.txt` therefore becomes the event `file_drop.upload` with the attributes `name` and `result`.
 
 Every module logs on `logging.getLogger(__name__)`, so the logger name is the module's own dotted name, such as `app.services.file_service`. There is no `ledger` prefix: the handlers sit on the root logger, so a prefix decides nothing, and the module name already says where a line came from.
 
@@ -188,13 +188,12 @@ An attribute holds an identifier, a count, a size, a duration, the name of a cha
 
 ### What no event may contain
 
-No event contains a transcript's text, a file's contents, a tool's input, an access token, an MCP key value, a download or terminal ticket, the device pairing code or a sign-in code. A path under a user's folders is reduced to its last name segment with `Path(p).name`. The one exception is a failure that cannot be diagnosed without the full path, such as a failed worktree add.
+No event contains a transcript's text, a file's contents, a tool's input, an access token, an MCP key value, a download ticket or a sign-in code. A path under a user's folders is reduced to its last name segment with `Path(p).name`. The one exception is a failure that cannot be diagnosed without the full path, such as a failed worktree add.
 
 The message text of an exception is not an attribute either, because it can carry a user's path. The event carries `error_type` instead. Three events are the documented exceptions and stay as they are:
 
 - `request.service_error` carries `error_message`, which is the text the client already receives in the response.
 - `log.file_unavailable` carries the log folder's path and the error text, because a log folder that cannot be created cannot be diagnosed without them.
-- `terminal_host.start_timeout` carries `log_tail`, the tail of the host's own output file, because a host that crashed before it set up logging can only be diagnosed from what it printed. It is host output, not an exception's message, and no other event carries it.
 
 ### How to add an event
 
@@ -211,7 +210,7 @@ The guard has no pending list and no per-module skip, so every module under `api
 
 ### Catalog
 
-The events of each area, with the old message each one replaces, are listed here by area, and the areas cover every backend module that logs. The events of the logging core (`app.start`, `http.request`, `websocket.end`, `request.exception`, `request.service_error`, `terminal_host.control`, `log.file_unavailable` and `log.level_invalid`) are described where this page covers them. A new event is added to the area it belongs to, as [How to add an event](#how-to-add-an-event) says.
+The events of each area, with the old message each one replaces, are listed here by area, and the areas cover every backend module that logs. The events of the logging core (`app.start`, `http.request`, `websocket.end`, `request.exception`, `request.service_error`, `log.file_unavailable` and `log.level_invalid`) are described where this page covers them. A new event is added to the area it belongs to, as [How to add an event](#how-to-add-an-event) says.
 
 #### Files
 
@@ -225,22 +224,6 @@ The drop folder logs from `api/app/services/file_service.py`. No event carries f
 | `file_drop.delete` | INFO | `name`, `result` `ok` | After the file is removed. |
 | `file_drop.link_issued` | INFO | `name` | After a single-use link is issued. The link and ticket are not logged. |
 | `file_drop.ticket_refused` | WARNING | `result` `refused` | A link's ticket was expired, already used or never issued. The ticket store does not tell these apart, so there is one `result`. The caller still gets 403. |
-
-#### Devices
-
-Device pairing logs from `api/app/services/device_service.py`, and the paired-device file logs from `api/app/repositories/device_store.py`. The short pairing code is never logged. It is the code a person compares across the phone and the PC to confirm the right device is being paired, so a line that held it would let anyone with the log read that check. A pairing request is named by its own ID, `pairing_id`, and a paired device by `device_id`; neither is the HTTP request's `trace_id`. The proof events carry no device ID or nonce, because every proof failure reads the same to the caller. The events replace the old `device_pairing op=...`, `devices_unreadable` and `devices_entry_skipped` messages.
-
-| Event | Level | Attributes | When |
-|---|---|---|---|
-| `device_pairing.request` | INFO | `pairing_id` | After a device's pairing request is created. |
-| `device_pairing.approve` | INFO | `pairing_id`, `device_id` | After the PC approves and the device is stored. |
-| `device_pairing.reject` | INFO | `pairing_id` | After the PC rejects a request. |
-| `device_pairing.revoke` | INFO | `device_id` | After a device is removed and its credentials dropped. |
-| `device_pairing.proof_refused` | WARNING | `result` `refused` | A device's proof failed: unknown device, expired or reused nonce, or a bad signature. The caller still gets 403. |
-| `device_store.unreadable` | WARNING | `name`, `error_type` | The device file exists but cannot be read or parsed, so no devices are loaded. `name` is the file's last name segment. |
-| `device_store.entry_skipped` | WARNING | `name` | One stored entry has the wrong shape and is left out. |
-
-A decision on an unknown, expired or already decided request, and a revoke of an unknown device, log no success event. A valid proof logs nothing of its own.
 
 #### MCP
 
@@ -259,7 +242,7 @@ A create refused for its name, a revoke of an unknown ID and the `resolve` that 
 
 #### Settings and widget
 
-Saving settings logs from `api/app/services/settings_service.py`, reading the settings file logs from `api/app/repositories/settings_store.py`, and opening the widget's workouts folder logs from `api/app/services/widget_service.py`. A setting is named by the name it is stored under in `settings.json` (`worktree_folders`, `scratch_folders`, `widget_max_projects`, `widget_afk_minutes`, `widget_break_minutes`, `remote_mode_hours` or `terminal_max_sessions`). No event carries a setting's value, because a worktree folder can be a path in the user's own folders. A skipped stored value is reported by setting and reason only, so neither the bad value nor the folder entry reaches the log. The events replace the old `settings_unreadable`, `settings_save_refused`, `workouts_open_failed` and five separate `settings_*_skipped` messages (one for the folder list and one for each number); `settings.save` is new.
+Saving settings logs from `api/app/services/settings_service.py`, reading the settings file logs from `api/app/repositories/settings_store.py`, and opening the widget's workouts folder logs from `api/app/services/widget_service.py`. A setting is named by the name it is stored under in `settings.json` (`worktree_folders`, `scratch_folders`, `widget_max_projects`, `widget_afk_minutes`, `widget_break_minutes`, `remote_mode_hours`). No event carries a setting's value, because a worktree folder can be a path in the user's own folders. A skipped stored value is reported by setting and reason only, so neither the bad value nor the folder entry reaches the log. The events replace the old `settings_unreadable`, `settings_save_refused`, `workouts_open_failed` and five separate `settings_*_skipped` messages (one for the folder list and one for each number); `settings.save` is new.
 
 | Event | Level | Attributes | When |
 |---|---|---|---|
@@ -280,9 +263,9 @@ An answer logs from `api/app/services/decision_service.py`, an automatic approva
 |---|---|---|---|
 | `prompt.answer` | INFO | `session`, `prompt`, `decision` (`allow`, `deny` or `answer`) | Once, after the answer was accepted and handed to the waiting hook. |
 | `prompt.auto_approved` | INFO | `session`, `tool` | Once per prompt that auto-approve answered `allow`, whether it was waiting when the switch went on or registered while it was on. |
-| `auto_approve.set` | INFO | `session`, `enabled` | After the switch for a live session was made, by the PC or a paired device. It is logged before the prompts already waiting are approved, so their `prompt.auto_approved` lines follow it. |
+| `auto_approve.set` | INFO | `session`, `enabled` | After the PC switched a live session. It is logged before the prompts already waiting are approved, so their `prompt.auto_approved` lines follow it. |
 
-An answer for a prompt that is gone or does not fit the prompt, an answer from another device while Remote mode is off, and a switch for a session that is not live or from a device that is refused log no event of their own; the refusal is the response's status and the access line.
+An answer for a prompt that is gone or does not fit the prompt, an answer from another device while Remote mode is off, and a switch for a session that is not live or from another device (403) log no event of their own; the refusal is the response's status and the access line.
 
 #### Remote mode
 
@@ -307,7 +290,6 @@ Deleting a session and opening its repo window log from `api/app/services/sessio
 |---|---|---|---|
 | `session.delete` | INFO | `session`, `result` `ok` | Once, after the session's transcript was deleted. |
 | `session.open_repo` | INFO | `session`, `result` `ok` | After the script that opens the repo window was run for a live session. The folder is not logged. |
-| `session.focus_terminal` | INFO | `session`, `result` `ok`, `no_link`, `process_gone` or `no_window` | Once per request that reached the lookup: after the window was brought to the front, or after the refusal. The folder is not logged. |
 | `project.delete` | INFO | `folders` (a count), `name`, `result` `ok` | Once, after the project's entry and its transcript folders were removed. `folders` is how many transcript folders went. |
 | `snapshot.rescan` | INFO | `trigger` (`startup`, `timer` or `manual`), `duration_ms` | Once per completed rescan. `startup` is the scan when the backend starts, `timer` the one every ten minutes, `manual` the one from `POST /api/refresh`. The duration leaves out the wait for the rescan lock. |
 | `snapshot.refresh_failed` | ERROR | `error_type`, plus the exception | A timed rescan raised. The traceback is attached and the timer carries on with the next tick. A failed manual rescan is a 5xx and is recorded by the generic `request.service_error` or `request.exception` line. |
@@ -317,43 +299,6 @@ Deleting a session and opening its repo window log from `api/app/services/sessio
 | `repo_cli.nonzero_exit` | WARNING | `command`, `name`, `code` | `git` or `gh` exited with an error, for example `gh` signed out. The command's own error text is not logged. |
 
 In the `repo_cli` events `command` is the command's first three words, such as `gh issue list`, and `name` is the project folder's last name segment. `git -C <folder>` carries the folder in its second word, so that word is cut to its last name segment too: the command reads `git -C app` and never holds the full path. Deleting an unknown or live session or an unknown project, and a failed transcript delete, log no event of their own; the refusal is the response's status and the access line.
-
-#### Terminals
-
-Starting and ending a session log from `api/app/services/terminal_service.py`, creating a worktree from `api/app/services/terminal_target_service.py`, a failed `git worktree add` from `api/app/infra/git_worktree.py`, and a browser that closed before the relay did and a refused frame from `api/app/routers/terminal_relay.py`, the host's start timeout and log rotation from `api/app/infra/terminal_host_client.py`, and the uncommitted-changes count from `api/app/infra/git_diff.py`. These go to `backend.jsonl`. The host is a separate process, so its events go to `terminal-host.jsonl` (see [Terminal host](#terminal-host)). A session is named by its ID in `session`, a target by its ID in `target`, and `caller` is `local` or the paired device's ID. No event carries terminal output or typed input, a ticket, or the text of an exception. The events replace the old `terminal op=...` and `git_worktree add failed` messages. The host's five events keep the names their old messages had.
-
-| Event | Level | Attributes | When |
-|---|---|---|---|
-| `terminal.start` | INFO | `session`, `target`, `mode` (`new` or `resume`; the browser's continue is resolved to a session ID first), `caller` | Once, after the host started the session. A refused start (unknown target, session limit, host unreachable) logs none. |
-| `terminal.end` | INFO | `session`, `caller` | Once, after the host ended the session. |
-| `terminal.create_worktree` | INFO | `name`, `branch` | After the worktree was added. `name` is the repository folder's last name segment, not its path. A refused or failed add logs none. |
-| `terminal.live_lookup_failed` | WARNING | `result` `host_unreachable`, `error_type` | The live list asked the host for its sessions and could not reach it, so the list shows no terminal buttons. The caller still gets the list. |
-| `terminal.relay_closed` | INFO | `result` `already_closed`, `error_type` | A send or close on the browser's WebSocket failed because the browser had already gone. It is expected, so it is not a warning, and one relay can log it up to three times. |
-| `terminal.frame_refused` | INFO | none | A frame from the browser was refused, for example a paired device switching to the mode that asks nothing. The frame is not logged. |
-| `terminal_host.start_timeout` | ERROR | `log_file`, `log_tail` | The host did not start in time. `log_tail` is the last 4 KiB of the host's own output file (`terminal-host.log`), so a crash while importing leaves its traceback in `backend.jsonl`. It is the only event that carries host output. |
-| `terminal_host.log_not_rotated` | WARNING | `log_file`, `error_type` | The host's output file was over its size limit and could not be renamed, usually because a running host holds it open. The start carries on. |
-| `git_diff.timeout` | WARNING | `name`, `timeout_seconds` | `git diff HEAD --shortstat` took too long, so the target shows no changed-file counts. `name` is the folder's last name segment. |
-| `git_diff.git_failed` | WARNING | `name`, `error_type` | `git` could not be run. |
-| `git_worktree.add_failed` | WARNING | `code` (git's exit code), `path` | `git worktree add` exited with an error. `path` is the full path of the worktree, the one place an event holds a full path, because the failure cannot be diagnosed without it. Git's own error text is not logged; the caller gets it in the response. |
-| `terminal_host.idle_exit` | INFO | none | In `terminal-host.jsonl`. The host had no sessions for its idle time and stops. |
-| `terminal_host.shutdown_requested` | INFO | none | In `terminal-host.jsonl`. The host received the `shutdown` control message, which `Stop-Ledger.ps1` sends. |
-| `terminal.session_started` | INFO | `session`, `claude_session`, `mode`, `result` `ok`, `duration_ms` | In `terminal-host.jsonl`. The host started a session. |
-| `terminal.session_ended` | INFO | `session`, `claude_session`, `result` (the final status), `duration_ms` | In `terminal-host.jsonl`. A session was ended. |
-| `terminal.start_refused` | INFO | `result` `limit`, `running`, `limit` | In `terminal-host.jsonl`. A start was refused because the limit of running sessions was reached. |
-| `terminal.cleared` | INFO | `session`, `claude_session` | In `terminal-host.jsonl`. The conversation was cleared with `/clear` and the session now has a new Claude session ID. |
-| `terminal.input` | INFO or WARNING | `op` (`send` or `set_mode`), `session`, `claude_session`, `result` (`ok` or `failed`), `duration_ms` | In `terminal-host.jsonl`. The host passed a message or a permission-mode switch to Claude. A failed one is a WARNING. What was typed is not logged. |
-| `terminal.decision` | INFO or WARNING | `session`, `claude_session`, `tool`, `result`, `duration_ms` | In `terminal-host.jsonl`. A permission question was decided. `result` is `allow`, `deny`, `answer` or `withdrawn`, or `no_backend` or `backend_error` (a WARNING) when the question never reached the user. The tool's name is logged, never its input or the answer. |
-| `terminal.decision_post_failed` | WARNING | `session`, `error_type` | In `terminal-host.jsonl`. Asking the backend for a permission decision failed. |
-| `terminal.spawn_failed` | WARNING | `session`, `error_type` | In `terminal-host.jsonl`. Claude could not be started. The error's text is not logged. |
-| `terminal.server_info_failed` | WARNING | `session`, `error_type` | In `terminal-host.jsonl`. The session's server information could not be read. The session still starts. |
-| `terminal.process_error` | WARNING | `session`, `claude_session`, `exit_code` | In `terminal-host.jsonl`. Claude's process ended with an error. |
-| `terminal.end_step_failed` | WARNING | `session`, `step`, `error_type` | In `terminal-host.jsonl`. A step of ending a session (the SDK client's interrupt or disconnect, which only End session runs) failed or timed out. |
-| `terminal.exit_timeout` | WARNING | `session`, `action` `kill_tree` | In `terminal-host.jsonl`. After End session, Claude did not stop within the grace time after those two steps, so its process tree is killed. |
-| `terminal.kill_failed` | WARNING | `session`, `pid`, `error_type` | In `terminal-host.jsonl`. Killing the process tree failed. The end carries on. |
-| `terminal.tree_kill_failed` | WARNING | `pid`, `exit_code` | In `terminal-host.jsonl`. `taskkill` exited with an error. |
-| `terminal.registry_cleanup` | INFO or WARNING | `session`, `result` (`removed`, `other_pid`, `pid_alive`, `unreadable` or `remove_failed`), and `error_type` for the last two | In `terminal-host.jsonl`. The host checked the registry file Claude leaves for the session. The two failures are WARNINGs. |
-
-The host's old messages for a failed input, a Claude that did not exit in time, a failed kill and the registry failures were all INFO. They are WARNING now because each one records something that went wrong, and `terminal.relay_closed` stays INFO because the browser leaving first is normal. The host runs Claude through the Agent SDK, so there is no terminal to write to or resize and the earlier `terminal.write_failed` and `terminal.resize_failed` events are gone. The host's `terminal_host.control` line is described under [Terminal host](#terminal-host) and is unchanged.
 
 ## Startup and reload mode
 
@@ -386,21 +331,3 @@ A reload restart writes a new `app.start` line from the new child, with a new `p
 `api/tests/test_main.py` starts the real app's lifespan against a temporary log folder and finds one `app.start` line, and a second start in the same process leaves one pair of handlers and one more line. `api/tests/test_cli.py` checks that `cli.main(["--reload"])` installs no handlers.
 
 A run of `python -m app --reload` against a temporary `LEDGER_LOG_DIR` and `LEDGER_DATA_DIR` showed one `app.start` line in the file and one on the console, written by the child process and not by the supervisor. The restart after a code change was not observed: uvicorn restarts on Windows by sending a Ctrl+C event to a console, which a headless session cannot deliver (plain `uvicorn --reload` on a trivial app did not restart there either). To check a restart by hand, run `python -m app --reload` from a terminal with `LEDGER_LOG_DIR` and `LEDGER_DATA_DIR` pointing at temporary folders, save a `.py` file under `api/`, and count the `app.start` lines in `backend.jsonl`: there should be one more per restart.
-
-## Terminal host
-
-The terminal session host is a separate, detached process (see [Setup and run](../Setup-And-Run.md#the-terminal-session-host)) whose standard output and error go nowhere, so before this change anything it logged was lost. `python -m app.terminal_host` now calls `configure("terminal-host")` in its `main()`, in place of `logging.basicConfig`. It gets the same console handler, JSON format, level setting and rotation as the backend, and writes `terminal-host.jsonl` in the same folder as `backend.jsonl` (`LEDGER_LOG_DIR`, else `logs` in the `.ledger` folder). The two processes never share a file, because rotating a file that two processes hold open fails on Windows. The call is in `main()` and not at import, and `main()` itself runs only when the module is started as a program, so a test can import it and call it.
-
-### The request ID in the control message
-
-When a request makes the backend ask the host to do something, `TerminalHostClient._control` adds a `trace_id` field to the JSON control message, holding the current request ID. It adds the field only when a request ID is set, so a call made outside a request (for example from the background refresh loop) sends none. The host reads the field in its control handler and sets it as the current request ID for that one operation, then resets it in a `finally`, so the next message on the same connection does not inherit it. Every host line written during the operation carries it as `trace_id`, and it equals the backend's `trace_id` for the request, so one search finds both processes' lines.
-
-The host trusts the value only in the shape the request middleware accepts: exactly 32 lowercase hexadecimal characters, checked by `log_context.valid_request_id`, which the middleware uses too. Anything else (wrong length, upper case, not a string) is ignored, the operation still runs, and its lines have no `trace_id`. A message with no `trace_id` key, which is what an old backend sends, works the same way. The field is additive, so `HOST_PROTOCOL` did not change: an old host ignores the extra key. The attach WebSocket carries no ID in this change.
-
-### The control line
-
-For a `start` or `end` operation the host logs one INFO line with event `terminal_host.control` and the single attribute `op` (`start` or `end`). It never logs the command, the folder, the environment or a ticket. `list` is polled and `shutdown` already has its own line, so neither adds one. The host's other events (`terminal_host.idle_exit`, `terminal_host.shutdown_requested`, `terminal.write_failed`, `terminal.resize_failed` and `terminal.exit_timeout`) are listed in the [Terminals catalog](#terminals); each carries the session ID where there is one and no terminal output or input. When Claude crashes, the host records the running tool's `crash_tool` summary (a Bash command, cut) on the session and sends it to viewers, but it never logs it; the `terminal.process_error` line carries only the exit code.
-
-### Checked
-
-`api/tests/test_terminal_host_main.py` calls the host's `main()` with its server stubbed and finds the line in `terminal-host.jsonl` and no `backend.jsonl`. `api/tests/test_terminal_host_server.py` runs a real in-process host on a fake terminal: a `start` sent inside a request ID gives a host line with that `trace_id`, a request sent with none gives lines without one, an old-style message with no `trace_id` key works, a malformed value is ignored, and the ID does not stay bound on a connection after its operation. No real host or `claude` was started.

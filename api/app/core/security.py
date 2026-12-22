@@ -53,9 +53,6 @@ FORWARD_HEADERS = ("forwarded", "x-forwarded-for", "x-real-ip")
 # path is the credential (single-use, expires in a minute) and the route redeems it; this is only
 # the shape match that lets the request reach that route.
 _DOWNLOAD_LINK = re.compile(r"^/api/files/download/[A-Za-z0-9_-]{16,128}$")
-# The one WebSocket the app serves: a portal terminal. The ticket in the query string is the credential
-# (browsers cannot set headers on a WebSocket) and the route redeems it; this is only the shape match.
-_TERMINAL_SOCKET = re.compile(r"^/api/terminals/[A-Za-z0-9_-]{1,64}/ws$")
 _API_PREFIX = "/api"
 # `/api/mcp-keys` is not under it: that is an ordinary local-only route.
 _MCP_PATH = "/api/mcp"
@@ -152,12 +149,9 @@ class SecurityMiddleware:
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "websocket":
-            if not self._allows_websocket(scope):
-                # Any other WebSocket is refused rather than left unguarded.
-                scope[REFUSAL_SCOPE_KEY] = Refusal.WEBSOCKET_REFUSED.value
-                await send({"type": "websocket.close", "code": 1008})
-                return
-            await self.app(scope, receive, send)
+            # The app serves no WebSocket, so every one is refused rather than left unguarded.
+            scope[REFUSAL_SCOPE_KEY] = Refusal.WEBSOCKET_REFUSED.value
+            await send({"type": "websocket.close", "code": 1008})
             return
         if scope["type"] != "http":
             await self.app(scope, receive, send)
@@ -168,15 +162,6 @@ class SecurityMiddleware:
             await self.app(scope, receive, send)
         else:
             await refusal(scope, receive, send)
-
-    def _allows_websocket(self, scope: Scope) -> bool:
-        if _TERMINAL_SOCKET.match(scope.get("path", "")) is None:
-            return False
-        connection = HTTPConnection(scope)
-        if is_local(connection):
-            return _LOOPBACK_HOST.match(connection.headers.get("host", "")) is not None
-        # Another device only has a token while Remote mode is on; the ticket is checked by the route.
-        return self._token() is not None
 
     def _check_mcp(self, request: Request) -> Optional[Response]:
         scope = request.scope

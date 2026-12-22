@@ -54,7 +54,7 @@ This is the only place disk gets rescanned. It runs in three ways:
 
 The stable home is `LEDGER_STABLE_HOME`, else `%LOCALAPPDATA%\Ledger`. A copy is stable when `ledger-release.json` sits at its repo root. `api/app/core/instance.py` reads that file and reports the role, version and commit.
 
-Everything is built from the data folder, so setting it moves all of it together: `ledger.db`, `history.db`, `settings.json`, `devices.json`, the dropped files in `transfer/` and the terminal host's `terminal-host.json` and `terminals/`. The per-file overrides (`LEDGER_SETTINGS_PATH`, `LEDGER_DEVICES_PATH`, `LEDGER_TRANSFER_DIR`) still win for their own file. The default is worked out each time a path is asked for, not at import, so a test can set the variable with `monkeypatch`.
+Everything is built from the data folder, so setting it moves all of it together: `ledger.db`, `history.db`, `settings.json` and the dropped files in `transfer/`. The per-file overrides (`LEDGER_SETTINGS_PATH`, `LEDGER_TRANSFER_DIR`) still win for their own file. The default is worked out each time a path is asked for, not at import, so a test can set the variable with `monkeypatch`.
 
 ### Connections
 
@@ -116,6 +116,12 @@ The project list follows the same rule. Claude Code records every worktree direc
 
 `ClaudeTranscript.project_folder` is the `~/.claude/projects/` folder a transcript counts under. It is the transcript's own folder. For a worktree session it is the repo's, with the sanitized `/<folder>/<name>` suffix stripped off, via `paths.repo_folder_of_worktree`. For a scratch session the transcript folder can be deeper than the run, because the session may have started in a subfolder. So `paths.repo_folder_of_scratch` takes the part before the first sanitized `/<folder>/<name>` that ends the name or is followed by a dash. When no listed folder fits, `paths.project_folder` falls back to parsing `cwd`, for both kinds.
 
+### The started-in folder
+
+`ClaudeTranscript.folder` is the folder a session was started in, as a path, and `folder_exists` is whether it is still a directory. The Copy resume command uses them, because `claude --resume` only finds a session when it runs in that folder. `project_folder` cannot serve: it is a sanitized folder name, which cannot be turned back into a path, and the stored `cwd` is the last directory seen, which a `cd` may have moved below the start.
+
+`paths.started_in_folder` walks from `cwd` up through its parents and returns the first whose sanitized form is the transcript's own folder name, because Claude Code files a transcript under the sanitized start folder. A worktree or scratch session is filed under its own folder, not the repo's, so it reports the worktree or run folder. A session that `cd`ed out of its start folder has no matching parent, so `folder` is empty and `folder_exists` is false. `folder_exists` is checked with `Path.is_dir()` each time a payload is built. Neither value is stored.
+
 The `transcripts` table has a `scratch TEXT NOT NULL DEFAULT ''` column next to `worktree`. `history.db` gains it through the additive `ALTER TABLE` list in `connection.ensure_history_schema`. The upsert and snapshot column lists and `ClaudeTranscript.scratch` carry it, and the member and delete queries select it.
 
 ### Deleting
@@ -138,11 +144,11 @@ The file also holds `widget_max_projects`, how many projects the widget's toolti
 
 The file also holds `widget_afk_minutes`, how long the widget's AFK switch stays on. `load_afk_minutes()` reads it. A missing or out-of-range value reads as 30.
 
-The file also holds `terminal_max_sessions`, how many portal sessions may run at once. `load_terminal_max_sessions()` reads it. A missing or out-of-range value reads as 4, the `MAX_RUNNING_SESSIONS` constant, with a warning.
+An old `terminal_max_sessions` key, left by a version that ran portal sessions, is ignored on load and kept untouched on save, like any unknown key.
 
 ### Saving
 
-The saves are `save_worktree_folders()`, `save_scratch_folders()`, `save_max_projects()`, `save_afk_minutes()` and `save_terminal_max_sessions()`. Each is a read-modify-write under a lock. It sets one key and keeps the others, unknown keys too. It writes through `json_file.write_json_atomic()`, a temp file that is then renamed over the old one. A save refuses, with `SettingsUnreadable`, when the file exists but is not a readable JSON object. Saving over it would erase every other key, whereas reading such a file only falls back to the defaults.
+The saves are `save_worktree_folders()`, `save_scratch_folders()`, `save_max_projects()`, and `save_afk_minutes()`. Each is a read-modify-write under a lock. It sets one key and keeps the others, unknown keys too. It writes through `json_file.write_json_atomic()`, a temp file that is then renamed over the old one. A save refuses, with `SettingsUnreadable`, when the file exists but is not a readable JSON object. Saving over it would erase every other key, whereas reading such a file only falls back to the defaults.
 
 ### Who reads it
 

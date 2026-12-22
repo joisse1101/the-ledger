@@ -117,11 +117,6 @@
   }
 }
 
-.checkpointChoice {
-  width: fit-content;
-  margin: 0.5rem 0 0.75rem;
-}
-
 .labelRow {
   display: flex;
   align-items: center;
@@ -163,4 +158,8 @@
   min-width: 0;
   gap: 0.15rem;
   overflow-wrap: anywhere;
+}
+
+.addRow input[aria-invalid="true"] {
+  border-color: var(--color-danger);
 }

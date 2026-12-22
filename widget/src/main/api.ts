@@ -7,6 +7,8 @@ import type {
   RemoteQr,
   RemoteStatus,
   RemoteStep,
+  DueReminder,
+  SnoozeUntil,
 } from '../shared/types'
 import { DEFAULT_BREAK_MINUTES } from './breakTimer'
 
@@ -49,6 +51,25 @@ export interface Api {
   fetchInstance(): Promise<InstanceInfo | null>
   /** The last instance `fetchInstance` read, or null if it has read none yet. */
   lastInstance(): InstanceInfo | null
+  /** The reminders due now from `GET /api/notes/due`; null when the backend did not answer or answered something unreadable. */
+  fetchDueReminders(now?: Date): Promise<DueReminder[] | null>
+  /** Marks a reminder done; false when the backend refused or did not answer. */
+  doneReminder(id: number): Promise<boolean>
+  /** Snoozes a reminder; false when the backend refused or did not answer. */
+  snoozeReminder(id: number, until: SnoozeUntil): Promise<boolean>
+}
+
+const sameLocalDay = (a: Date, b: Date): boolean =>
+  a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate()
+
+/** One entry of `/api/notes/due`; null for anything without an id and text, so one bad entry never hides the rest. */
+export function toDueReminder(entry: unknown, now: Date): DueReminder | null {
+  if (typeof entry !== 'object' || entry === null) return null
+  const { id, text, remind_at: remindAt } = entry as Record<string, unknown>
+  if (typeof id !== 'number' || !Number.isInteger(id) || typeof text !== 'string' || !text) return null
+  const due = typeof remindAt === 'string' ? new Date(remindAt) : null
+  const overdue = due !== null && !Number.isNaN(due.getTime()) && due < now && !sameLocalDay(due, now)
+  return { id, text, overdue }
 }
 
 const STEPS: readonly string[] = ['docker', 'frontend', 'gateway']
@@ -116,6 +137,21 @@ export function createApi(
       const response = await fetchImpl(`${base}/api/meta`, { signal: signal() })
       if (!response.ok) return false
       return ((await response.json()) as { relay_hook_seen?: unknown }).relay_hook_seen === true
+    } catch {
+      return false
+    }
+  }
+
+  /** A local-only write to a reminder; true when the backend accepted it. */
+  const postReminder = async (route: string, body?: object): Promise<boolean> => {
+    try {
+      const response = await fetchImpl(`${base}${route}`, {
+        method: 'POST',
+        headers: { 'X-Requested-With': 'ledger', 'Content-Type': 'application/json' },
+        body: JSON.stringify(body ?? {}),
+        signal: signal(),
+      })
+      return response.ok
     } catch {
       return false
     }
@@ -261,6 +297,26 @@ export function createApi(
     },
 
     lastInstance: () => lastInstance,
+
+    async fetchDueReminders(now = new Date()) {
+      try {
+        const response = await fetchImpl(`${base}/api/notes/due`, { signal: signal() })
+        if (!response.ok) return null
+        const { notes } = (await response.json()) as { notes?: unknown }
+        if (!Array.isArray(notes)) return null
+        return notes.flatMap((entry) => toDueReminder(entry, now) ?? [])
+      } catch {
+        return null
+      }
+    },
+
+    async doneReminder(id) {
+      return postReminder(`/api/notes/${id}/done`)
+    },
+
+    async snoozeReminder(id, until) {
+      return postReminder(`/api/notes/${id}/snooze`, { until })
+    },
 
     async backendUp() {
       try {

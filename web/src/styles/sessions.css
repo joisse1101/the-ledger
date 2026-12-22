@@ -773,6 +773,52 @@
     calc(var(--gutter) + env(safe-area-inset-left));
 }
 
+/* Copy resume command: the button's status line keeps its height when empty. */
+.resume-copy-button {
+  gap: 0.5rem;
+  justify-content: center;
+  min-width: 13.5rem; /* "Copied" and the label take the same room, so neighbours do not shift */
+}
+
+.resume-status {
+  margin: 0;
+  height: 1.25rem;
+  line-height: 1.25rem;
+  font-size: var(--font-xs);
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.resume-status-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  min-height: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.resume-block {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  align-items: flex-start;
+}
+
+.resume-command {
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  max-width: 100%;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle, var(--bg-surface));
+  font-size: var(--font-sm);
+  user-select: all;
+}
+
 .detail-heading {
   margin: 0 0 0.25rem;
   font-size: 0.95rem;
@@ -1196,6 +1242,11 @@
   font-size: var(--font-sm);
   font-weight: 600;
   max-width: 100%;
+  white-space: nowrap;
+}
+
+.status-badge svg {
+  flex-shrink: 0;
 }
 
 .status-working,
@@ -1467,10 +1518,26 @@
 }
 
 .fl-months legend {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
   padding: 0;
   margin-bottom: 0.5rem;
   font-size: var(--font-sm);
   font-weight: 600;
+  color: var(--text-muted);
+}
+
+.fl-months legend .lg-link:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.fl-month:has(input:disabled) {
+  opacity: 0.5;
+}
+
+.fl-pop-why {
   color: var(--text-muted);
 }
 
@@ -1544,7 +1611,7 @@
 
 .lg-stats {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
   gap: 0.75rem;
   margin: 0 0 1.5rem;
   padding: 0;
@@ -1848,6 +1915,35 @@
   margin-top: 0.5rem;
 }
 
+/* Summarise and Write handover: why they are off, and the Running, Done and Failed lines. */
+.lg-claude-notes {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.lg-claude-notes:empty {
+  display: none;
+}
+
+.lg-claude-note,
+.lg-claude-run p {
+  margin: 0;
+  font-size: var(--font-sm);
+  color: var(--text-muted);
+}
+
+.lg-claude-run {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.lg-claude-run.is-failed p {
+  color: var(--danger-text);
+}
+
 .lg-issue {
   display: flex;
   align-items: flex-start;
@@ -1863,6 +1959,21 @@
   flex: none;
   margin-top: 0.125rem;
   color: var(--brand-text);
+}
+
+.lg-flagtag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-height: 1.25rem;
+  padding: 0 0.5rem;
+  border: 1px solid var(--brand-border-strong);
+  border-radius: 62.4375rem;
+  background: var(--brand-border-muted);
+  color: var(--text-main);
+  font-size: var(--font-xs);
+  font-weight: 600;
+  white-space: nowrap;
 }
 
 .lg-ho {
@@ -1898,7 +2009,7 @@
 .lg-cp {
   position: relative;
   display: grid;
-  grid-template-columns: 7rem minmax(0, 1fr);
+  grid-template-columns: 7rem minmax(0, 1fr) auto;
   gap: 0 0.75rem;
   padding: 0 0 0.75rem 1.5rem;
 }
@@ -1965,19 +2076,6 @@
   white-space: nowrap;
 }
 
-.lg-act-col {
-  display: inline-flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 0.125rem;
-}
-
-.lg-act-hint {
-  max-width: 12rem;
-  font-size: var(--font-xs);
-  color: var(--text-muted);
-}
-
 /* progress report (Group by Project) */
 .tl-rephead {
   display: flex;
@@ -2008,6 +2106,18 @@
   flex-direction: column;
   align-items: flex-end;
   gap: 0.5rem;
+}
+
+.tl-copyrow {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+.tl-missing {
+  align-items: flex-end;
+  text-align: right;
 }
 
 .tl-rephead .tl-mcp {
@@ -2134,7 +2244,7 @@
 }
 
 .tl-line.is-going {
-  grid-template-columns: 13rem minmax(0, 1fr) auto;
+  grid-template-columns: minmax(13rem, auto) minmax(0, 1fr) auto;
   align-items: start;
 }
 
@@ -2212,4 +2322,168 @@
 /* The flag button on a Timeline card is filled once the session has an unresolved flagged issue. */
 .icon-button.lg-flagged {
   color: var(--color-warning);
+}
+
+/* Checkpoint history flags: the flag button, the note box and the flagged-row details. */
+.lg-cps-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.lg-cps-head h4 {
+  margin: 0;
+}
+
+.lg-link {
+  padding: 0;
+  margin-right: 0.75rem;
+  border: 0;
+  background: none;
+  color: var(--brand-text);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.icon-button.lg-flagbtn {
+  grid-column: 3;
+  grid-row: 1;
+  min-width: var(--tap-flag);
+  min-height: var(--tap-flag);
+  box-sizing: border-box;
+  margin-top: -0.75rem;
+  color: var(--text-muted);
+}
+
+.icon-button.lg-flagbtn.is-on {
+  color: var(--color-warning);
+}
+
+.lg-cp.is-flagged::before {
+  border-color: var(--color-warning);
+}
+
+.lg-cp.is-target > span {
+  background: var(--brand-border-muted);
+}
+
+.lg-flagged-row {
+  grid-column: 2 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.lg-flagged-row p {
+  margin: 0;
+}
+
+.lg-flaglabel {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  color: var(--color-warning);
+}
+
+.lg-flagnote {
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-main);
+  overflow-wrap: anywhere;
+}
+
+.lg-flagactions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.lg-flagfail {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  color: var(--danger-text);
+}
+
+.lg-notebox {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+
+.lg-notebox textarea[aria-invalid="true"] {
+  border-color: var(--color-danger);
+}
+
+.lg-count {
+  margin: 0;
+  font-size: var(--font-sm);
+  color: var(--text-muted);
+}
+
+.lg-count.is-over {
+  color: var(--danger-text);
+}
+
+.lg-notebox-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.session-dialog-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-inline-start: auto;
+}
+
+.resume-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+.detail-delete {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.25rem;
+}
+
+.stcell .rs {
+  margin: 0;
+  min-height: 1.25rem;
+  font-size: var(--font-xs);
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.list-table td .stcell {
+  white-space: normal;
+}
+
+.tl-gap {
+  display: inline-flex;
+  margin-inline: 0.5rem;
+  vertical-align: middle;
+}
+
+.decision-moved-on {
+  color: var(--danger-text);
+}
+
+.decision-moved-on p {
+  margin: 0 0 0.5rem;
+}
+
+.decision-card .detail-actions + .detail-caption {
+  margin-top: 0.5rem;
 }

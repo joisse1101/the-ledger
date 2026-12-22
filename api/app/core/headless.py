@@ -1,4 +1,4 @@
-"""Headless runs the Ledger starts itself (the checkpoint summariser).
+"""Headless runs the Ledger starts itself (summaries and handovers the user starts).
 
 They run in one dedicated folder under the data folder and carry an environment marker, so the session
 scanner, the live registry reader and the Claude Code hooks can tell them from the user's own sessions.

@@ -12,6 +12,7 @@ from dataclasses import dataclass, replace
 from typing import Any, Iterable, Iterator, Optional
 
 MAX_FIELD_CHARS = 20_000
+EXCERPT_CHARS = 400  # what a flag keeps of a message, so the evidence still reads once the transcript is gone
 
 # Tags Claude Code wraps around turns the user did not type: a slash command's expansion, its
 # output, or injected context.
@@ -120,3 +121,32 @@ def parse_messages(lines: Iterable[str], include_tool_activity: bool = False) ->
         except ValueError:
             continue
         yield from parse_entry(entry, include_tool_activity)
+
+
+@dataclass(frozen=True)
+class AnchoredMessage:
+    """A message with the place a flag stores: `index` counts every message with tool activity included,
+    and `block_position` is its position among the messages of its transcript entry."""
+
+    index: int
+    block_position: int
+    message: Message
+
+
+def anchor_messages(messages: Iterable[Message]) -> Iterator[AnchoredMessage]:
+    """Number messages parsed with tool activity included. A message of an entry without a uuid
+    always has block position 0, because it has no anchor to be unique within."""
+    previous_uuid: Optional[str] = None
+    position = 0
+    for index, message in enumerate(messages):
+        if message.uuid is not None and message.uuid == previous_uuid:
+            position += 1
+        else:
+            position = 0
+        previous_uuid = message.uuid
+        yield AnchoredMessage(index, position, message)
+
+
+def excerpt_of(text: Optional[str]) -> str:
+    """The text a flag keeps: the start of the message, capped."""
+    return (text or "")[:EXCERPT_CHARS]

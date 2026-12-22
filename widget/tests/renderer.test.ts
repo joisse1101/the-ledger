@@ -4,7 +4,7 @@ import { resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '../src/renderer/app'
 import { remoteTitle, summaryText, trimSparkline } from '../src/renderer/view'
-import type { BreakCountdown, LiveSession, LiveState, OpenRepoResult, RemoteStatus, Role, WidgetBridge } from '../src/shared/types'
+import type { BreakCountdown, DueReminder, LiveSession, LiveState, OpenRepoResult, RemoteStatus, Role, WidgetBridge } from '../src/shared/types'
 
 const session = (over: Partial<LiveSession> = {}): LiveSession => ({
   session_id: 's1',
@@ -22,17 +22,18 @@ const session = (over: Partial<LiveSession> = {}): LiveSession => ({
   ...over,
 })
 
-function setup(openResult: OpenRepoResult = 'opened', autoApproveResult = true, role: Role = 'stable') {
+function setup(openResult: OpenRepoResult = 'opened', autoApproveResult = true, role: Role = 'stable', reminderResult = true) {
   document.body.className = ''
   document.body.innerHTML = `
     <span id="summary"></span><span id="dev-mark" hidden>dev</span><span id="countdown"></span><button id="remote"></button><button id="more" aria-expanded="false"></button><button id="collapse"></button>
-    <main id="body"></main><footer id="note"></footer>`
+    <section id="reminders"></section><main id="body"></main><footer id="note"></footer>`
   let push!: (s: LiveState) => void
   let setCollapsed!: (c: boolean) => void
   let setOpacity!: (o: number) => void
   let pushRemote!: (s: RemoteStatus) => void
   let pushMenu!: (open: boolean) => void
   let pushCountdown!: (c: BreakCountdown) => void
+  let pushReminders!: (r: DueReminder[]) => void
   const bridge: WidgetBridge = {
     getRole: vi.fn(async () => role),
     onState: (cb) => (push = cb),
@@ -48,9 +49,12 @@ function setup(openResult: OpenRepoResult = 'opened', autoApproveResult = true, 
     setAutoApprove: vi.fn(async () => autoApproveResult),
     remoteHover: vi.fn(),
     setContentHeight: vi.fn(),
+    onReminders: (cb) => (pushReminders = cb),
+    doneReminder: vi.fn(async () => reminderResult),
+    snoozeReminder: vi.fn(async () => reminderResult),
   }
   mount(document, bridge)
-  return { bridge, pushMenu: (open: boolean) => pushMenu(open), pushCountdown: (c: BreakCountdown) => pushCountdown(c), pushRemote: (s: RemoteStatus) => pushRemote(s), push: (s: LiveState) => push(s), setCollapsed: (c: boolean) => setCollapsed(c), setOpacity: (o: number) => setOpacity(o) }
+  return { pushReminders: (r: DueReminder[]) => pushReminders(r), bridge, pushMenu: (open: boolean) => pushMenu(open), pushCountdown: (c: BreakCountdown) => pushCountdown(c), pushRemote: (s: RemoteStatus) => pushRemote(s), push: (s: LiveState) => push(s), setCollapsed: (c: boolean) => setCollapsed(c), setOpacity: (o: number) => setOpacity(o) }
 }
 
 const text = (selector: string) => document.querySelector(selector)?.textContent
@@ -163,7 +167,7 @@ describe('status tint', () => {
     expect(document.querySelector('.status-icon')!.getAttribute('aria-label')).toBe('Needs permission')
   })
 
-  it.each(['working', 'unknown', 'ended'] as const)('leaves a %s session untinted, never red', (status) => {
+  it.each(['working', 'ended'] as const)('leaves a %s session untinted, never red', (status) => {
     const { push } = setup()
     push({ state: 'online', relayHookSeen: false, sessions: [session({ status })] })
     expect(document.querySelector('.row.done, .row.error, .row.pending, .row.quiet')).toBeNull()
@@ -180,10 +184,15 @@ describe('status tint', () => {
     expect(document.querySelector('.kind-pill')).toBeNull()
   })
 
-  it('shows the raw text of an unknown status', () => {
+  it('leaves a row with no status untinted, with no icon, word or raw text', () => {
     const { push } = setup()
-    push({ state: 'online', relayHookSeen: false, sessions: [session({ status: 'unknown', status_label: 'sleeping', status_raw: 'sleeping' })] })
-    expect(document.querySelector('.raw-status')!.textContent).toBe('sleeping')
+    push({
+      state: 'online', relayHookSeen: false,
+      sessions: [session({ status: null, status_label: null, status_raw: 'sleeping' })],
+    })
+    expect(document.querySelector('.row.done, .row.error, .row.pending, .row.quiet')).toBeNull()
+    expect(document.querySelector('.status-icon, .quiet-words')).toBeNull()
+    expect(document.querySelector('.row')!.textContent).not.toContain('sleeping')
   })
 
   it('tints a quiet session amber with the count and a warning icon, not red', () => {
@@ -553,5 +562,57 @@ describe('Remote mode toggle', () => {
     remote().dispatchEvent(new MouseEvent('mouseenter'))
     remote().dispatchEvent(new MouseEvent('mouseleave'))
     expect(vi.mocked(bridge.remoteHover).mock.calls).toEqual([[true], [false]])
+  })
+})
+
+describe('due reminder line', () => {
+  const lines = () => [...document.querySelectorAll('#reminders .reminder')] as HTMLElement[]
+  const buttonNamed = (line: HTMLElement, name: string) =>
+    [...line.querySelectorAll('button')].find((b) => b.textContent === name) as HTMLButtonElement
+
+  it('shows one line with the label, the text, Done and Snooze', () => {
+    const { pushReminders } = setup()
+    pushReminders([{ id: 4, text: 'Check the changelog', overdue: false }])
+    expect(lines()).toHaveLength(1)
+    expect(lines()[0].querySelector('.reminder-label')?.textContent).toBe('Due today')
+    expect(lines()[0].querySelector('.reminder-text')?.textContent).toBe('Check the changelog')
+    expect([...lines()[0].querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Done', 'Snooze'])
+  })
+
+  it('labels a reminder from an earlier day Overdue', () => {
+    const { pushReminders } = setup()
+    pushReminders([{ id: 4, text: 'Old', overdue: true }])
+    expect(lines()[0].querySelector('.reminder-label')?.textContent).toBe('Overdue')
+  })
+
+  it('clears the line when the list goes empty', () => {
+    const { pushReminders } = setup()
+    pushReminders([{ id: 4, text: 'x', overdue: false }])
+    pushReminders([])
+    expect(lines()).toHaveLength(0)
+  })
+
+  it('calls Done with the reminder id', () => {
+    const { bridge, pushReminders } = setup()
+    pushReminders([{ id: 4, text: 'x', overdue: false }])
+    buttonNamed(lines()[0], 'Done').click()
+    expect(bridge.doneReminder).toHaveBeenCalledWith(4)
+  })
+
+  it('offers 1 hour or tomorrow 08:00 after Snooze and sends the choice', () => {
+    const { bridge, pushReminders } = setup()
+    pushReminders([{ id: 4, text: 'x', overdue: false }])
+    buttonNamed(lines()[0], 'Snooze').click()
+    expect([...lines()[0].querySelectorAll('button')].map((b) => b.textContent)).toEqual(['1 hour', 'Tomorrow 08:00'])
+    buttonNamed(lines()[0], 'Tomorrow 08:00').click()
+    expect(bridge.snoozeReminder).toHaveBeenCalledWith(4, 'tomorrow')
+  })
+
+  it('shows a note when Done is refused', async () => {
+    const { pushReminders } = setup('opened', true, 'stable', false)
+    pushReminders([{ id: 4, text: 'x', overdue: false }])
+    buttonNamed(lines()[0], 'Done').click()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(text('#note')).toBe("Couldn't mark the reminder done")
   })
 })

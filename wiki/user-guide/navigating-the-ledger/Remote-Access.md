@@ -46,7 +46,7 @@ The choice resets to Tailscale each time you open the window. The certificate wa
 - Browse the Overview, Manage Sessions and Manage Projects pages.
 - Use **Files** to send and fetch files. See [Files](Files.md).
 
-You cannot delete sessions, projects or files, change Remote mode, open Settings or see the sign-in code. Those work only on the PC.
+You cannot delete sessions, projects or files, change Remote mode, switch auto-approve, open Settings or see the sign-in code. Those work only on the PC.
 
 To let Claude Code on the other device read your sessions, use an MCP key instead of the sign-in code. See [MCP server](../additional-services/MCP-Server.md).
 

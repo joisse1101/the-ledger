@@ -34,8 +34,12 @@ These routes call it and refuse a non-local request with 403, regardless of any 
 - both `DELETE` routes
 - `POST /api/remote-mode`
 - `POST /api/sessions/{id}/decisions`
-- `POST /api/sessions/{id}/focus-terminal`
 - both `/api/settings` routes (read and save)
+- every message flag write: `POST /api/sessions/{id}/message-flags`, `DELETE /api/message-flags/{id}` and `PUT` or `DELETE /api/message-flags/{id}/issue`
+- every checkpoint flag write: `POST /api/sessions/{id}/checkpoint-flags`, `PATCH` or `DELETE /api/checkpoint-flags/{id}`, `PUT` or `DELETE /api/checkpoint-flags/{id}/issue` and `POST /api/checkpoint-flags/{id}/raise-issue`
+- every handover-issue write: `POST /api/sessions/{id}/handover/issue`, `POST /api/issues/{id}/sessions`, `DELETE /api/issues/{id}/events/{event_id}` and `POST /api/issues/{id}/reopen`
+- every note write: `POST /api/notes`, `DELETE /api/notes/{id}`, and `POST /api/notes/{id}/done` and `/snooze`
+- every estimate and run route of a Claude action: the `estimate` and `summarise` routes under `/api/sessions/{id}/checkpoints`, the `estimate` and `write` routes under `/api/sessions/{id}/handover`, and `/api/progress-report/summarise-missing` with its `/estimate`. They answer 403 "Only on the PC the Ledger runs on." and start nothing, because a run spends the user's Claude plan
 
 So a remote device can read. With Remote mode on, it can also answer prompts. It can never delete, flip Remote mode or see settings.
 
@@ -69,7 +73,7 @@ While the token is `None` (Remote mode off, or the backend just started), every 
 
 ## The requests that need no token
 
-A non-local device may make three kinds of request without the access token as the bearer header. (`/api/mcp` is different: it takes an MCP key instead, see [The MCP endpoint](#the-mcp-endpoint).) The first is a **file-drop download link**: `GET /api/files/download/<ticket>`. `security.py` only matches that path shape (`_DOWNLOAD_LINK`, GET only).
+A non-local device may make two kinds of request without the access token as the bearer header. (`/api/mcp` is different: it takes an MCP key instead, see [The MCP endpoint](#the-mcp-endpoint).) The first is a **file-drop download link**: `GET /api/files/download/<ticket>`. `security.py` only matches that path shape (`_DOWNLOAD_LINK`, GET only).
 
 The route redeems the ticket, which is single-use, 60 seconds and one file. The route still refuses while Remote mode is off. So the ticket, not the middleware, is the credential.
 
@@ -81,25 +85,9 @@ The second is the page itself. A `GET` or `HEAD` for any path outside `/api` nee
 
 The other checks still apply. A local page request must name a loopback `Host`, or it gets a 403. A `POST`, `PUT` or `DELETE` to a page path gets no exemption: a non-local one without the token is a 401, and one without the `X-Requested-With` header is a 403. `/api` itself and every path under it, including one no route serves, still needs the token. `GET` and `HEAD` are the safe methods, so neither needs the `X-Requested-With` header. See [API routes](API-Routes.md) for how the page is served.
 
-### The terminal WebSocket
+### WebSockets
 
-The third is the one WebSocket the app serves, `/api/terminals/<id>/ws`. Every other WebSocket path is closed with code 1008 before it is accepted, as before. A browser cannot set headers on a WebSocket, so the middleware only matches the path shape (`_TERMINAL_SOCKET`) and the route checks the credential, a ticket in the `ticket` query parameter.
-
-The middleware still applies two rules. A local connection must name a loopback `Host`. A non-local connection is refused while there is no access token, that is while Remote mode is off. The route then does the rest:
-
-- It refuses unless the `Origin` header's host equals the `Host` header, so a page on another site cannot use a leaked ticket.
-- It redeems the ticket, which is single use, 30 seconds, and bound to the session id and to the device id or `local`. A reused, expired, missing or other-session ticket closes with 1008 before any output.
-- A ticket bound to `local` also needs the connection itself to be local, and a device ticket needs Remote mode ready.
-
-The socket carries JSON text frames, not terminal bytes. Out: `event`, `status`, `cleared`, `closed`, `error`, `sent` and `exit` (`status` and `exit` also carry `ended_by` and `crash_tool`, which are session facts, not secrets). In: `send` (the text is at most 100 KB; an optional `id` of 1 to 64 letters, digits, `-` or `_` is checked too, and the host's `sent` acknowledgement and any `error` for that send carry it back to the sender only; the id is a client-chosen label, not a secret) and `set_mode`, whose mode is limited to `default`, `acceptEdits`, `plan` and `bypassPermissions`. The session host checks every inbound frame against its schema and refuses the rest, so an `interrupt` frame is refused too: there is no such frame. The backend relay passes frames between the viewer and the host unchanged, with one check: `bypassPermissions` ("Ask nothing", which skips every question) is accepted only from a viewer on the PC. A paired device gets an `error` frame and the session keeps its mode. Sessions start with `--allow-dangerously-skip-permissions` so they can switch into it later. The PreToolUse guard still runs in that mode, so tool calls outside the project are still refused. The ticket, `Origin`, pairing and Remote gates above are unchanged.
-
-The host sends a permission prompt's tool input to the backend only when `backend_url` is an `http://` loopback URL with an explicit port, so the input never leaves the machine. Logs never hold message text, tool input or answers.
-
-`POST /api/terminals/{id}/ticket` issues the ticket through the normal HTTP checks: the token, the CSRF header and, for another device, a device credential. See [API routes](API-Routes.md).
-
-### Closing connections
-
-`deps.terminal_connections` (a `ConnectionRegistry` in `api/app/domain/terminal_connections.py`) lists the open terminal connections with their device ids. `deps.end_remote_session` closes every non-local one, and a revoke closes that device's (`terminal_service.connect_device_events` hooks `device_service.on_revoke`). A closed viewer first gets a text frame `{"type": "closed", "reason": ...}`. Ending connections never ends the portal session, which keeps running in the session host.
+The backend serves no WebSocket, so the middleware closes every one with code 1008 before it is accepted, and leaves the refusal code `websocket_refused` for the access line.
 
 ## The MCP endpoint
 
@@ -121,36 +109,16 @@ For that reason this path skips the `X-Requested-With` check, and only this path
 
 ### Managing keys
 
-Creating, listing and revoking keys is `/api/mcp-keys`, which calls `is_local` in the route and refuses anything non-local with 403. So a token, a device credential or an MCP key never decides who holds a key; only the PC does. See [API routes](API-Routes.md#mcp-keys).
+Creating, listing and revoking keys is `/api/mcp-keys`, which calls `is_local` in the route and refuses anything non-local with 403. So a token or an MCP key never decides who holds a key; only the PC does. See [API routes](API-Routes.md#mcp-keys).
 
-## Device pairing
+## One credential for another device
 
-The token alone is not enough for terminal access from another device. A device must also be paired, and must prove it holds its key. The code is `api/app/domain/device_pairing.py` (rules), `api/app/repositories/device_store.py` (the file), `api/app/services/device_service.py` and `api/app/routers/devices.py`.
+A non-local request needs the access token and nothing else: there is no second credential and no per-device pairing, so a remote device with the token reaches every route it may reach (`api/tests/core/test_security.py` checks that the token alone reaches the data routes). What a remote device may not do is listed under [`is_local(request)`](#is_localrequest) and includes switching auto-approve, which only the PC may do.
 
-### The key and the short code
+## Message text and flag writes
 
-The browser makes an ECDSA P-256 key pair and sends only the public key, as a JWK (`kty: "EC"`, `crv: "P-256"`, `x`, `y`). The server rejects any other type or curve, a point off the curve, and any JWK carrying a private `d` member.
-
-The short code is the first 6 characters of the unpadded, uppercase base32 (RFC 4648) of the SHA-256 of the uncompressed point bytes `0x04 || x || y`. The coordinates are the base64url-decoded `x` and `y`, 32 bytes each. That is the byte string `crypto.subtle.exportKey("raw", publicKey)` returns, so the phone computes the same code from its own key and the PC computes it from the request.
-
-### Pairing
-
-A device posts its name and public key to `POST /api/devices/pair-requests`. That needs the token like any non-local request. The request lives in memory for ten minutes and the device polls it until it is `approved` (it then gets its `device_id`) or `rejected`.
-
-Only a local request can approve or reject. A valid token or device credential does not change that: the route answers 403. An approval stores `{id, name, public_key_jwk, paired_at, last_seen}` in `api/.ledger/devices.json` (or `LEDGER_DEVICES_PATH`), written with `write_json_atomic`. Only public keys are stored, so pairings survive a restart and Remote mode turning off and on. Each pairing step is logged by request or device ID, and the short code is never logged (see the [Devices events](Logging.md#devices)).
-
-### Proving a device
-
-`GET /api/devices/challenge` returns `{nonce, expires_at}`. The nonce is single use and lasts 60 seconds. The device signs the nonce string's UTF-8 bytes with ECDSA P-256 and SHA-256, and posts `{device_id, nonce, signature}` to `POST /api/devices/proof`. The signature is base64url of WebCrypto's raw 64-byte `r || s`, not DER; the server converts it before verifying with the `cryptography` package.
-
-The nonce is used up whether or not the signature verifies. Every failure (unknown device, expired or reused nonce, bad signature) is the same 403. Success returns `{credential, expires_at}`: a random value held in memory for one hour. It stops working when the device is revoked or Remote mode turns off (`deps.end_remote_session` clears every credential).
-
-A request carries the credential in the `x-ledger-device` header. `device_service.resolve_credential(header)` returns the device id, or `None`, and updates that device's `last_seen`. Local requests need no device.
-
-### Revoking
-
-The PC may revoke any device. A device may revoke only itself, proven by its credential; revoking another is 403. A revoke removes the stored device, drops its credentials and calls the listeners added with `device_service.on_revoke`, which is where terminal connections get closed.
+`GET /api/sessions/{id}/messages` returns transcript text, so it takes the same gate as the other session reads: a local request, or a non-local one with the access token. Flag writes never open to a remote device: they check `is_local` in the route and answer 403 even with a valid token, and store nothing. A flag keeps a capped excerpt of the message on this PC, and the server reads that excerpt from the transcript, never from the request.
 
 ## Flagged issues stay on this PC
 
-The routes that save or act on a flagged issue (`POST /api/issues`, `PATCH /api/issues/{id}`, `/draft`, `/start-session`, `/write`, `/sessions`) check `is_local` in the route and answer 403 to another device even with a valid token. Starting a session and writing a GitHub issue use the PC's terminals and its signed-in `gh`, so they are never remote. The folder always comes from a start target id the server offered, never from the request body (`extra="forbid"` refuses a `path`). See [API routes](API-Routes.md).
+The routes that save or act on a flagged issue (`POST /api/issues`, `PATCH /api/issues/{id}`, `/draft`, `/write`, `/sessions`) check `is_local` in the route and answer 403 to another device even with a valid token. Writing a GitHub issue uses the PC's signed-in `gh`, so it is never remote. The folder always comes from a repo target id the server offered, never from the request body (`extra="forbid"` refuses a `path`). See [API routes](API-Routes.md).

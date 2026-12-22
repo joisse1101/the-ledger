@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Navigate, useLocation } from "react-router-dom";
+import { useState, type FormEvent } from "react";
+import { Navigate } from "react-router-dom";
 import {
   useCreateMcpKey,
   useMcpKeys,
@@ -9,17 +9,13 @@ import {
   useSaveRemoteDuration,
   useSaveScratchFolders,
   useSaveSettings,
-  useSaveCheckpointHours,
-  useSaveHandoverMinutes,
   useSaveQuietMinutes,
-  useSaveTerminalMaxSessions,
   useSaveWidgetAfkMinutes,
   useSaveWidgetBreakMinutes,
   useSaveWidgetMaxProjects,
   useSettings,
 } from "../api/queries";
 import type { CreatedMcpKey, McpKey } from "../api/types";
-import { ButtonSelector } from "../components/ButtonSelector";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { McpKeyDialog } from "../components/McpKeyDialog";
 import { FolderListCard } from "./FolderListCard";
@@ -30,9 +26,6 @@ import styles from "./SettingsPage.module.css";
 
 /** The personal workouts folder, relative to the repo. The widget and the server build the same path. */
 const PERSONAL_WORKOUTS_FOLDER = "widget/workouts/mine";
-
-/** The address fragment that opens Settings at its Terminals section. */
-const TERMINALS_FRAGMENT = "#terminals";
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : "Something went wrong.";
@@ -57,12 +50,7 @@ export function SettingsPage() {
   const [breakMinutesDraft, setBreakMinutesDraft] = useState<string | null>(null);
   const saveRemote = useSaveRemoteDuration();
   const [remoteHoursDraft, setRemoteHoursDraft] = useState<string | null>(null);
-  const saveTerminals = useSaveTerminalMaxSessions();
-  const [maxSessionsDraft, setMaxSessionsDraft] = useState<string | null>(null);
   const saveQuiet = useSaveQuietMinutes();
-  const saveCheckpointHours = useSaveCheckpointHours();
-  const saveHandover = useSaveHandoverMinutes();
-  const [handoverDraft, setHandoverDraft] = useState<string | null>(null);
   const [quietMinutesDraft, setQuietMinutesDraft] = useState<string | null>(null);
   const mcpKeys = useMcpKeys(isLocal);
   const createKey = useCreateMcpKey();
@@ -72,19 +60,6 @@ export function SettingsPage() {
   // The new key's value lives here only, until the dialog is dismissed: never in the query cache or storage.
   const [createdKey, setCreatedKey] = useState<CreatedMcpKey | null>(null);
   const [revoking, setRevoking] = useState<McpKey | null>(null);
-  const terminalsSection = useRef<HTMLElement>(null);
-  const wantsTerminals = useLocation().hash === TERMINALS_FRAGMENT;
-  const settingsLoaded = settings.data !== undefined;
-  // The page renders nothing until meta is in, so the section only exists from then on.
-  const sectionMounted = isLocal;
-
-  // Scroll once the saved settings are in: the cards above settle their height by then.
-  useEffect(() => {
-    if (wantsTerminals && settingsLoaded && sectionMounted) {
-      terminalsSection.current?.scrollIntoView({ block: "start" });
-    }
-  }, [wantsTerminals, settingsLoaded, sectionMounted]);
-
   if (meta.data && !isLocal) return <Navigate to="/" replace />;
   if (!meta.data) return null;
 
@@ -130,30 +105,12 @@ export function SettingsPage() {
     });
   }
 
-  const maxSessions = maxSessionsDraft ?? String(settings.data?.terminals.max_sessions ?? "");
-
-  function onSaveTerminals(event: FormEvent) {
-    event.preventDefault();
-    saveTerminals.mutate(Number(maxSessions), {
-      onSuccess: () => setMaxSessionsDraft(null),
-    });
-  }
-
   const quietMinutes = quietMinutesDraft ?? String(settings.data?.session_status.quiet_minutes ?? "");
 
   function onSaveQuiet(event: FormEvent) {
     event.preventDefault();
     saveQuiet.mutate(Number(quietMinutes), {
       onSuccess: () => setQuietMinutesDraft(null),
-    });
-  }
-
-  const handoverMinutes = handoverDraft ?? String(settings.data?.handover.after_minutes ?? "");
-
-  function onSaveHandover(event: FormEvent) {
-    event.preventDefault();
-    saveHandover.mutate(Number(handoverMinutes), {
-      onSuccess: () => setHandoverDraft(null),
     });
   }
 
@@ -254,6 +211,8 @@ export function SettingsPage() {
             <div className={styles.addRow}>
               <input
                 id="widget-max-projects"
+                aria-invalid={saveWidget.isError || undefined}
+                aria-describedby={saveWidget.isError ? "widget-max-projects-error" : undefined}
                 className={`field ${styles.number}`}
                 type="number"
                 min={1}
@@ -268,7 +227,16 @@ export function SettingsPage() {
               </button>
             </div>
           </form>
-          {saveWidget.isError && <p role="alert">{messageOf(saveWidget.error)}</p>}
+          {saveWidget.isError && (
+            <p role="alert" id="widget-max-projects-error">
+              {messageOf(saveWidget.error)}
+            </p>
+          )}
+          {saveWidget.isSuccess && maxProjectsDraft === null && (
+            <p role="status" className="detail-caption">
+              Saved
+            </p>
+          )}
 
           <form className={styles.add} onSubmit={onSaveAfk} noValidate>
             <div className={styles.labelRow}>
@@ -282,6 +250,8 @@ export function SettingsPage() {
             <div className={styles.addRow}>
               <input
                 id="widget-afk-minutes"
+                aria-invalid={saveAfk.isError || undefined}
+                aria-describedby={saveAfk.isError ? "widget-afk-minutes-error" : undefined}
                 className={`field ${styles.number}`}
                 type="number"
                 min={1}
@@ -301,7 +271,16 @@ export function SettingsPage() {
               </button>
             </div>
           </form>
-          {saveAfk.isError && <p role="alert">{messageOf(saveAfk.error)}</p>}
+          {saveAfk.isError && (
+            <p role="alert" id="widget-afk-minutes-error">
+              {messageOf(saveAfk.error)}
+            </p>
+          )}
+          {saveAfk.isSuccess && afkMinutesDraft === null && (
+            <p role="status" className="detail-caption">
+              Saved
+            </p>
+          )}
         </section>
 
         <section className={styles.card} aria-labelledby="break-heading">
@@ -320,6 +299,8 @@ export function SettingsPage() {
             <div className={styles.addRow}>
               <input
                 id="widget-break-minutes"
+                aria-invalid={saveBreak.isError || undefined}
+                aria-describedby={saveBreak.isError ? "widget-break-minutes-error" : undefined}
                 className={`field ${styles.number}`}
                 type="number"
                 min={1}
@@ -339,7 +320,16 @@ export function SettingsPage() {
               </button>
             </div>
           </form>
-          {saveBreak.isError && <p role="alert">{messageOf(saveBreak.error)}</p>}
+          {saveBreak.isError && (
+            <p role="alert" id="widget-break-minutes-error">
+              {messageOf(saveBreak.error)}
+            </p>
+          )}
+          {saveBreak.isSuccess && breakMinutesDraft === null && (
+            <p role="status" className="detail-caption">
+              Saved
+            </p>
+          )}
 
           <p className={`${styles.hint} ${styles.folderHint}`}>Your own workout videos or image folders go here and join the starter workouts.</p>
           <div className={`${styles.addRow} ${styles.folderRow}`}>
@@ -354,6 +344,16 @@ export function SettingsPage() {
             </button>
           </div>
           {openFolder.isError && <p role="alert">{messageOf(openFolder.error)}</p>}
+        </section>
+
+        <section className={styles.card} aria-labelledby="claude-calls-heading">
+          <h2 id="claude-calls-heading" className={styles.heading}>
+            Claude calls
+          </h2>
+          <p className={styles.hint}>
+            The Ledger calls Claude only when you ask. Each run shows an estimate first and counts against your
+            Claude plan. This card is information only: there is nothing to save here.
+          </p>
         </section>
 
         <section className={styles.card} aria-labelledby="remote-heading">
@@ -372,6 +372,8 @@ export function SettingsPage() {
             <div className={styles.addRow}>
               <input
                 id="remote-hours"
+                aria-invalid={saveRemote.isError || undefined}
+                aria-describedby={saveRemote.isError ? "remote-hours-error" : undefined}
                 className={`field ${styles.number}`}
                 type="number"
                 min={1}
@@ -391,46 +393,16 @@ export function SettingsPage() {
               </button>
             </div>
           </form>
-          {saveRemote.isError && <p role="alert">{messageOf(saveRemote.error)}</p>}
-        </section>
-
-        <section id="terminals" ref={terminalsSection} className={styles.card} aria-labelledby="terminals-heading">
-          <h2 id="terminals-heading" className={styles.heading}>
-            Terminals
-          </h2>
-          <form className={styles.add} onSubmit={onSaveTerminals} noValidate>
-            <div className={styles.labelRow}>
-              <label htmlFor="terminal-max-sessions">Sessions running at once (1 to 10)</label>
-              <Tooltip
-                label="sessions running at once"
-                size="sm"
-                tooltip="How many sessions may run inside the Ledger at the same time. Each one is a full Claude Code process on this PC. Sessions in your own terminal, the desktop app or an IDE do not count, and neither do ended ones. A lower number does not end sessions already running; it only stops new starts and resumes until enough have ended."
-              />
-            </div>
-            <div className={styles.addRow}>
-              <input
-                id="terminal-max-sessions"
-                className={`field ${styles.number}`}
-                type="number"
-                min={1}
-                max={10}
-                step={1}
-                value={maxSessions}
-                disabled={saveTerminals.isPending || settings.isPending}
-                onChange={(event) => setMaxSessionsDraft(event.target.value)}
-              />
-              <button
-                type="submit"
-                className="button"
-                aria-label="Save sessions running at once"
-                disabled={saveTerminals.isPending || settings.isPending}
-              >
-                Save
-              </button>
-            </div>
-            <p className={styles.hint}>Default 4. Counts only sessions running inside the Ledger.</p>
-          </form>
-          {saveTerminals.isError && <p role="alert">{messageOf(saveTerminals.error)}</p>}
+          {saveRemote.isError && (
+            <p role="alert" id="remote-hours-error">
+              {messageOf(saveRemote.error)}
+            </p>
+          )}
+          {saveRemote.isSuccess && remoteHoursDraft === null && (
+            <p role="status" className="detail-caption">
+              Saved
+            </p>
+          )}
         </section>
 
         <section className={styles.card} aria-labelledby="session-status-heading">
@@ -449,6 +421,8 @@ export function SettingsPage() {
             <div className={styles.addRow}>
               <input
                 id="quiet-minutes"
+                aria-invalid={saveQuiet.isError || undefined}
+                aria-describedby={saveQuiet.isError ? "quiet-minutes-error" : undefined}
                 className={`field ${styles.number}`}
                 type="number"
                 min={1}
@@ -469,76 +443,16 @@ export function SettingsPage() {
             </div>
             <p className={styles.hint}>Default 30. Applies to Working and Working in background sessions.</p>
           </form>
-          {saveQuiet.isError && <p role="alert">{messageOf(saveQuiet.error)}</p>}
-        </section>
-
-        <section className={styles.card} aria-labelledby="checkpoints-heading">
-          <h2 id="checkpoints-heading" className={styles.heading}>
-            Checkpoints
-          </h2>
-          <div className={styles.labelRow}>
-            <span id="checkpoint-label">Write a checkpoint every</span>
-            <Tooltip
-              label="checkpoint interval"
-              size="sm"
-              tooltip="Every interval the Ledger reads each session's new transcript lines and asks Claude (Haiku, through your Claude Code login) for a short summary. It counts against your Claude plan usage, so a longer interval spends less. The session itself spends nothing."
-            />
-          </div>
-          <ButtonSelector
-            hideLabel
-            className={styles.checkpointChoice}
-            label="Write a checkpoint every"
-            value={settings.data?.checkpoints.interval_hours ?? 1}
-            options={[
-              { value: 1, label: "1 h" },
-              { value: 2, label: "2 h" },
-            ]}
-            onChange={(hours) => saveCheckpointHours.mutate(hours)}
-          />
-          <p className={styles.hint}>Default 1 h. Uses your Claude plan: a longer interval spends less.</p>
-          {saveCheckpointHours.isError && <p role="alert">{messageOf(saveCheckpointHours.error)}</p>}
-        </section>
-
-        <section className={styles.card} aria-labelledby="handover-heading">
-          <h2 id="handover-heading" className={styles.heading}>
-            Handovers
-          </h2>
-          <form className={styles.add} onSubmit={onSaveHandover} noValidate>
-            <div className={styles.labelRow}>
-              <label htmlFor="handover-minutes">Write a handover after (5 to 240 minutes in Your turn)</label>
-              <Tooltip
-                label="handover after"
-                size="sm"
-                tooltip="When a session has been waiting for you this long with nothing running, the Ledger reads its whole transcript and asks Claude (Sonnet, through your Claude Code login) for a handover: goal, what is done, open decisions, next step and files touched. It is saved to the project's memory and the session shows as Handed over. This spends your Claude plan, more than a checkpoint does because it reads the whole conversation. The session itself spends nothing."
-              />
-            </div>
-            <div className={styles.addRow}>
-              <input
-                id="handover-minutes"
-                className={`field ${styles.number}`}
-                type="number"
-                min={5}
-                max={240}
-                step={1}
-                value={handoverMinutes}
-                disabled={saveHandover.isPending || settings.isPending}
-                onChange={(event) => setHandoverDraft(event.target.value)}
-              />
-              <button
-                type="submit"
-                className="button"
-                aria-label="Save handover after"
-                disabled={saveHandover.isPending || settings.isPending}
-              >
-                Save
-              </button>
-            </div>
-            <p className={styles.hint}>
-              Default 20. Uses your Claude plan: each handover sends the transcript to Sonnet, so a longer wait
-              spends less.
+          {saveQuiet.isError && (
+            <p role="alert" id="quiet-minutes-error">
+              {messageOf(saveQuiet.error)}
             </p>
-          </form>
-          {saveHandover.isError && <p role="alert">{messageOf(saveHandover.error)}</p>}
+          )}
+          {saveQuiet.isSuccess && quietMinutesDraft === null && (
+            <p role="status" className="detail-caption">
+              Saved
+            </p>
+          )}
         </section>
 
         <section className={styles.card} aria-labelledby="mcp-heading">

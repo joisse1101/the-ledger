@@ -160,3 +160,19 @@ def test_parsing_is_lazy_so_a_reader_can_stop_early():
     next(parse_messages(lines()))
 
     assert consumed == [QUESTION]
+
+
+def test_anchor_messages_number_every_message_and_count_blocks_within_an_entry():
+    from app.domain.transcript_messages import anchor_messages, excerpt_of, EXCERPT_CHARS
+
+    lines = [
+        json.dumps({"type": "assistant", "uuid": "mock-a", "message": {"content": [
+            {"type": "text", "text": "one"}, {"type": "tool_use", "id": "t", "name": "Read", "input": {}},
+            {"type": "text", "text": "two"}]}}),
+        json.dumps({"type": "user", "message": {"content": "no uuid"}}),
+    ]
+    anchored = list(anchor_messages(parse_messages(lines, True)))
+    assert [(a.index, a.block_position, a.message.uuid) for a in anchored] == [
+        (0, 0, "mock-a"), (1, 1, "mock-a"), (2, 2, "mock-a"), (3, 0, None),
+    ]
+    assert len(excerpt_of("x" * 1000)) == EXCERPT_CHARS and excerpt_of(None) == ""

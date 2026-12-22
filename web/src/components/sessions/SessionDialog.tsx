@@ -8,6 +8,13 @@ import { humanizeTokens } from "../../lib/tokens";
 import { CostFigure } from "../CostFigure";
 import { CloseIcon } from "../icons";
 import { ContextBreakdownPanel } from "./ContextBreakdownPanel";
+import { useSessionNote } from "./QuickNote";
+import { CopyResumePrompt } from "./CopyResumePrompt";
+import { StatusBadge } from "./StatusBadge";
+import { useReadHandover } from "./HandoverText";
+import { HandoverIssueLine, ResumesChip } from "./HandoverIssueLine";
+import { CopyResumeButton, ResumeStatusLine, resumeCommandText, showsResumeCommand, useCopyResume } from "./CopyResumeCommand";
+import { MessagesSection } from "./MessagesSection";
 import { TokensChart } from "./TokensChart";
 
 export interface SessionDialogProps {
@@ -16,6 +23,12 @@ export interface SessionDialogProps {
   onClose: () => void;
   /** Opens another session's card, for the "Started by" link and a child session in Helpers. */
   onOpenSession: (sessionId: string) => void;
+  /** The message a deep link asks for (`?message=<index>`): its page loads and it is scrolled to. */
+  focusMessage?: number | null;
+  /** Opens the Issues view, on one issue when an id is given. Closes the card. */
+  onShowIssues?: (issueId?: number) => void;
+  /** Open with the handover text showing (`?handover=1`, the Read handover link of a list row). */
+  showHandover?: boolean;
 }
 
 function compactionCaptions(detail: SessionDetail): string[] {
@@ -391,6 +404,82 @@ function Detail({ detail }: { detail: SessionDetail }) {
   );
 }
 
+/** Copy resume command with the exact two lines it copies. The caller hides it only while the
+ *  session is working (`showsResumeCommand`). */
+function ResumeBlock({ sessionId, recap }: { sessionId: string; recap: SessionRecap }) {
+  const resume = useCopyResume({ sessionId, folder: recap.folder, folderExists: recap.folder_exists });
+  return (
+    <div className="resume-block">
+      <CopyResumeButton resume={resume} />
+      <ResumeStatusLine resume={resume} />
+      {resume.available && (
+        <>
+          <pre className="resume-command" aria-label="Command that Copy resume command copies">
+            {resumeCommandText(recap.folder, sessionId)}
+          </pre>
+          <p className="detail-caption">Two lines go on the clipboard: cd first, then claude --resume.</p>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** The resume area of the card: Copy resume command (or why there is none while the session is working),
+ *  Copy resume prompt and Read handover side by side, and the handover issue line with its trace. */
+function ResumeAndHandover({
+  data,
+  canAct,
+  startOpen,
+  onShowIssue,
+}: {
+  data: SessionResponse;
+  canAct: boolean;
+  startOpen: boolean;
+  onShowIssue: (issueId: number) => void;
+}) {
+  const read = useReadHandover(data.session_id, data.handover, startOpen);
+  const canResume = showsResumeCommand(data);
+  return (
+    <>
+      {data.recap && !canResume && (
+        <p className="detail-caption">No resume command while this session is working. It shows once the turn ends.</p>
+      )}
+      {data.recap && canResume && <ResumeBlock sessionId={data.session_id} recap={data.recap} />}
+      {(data.handover || data.handover_issue) && (
+        <div className="resume-block">
+          {data.handover && (
+            <div className="resume-actions">
+              <CopyResumePrompt handover={data.handover} />
+              {read.button}
+            </div>
+          )}
+          <ResumesChip issue={data.handover_issue} />
+          <HandoverIssueLine
+            sessionId={data.session_id}
+            handover={data.handover ?? null}
+            issue={data.handover_issue}
+            trace={data.handover_trace}
+            canAct={canAct}
+            onShowIssue={onShowIssue}
+          />
+          {read.text}
+        </div>
+      )}
+    </>
+  );
+}
+
+/** The Add note button of the session card and the quick field it opens, tied to this session. */
+function SessionNote({ sessionId, title }: { sessionId: string; title: string }) {
+  const note = useSessionNote({ id: sessionId, title });
+  return (
+    <>
+      {note.button && <div className="detail-actions">{note.button}</div>}
+      {note.field}
+    </>
+  );
+}
+
 /** The delete flow for an All-list session. A live session is always disabled here, in case a
  *  race makes it live between load and click.
  *  `key={sessionId}` on the call site resets `confirming` when a different session's dialog opens. */
@@ -404,9 +493,14 @@ function DeleteControls({ sessionId, live, onDeleted }: { sessionId: string; liv
 
   if (!confirming) {
     return (
-      <button type="button" className="button" onClick={() => setConfirming(true)}>
-        Delete this session
-      </button>
+      <div className="detail-delete">
+        <button type="button" className="button" onClick={() => setConfirming(true)}>
+          Delete session
+        </button>
+        <p className="detail-caption">
+          Deleting also removes its subagent transcripts. Child sessions it started are kept and listed on their own.
+        </p>
+      </div>
     );
   }
 
@@ -440,7 +534,7 @@ function DeleteControls({ sessionId, live, onDeleted }: { sessionId: string; liv
 /** The session detail view: a native `<dialog>` kept mounted so opening/closing never remounts
  *  it, which is what lets a Live poll update its content in place without disturbing scroll
  *  position. */
-export function SessionDialog({ sessionId, onClose, onOpenSession }: SessionDialogProps) {
+export function SessionDialog({ sessionId, onClose, onOpenSession, focusMessage = null, onShowIssues, showHandover = false }: SessionDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [live, setLive] = useState(false);
 
@@ -478,7 +572,15 @@ export function SessionDialog({ sessionId, onClose, onOpenSession }: SessionDial
   const heading = data?.recap?.title || sessionId || "Session";
 
   return (
-    <dialog ref={dialogRef} className="session-dialog" aria-label="Session detail">
+    <dialog
+      ref={dialogRef}
+      className="session-dialog"
+      aria-label="Session detail"
+      onCancel={(event) => {
+        // Escape closes the topmost dialog only: while a dialog opened from this card is up, this one stays.
+        if (event.currentTarget.querySelector("dialog[open]")) event.preventDefault();
+      }}
+    >
       <div className="session-dialog-scroll">
         <header className="session-dialog-header">
           <div className="session-dialog-heading">
@@ -486,6 +588,12 @@ export function SessionDialog({ sessionId, onClose, onOpenSession }: SessionDial
             {/* The list has no Session ID column; the card always shows it. */}
             {sessionId && heading !== sessionId && <code className="session-dialog-id">{sessionId}</code>}
           </div>
+          {data?.status && (
+            <div className="session-dialog-tags">
+              <StatusBadge session={{ status: data.status, status_label: data.status_label ?? "", quiet_minutes: data.quiet_minutes }} />
+              {(data.flag_count ?? 0) > 0 && <span className="lg-flagtag">{data.flag_count} flagged</span>}
+            </div>
+          )}
           <button type="button" className="icon-button" aria-label="Close" onClick={() => dialogRef.current?.close()}>
             <CloseIcon />
           </button>
@@ -504,9 +612,28 @@ export function SessionDialog({ sessionId, onClose, onOpenSession }: SessionDial
               )}
               {data && (
                 <>
+                  <ResumeAndHandover
+                    key={`resume-${data.session_id}-${showHandover}`}
+                    data={data}
+                    canAct={isLocal}
+                    startOpen={showHandover}
+                    onShowIssue={(issueId) => onShowIssues?.(issueId)}
+                  />
+                  <SessionNote sessionId={data.session_id} title={data.recap?.title || data.session_id} />
                   {data.recap && <Recap response={data} recap={data.recap} onOpenSession={onOpenSession} />}
                   {!data.readable && <p className="detail-notice">Couldn't read this session's transcript.</p>}
                   {data.readable && data.detail && <Detail key={data.session_id} detail={data.detail} />}
+                  {data.readable && (
+                    <MessagesSection
+                      key={`messages-${data.session_id}-${focusMessage ?? ""}`}
+                      sessionId={data.session_id}
+                      sessionTitle={data.recap?.title || data.session_id}
+                      focusIndex={focusMessage}
+                      canChange={isLocal}
+                      onShowIssue={(issueId) => onShowIssues?.(issueId)}
+                      onShowIssues={() => onShowIssues?.()}
+                    />
+                  )}
                   <Helpers key={`helpers-${data.session_id}`} response={data} onOpenSession={onOpenSession} />
                   {isLocal && (
                     <DeleteControls

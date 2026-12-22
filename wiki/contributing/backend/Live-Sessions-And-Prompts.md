@@ -10,11 +10,17 @@ This page explains how the backend tracks running Claude Code sessions, holds th
 
 `api/app/domain/live_snapshot.py` defines `LiveSnapshot`. It is a lock-guarded, TTL-coalesced wrapper (`LIVE_TTL_SECONDS = 1.0`). It wraps `claude_sessions.load_sessions()` plus `tail.live_context()` per session.
 
-Claude Code writes one registry file per process, so two processes can share one session id. This happens when a portal terminal continues or resumes a session that still runs elsewhere. `LiveSnapshot` merges the loaded entries by session id, so each session is one item. The entry with the latest `updated_at` wins; ties go to the later `started_at`, then the higher pid, and a missing time counts as oldest. The merged list keeps the registry's newest-first order and is what the items, the working-directory lookup and the session memory's `on_refresh` all see. Each item keeps `pid` (the winner's) and adds `pids`, every process id of the session with the winner first.
+Claude Code writes one registry file per process, so two processes can share one session id. This happens when a session is continued or resumed while it still runs elsewhere. `LiveSnapshot` merges the loaded entries by session id, so each session is one item. The entry with the latest `updated_at` wins; ties go to the later `started_at`, then the higher pid, and a missing time counts as oldest. The merged list keeps the registry's newest-first order and is what the items, the working-directory lookup and the session memory's `on_refresh` all see. Each item keeps `pid` (the winner's) and adds `pids`, every process id of the session with the winner first.
 
 ### Session status
 
-Clients never read the registry's raw `status`. `api/app/domain/session_status.py` maps it into the typed `SessionStatus` enum: `busy` is `working`, `shell` is `working-in-background`, `idle` is `your-turn`, `waiting` is `needs-you`, any other word is `unknown` (shown neutral with its raw text), and an unreadable or missing file is `ended`. A pending Ledger prompt also makes a session `needs-you` (`prompt_service` folds it in). When several apply the order is `needs-you`, `working`, `working-in-background`, then `your-turn`, which a current handover turns into `handed-over`: the live snapshot (`LiveSnapshot`, with `read_handovers`) looks up each session's latest handover and the status applies while nothing changed in the session after it was written (`session_status.handover_is_current`: the registry `updated_at` and the transcript's last write are both older than the handover). A session that took a new prompt since shows its ordinary status, and a session whose process is gone is `ended` even with a handover. The label for a waiting session comes from the registry's `waitingFor`: "permission prompt" is "Needs permission", "input needed" is "Has a question", any other text is shown as is. `claude_sessions` parses `waitingFor` into `ClaudeSession.waiting_for`.
+Clients never read the registry's raw `status`. `api/app/domain/session_status.py` maps it into the typed `SessionStatus` enum: `busy` is `working`, `shell` is `working-in-background`, `idle` is `your-turn`, `waiting` is `needs-you`, and an unreadable or missing file is `ended`. There is no unknown status: a word outside that list gives no status (`None`), so the item's `status` is null and the surfaces show no badge, only the raw text. A pending Ledger prompt also makes a session `needs-you` (`prompt_service` folds it in).
+
+`session_status.resolve_status(running_status, running, handover_open)` is the one function that picks the status every surface shows (`/api/live`, the Timeline, the sessions list and the report). The order is `needs-you`, `working`, `working-in-background`, then an open handover over `your-turn` and `ended`. `handover_open` means a handover exists for the session (`LiveSnapshot` looks it up with `read_handovers`), so a session stays `handed-over` after a resumed turn ends and after its process is gone, until a newer handover replaces it. A running session whose word is not listed has no status even with a handover. `/api/live` still lists only running processes, so a running idle session with a handover shows `handed-over` there; the process-less ones appear on the Timeline and the lists.
+
+The label for a waiting session comes from the registry's `waitingFor`: "permission prompt" is "Needs decision: <tool>" (just "Needs decision" when no tool name is known), "input needed" is "Asking a question", any other text is shown as is. `claude_sessions` parses `waitingFor` into `ClaudeSession.waiting_for`.
+
+`claude_call_block_reason(status)` says why a Claude call (Summarise, Write handover) is refused for a session, or returns `None` when it may run. A `working` or `working-in-background` session gives "A turn is running. Wait until it ends.", `needs-you` gives "Answer the question first.", and no status gives "Status could not be read."; every other status may run. The web mirrors it in `web/src/lib/sessionStatus.ts`, and both are tested against the same table of cases.
 
 Quiet is a modifier on `working` and `working-in-background`, not a status. `LiveSnapshot` takes the newest modification time of the session's transcript and of the files in its `<session id>/subagents/` folder (`tail.transcript_activity_time`). When the session has been silent for at least the Quiet threshold (the `session_status.quiet_minutes` setting), the item's `quiet_minutes` is the whole minutes of silence, so it counts up. A session with no transcript file is never called quiet. Quiet is amber on every surface and nothing in the status set is red.
 
@@ -66,14 +72,6 @@ A terminal answer is never heard directly. So `sweep()` clears the prompt when t
 
 `sweep()` then releases the hook with "no answer", so it exits. A 30-minute maximum age is the backstop.
 
-### Portal prompts
-
-A portal session is one the Ledger's own session host runs through the Claude Agent SDK. It has no terminal dialog, so the host registers each permission request itself by posting to the same `POST /api/sessions/{id}/decisions` route with `portal: true`. The prompt carries a `portal` flag in `PendingDecisions`.
-
-A portal prompt skips both the transcript sweep and the 30-minute maximum age, because nothing else could have answered it and a timeout would silently decide for the person. It waits until a person or auto-approve answers it. If the held request is cancelled, the prompt is withdrawn so no surface shows it. A relayed prompt keeps the behaviour above unchanged.
-
-The route watches the host's connection (`request.is_disconnected()`, polled every half second) and cancels the wait when it drops, which happens on End session or process death. The session host sets `LEDGER_PORTAL_SESSION=1` on its Claude processes, and the relay hook exits silently when it is set (see [Hooks](../services/Hooks.md)), so a prompt is never registered twice. Auto-approve and the Remote mode gate apply to portal prompts exactly as to relayed ones.
-
 ### When `sweep()` runs
 
 `sweep()` is not on a timer. `/api/live`, the pending-decision route and the answer route each run it first (`prompt_service.sweep`). So an already-answered prompt gives a 409 rather than "succeeding".
@@ -88,19 +86,17 @@ It is purely an access gate on other devices. The hook always registers prompts 
 
 ### State
 
-Auto-approve is per-session state in the same `PendingDecisions`. It is memory only and off after a backend restart. It lasts **8 hours**. That length is fixed and is not the Remote mode duration setting. It is forgotten once the session leaves `/api/live`. The functions are `set_auto_approve`, `auto_approve_enabled`, `auto_approve_owner`, `clear_auto_approve_by`, `last_auto_approved` and `prune_auto_approve`.
+Auto-approve is per-session state in the same `PendingDecisions`. It is memory only and off after a backend restart. It lasts **8 hours**. That length is fixed and is not the Remote mode duration setting. It is forgotten once the session leaves `/api/live`. The functions are `set_auto_approve`, `auto_approve_enabled`, `last_auto_approved` and `prune_auto_approve`.
 
-Each entry has an owner: `None` when the PC switched it on, otherwise the id of the paired device that did. The latest switch-on owns the entry and restarts its 8 hours. Switching off clears it whoever owns it.
+The latest switch-on restarts the entry's 8 hours, and switching off clears it.
 
 ### Who may switch it
 
-The PC always may. Another device may only with a valid `x-ledger-device` credential while Remote mode is ready; the route calls `terminal_service.authorize`, the same check as the terminal routes, so a bare token, an unknown device, or Remote mode being off is a 403.
-
-A device's entry lasts only as long as the Remote mode session that allowed it. It ends when Remote mode turns off or expires (`set_remote_mode` and the expiry check drop every device-owned entry), and when that device is revoked (`terminal_service.connect_device_events` registers `clear_auto_approve_by` with `device_service.on_revoke`). Entries the PC set are untouched by either.
+Only the PC. The route `POST /api/sessions/{id}/auto-approve` checks `is_local` and answers 403 to any other request, even with a valid access token, because a switch lets Claude run tools without asking and the access token alone is not enough proof that the person is at the PC. Other devices see the state in `/api/live` (`auto_approve`) but cannot change it.
 
 ### How it answers
 
-While it is on, `request_decision()` answers `allow` the moment a prompt registers. `auto_approve_service.set_enabled` also approves what is already pending (`approve_pending`). It serves `POST /api/sessions/{id}/auto-approve`. That route is open to the PC or a proven paired device (see above), and 404 unless the session is live.
+While it is on, `request_decision()` answers `allow` the moment a prompt registers. `auto_approve_service.set_enabled` also approves what is already pending (`approve_pending`). It serves `POST /api/sessions/{id}/auto-approve`. That route is open to the PC only (see above), and 404 unless the session is live.
 
 ### Races
 
@@ -116,7 +112,7 @@ That list is a best-effort regex guard, **not a security boundary**. Obfuscation
 
 ### Logging and the UI wait
 
-An automatic approval logs `prompt.auto_approved` with the session id and the tool name, an answer logs `prompt.answer` with the session id, the prompt id and the decision kind (`allow`, `deny` or `answer`), and switching auto-approve logs `auto_approve.set` with the session id and the new state. No event carries `tool_input`, a typed deny reason or the answers to a question; see the [Logging catalog](Logging.md#live-prompts-and-auto-approve). `relay_hook_seen` is set by the first `register()` since the backend started, relayed or portal. `/api/meta` reports it as true also while the session host lists a running session (`prompt_service.auto_approve_available`), so a portal session offers the switch before its first prompt. It is what the UIs wait for before offering the switch.
+An automatic approval logs `prompt.auto_approved` with the session id and the tool name, an answer logs `prompt.answer` with the session id, the prompt id and the decision kind (`allow`, `deny` or `answer`), and switching auto-approve logs `auto_approve.set` with the session id and the new state. No event carries `tool_input`, a typed deny reason or the answers to a question; see the [Logging catalog](Logging.md#live-prompts-and-auto-approve). `relay_hook_seen` is set by the first `register()` since the backend started. `/api/meta` reports it (`prompt_service.auto_approve_available`), and it is what the UIs wait for before offering the switch.
 
 ## `RemoteGateway`
 
@@ -153,115 +149,48 @@ It knows nothing about HTTP. Everything touching the machine goes through a `Sys
 
 `GET /api/remote-mode/qr` returns the sign-in code as an SVG, plus the token-free address and the expiry. Local requests only. 409 unless `ready`.
 
-## Portal terminals
-
-> Requirements live in the [browser-terminal](../../../openspec/specs/browser-terminal/spec.md) and [device-pairing](../../../openspec/specs/device-pairing/spec.md) specs; the design is in the [archived change](../../../openspec/changes/archive/2026-11-30-add-browser-terminal/design.md). This section covers the start targets, the Live link and the guard hook. The routes are in [API routes](API-Routes.md#terminals-portal-sessions), the session host in [Setup and run](../Setup-And-Run.md), and device pairing in [Security](Security.md#device-pairing).
-
-A [portal session](../../Glossary.md#portal-session) is an interactive Claude Code started from the dashboard instead of from your own terminal. This section covers three of its pieces: the list of places it may start, how a terminal is linked to its Live entry, and the hook that keeps it inside its project.
-
-### Start targets
-
-`api/app/domain/start_targets.py` decides, and `api/app/services/terminal_target_service.py` reads the disk. `list_targets()` returns every listed project whose folder exists, plus each worktree inside it. `resolve_target(target_id)` returns one of those or `None`.
-
-A worktree is any direct child of a recognised worktree folder (the built-in `.claude/worktrees` plus the user's configured ones) that holds a `.git` file. No git command runs. A listed project whose own path is a worktree is shown under its parent repo, not on its own. <!-- docs-check: ignore -->
-
-The list is recomputed on every call, so a deleted project drops out at once. A start request names a target by id, never by path. The id is the first 16 hex characters of the SHA-256 of the normalised path (backslashes, no `..`, lower case). A stale or made-up id finds nothing.
-
-Each target carries a guard root: the project folder, or for a worktree, the project that holds it. A worktree session can therefore reach the main checkout and its sibling worktrees.
-
-### Permission modes
-
-A portal session has one permission mode, which says when Claude Code asks before it acts. `PERMISSION_MODES` in `api/app/core/terminal_host.py` lists the four values, and the page names them like this:
-
-- `default`: "Ask each time". Claude asks before it edits a file or runs a command.
-- `acceptEdits`: "Accept edits". File edits go through and commands still ask.
-- `plan`: "Plan only". Claude says what it would do and changes nothing.
-- `bypassPermissions`: "Auto-approve" (it was called "Ask nothing" before). Nothing asks first.
-
-`bypassPermissions` is in `PC_ONLY_PERMISSION_MODES`. Only the PC may start a session in it (`POST /api/terminals` with `permission_mode`, see [API routes](API-Routes.md#post-apiterminals)) or switch a running session to it (a `set_mode` frame from another device is refused). The mode a session starts in is passed to the host as `permission_mode`, and the host refuses a value outside the list.
-
-This mode is not the per-session [auto-approve](#auto-approve) switch above. The switch lives in `PendingDecisions`, lasts 8 hours and answers `allow` to prompts that Claude Code does ask (never `AskUserQuestion` or `ExitPlanMode`). The Auto-approve mode changes Claude Code itself so those prompts are never asked, so nothing reaches the dashboard to answer. The two can be on together, and the names are the same only by history.
-
-### Model and worktree on a session
-
-A session's record (`GET /api/terminals` rows and the host's session record) and its `status` socket frame carry two more fields, `model` and `worktree`.
-
-`model` is the model id Claude Code reports, read in the session host from the SDK's init data and from each `AssistantMessage`. It is `null` until the first reply, because the init message arrives only when the first turn starts. The host sends a status frame for it only when the id changes.
-
-`worktree` is the worktree's name, decided by the backend when the session starts, by `worktree_name` in `api/app/domain/start_targets.py`. It uses the name found in the target's path, else the path's last part for a worktree target, and is `null` for a project's own folder. It is stored on the `SessionTarget`, so it never changes during the session.
-
-### Background tasks on a session
-
-The host keeps each portal session's background tasks (shell commands, sub-agents and workflows Claude Code runs on its own) in `api/app/terminal_host/tasks.py`. `TaskBook` is pure, with no I/O, and `Session` feeds it the SDK's four task messages. A viewer that reconnects gets only the current turn replayed, so the host owns the list and sends it whole as a `tasks` frame (see [API routes](API-Routes.md#terminals-portal-sessions)) after `status` on connect and on every change. A progress message that changes nothing the item shows (same last tool) sends no frame.
-
-- A task starts as running when its started message arrives. Either a notification or an update with a terminal status (completed, failed, stopped, killed) ends it. Stopped and killed show as done, and `end_status` keeps the SDK's word.
-- The name is the sub-agent type, read from the started message's `subagent_type`, else from the Agent tool call that started it, else the task type, else the description.
-- The list holds at most 20 (`MAX_BACKGROUND_TASKS`). Finished tasks stay until the session ends. When a 21st starts, the oldest done task goes, else the oldest failed one. If all 20 are still running or waiting, the new task is not listed and is counted in `omitted`.
-- `Session.mark_exited()` marks running and waiting tasks `unfinished: true` and sends the frame before the exit. End session and a crash both go through it.
-
-### Heartbeat frame
-
-The host sends `{"type": "heartbeat"}` to a viewer after `HEARTBEAT_INTERVAL_S` (2 seconds, in `api/app/terminal_host/server.py`) with no other frame to that viewer, so a quiet session still shows a live link. A viewer that keeps receiving frames gets none. The socket relay passes it through unchanged, and the page treats any frame, heartbeat included, as proof the link is alive. The frame is additive, so `HOST_PROTOCOL` stays 2.
-
-### Missing folder
-
-`Session.check_folder()` (`api/app/terminal_host/sessions.py`) asks the host whether the session's folder still exists (`Path.is_dir()`) and sets `folder_missing`, which every status frame carries. It runs at attach, on each idle heartbeat tick (the 2-second tick above, in `server.py`) and at exit. A change broadcasts a new status frame to every viewer. A running session latches the flag: once true it stays true, because the process keeps the deleted folder as its working directory. After an exit the flag is re-read on each check, so a restored folder clears it. On the change to true, running and waiting tasks become `unfinished: true` and a tasks frame follows.
-
-While a running session is latched, `send`, `set_mode` and `end_task` are refused with an error frame that names only the folder's base name, never the full path. Interrupt and End session still work. A new session starts through `POST /api/terminals/{id}/start-fresh` ([API routes](API-Routes.md)); the old conversation stays, read-only.
-
-### Changes baseline
-
-When a portal session starts, `terminal_service._start_in` reads the folder's `HEAD` commit (`rev_parse_head` in `api/app/infra/git_changes.py`, run in a thread) and sends it to the host as the optional `base_commit` of the start request. The host keeps it on the session record. A new, continue and resume start all do this, and a resume takes a fresh baseline: the changes of the earlier run are not counted again. The field is additive, so `HOST_PROTOCOL` stays 2. A folder with no commit, or that is not a repository, gives no baseline and the start still succeeds.
-
-A session started before this was recorded has no `base_commit`, so its changes answer `no_baseline`. The routes that read it are `GET /api/terminals/{id}/changes` and its diff route in [API routes](API-Routes.md#get-apiterminalsidchanges).
-
-### Linking a terminal to its Live entry
-
-The Live list adds `terminal_id` (the portal session's id) to an item a portal terminal runs. `terminal_service.link_terminals` decides this once for both the Live router and the terminals list, by id equality: a Live item belongs to a running portal session whose `claude_session_id` equals the item's `session_id`. A new, resumed or continued session is linked the same way, because the host knows the Claude session id. There is no process matching.
-
-### The session host's protocol and cleanup
-
-The host publishes `protocol` (now 2, `HOST_PROTOCOL` in `api/app/core/terminal_host.py`) in its info file. A host with a lower number or none is from before the Agent SDK. An older host with no running session is stopped and replaced when the backend next needs it. A start beside an older host that still runs sessions is refused with a message to end those sessions, or to run `Stop-Ledger.ps1` and then `Start-Ledger.ps1`.
-
-Every control request the backend sends carries `backend_url`, the loopback address the host posts permission prompts back to (`terminal_host_client.default_backend_url`). The host accepts only an `http://` loopback URL with an explicit port.
-
-When a portal session dies, the host also removes the stale `~/.claude/sessions/<pid>.json` registry file its process left behind, so the session does not stay in the Live list.
-
-### The guard hook
-
-`api/app/terminal_guard.py` is a `PreToolUse` hook that the [session host](../../Glossary.md#session-host) will add to each portal session's settings. It runs as `python -I terminal_guard.py`, uses only the standard library and imports nothing from `app`.
-
-It reads the root from `LEDGER_TERMINAL_ROOT`, and allows everything when that is unset. Claude Code sends the tool call as JSON on stdin. For file tools it resolves `file_path`, `notebook_path` or `path` against the session's working directory. For `Bash` and `PowerShell` it splits the command into words and checks each word that looks like a path: a drive letter, a UNC path, a leading `~` or `/`, or a `..` part. Paths are compared case-insensitively.
-
-A call outside the root is denied with a reason that names the root, so Claude sees why. Input it cannot read is allowed. This is a [guard hook](../../Glossary.md#guard-hook) against mistakes, not a security boundary: a script file can still open other folders. The boundary for a stolen token is device pairing.
-
 ## Open repo
 
 `POST /api/sessions/{id}/open-repo` shells out to `hooks/scripts/Open-ClaudeRepoWindow.ps1`. It uses `OPEN_REPO_SCRIPT` in `api/app/routers/sessions.py`, with `subprocess.run`, and the script unmodified. It passes a `claudecode://open?path=<url-encoded cwd>` URI.
 
 The script is the repo's own copy, not the one installed under `%USERPROFILE%\.claude\hooks\`. So `api/` now depends on that file in `hooks/`, even though `hooks/` is otherwise standalone. It needs no install step, only that the API run from this checkout.
 
+## Claude on request
+
+Nothing in the Ledger starts `claude` by itself. No timer, startup task, setting or MCP tool does, and a run starts only from a user-started action behind a confirmation. Two actions exist on a session (Summarise, Write handover) and one on the progress report (Summarise missing notes). All three share the same rules.
+
+- **Estimate first.** `plan(session_id)` in `checkpoint_service` and `handover_service` builds the exact prompt the run would send and returns `{model, input_tokens, reply_cap_tokens, nothing_new}`. The tokens are the prompt's length in characters divided by 4, rounded up, worked out without calling Claude. The run uses the same prompt builder, so the estimate cannot drift from it. The dialog shows tokens only, never dollars.
+- **Confirmation.** A run route needs `{confirmed: true}` in its body. Without it the request is invalid (422) and nothing runs. The estimate is for display; the server never trusts a client-sent estimate.
+- **Availability.** `claude_actions_service` finds the session's status and applies `claude_call_block_reason`: on for Your turn, Ended and Handed over, off for Working and Working in background ("A turn is running. Wait until it ends.") and Needs you ("Answer the question first."). The estimate route and the run route both answer 409 with that reason.
+- **PC only.** The estimate and run routes answer 403 "Only on the PC the Ledger runs on." to a request that is not from this machine (see [Security](Security.md)).
+- **In-flight state.** A run answers 202 and works on a thread of `claude_run_service`, an in-memory registry with one run per key (a session id, or one key for the report batch). A second run for the same key is 409 "Already running." The entry holds `action`, `model`, `state` (`running`, `done` or `failed`), `error`, `finished_at` and `result`, and is kept until the next run for that key or a restart. The Timeline card's `claude.run` shows it, so a reload still shows Running and "You can leave this page" is true. A failure is also saved in the store, so it survives a restart.
+
 ## Checkpoint summariser
 
-Every 1 or 2 hours (the `checkpoints.interval_hours` setting, 1 until set) the Ledger writes a short summary, called a checkpoint, of each session's new transcript lines, so the Timeline can show where a session is. The code is `api/app/checkpoint_loop.py` (the timer), `api/app/services/checkpoint_service.py` (the job) and `api/app/infra/claude_cli.py` (the model call).
+The Ledger writes a short summary, called a checkpoint, of a session's new transcript lines, so the Timeline can show where a session is. It starts only when the user presses Summarise and confirms. The code is `api/app/services/checkpoint_service.py` (the job) and `api/app/infra/claude_cli.py` (the model call).
 
-- The timer checks once a minute and runs when the interval has passed. The first run is one interval after the app starts, so starting the app never spends plan usage at once.
-- The job takes the sessions whose transcript changed in the last 24 hours, newest first, at most 10 per run. For each it reads the lines after the `through_line` of the latest good checkpoint, keeps the user and assistant text (each cut at 2,000 characters, the whole prompt at 30,000, newest kept) and adds the previous summary. A session with no new text gets no call and no row.
+- The job summarises one session: it reads the lines after the `through_line` of the latest good checkpoint, keeps the user and assistant text (each message cut at 2,000 characters, the whole prompt at 30,000, newest kept) and adds the previous summary. A session with no new text gets no call and no row; the run then fails with "Nothing new to summarise".
+- **Caps.** The prompt carries at most 30,000 characters (7,500 tokens). The stored summary is cut at 1,200 characters, a reply cap of 300 tokens, and the prompt says so. `claude -p` has no output limit, so the cap is a sentence in the prompt plus truncation, and the dialog says "up to about".
 - The call is `claude -p --model haiku --disable-slash-commands --strict-mcp-config --allowedTools "" --tools ""`, never `--bare`, with the prompt on standard input and no console window (`NO_WINDOW`). Tests replace `checkpoint_service.cli`; none starts `claude`.
-- A failure (Claude not found, signed out, non-zero exit, timeout, empty answer) saves a `failed` checkpoint with a short reason and no position, so the same lines are tried again. The same failure twice in a row adds no second row. The Timeline card shows the reason and a Retry button, which calls `POST /api/sessions/{id}/checkpoints/retry`.
-- **Plan usage.** Each checkpoint sends the new transcript lines to Claude through the user's own Claude Code login and counts against their plan usage. The Settings card says so. The 24-hour window, the 10-session cap and the 30,000-character cap bound it.
+- **Failure.** A failure (Claude not found, signed out, non-zero exit, timeout, empty answer) saves a `failed` checkpoint with a short reason and no position, so the same lines are tried again, and the run shows Failed with the reason. The same failure twice in a row adds no second row. Nothing retries on its own: Retry on the card goes back through the confirmation.
+- **Plan usage.** A summary sends the new transcript lines to Claude through the user's own Claude Code login and counts against their plan usage. The confirmation and the Settings "Claude calls" card say so.
 
 ## Handover writer
 
-When a live session has been `your-turn` for `handover.after_minutes` (Settings, 20 until set, 5 to 240) the Ledger writes a handover: goal, done, open decisions, next step and files touched. The code is `api/app/handover_loop.py` (a timer that ticks once a minute), `api/app/services/handover_service.py` (the job) and the same `api/app/infra/claude_cli.py` wrapper, called with `--model sonnet`.
+The Ledger writes a handover when the user presses Write handover and confirms: goal, done, open decisions, next step and files touched. The code is `api/app/services/handover_service.py` (the job) and the same `api/app/infra/claude_cli.py` wrapper, called with `--model sonnet`.
 
-- **Who is due.** A live session whose status is `your-turn` (so nothing runs: a shell, a subagent or a prompt makes it another status), whose last change (`LiveSnapshot.last_change`) is old enough, that has no current handover and has no failed attempt since that change. At most 3 per tick.
-- **The call.** The whole transcript's user and assistant text (each message cut at 2,000 characters, the whole prompt at 60,000, newest kept) plus the latest good checkpoint. The answer is cut at 8,000 characters. Tests replace `handover_service.cli`; none starts `claude`.
+- **Who can run it.** A session that is Your turn, Ended or Handed over. On a Handed over session the action reads Write handover again and the new handover becomes the latest one. The project folder comes from the transcript (`transcript.cwd`, then the live registry), so an Ended session works.
+- **The call and caps.** The whole transcript's user and assistant text (each message cut at 2,000 characters, the whole prompt at 60,000, so about 15,000 tokens, newest kept) plus the latest good checkpoint. The answer is cut at 8,000 characters, a reply cap of 2,000 tokens. Tests replace `handover_service.cli`; none starts `claude`.
 - **Saved twice.** In the `handovers` table (the pointer is the file name) and as `handover-<title>-<session id start>.md` in Claude Code's project memory folder, `<projects dir>/<project folder name>/memory/`, with front matter, plus one line in that folder's `MEMORY.md` (other lines are kept, a file is listed once). A memory folder that cannot be written is logged and the row is saved with an empty pointer. Tests point the projects folder at a throwaway one.
-- **Handed over, Ended.** Handed over is a live state. When the session takes a new prompt it is Working, and Your turn again after that, until a newer handover is written. When its process exits it is Ended (Completed on the Timeline); the handover stays readable and Resume from handover stays available.
-- **Failure.** A failed run (the same reasons as a checkpoint) is stored in `handover_failures`, one row per session. The timer skips that session until it changes, so a failure does not repeat; the card shows "Handover could not be written" with the reason and a Retry, which calls `POST /api/sessions/{id}/handover/retry`.
-- **Resume from handover.** `POST /api/sessions/{id}/resume-from-handover` (local only, CSRF header required) starts a new portal session in the folder the old one ran in (the same folder is the same branch), checked against the offered start targets exactly as Resume is, and sends it the handover as its first message. The response is the session row plus `seeded`. A remote device gets 403.
-- **Plan usage.** Each handover sends up to 60,000 characters of the conversation to Sonnet through the user's own Claude Code login and counts against their plan usage, more than a checkpoint. The Settings card says so. The wait, the per-tick cap and one handover per quiet spell bound it.
+- **After the save.** `handover_service.run` calls `after_handover_saved(session_id, handover)` once and returns `{handover, issue}`. The hook (`issue_trace_service.create_for_handover`) creates the issue `Resume: <session title>` with no Claude call, or joins the unresolved handover issue the session already belongs to, and never raises: a failure returns `{error}` and the handover stays saved (`POST .../handover/issue` retries). Handover files are unique per handover (`-2`, `-3` after the first). Handover issues use `issue_events`, not `issue_sessions`.
+- **Noticing a resume.** `issue_trace_service.reconcile(items)` runs from the live refresh (`LiveSnapshot.add_listener`, wired in `main.py`) and never on a read. It records one `resumed` event when the same session has more messages than the handover's `message_count` (or is working now), or when a new session's first prompt carries `Ledger issue #N` or the handover file name and it started after the handover. The Ledger's own headless runs are excluded. A later handover arms the issue again.
+- **Handed over, Ended.** Handed over lasts while the handover is open (see Session status above). While a turn runs or a question waits the session shows Working or Needs you, and goes back to Handed over after that, until a newer handover is written. When its process exits it stays Handed over; with no handover it is Ended. The handover stays readable.
+- **Failure.** A failed run (the same reasons as a checkpoint) saves no handover and is stored in `handover_failures`, one row per session, until a run succeeds. The card shows "Handover could not be written" with the reason and Retry, which goes back through the confirmation.
+- **Plan usage.** A handover sends up to 60,000 characters of the conversation to Sonnet through the user's own Claude Code login and counts against their plan usage, more than a checkpoint. The confirmation and the Settings card say so.
+
+## Summarise missing notes
+
+The progress report offers one batch action for the finished sessions (Ended or Handed over) in its range that have text and no good checkpoint. `report_summary_service` finds them (`missing_notes`: `{count, session_ids}`), adds up one combined estimate, and on a confirmed run summarises the 10 newest, one after another on one thread, through the registry's report key. One session failing never blocks the others, and the sessions that worked stay saved. Progress is `{done, total, failed: [{session_id, title, reason}]}`, where `done` counts every session tried. Retry failed ones sends the failed ids as `session_ids`. When every session failed the run is `failed` with the first reason. A Working session is never included.
 
 ### Headless runs are left out
 

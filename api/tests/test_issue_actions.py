@@ -1,17 +1,16 @@
-"""Drafting, starting a session from and writing a flagged issue, over HTTP with a fake `gh` and a fake session host."""
+"""Drafting and writing a flagged issue, over HTTP with a fake `gh`."""
 
-import json
 from datetime import datetime, timedelta, timezone
 
 import pytest
 
 from app import deps
 from app.domain.live_snapshot import LiveSnapshot
-from app.domain.start_targets import StartTarget
+from app.domain.repo_targets import RepoTarget
 from app.repositories import session_log_store as store
 from app.repositories.claude_sessions import ClaudeSession
 from app.repositories.db import snapshot
-from app.services import issue_service, terminal_service, terminal_target_service
+from app.services import issue_service, repo_target_service
 from test_api_data import TOKEN, _add_session, _client, _remote_client
 
 SID = "mock-a"
@@ -44,8 +43,8 @@ def world(isolated_db, write_config, write_transcript, monkeypatch, tmp_path):
     monkeypatch.setattr(deps, "live", LiveSnapshot(
         load_sessions=lambda: [session], live_context=lambda i, c: None, transcript_activity=lambda i, c: None, ttl=0,
     ))
-    target = StartTarget("t" * 16, str(folder), "alpha", "project", str(folder), str(folder))
-    monkeypatch.setattr(terminal_target_service, "list_targets", lambda: [target])
+    target = RepoTarget("t" * 16, str(folder), "alpha", "project", str(folder))
+    monkeypatch.setattr(repo_target_service, "list_targets", lambda: [target])
     gh = FakeGh()
     monkeypatch.setattr(issue_service, "cli", gh)
     monkeypatch.setattr(deps, "access_token", TOKEN)
@@ -109,55 +108,23 @@ def test_write_refuses_an_unknown_target_a_path_and_a_blank_title(world):
     assert _client().post("/api/issues/99/write", json={"target_id": world[2].id, "title": "T"}).status_code == 404
 
 
-def test_start_session_sends_the_prompt_and_marks_the_issue_started(world):
-    _, folder, target = world
-    issue = _flag()
-
-    resp = _client().post(f"/api/issues/{issue['id']}/start-session",
-                          json={"target_id": target.id, "prompt": "Fix the ring", "cols": 100, "rows": 30})
-
-    assert resp.status_code == 200 and resp.json()["session"]["seeded"] is True
-    assert resp.json()["issue"]["status"] == "started" and resp.json()["issue"]["repo"] == "alpha"
-    started = deps.terminal_host.started[0]
-    assert started["mode"] == "new" and started["target"]["path"] == str(folder)
-    sent = json.loads(deps.terminal_host.connections[0].sent[0])
-    assert sent == {"type": "send", "text": "Fix the ring"}
-
-
-def test_listing_links_the_started_session_once_its_claude_id_is_known(world):
-    _, _, target = world
-    issue = _flag()
-    portal = _client().post(f"/api/issues/{issue['id']}/start-session",
-                            json={"target_id": target.id, "prompt": "Go"}).json()["session"]["id"]
-    before = _client().get("/api/issues").json()["issues"][0]
-    assert [s["role"] for s in before["sessions"]] == ["found"]
-
-    deps.terminal_host.sessions[portal]["claude_session_id"] = SID
-    after = _client().get("/api/issues").json()["issues"][0]
-
-    assert [s["role"] for s in after["sessions"]] == ["found"]  # the same session already carries it
-    assert store.portal_starts() == []
-
-
 def test_issue_rows_carry_the_title_and_status_of_each_linked_session(world):
     _flag()
     session = _client().get("/api/issues").json()["issues"][0]["sessions"][0]
     assert session["status"] == "your-turn" and session["title"]
 
 
-def test_start_session_refuses_an_empty_prompt_a_path_and_an_unknown_target(world):
-    issue = _flag()
-    url = f"/api/issues/{issue['id']}/start-session"
-    assert _client().post(url, json={"target_id": world[2].id, "prompt": " "}).status_code == 422
-    assert _client().post(url, json={"target_id": world[2].id, "prompt": "x", "path": "C:/x"}).status_code == 422
-    assert _client().post(url, json={"target_id": "nope", "prompt": "x"}).status_code == 404
-    assert deps.terminal_host.started == []
-
-
 def test_the_new_routes_refuse_a_remote_device_even_with_a_token(world):
     remote = _remote_client()
     assert remote.post("/api/issues/draft", json={"note": "x"}).status_code == 403
-    assert remote.post("/api/issues/1/start-session", json={"target_id": "x", "prompt": "x"}).status_code == 403
     assert remote.post("/api/issues/1/write", json={"target_id": "x", "title": "x"}).status_code == 403
     no_csrf = _remote_client(csrf=False)
     assert no_csrf.post("/api/issues/1/write", json={"target_id": "x", "title": "x"}).status_code == 403
+
+
+def test_the_start_session_route_is_gone(world):
+    issue = _flag()
+
+    resp = _client().post(f"/api/issues/{issue['id']}/start-session", json={"target_id": world[2].id, "prompt": "x"})
+
+    assert resp.status_code in (404, 405)

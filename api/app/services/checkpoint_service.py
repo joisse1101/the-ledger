@@ -1,5 +1,5 @@
-"""The Ledger's own checkpoints: an hourly summary of each session's new transcript lines, written by a
-headless Haiku run, plus the note a session adds to itself.
+"""The Ledger's own checkpoints: a summary of a session's new transcript lines, written by a headless
+Haiku run only when the user asks, plus the note a session adds to itself.
 
 A summary covers the lines after the `through_line` of the session's latest good checkpoint. A failed run
 saves a failed checkpoint (no position), so the same lines are tried again. Everything that starts
@@ -9,8 +9,8 @@ saves a failed checkpoint (no position), so the same lines are tried again. Ever
 from __future__ import annotations
 
 import logging
+import math
 import threading
-from datetime import datetime, timezone
 from typing import Any, Optional
 
 from app import deps
@@ -19,31 +19,29 @@ from app.domain import transcript_messages
 from app.infra.claude_cli import ClaudeCli, ClaudeRunFailed
 from app.repositories import claude_transcripts, session_log_store as store
 from app.services import session_log_service
-from app.services.errors import Conflict, Forbidden, InvalidInput, NotFound
+from app.services.errors import Conflict, EstimateFailed, Forbidden, InvalidInput, NotFound
 
 logger = logging.getLogger(__name__)
 
 cli = ClaudeCli()
 
-RECENT_HOURS = 24
+MODEL = "haiku"
 MAX_SESSIONS_PER_RUN = 10
 MAX_PROMPT_CHARS = 30_000
 MAX_MESSAGE_CHARS = 2_000
 MAX_SUMMARY_CHARS = 1_200
 NOTE_LIMIT = 2_000
+CHARS_PER_TOKEN = 4
+REPLY_CAP_TOKENS = MAX_SUMMARY_CHARS // CHARS_PER_TOKEN  # 300
 
 _INSTRUCTIONS = (
     "You write a short progress checkpoint for a coding session. Reply with plain text only, at most 4 "
     "sentences, covering what is done, what is happening now and what is next. No headings, no lists, "
-    "no preamble."
+    "no preamble. Keep the whole reply under about 300 tokens (1,200 characters)."
 )
 
-# A run and a Retry must not summarise the same lines twice at once.
+# Two runs must not summarise the same lines twice at once.
 _lock = threading.Lock()
-
-
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
 
 
 def _cursor(checkpoints: list[dict[str, Any]]) -> tuple[int, str]:
@@ -54,11 +52,14 @@ def _cursor(checkpoints: list[dict[str, Any]]) -> tuple[int, str]:
     return 0, ""
 
 
-def new_text(path, cursor: int) -> tuple[str, int]:
-    """The user and assistant text after line `cursor`, as `Role: text` paragraphs, and the file's line count."""
+def new_text(path, cursor: int, strict: bool = False) -> tuple[str, int]:
+    """The user and assistant text after line `cursor`, as `Role: text` paragraphs, and the file's line count.
+    An unreadable file gives no text, or raises OSError when `strict`."""
     try:
         lines = path.read_text(encoding="utf-8").splitlines()
     except OSError:
+        if strict:
+            raise
         return "", cursor
     parts = []
     for message in transcript_messages.parse_messages(lines[cursor:]):
@@ -81,15 +82,29 @@ def _record_failure(session_id: str, checkpoints: list[dict[str, Any]], reason: 
     return session_log_service.add_checkpoint(session_id, state="failed", error=reason)
 
 
-def _summarise(session_id: str, path) -> Optional[dict[str, Any]]:
-    """One session's checkpoint (ok or failed), or None when it has no new text. Caller holds `_lock`."""
+def tokens_for(prompt: str) -> int:
+    """About how many tokens a prompt is: its length in characters divided by 4, rounded up."""
+    return math.ceil(len(prompt) / CHARS_PER_TOKEN)
+
+
+def build_prompt(session_id: str, path, strict: bool = False) -> tuple[Optional[str], int, list[dict[str, Any]]]:
+    """The one prompt builder, shared by `plan` and the run: `(prompt, lines_covered, checkpoints)`.
+    The prompt is None when the session has no new text."""
     checkpoints = store.list_checkpoints(session_id)
     cursor, previous = _cursor(checkpoints)
-    text, total = new_text(path, cursor)
+    text, total = new_text(path, cursor, strict)
     if not text:
+        return None, total, checkpoints
+    return _prompt(previous, text), total, checkpoints
+
+
+def _summarise(session_id: str, path) -> Optional[dict[str, Any]]:
+    """One session's checkpoint (ok or failed), or None when it has no new text. Caller holds `_lock`."""
+    prompt, total, checkpoints = build_prompt(session_id, path)
+    if prompt is None:
         return None
     try:
-        answer = cli.ask(_prompt(previous, text))
+        answer = cli.ask(prompt, model=MODEL)
     except ClaudeRunFailed as err:
         log_event(logger, logging.WARNING, "checkpoint.failed", "A checkpoint could not be written")
         return _record_failure(session_id, checkpoints, str(err))
@@ -105,34 +120,32 @@ def _path_of(session_id: str):
     return transcript.path
 
 
-def retry(session_id: str) -> dict[str, Any]:
-    """Summarise one session now. Conflict when it has no new text."""
+def plan(session_id: str) -> dict[str, Any]:
+    """What a summary run would send, worked out from the exact prompt it would use and without calling
+    Claude: `{model, input_tokens, reply_cap_tokens, nothing_new}`. EstimateFailed when the transcript
+    cannot be read."""
+    path = _path_of(session_id)
+    try:
+        prompt, _, _ = build_prompt(session_id, path, strict=True)
+    except OSError as err:
+        raise EstimateFailed("The transcript could not be read.") from err
+    return {
+        "model": MODEL,
+        "input_tokens": 0 if prompt is None else tokens_for(prompt),
+        "reply_cap_tokens": REPLY_CAP_TOKENS,
+        "nothing_new": prompt is None,
+    }
+
+
+def run(session_id: str) -> dict[str, Any]:
+    """Summarise one session (the work of a confirmed run). The checkpoint is ok or failed (a failed one is
+    saved, so the lines are tried again). Conflict when it has no new text."""
     path = _path_of(session_id)
     with _lock:
         checkpoint = _summarise(session_id, path)
     if checkpoint is None:
         raise Conflict("Nothing new to summarise")
     return checkpoint
-
-
-def run_due(now: Optional[datetime] = None) -> list[dict[str, Any]]:
-    """Summarise every recent session that has new text, newest first, at most `MAX_SESSIONS_PER_RUN`."""
-    cutoff = (now or _now()).timestamp() - RECENT_HOURS * 3600
-    recent = [
-        t for t in claude_transcripts.load_transcripts()
-        if t.updated_at is not None and t.updated_at.timestamp() >= cutoff
-    ]
-    recent.sort(key=lambda t: t.updated_at.timestamp(), reverse=True)
-    written: list[dict[str, Any]] = []
-    with _lock:
-        for transcript in recent:
-            if len(written) >= MAX_SESSIONS_PER_RUN:
-                break
-            checkpoint = _summarise(transcript.session_id, transcript.path)
-            if checkpoint is not None:
-                written.append(checkpoint)
-    log_event(logger, logging.INFO, "checkpoint.run", "Checkpoint run finished", written=len(written))
-    return written
 
 
 def log_session_note(

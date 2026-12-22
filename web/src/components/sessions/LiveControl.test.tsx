@@ -1,15 +1,10 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createQueryClient } from "../../api/queryClient";
 import type { LiveSession } from "../../api/types";
 import { LiveControl } from "./LiveControl";
-
-// jsdom has no IndexedDB: a stand-in for the device key store (nothing paired).
-vi.mock("../../api/deviceStorage", () => ({
-  indexedDbDeviceStorage: { load: async () => null, save: async () => {}, clear: async () => {} },
-}));
 
 const REMOTE_OFF = { enabled: false, expires_at: null, state: "off", step: null, reason: null };
 
@@ -31,27 +26,14 @@ function session(lastAutoApproved: LiveSession["last_auto_approved"]): LiveSessi
     compact: null,
     pending_decision: null,
     auto_approve: true,
-    auto_approve_by: null,
     last_auto_approved: lastAutoApproved,
   };
 }
 
-const fetched: string[] = [];
-
-function renderControl(live: LiveSession, runsElsewhere = false) {
-  fetched.length = 0;
+function renderControl(live: LiveSession) {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string) => {
-      fetched.push(url);
-      const respond = (data: unknown, status = 200) =>
-        new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
-      if (runsElsewhere && url === "/api/terminals/resume") {
-        return respond({ detail: "exit it there first", state: "running_elsewhere", session_id: "abc" }, 409);
-      }
-      if (url.endsWith("/state")) {
-        return respond({ state: "running_elsewhere", folder_exists: true, running: 0, max_running: 4 });
-      }
       const body = url.endsWith("/pending-decision")
         ? { pending_decision: null }
         : { refreshed_at: null, is_local: true, remote_mode: REMOTE_OFF, relay_hook_seen: true };
@@ -120,46 +102,56 @@ describe("LiveControl answer note", () => {
   });
 });
 
-describe("LiveControl open-terminal button", () => {
-  it("links to the terminal when a portal session runs this session", async () => {
-    renderControl({ ...session(null), terminal_id: "abc" });
-
-    expect(await screen.findByRole("link", { name: "Open terminal" })).toHaveAttribute("href", "/terminals/abc");
-  });
-
-  it("has no button for a session started in the user's own terminal", async () => {
+describe("LiveControl actions", () => {
+  it("offers Open repo window and no terminal or resume control", async () => {
     renderControl(session(null));
     await screen.findByText(/Nothing is waiting on you/);
 
+    expect(screen.getByRole("button", { name: "Open repo window" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Open terminal" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Resume" })).not.toBeInTheDocument();
   });
 });
 
-describe("LiveControl resume button", () => {
-  it("is offered for a session no portal terminal runs", async () => {
-    renderControl(session(null));
-    await screen.findByText(/Nothing is waiting on you/);
+describe("LiveControl phone states", () => {
+  function renderWith(handler: (url: string, init?: RequestInit) => Response) {
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => handler(url, init)));
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <MemoryRouter>
+          <LiveControl sessionId="abc" session={session(null)} liveLoaded />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+  }
+  const json = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
-    expect(screen.getByRole("button", { name: "Resume" })).toBeInTheDocument();
+  it("says the question already moved on in an alert with a Refresh button after a 409", async () => {
+    renderWith((url, init) => {
+      if (url.endsWith("/pending-decision")) {
+        return json({ pending_decision: { id: "p1", tool_name: "Bash", tool_input: { command: "ls" } } });
+      }
+      if (init?.method === "POST") return json({ detail: "gone" }, 409);
+      return json({ refreshed_at: null, is_local: true, remote_mode: REMOTE_OFF, relay_hook_seen: true });
+    });
+
+    fireEvent.click(await screen.findByRole("button", { name: "Approve" }));
+
+    const alert = await screen.findByRole("alert", {}, { timeout: 5000 });
+    expect(alert).toHaveTextContent("This question was already answered or has timed out (409). Nothing was sent.");
+    expect(screen.getByRole("button", { name: "Refresh" })).toBeEnabled();
   });
 
-  it("is not offered when a portal terminal runs the session", async () => {
-    renderControl({ ...session(null), terminal_id: "abc" });
-    await screen.findByRole("link", { name: "Open terminal" });
+  it("shows the Remote-off status line on another device", async () => {
+    renderWith((url) => {
+      if (url.endsWith("/pending-decision")) return json({ pending_decision: null });
+      return json({ refreshed_at: null, is_local: false, remote_mode: REMOTE_OFF, relay_hook_seen: true });
+    });
 
-    expect(screen.queryByRole("button", { name: "Resume" })).not.toBeInTheDocument();
-  });
-
-  it("opens the transfer dialog when the server says the session runs outside the portal", async () => {
-    renderControl(session(null), true);
-    await screen.findByText(/Nothing is waiting on you/);
-
-    fireEvent.click(screen.getByRole("button", { name: "Resume" }));
-
-    const dialog = await screen.findByRole("dialog", { name: "Move this session to the Ledger", hidden: true });
-    expect(dialog).toHaveTextContent("Running in your terminal");
-    expect(screen.queryByText(/both would write to it/)).not.toBeInTheDocument();
-    expect(fetched).toContain("/api/terminals/resume");
-    await waitFor(() => expect(fetched).toContain("/api/terminals/sessions/abc/state"));
+    const line = await screen.findByRole("status");
+    expect(line).toHaveTextContent(
+      "Remote mode is off. Answering from this device is unavailable. Turn it on from the PC the Ledger runs on.",
+    );
   });
 });

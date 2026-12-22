@@ -19,7 +19,7 @@ Every running copy of the app, stable or dev, SHALL serve an MCP endpoint at `/a
 - **THEN** the tool list is returned without any other step being taken
 
 ### Requirement: The MCP tools only read
-The endpoint SHALL offer only tools that read data. No tool SHALL delete, change settings, answer a prompt, switch Remote mode, open a window, start or reach a terminal, or change any stored state other than a key's last-used time.
+The endpoint SHALL offer only tools that read data. No tool SHALL delete, change settings, answer a prompt, switch Remote mode, open a window, or change any stored state other than a key's last-used time.
 
 #### Scenario: No action tools are listed
 - **WHEN** a client lists the endpoint's tools
@@ -151,17 +151,6 @@ A request to `/api/mcp` from any other device SHALL be served only when it carri
 - **WHEN** a device calls the stable copy's `/api/mcp` with a key created in a dev copy
 - **THEN** it is refused as unauthorized
 
-### Requirement: An MCP key opens nothing else
-An MCP key SHALL be accepted only at `/api/mcp`. Every other address of the app SHALL treat a request that carries only an MCP key as carrying no credential. A key SHALL NOT stand in for device pairing anywhere other than `/api/mcp`.
-
-#### Scenario: Key used on a dashboard route
-- **WHEN** a device sends a valid MCP key to `GET /api/transcripts`
-- **THEN** it is refused as unauthorized
-
-#### Scenario: Key used for a terminal
-- **WHEN** a device sends a valid MCP key to ask for a terminal ticket
-- **THEN** it is refused, and no ticket is issued
-
 ### Requirement: MCP keys are named, shown once and stored as hashes
 Each copy SHALL keep its own list of MCP keys, each with a name, the time it was created and the time it was last used. A new key SHALL be random, of at least 256 bits, and its full value SHALL be shown only once, when it is created. Only a hash of the key SHALL be stored, so the stored list cannot be used as keys. The list SHALL survive restarts and Remote mode turning off and on.
 
@@ -216,11 +205,15 @@ When the backend starts, it SHALL print the copy's local MCP address and a ready
 - **THEN** it prints its own address and a command naming the server `ledger-dev`
 
 ### Requirement: list_live_sessions reports the typed status
-The `list_live_sessions` tool SHALL return, for each session, the typed `status`, its `status_label`, `status_raw`, `waiting_for` and `quiet_minutes`, the same values `/api/live` returns, and SHALL NOT return the registry word as `status`.
+The `list_live_sessions` tool SHALL return, for each session, the typed `status` (absent when it cannot be read), its `status_label`, `status_raw`, `waiting_for` and `quiet_minutes`, the same values `/api/live` returns, and SHALL NOT return the registry word as `status`. Wherever a tool takes a status filter it SHALL accept `all`, `ongoing`, `handed-over` and `ended`, and SHALL accept `completed` as `ended`.
 
 #### Scenario: Background shell session
 - **WHEN** a session's registry status is `shell`
 - **THEN** the tool returns status `working-in-background`
+
+#### Scenario: Old filter word
+- **WHEN** a caller filters by `completed`
+- **THEN** the result is the same as for `ended`
 
 ### Requirement: log_checkpoint tool
 The MCP server SHALL offer `log_checkpoint(session_id, note)`, which saves the note as a checkpoint with source `session`. It SHALL accept only a local caller, only a session that is live now, and, when the request carries an `X-Ledger-Session` header, only the session that header names. It SHALL be registered without the read-only annotation.
@@ -243,3 +236,32 @@ The server SHALL offer a read-only tool `get_progress_report` taking `time_range
 #### Scenario: Bad range
 - **WHEN** the range is not one of the allowed values
 - **THEN** the tool reports an error
+
+### Requirement: get_issue_trace tool
+The server SHALL offer a read-only tool `get_issue_trace(issue_id)` that returns where a handover issue went: the issue (id, title, status, repo), the session that carries it now or last carried it, and its events oldest first, each with its kind, time, how it was found, session id, session title and handover file name, plus the evidence count and the same text as the "For tools" panel's Copy as text. It SHALL return no handover text and SHALL change nothing. An unknown issue SHALL be an error. For an issue that is not a handover issue it SHALL return its status and its resolved and reopened events.
+
+#### Scenario: Resumed issue
+- **WHEN** a tool asks for the trace of an issue resumed in a new session
+- **THEN** it gets the status Resumed, the carrier's session id and the handover and resume events
+
+#### Scenario: Unknown issue
+- **WHEN** the issue id does not exist
+- **THEN** the tool reports an error
+
+#### Scenario: Read only
+- **WHEN** the tool is called before the snapshot noticed a resume
+- **THEN** it returns the stored events and records nothing
+
+### Requirement: No tool starts a Claude run
+The server SHALL offer no tool that estimates or starts a Claude run (summary, handover or report summaries). `get_progress_report` SHALL stay read-only and SHALL NOT call Claude.
+
+#### Scenario: Tool list
+- **WHEN** a client lists the tools
+- **THEN** none of them starts a Claude run
+
+### Requirement: An MCP key opens only the MCP endpoint
+An MCP key SHALL be accepted only at `/api/mcp`. Every other address of the app SHALL treat a request that carries only an MCP key as carrying no credential.
+
+#### Scenario: Key used on a dashboard route
+- **WHEN** a device sends a valid MCP key to `GET /api/transcripts`
+- **THEN** it is refused as unauthorized

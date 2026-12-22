@@ -121,7 +121,22 @@ def test_report_by_time_is_one_flat_section(report):
     assert "[alpha] second task (PR #12 merged)" in body["markdown"]
 
 
-@pytest.mark.parametrize("query", ["range=year", "status=nope", "group_by=week", "months=2020-13"])
+def test_report_status_ended_and_its_old_name_completed_match(report):
+    ended = report.get("/api/progress-report?status=ended&include_ongoing=true").json()
+    completed = report.get("/api/progress-report?status=completed&include_ongoing=true").json()
+    assert ended["markdown"] == completed["markdown"]
+    assert ended["completed_count"] == 2 and ended["ongoing_count"] == 0
+
+
+def test_report_counts_each_status_option_ignoring_the_status_filter(report):
+    expected = {"all": 4, "ongoing": 2, "ended": 2, "handed-over": 0}
+    assert report.get("/api/progress-report?status=ended").json()["status_counts"] == expected
+    assert report.get("/api/progress-report").json()["status_counts"] == expected
+    alpha = report.get("/api/progress-report?project=alpha&status=ongoing").json()["status_counts"]
+    assert alpha == {"all": 2, "ongoing": 1, "ended": 1, "handed-over": 0}
+
+
+@pytest.mark.parametrize("query", ["range=year", "status=nope", "status=unknown", "group_by=week", "months=2020-13"])
 def test_report_rejects_bad_values(report, query):
     assert report.get(f"/api/progress-report?{query}").status_code == 422
 
@@ -216,6 +231,16 @@ def test_handed_over_counts_as_completed_and_ongoing_is_left_out_by_default():
     assert (body["completed_count"], body["ongoing_count"]) == (1, 0)
 
 
+def test_a_handed_over_task_carries_its_resume_issue_for_the_badge_and_chip():
+    issue = {"id": 7, "title": "Resume: Flaky test", "status": "handed-over", "role": "origin"}
+    cards = [_card(status="handed-over", status_label="Handed over", handover_issue=issue), _card(session_id="y")]
+
+    done = rules.build_report(cards, {}, {}, False, "project", UTC)["projects"][0]["completed"]
+
+    assert {item["session_id"]: item["handover_issue"] for item in done}["mock-1"] == issue
+    assert [item["handover_issue"] for item in done if item["session_id"] == "y"] == [None]
+
+
 def test_an_empty_report_says_so():
     body = rules.build_report([], {}, {}, True, "project", UTC)
 
@@ -254,6 +279,29 @@ def test_tool_defaults_to_a_week_of_completed_tasks_and_takes_months(mcp):
 
     months, _ = _call(mcp, months=["2020-02"])
     assert months["range_label"] == "Feb 2020"
+
+
+def test_tool_takes_a_status_and_accepts_completed_as_ended(mcp):
+    ended, error = _call(mcp, status="ended", include_ongoing=True)
+    completed, _ = _call(mcp, status="completed", include_ongoing=True)
+    assert error is None and ended["markdown"] == completed["markdown"]
+    assert ended["completed_count"] == 2 and ended["ongoing_count"] == 0
+
+    ongoing, _ = _call(mcp, status="ongoing", include_ongoing=True)
+    assert ongoing["completed_count"] == 0 and ongoing["ongoing_count"] == 2
+
+
+def test_tool_refuses_a_status_it_does_not_list(mcp):
+    body, error = _call(mcp, status="unknown")
+    assert body is None and "status must be one of all, ongoing, ended, handed-over" in error
+
+
+def test_tool_description_lists_the_status_values_and_no_unknown(mcp):
+    body = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+    tools = {t["name"]: t for t in mcp.post("/api/mcp", json=body, headers=HEADERS).json()["result"]["tools"]}
+    report_text = tools["get_progress_report"]["description"]
+    assert "'completed' is accepted as 'ended'" in report_text and "status" in tools["get_progress_report"]["inputSchema"]["properties"]
+    assert "unknown" not in tools["list_live_sessions"]["description"].replace("is not one the Ledger knows", "")
 
 
 @pytest.mark.parametrize(

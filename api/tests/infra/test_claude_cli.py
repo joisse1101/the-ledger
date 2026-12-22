@@ -45,6 +45,14 @@ def test_the_command_has_the_headless_flags_and_never_bare():
     assert kwargs["creationflags"] == NO_WINDOW
 
 
+@pytest.mark.parametrize("model", ["haiku", "sonnet"])
+def test_the_model_asked_for_is_the_model_on_the_command_line(model):
+    run = Fake(done())
+    cli(run).ask("hello", model=model)
+    args = run.calls[0][0]
+    assert args[args.index("--model") + 1] == model
+
+
 def test_it_runs_in_the_headless_folder_with_the_marker(tmp_path):
     run = Fake(done())
     cli(run).ask("x")

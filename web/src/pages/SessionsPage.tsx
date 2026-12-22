@@ -16,13 +16,30 @@ import type { TranscriptItem } from "../api/types";
 export function SessionsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const sessionId = searchParams.get("session");
+  const messageParam = Number(searchParams.get("message"));
+  // `?message=<index>` is the Issues view's Open message: the card opens with that message in view.
+  const focusMessage = searchParams.get("message") !== null && Number.isInteger(messageParam) && messageParam >= 0 ? messageParam : null;
   const filterState = useSessionFilters();
 
   const openSession = useCallback(
     (id: string) => {
       setSearchParams((prev) => {
         const next = new URLSearchParams(prev);
+        next.delete("handover");
         next.set("session", id);
+        return next;
+      });
+    },
+    [setSearchParams],
+  );
+
+  // The Read handover link of a list row opens the card with the handover text showing.
+  const readHandover = useCallback(
+    (id: string) => {
+      setSearchParams((prev) => {
+        const next = new URLSearchParams(prev);
+        next.set("session", id);
+        next.set("handover", "1");
         return next;
       });
     },
@@ -32,10 +49,28 @@ export function SessionsPage() {
   const closeSession = useCallback(() => {
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev);
+      next.delete("handover");
       next.delete("session");
+      next.delete("message");
       return next;
     });
   }, [setSearchParams]);
+
+  // Show issue and Show in Issues: leave the card and open the Issues view, on one issue when known.
+  const showIssues = useCallback(
+    (issueId?: number) => {
+      setSearchParams((prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete("session");
+        next.delete("message");
+        next.set("view", "issues");
+        if (issueId === undefined) next.delete("issue");
+        else next.set("issue", String(issueId));
+        return next;
+      });
+    },
+    [setSearchParams],
+  );
 
   const handleSelectAll = (session: TranscriptItem) => openSession(session.session_id);
 
@@ -43,7 +78,7 @@ export function SessionsPage() {
     <section>
       <SessionsHeader view={filterState.view} onViewChange={filterState.setView} />
       {filterState.view === "all" ? (
-        <AllList onSelect={handleSelectAll} filterState={filterState} />
+        <AllList onSelect={handleSelectAll} onReadHandover={(session) => readHandover(session.session_id)} filterState={filterState} />
       ) : filterState.view === "timeline" && filterState.filters.groupBy === "project" ? (
         <ReportView filterState={filterState} onOpenSession={openSession} />
       ) : filterState.view === "timeline" ? (
@@ -51,7 +86,14 @@ export function SessionsPage() {
       ) : (
         <IssuesView filterState={filterState} onOpenSession={openSession} />
       )}
-      <SessionDialog sessionId={sessionId} onClose={closeSession} onOpenSession={openSession} />
+      <SessionDialog
+        sessionId={sessionId}
+        onClose={closeSession}
+        onOpenSession={openSession}
+        focusMessage={focusMessage}
+        showHandover={searchParams.get("handover") === "1"}
+        onShowIssues={showIssues}
+      />
     </section>
   );
 }

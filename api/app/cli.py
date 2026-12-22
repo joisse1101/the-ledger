@@ -31,7 +31,7 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
         flush=True,
     )
 
-    # The session host posts permission requests back to this port (see terminal_host_client.default_backend_url).
+    # Child processes (such as the relay hook) find this backend by this port.
     os.environ["LEDGER_PORT"] = str(settings.port)
 
     # No access log: it would write every ?token=... URL to the terminal. proxy_headers off:

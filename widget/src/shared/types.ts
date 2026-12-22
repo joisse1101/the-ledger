@@ -13,7 +13,6 @@ export type SessionStatus =
   | 'your-turn'
   | 'handed-over'
   | 'ended'
-  | 'unknown'
 
 export interface LiveSession {
   session_id: string
@@ -23,12 +22,12 @@ export interface LiveSession {
   context: { label: string } | null
   /** The server's compact grade; null when the session has no known start time. */
   compact: { state: CompactState; since: string } | null
-  /** The typed status the API computes (`api/app/domain/session_status.py`); never the registry's raw word. */
-  status: SessionStatus
-  /** The status as words, such as "Needs permission"; the raw text for an `unknown` status. */
-  status_label: string
-  /** The registry's own word; shown only for an `unknown` status. */
-  status_raw: string
+  /** The typed status the API computes (`api/app/domain/session_status.py`); absent when the registry word is not a listed one. */
+  status?: SessionStatus | null
+  /** The status as words, such as "Needs permission"; absent with no status. */
+  status_label?: string | null
+  /** The registry's own word; the widget never shows it. */
+  status_raw?: string | null
   /** Whole minutes of transcript silence on a working session past the Quiet threshold, else null. */
   quiet_minutes: number | null
   /** How the session runs, from the registry: `bg` marks a background session with no window. */
@@ -44,6 +43,16 @@ export type LiveState =
   | { state: 'offline' }
 
 export type OpenRepoResult = 'opened' | 'ended' | 'failed'
+
+/** One reminder that is due, from `GET /api/notes/due`. `overdue` is true when it was due on an earlier day. */
+export interface DueReminder {
+  id: number
+  text: string
+  overdue: boolean
+}
+
+/** The two Snooze choices the backend accepts: one hour, or tomorrow at 08:00. */
+export type SnoozeUntil = 'hour' | 'tomorrow'
 
 export type RemoteStep = 'docker' | 'frontend' | 'gateway'
 
@@ -203,4 +212,10 @@ export interface WidgetBridge {
   setAutoApprove(sessionId: string, enabled: boolean): Promise<boolean>
   openSession(sessionId: string): Promise<OpenRepoResult>
   toggleCollapse(): void
+  /** The due reminders, pushed on each poll of `GET /api/notes/due`; an empty list when none or the backend is offline. */
+  onReminders(callback: (reminders: DueReminder[]) => void): void
+  /** Marks a reminder done; resolves false when the backend refused or was unreachable. */
+  doneReminder(id: number): Promise<boolean>
+  /** Snoozes a reminder; resolves false when the backend refused or was unreachable. */
+  snoozeReminder(id: number, until: SnoozeUntil): Promise<boolean>
 }

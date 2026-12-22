@@ -3,13 +3,9 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createQueryClient } from "../../api/queryClient";
-import type { TimelineCard, TimelineResponse } from "../../api/types";
+import type { Note, TimelineCard, TimelineResponse } from "../../api/types";
 import { SessionsPage } from "../../pages/SessionsPage";
 import { LAST_VISIT_KEY } from "../../lib/timeline";
-
-vi.mock("../../api/deviceStorage", () => ({
-  indexedDbDeviceStorage: { load: async () => null, save: async () => {}, clear: async () => {} },
-}));
 
 const iso = (day: number, h: number, m = 0) => new Date(2026, 11, day, h, m).toISOString();
 
@@ -31,26 +27,32 @@ function card(over: Partial<TimelineCard>): TimelineCard {
     flag_count: 0,
     handover: null,
     handover_failure: null,
+    folder: "C:\\work\\alpha",
+    folder_exists: true,
+    claude: { summarise: { enabled: true, reason: "" }, write_handover: { enabled: true, reason: "", again: false }, run: null },
     ...over,
   };
 }
 
-const COUNTS = { working: 0, "working-in-background": 0, "needs-you": 0, "your-turn": 0, "handed-over": 0, ended: 0, unknown: 0 };
+const COUNTS = { working: 0, "working-in-background": 0, "needs-you": 0, "your-turn": 0, "handed-over": 0, ended: 0 };
 const OPTIONS = { projects: ["alpha", "beta"], versions: [], branches: [], worktrees: [] };
 
-function stubApi(cards: TimelineCard[], counts: Partial<typeof COUNTS> = {}, opts: { isLocal?: boolean; focus?: number; retry?: Response; handoverRetry?: Response; fromHandover?: Response } = {}) {
+function stubApi(cards: TimelineCard[], counts: Partial<typeof COUNTS> = {}, opts: { isLocal?: boolean; estimate?: Response; run?: Response; notes?: Note[]; due?: Note[] } = {}) {
   vi.stubGlobal("matchMedia", (query: string) => ({ matches: true, media: query, addEventListener: () => {}, removeEventListener: () => {} }));
-  const response: TimelineResponse = { cards, counts: { ...COUNTS, ...counts }, range: "week", months: [] };
+  const response: TimelineResponse = { cards, counts: { ...COUNTS, ...counts }, status_counts: { all: 0, ongoing: 0, "handed-over": 0, ended: 0 }, range: "week", months: [] };
   const fetchMock = vi.fn(async (input: string) => {
     const respond = (data: unknown) => new Response(JSON.stringify(data), { status: 200, headers: { "content-type": "application/json" } });
     if (input === "/api/meta") return respond({ refreshed_at: null, is_local: opts.isLocal ?? true, remote_mode: { enabled: false } });
-    if (input.endsWith("/focus-terminal")) return new Response(JSON.stringify({ detail: "no window", state: "no_terminal", reason: "no_window" }), { status: opts.focus ?? 200, headers: { "content-type": "application/json" } });
     if (input.startsWith("/api/timeline")) return respond(response);
     if (input.startsWith("/api/transcripts")) return respond({ items: [], total: 0, options: OPTIONS });
     if (input.startsWith("/api/issues")) return respond({ issues: [] });
-    if (input.endsWith("/handover/retry")) return opts.handoverRetry ?? respond({ id: 2, text: "x" });
-    if (input.endsWith("/resume-from-handover")) return opts.fromHandover ?? respond({ id: "portal-9", seeded: true });
-    if (input.endsWith("/checkpoints/retry")) return opts.retry ?? respond({ id: 9, state: "ok" });
+    if (input === "/api/notes/due") return respond({ notes: opts.due ?? [] });
+    if (input === "/api/notes") return respond({ notes: opts.notes ?? [] });
+    if (input.endsWith("/handover/estimate")) return opts.estimate ?? respond({ model: "sonnet", input_tokens: 14200, reply_cap_tokens: 2000 });
+    if (input.endsWith("/checkpoints/estimate")) return opts.estimate ?? respond({ model: "haiku", input_tokens: 6800, reply_cap_tokens: 300 });
+    if (input.endsWith("/handover/write") || input.endsWith("/checkpoints/summarise")) {
+      return opts.run ?? new Response(JSON.stringify({ run: { action: "handover", state: "running", model: "sonnet" } }), { status: 202, headers: { "content-type": "application/json" } });
+    }
     if (input.endsWith("/checkpoints")) {
       return respond({
         checkpoints: [
@@ -68,12 +70,16 @@ function stubApi(cards: TimelineCard[], counts: Partial<typeof COUNTS> = {}, opt
   return fetchMock;
 }
 
+function noteOf(over: Partial<Note>): Note {
+  return { id: 1, kind: "thought", text: "A loose thought", session_id: null, issue_id: null, next_action: "", remind_at: null, done_at: null, created_at: iso(15, 8, 5), updated_at: "", ...over };
+}
+
 function Search() {
   return <output data-testid="search">{useLocation().search}</output>;
 }
 
 function renderTimeline(url = "/sessions?view=timeline") {
-  render(
+  return render(
     <QueryClientProvider client={createQueryClient()}>
       <MemoryRouter initialEntries={[url]}>
         <SessionsPage />
@@ -111,7 +117,7 @@ describe("the Timeline view", () => {
     expect(within(now).getByRole("heading", { name: "Working one" })).toBeInTheDocument();
     const since = screen.getByRole("region", { name: "Since you left (Mon 23:40)" });
     expect(within(since).getByRole("heading", { name: "Finished one" })).toBeInTheDocument();
-    expect(within(since).getByText("Completed")).toBeInTheDocument();
+    expect(within(since).getByText("Ended")).toBeInTheDocument();
     expect(screen.getByText("You were last here at Mon 23:40")).toBeInTheDocument();
     expect(within(screen.getByRole("region", { name: "Yesterday" })).getByRole("heading", { name: "Old one" })).toBeInTheDocument();
   });
@@ -124,7 +130,7 @@ describe("the Timeline view", () => {
     const tiles = within(strip).getAllByRole("listitem").map((li) => li.textContent);
     expect(tiles[0]).toContain("3Working");
     expect(tiles[2]).toContain("1Needs you");
-    expect(tiles[4]).toContain("2Completed");
+    expect(tiles[4]).toContain("2Ended");
     expect(screen.queryByRole("region", { name: /Since you left/ })).toBeNull();
   });
 
@@ -146,8 +152,8 @@ describe("the Timeline view", () => {
     stubApi([], { ended: 2 });
     renderTimeline("/sessions?view=timeline&status=completed&flagged=1");
 
-    expect(await screen.findByText("No sessions match these filters")).toBeInTheDocument();
-    expect(screen.getAllByText("Past week · All projects · Completed · Flagged only").length).toBeGreaterThan(0);
+    expect(await screen.findByText("No ended sessions are flagged")).toBeInTheDocument();
+    expect(screen.getAllByText("Past week · All projects · Ended · Flagged only").length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
     await waitFor(() => expect(screen.getByTestId("search").textContent).toBe("?view=timeline"));
   });
@@ -162,12 +168,12 @@ describe("the Timeline view", () => {
 });
 
 describe("a Timeline card", () => {
-  it("promises the first summary for a session with none", async () => {
+  it("says there is no summary yet and that Summarise writes one on request", async () => {
     stubApi([card({ started_at: iso(15, 7, 52), updated_at: iso(15, 8, 0) })], { working: 1 });
     renderTimeline();
-    expect(await screen.findByText(/Nothing to report yet/)).toBeInTheDocument();
-    expect(screen.getByText("First summary by the Ledger at 08:52")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /checkpoints/ })).toBeNull();
+    expect(await screen.findByText(/No summary yet\. Press Summarise when you want one\./)).toBeInTheDocument();
+    expect(screen.queryByText(/First summary by the Ledger/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Show checkpoints" })).toBeInTheDocument();
     expect(screen.getByText("Add a story index")).toBeInTheDocument();
   });
 
@@ -175,6 +181,29 @@ describe("a Timeline card", () => {
     stubApi([card({ quiet_minutes: 32 })], { working: 1 });
     renderTimeline();
     expect(await screen.findByText("Quiet for 32 min")).toBeInTheDocument();
+  });
+
+  it("opens a card's checkpoint history when the URL names that session and checkpoint", async () => {
+    stubApi([card({ checkpoint_count: 2 })], { working: 1 });
+    renderTimeline("/sessions?view=timeline&checkpoint_session=mock-1&checkpoint=1");
+    expect(await screen.findByText("Planned the index", { exact: false })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Hide checkpoints" })).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("gives a local PC a flag button on every history row", async () => {
+    stubApi([card({ checkpoint_count: 2 })], { working: 1 });
+    renderTimeline();
+    fireEvent.click(await screen.findByRole("button", { name: "Show checkpoints" }));
+    await screen.findByText("Planned the index", { exact: false });
+    expect(await screen.findAllByRole("button", { name: /^Flag the checkpoint at/ })).toHaveLength(3);
+  });
+
+  it("gives a remote device no flag button on the history rows", async () => {
+    stubApi([card({ checkpoint_count: 2 })], { working: 1 }, { isLocal: false });
+    renderTimeline();
+    fireEvent.click(await screen.findByRole("button", { name: "Show checkpoints" }));
+    await screen.findByText("Planned the index", { exact: false });
+    expect(screen.queryByRole("button", { name: /^Flag the checkpoint at/ })).toBeNull();
   });
 
   it("shows the latest checkpoint and expands the history oldest first", async () => {
@@ -215,7 +244,7 @@ describe("a Timeline card", () => {
     expect(screen.getByRole("button", { name: "Hide handover" })).toBeInTheDocument();
   });
 
-  it("shows a failed handover with a chip, the reason and a Retry that calls the handover endpoint", async () => {
+  it("shows a failed handover with a chip, the reason and a Retry that goes through the confirmation", async () => {
     const failure = { created_at: iso(15, 1, 0), error: "Sign in to Claude Code, then Retry." };
     const fetchMock = stubApi(
       [card({ status: "your-turn", status_label: "Your turn", handover_failure: failure })],
@@ -226,50 +255,50 @@ describe("a Timeline card", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("Couldn’t write the handover (01:00)");
     expect(screen.getByRole("alert")).toHaveTextContent("Sign in to Claude Code, then Retry.");
     expect(screen.getByRole("alert")).toHaveTextContent("the session is untouched");
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    fireEvent.click(await within(screen.getByRole("alert")).findByRole("button", { name: "Retry" }));
+    // Retry opens the estimate; nothing is written until it is confirmed.
     await waitFor(() =>
-      expect(fetchMock).toHaveBeenCalledWith("/api/sessions/mock-1/handover/retry", expect.objectContaining({ method: "POST" })),
+      expect(fetchMock).toHaveBeenCalledWith("/api/sessions/mock-1/handover/estimate", expect.objectContaining({ method: "POST" })),
+    );
+    expect(fetchMock.mock.calls.some((c) => String(c[0]).endsWith("/handover/write"))).toBe(false);
+    expect(await screen.findByText("Write a handover with Claude Sonnet?")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Write it" }));
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith("/api/sessions/mock-1/handover/write", expect.objectContaining({ method: "POST" })),
     );
   });
 
-  it("shows why a handover Retry failed", async () => {
+  it("shows a failed handover whose Claude run gave no answer as the board's short reason", async () => {
+    const failure = { created_at: iso(15, 1, 0), error: "Claude could not be reached. Sign in to Claude Code, then Retry. (exit 1: boom)" };
+    stubApi([card({ status: "your-turn", status_label: "Your turn", handover_failure: failure })], { "your-turn": 1 });
+    renderTimeline();
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Claude did not answer. Nothing was saved");
+    expect(alert).not.toHaveTextContent("boom");
+  });
+
+  it("shows why a confirmed handover could not start", async () => {
     const failure = { created_at: iso(15, 1, 0), error: "Claude did not answer in time. Retry later." };
     const refused = new Response(JSON.stringify({ detail: "Claude is signed out" }), { status: 409, headers: { "content-type": "application/json" } });
-    stubApi([card({ status: "your-turn", status_label: "Your turn", handover_failure: failure })], { "your-turn": 1 }, { handoverRetry: refused });
+    stubApi([card({ status: "your-turn", status_label: "Your turn", handover_failure: failure })], { "your-turn": 1 }, { run: refused });
     renderTimeline();
-    fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
+    fireEvent.click(await within(await screen.findByRole("alert")).findByRole("button", { name: "Retry" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Write it" }));
     expect(await screen.findByText("Claude is signed out")).toBeInTheDocument();
   });
 
-  it("starts a fresh session from the handover and opens it in Terminals", async () => {
-    const fetchMock = stubApi(
+  it("offers no resume-from-handover or resume-session button, even with a handover", async () => {
+    stubApi(
       [card({ status: "handed-over", status_label: "Handed over", handover: { created_at: iso(15, 3, 5), pointer: "h.md" } })],
       { "handed-over": 1 },
     );
     window.localStorage.setItem(LAST_VISIT_KEY, new Date(2026, 11, 14, 20, 0).toISOString());
     renderTimeline();
-    expect(await screen.findByRole("button", { name: "Resume session" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Resume from handover" }));
-    await waitFor(() =>
-      expect(fetchMock).toHaveBeenCalledWith("/api/sessions/mock-1/resume-from-handover", expect.objectContaining({ method: "POST" })),
-    );
+    expect(await screen.findByRole("button", { name: "Read handover" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Resume/ })).toBeNull();
   });
 
-  it("says why Resume from handover failed and keeps the card", async () => {
-    const refused = new Response(JSON.stringify({ detail: "the session's folder no longer exists" }), { status: 422, headers: { "content-type": "application/json" } });
-    stubApi(
-      [card({ status: "ended", status_label: "Ended", handover: { created_at: iso(15, 3, 5), pointer: "" } })],
-      { ended: 1 },
-      { fromHandover: refused },
-    );
-    window.localStorage.setItem(LAST_VISIT_KEY, new Date(2026, 11, 14, 20, 0).toISOString());
-    renderTimeline();
-    expect(await screen.findByRole("button", { name: "Resume session" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Resume from handover" }));
-    expect(await screen.findByText("the session's folder no longer exists")).toBeInTheDocument();
-  });
-
-  it("shows no Retry or Resume buttons to a remote device", async () => {
+  it("shows no Retry button to a remote device", async () => {
     stubApi(
       [card({ status: "your-turn", status_label: "Your turn", handover_failure: { created_at: iso(15, 1, 0), error: "x" }, handover: { created_at: iso(15, 3, 5), pointer: "" } })],
       { "your-turn": 1 },
@@ -278,7 +307,7 @@ describe("a Timeline card", () => {
     window.localStorage.setItem(LAST_VISIT_KEY, new Date(2026, 11, 14, 20, 0).toISOString());
     renderTimeline();
     await screen.findByText("Handover failed");
-    expect(screen.queryByRole("button", { name: /Resume|Retry/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
   });
 
   it("shows a failed summary as a notice", async () => {
@@ -290,24 +319,27 @@ describe("a Timeline card", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t write the summary (07:00)");
   });
 
-  it("shows the failure reason and a Retry button that calls the retry endpoint", async () => {
+  it("shows the summary failure reason and a Retry that asks for the estimate first", async () => {
     const failed = { id: 3, created_at: iso(15, 7, 0), summary: "", state: "failed" as const, source: "ledger" as const, error: "Sign in to Claude Code, then Retry." };
-    const fetchMock = stubApi([card({ checkpoint_count: 1, latest_checkpoint: failed })], { working: 1 });
+    const fetchMock = stubApi([card({ status: "your-turn", status_label: "Your turn", checkpoint_count: 1, latest_checkpoint: failed })], { "your-turn": 1 });
     renderTimeline();
-    expect(await screen.findByRole("alert")).toHaveTextContent("Sign in to Claude Code, then Retry.");
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Sign in to Claude Code, then Retry.");
+    fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
     await waitFor(() =>
-      expect(fetchMock).toHaveBeenCalledWith("/api/sessions/mock-1/checkpoints/retry", expect.objectContaining({ method: "POST" })),
+      expect(fetchMock).toHaveBeenCalledWith("/api/sessions/mock-1/checkpoints/estimate", expect.objectContaining({ method: "POST" })),
     );
+    expect(await screen.findByText("Summarise with Claude Haiku?")).toBeInTheDocument();
+    expect(fetchMock.mock.calls.some((c) => String(c[0]).endsWith("/checkpoints/summarise"))).toBe(false);
   });
 
-  it("says so when Retry finds nothing new", async () => {
-    const failed = { id: 3, created_at: iso(15, 7, 0), summary: "", state: "failed" as const, source: "ledger" as const };
-    const none = new Response(JSON.stringify({ detail: "Nothing new to summarise" }), { status: 409, headers: { "content-type": "application/json" } });
-    stubApi([card({ checkpoint_count: 1, latest_checkpoint: failed })], { working: 1 }, { retry: none });
+  it("closes the estimate into the card's Nothing new line when there is nothing to summarise", async () => {
+    const ok = { id: 3, created_at: iso(15, 8, 7), summary: "Fixing tests", state: "ok" as const, source: "ledger" as const };
+    const none = new Response(JSON.stringify({ model: "haiku", input_tokens: 0, reply_cap_tokens: 300, nothing_new: true }), { status: 200, headers: { "content-type": "application/json" } });
+    stubApi([card({ status: "your-turn", status_label: "Your turn", checkpoint_count: 1, latest_checkpoint: ok })], { "your-turn": 1 }, { estimate: none });
     renderTimeline();
-    fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
-    expect(await screen.findByText("Nothing new to summarise")).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: "Summarise" }));
+    expect(await screen.findByText(/Nothing new was said since the last summary at 08:07/)).toBeInTheDocument();
   });
 
   it("opens the session detail card from the button and the URL names the session", async () => {
@@ -326,47 +358,69 @@ describe("a Timeline card", () => {
   });
 });
 
-describe("Open in terminal", () => {
+describe("a card's flags", () => {
+  it("reads 1 flagged beside the status for a bookmark, with no issue line and no 'issues flagged' line", async () => {
+    stubApi([card({ flag_count: 1 })], { working: 1 });
+    renderTimeline();
+    const article = await screen.findByRole("article", { name: "Mock session" });
+    expect(within(article).getByText("1 flagged")).toBeInTheDocument();
+    expect(within(article).queryByText(/Issue:/)).toBeNull();
+    expect(within(article).queryByText(/issues? flagged/)).toBeNull();
+  });
+
+  it("reads 2 flagged and names the issue when the latest flag has one", async () => {
+    stubApi([card({ flag_count: 2, latest_issue: { id: 4, title: "Widget tests need port 8501" } })], { working: 1 });
+    renderTimeline();
+    const article = await screen.findByRole("article", { name: "Mock session" });
+    expect(within(article).getByText("2 flagged")).toBeInTheDocument();
+    expect(within(article).getByRole("button", { name: "Widget tests need port 8501" })).toBeInTheDocument();
+  });
+
+  it("opens the Issues view on that issue when its name on the card is pressed", async () => {
+    stubApi([card({ flag_count: 2, latest_issue: { id: 4, title: "Widget tests need port 8501" } })], { working: 1 });
+    renderTimeline();
+    const article = await screen.findByRole("article", { name: "Mock session" });
+    fireEvent.click(within(article).getByRole("button", { name: "Widget tests need port 8501" }));
+    await waitFor(() => expect(screen.getByTestId("search").textContent).toContain("view=issues&issue=4"));
+  });
+
+  it("says so, with a way to clear the filters, when an opened checkpoint's session is hidden", async () => {
+    stubApi([card({ session_id: "mock-1" })], { working: 1 });
+    renderTimeline("/sessions?view=timeline&status=ended&checkpoint_session=mock-gone&checkpoint=3");
+    expect(await screen.findByText("The session you opened is not on the Timeline with these filters.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters to show it" }));
+    await waitFor(() => expect(screen.getByTestId("search").textContent).not.toContain("status="));
+  });
+
+  it("shows no tag on an unflagged card", async () => {
+    stubApi([card({})], { working: 1 });
+    renderTimeline();
+    const article = await screen.findByRole("article", { name: "Mock session" });
+    expect(within(article).queryByText(/flagged$/)).toBeNull();
+  });
+
+  it("asks only for sessions with a flag when Flagged only is on", async () => {
+    const fetchMock = stubApi([card({ flag_count: 1 })], { working: 1 });
+    renderTimeline("/sessions?view=timeline&flagged=1");
+    const article = await screen.findByRole("article", { name: "Mock session" });
+    expect(within(article).getByText("1 flagged")).toBeInTheDocument();
+    const url = fetchMock.mock.calls.map((c) => c[0] as string).find((u) => u.startsWith("/api/timeline"))!;
+    expect(url).toContain("flagged_only=true");
+  });
+});
+
+describe("a card's actions and pull request", () => {
   const live = [card({ session_id: "mock-1", title: "Live one" }), card({ session_id: "mock-2", title: "Done one", status: "ended", status_label: "Ended" })];
 
-  it("is on live cards only, and posts to the focus route", async () => {
-    const fetchMock = stubApi(live, { working: 1, ended: 1 }, { focus: 200 });
-    renderTimeline();
+  it("has no Open in terminal button on a live or an ended card, on the PC or a remote device", async () => {
+    for (const isLocal of [true, false]) {
+      stubApi(live, { working: 1, ended: 1 }, { isLocal });
+      const { unmount } = renderTimeline();
 
-    const liveCard = await screen.findByRole("article", { name: "Live one" });
-    expect(within(screen.getByRole("article", { name: "Done one" })).queryByRole("button", { name: "Open in terminal" })).toBeNull();
-    fireEvent.click(within(liveCard).getByRole("button", { name: "Open in terminal" }));
-
-    await waitFor(() => expect(fetchMock.mock.calls.some((c) => c[0] === "/api/sessions/mock-1/focus-terminal")).toBe(true));
-    expect(screen.queryByRole("dialog")).toBeNull();
-  });
-
-  it("opens the Resume dialog when no terminal could be found", async () => {
-    stubApi(live, { working: 1, ended: 1 }, { focus: 409 });
-    renderTimeline();
-
-    fireEvent.click(within(await screen.findByRole("article", { name: "Live one" })).getByRole("button", { name: "Open in terminal" }));
-
-    expect(await screen.findByRole("dialog")).toBeInTheDocument();
-    expect(screen.getByText("Running in your terminal")).toBeInTheDocument();
-  });
-
-  it("shows a message, not the Resume dialog, when the server fails", async () => {
-    stubApi(live, { working: 1, ended: 1 }, { focus: 500 });
-    renderTimeline();
-
-    fireEvent.click(within(await screen.findByRole("article", { name: "Live one" })).getByRole("button", { name: "Open in terminal" }));
-
-    expect(await screen.findByText(/Could not reach the Ledger/)).toBeInTheDocument();
-    expect(screen.queryByRole("dialog")).toBeNull();
-  });
-
-  it("is not drawn on a remote device", async () => {
-    stubApi(live, { working: 1, ended: 1 }, { isLocal: false });
-    renderTimeline();
-
-    const liveCard = await screen.findByRole("article", { name: "Live one" });
-    expect(within(liveCard).queryByRole("button", { name: "Open in terminal" })).toBeNull();
+      await screen.findByRole("article", { name: "Live one" });
+      expect(screen.queryByRole("button", { name: "Open in terminal" })).toBeNull();
+      unmount();
+    }
   });
 
   it("shows the pull request of an Ended card under its Result, and none on a live card", async () => {
@@ -378,5 +432,58 @@ describe("Open in terminal", () => {
     expect(link).toHaveAttribute("href", "https://example.com/pr/12");
     expect(done).toHaveTextContent("merged");
     expect(within(screen.getByRole("article", { name: "Live one" })).queryByText(/Pull request/)).toBeNull();
+  });
+});
+
+describe("notes in the Timeline", () => {
+  const last = () => window.localStorage.setItem(LAST_VISIT_KEY, new Date(2026, 11, 14, 23, 40).toISOString());
+
+  it("puts each note in its band between the sessions, in time order", async () => {
+    last();
+    stubApi(
+      [card({ session_id: "a", title: "Working one", updated_at: iso(15, 8, 0) }), card({ session_id: "b", title: "Finished one", status: "ended", status_label: "Ended", updated_at: iso(15, 0, 15) })],
+      { working: 1, ended: 1 },
+      { notes: [noteOf({ id: 1, text: "Note in Now", session_id: "a", created_at: iso(15, 8, 5) }), noteOf({ id: 2, text: "Note since", created_at: iso(15, 6, 0) })] },
+    );
+    renderTimeline();
+    const now = await screen.findByRole("region", { name: "Now" });
+    const noteNow = await within(now).findByText("Note in Now");
+    const titleNow = within(now).getByRole("heading", { name: "Working one" });
+    expect(titleNow.compareDocumentPosition(noteNow) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+    const since = screen.getByRole("region", { name: /Since you left/ });
+    const text = since.textContent ?? "";
+    expect(text.indexOf("Note since")).toBeGreaterThan(-1);
+    expect(text.indexOf("Note since")).toBeLessThan(text.indexOf("Finished one"));
+    expect(since).toHaveTextContent("1 note");
+    expect(screen.queryByRole("region", { name: "Notes" })).not.toBeInTheDocument();
+  });
+
+  it("lists a due reminder under Due today only, once, with Done and Snooze", async () => {
+    const dueNote = noteOf({ id: 7, text: "Check the changelog", remind_at: iso(15, 8, 0) });
+    stubApi([card({ session_id: "a" })], { working: 1 }, { notes: [dueNote], due: [dueNote] });
+    renderTimeline();
+    const section = await screen.findByRole("region", { name: "Due today" });
+    expect(await within(section).findByRole("button", { name: "Done" })).toBeInTheDocument();
+    expect(screen.getAllByText("Check the changelog")).toHaveLength(1);
+  });
+
+  it("hides the notes while a status filter or Flagged only is on", async () => {
+    stubApi([card({ session_id: "a", status: "ended", status_label: "Ended" })], { ended: 1 }, { notes: [noteOf({ id: 1, text: "Hidden note" })] });
+    renderTimeline("/sessions?view=timeline&status=ended");
+    await screen.findByRole("region", { name: /Today|Since|Now/ });
+    expect(screen.queryByText("Hidden note")).not.toBeInTheDocument();
+  });
+
+  it("still lists notes when there are no sessions at all", async () => {
+    stubApi([], {}, { notes: [noteOf({ id: 1, text: "A note with no sessions", created_at: iso(14, 9, 0) })] });
+    renderTimeline();
+    expect(await screen.findByText("A note with no sessions")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "No sessions in the Timeline yet" })).toBeInTheDocument();
+  });
+
+  it("says No notes yet with Add note when there are no notes and no reminders", async () => {
+    stubApi([card({ session_id: "a" })], { working: 1 });
+    renderTimeline();
+    expect(await screen.findByRole("heading", { name: "No notes yet" })).toBeInTheDocument();
   });
 });

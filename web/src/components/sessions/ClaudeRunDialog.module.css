@@ -1,0 +1,28 @@
+.sends,
+.plan,
+.about {
+  margin: 0 0 0.5rem;
+}
+
+.plan {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  color: var(--text-main);
+}
+
+.plan svg {
+  flex: none;
+  margin-top: 0.15rem;
+  color: var(--color-warning, var(--text-muted));
+}
+
+.about {
+  font-size: var(--font-xs);
+  color: var(--text-muted);
+}
+
+.counting {
+  margin: 0 0 0.5rem;
+  color: var(--text-muted);
+}

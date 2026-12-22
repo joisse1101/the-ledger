@@ -192,10 +192,8 @@ def test_a_valid_key_opens_nothing_outside_the_mcp_path(remote_app, keys, monkey
     _, value = keys.create("laptop")
     monkeypatch.setattr(deps, "access_token", TOKEN)
     assert remote_app.get("/api/transcripts", headers=_bearer(value)).status_code == 401
-    ticket = remote_app.post(
-        "/api/terminals/abc/ticket", headers={**_bearer(value), "X-Requested-With": "ledger"}
-    )
-    assert ticket.status_code == 401
+    write = remote_app.post("/api/issues", json={}, headers={**_bearer(value), "X-Requested-With": "ledger"})
+    assert write.status_code == 401
 
 
 def test_building_the_server_leaves_the_root_logger_alone():

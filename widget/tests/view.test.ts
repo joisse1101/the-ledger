@@ -11,7 +11,7 @@ function setup() {
   document.body.innerHTML = `
     <span id="summary"></span><span id="dev-mark" hidden></span><span class="actions"><span id="countdown"></span></span>
     <button id="remote"></button><button id="more"></button><button id="collapse"></button>
-    <main id="body"></main><footer id="note"></footer>`
+    <section id="reminders"></section><main id="body"></main><footer id="note"></footer>`
   let push!: (c: BreakCountdown) => void
   let setCollapsed!: (c: boolean) => void
   const bridge: WidgetBridge = {
@@ -22,6 +22,9 @@ function setup() {
     onRemote: vi.fn(),
     onMenuState: vi.fn(),
     onBreakCountdown: (cb) => (push = cb),
+    onReminders: vi.fn(),
+    doneReminder: vi.fn(async () => true),
+    snoozeReminder: vi.fn(async () => true),
     setRemote: vi.fn(),
     setAutoApprove: vi.fn(async () => true),
     remoteHover: vi.fn(),

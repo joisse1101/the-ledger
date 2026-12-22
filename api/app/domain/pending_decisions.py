@@ -7,10 +7,6 @@ terminal answer is never heard directly, so sweep() notices it from the session'
 written after the prompt was registered) and releases the hook with no answer. A maximum age is the
 backstop for anything else. Remote mode is only state here - the routes apply it as an access gate.
 
-A portal prompt (from a session the Ledger's own session host runs) has no terminal dialog, so it
-is exempt from both the sweep and the maximum age: it waits until answered, or until its wait is
-cancelled (the host's request ended), which removes it.
-
 Auto-approve is per-session state kept beside the prompts: while it is on, a prompt that
 auto_approve_policy allows is answered `allow` the moment it registers (and, when it is switched on,
 the ones already waiting). Like Remote mode it is memory only and expires on its own.
@@ -51,7 +47,6 @@ class _Prompt:
     loop: Optional[asyncio.AbstractEventLoop]
     event: asyncio.Event = field(default_factory=asyncio.Event)
     answer: Optional[dict[str, Any]] = None
-    portal: bool = False  # no terminal dialog: never swept, never aged out
 
 
 class PendingDecisions:
@@ -70,8 +65,8 @@ class PendingDecisions:
         self._prompts: dict[str, list[_Prompt]] = {}
         self._remote_expires: Optional[float] = None  # None = off
         self._remote_expires_at: Optional[datetime] = None
-        # session id -> (monotonic expiry, owner); owner is None for the PC, else a device id
-        self._auto_approve: dict[str, tuple[float, Optional[str]]] = {}
+        # session id -> monotonic expiry
+        self._auto_approve: dict[str, float] = {}
         self._last_auto_approved: dict[str, dict[str, str]] = {}
         self._relay_hook_seen = False
 
@@ -82,32 +77,19 @@ class PendingDecisions:
         if self._remote_expires is not None and self._clock() >= self._remote_expires:
             self._remote_expires = None
             self._remote_expires_at = None
-            self._drop_device_auto_approve()
         return self._remote_expires is not None
 
-    def _drop_device_auto_approve(self) -> None:
-        """Forget every auto-approve entry a device switched on. Caller holds the lock."""
-        for session_id in [sid for sid, (_, owner) in self._auto_approve.items() if owner is not None]:
-            del self._auto_approve[session_id]
-
     def set_remote_mode(self, enabled: bool, lifetime_seconds: Optional[float] = None) -> None:
-        """Turn Remote mode on for `lifetime_seconds` (required when enabling), or off.
-
-        A device's auto-approve ends with the Remote mode session that allowed it, so every
-        point that learns Remote mode is off drops the device-owned entries.
-        """
+        """Turn Remote mode on for `lifetime_seconds` (required when enabling), or off."""
         if enabled and lifetime_seconds is None:
             raise ValueError("turning Remote mode on needs a lifetime in seconds")
         with self._lock:
             if enabled:
-                if not self._remote_enabled():  # also observes an unnoticed expiry
-                    self._drop_device_auto_approve()  # nothing a device set may outlive its Remote session
                 self._remote_expires = self._clock() + lifetime_seconds
                 self._remote_expires_at = self._wall_clock() + timedelta(seconds=lifetime_seconds)
             else:
                 self._remote_expires = None
                 self._remote_expires_at = None
-                self._drop_device_auto_approve()
 
     def remote_mode(self) -> dict[str, Any]:
         """`{enabled, expires_at}` for the API; expires_at is an ISO timestamp, None when off."""
@@ -121,49 +103,28 @@ class PendingDecisions:
 
     # ------------------------------------------------------------ auto-approve
 
-    def set_auto_approve(self, session_id: str, enabled: bool, owner: Optional[str] = None) -> None:
-        """Switch the session's auto-approve on or off. `owner` is None for the PC, else a device id.
-
-        The latest switch-on owns the entry and restarts its limit; switching off clears it whoever owns it.
-        """
+    def set_auto_approve(self, session_id: str, enabled: bool) -> None:
+        """Switch the session's auto-approve on or off. Switching on restarts its limit."""
         with self._lock:
             if enabled:
-                self._auto_approve[session_id] = (self._clock() + self._auto_approve_ttl, owner)
+                self._auto_approve[session_id] = self._clock() + self._auto_approve_ttl
             else:
                 self._auto_approve.pop(session_id, None)
 
-    def _live_auto_approve(self, session_id: str) -> Optional[tuple[float, Optional[str]]]:
-        """The session's entry if it still counts: unexpired, and a device's only while Remote mode is on.
-
-        Drops an expired entry. Caller holds the lock.
-        """
-        entry = self._auto_approve.get(session_id)
-        if entry is None:
-            return None
-        expires, owner = entry
+    def _is_auto_approving(self, session_id: str) -> bool:
+        """Whether the session's entry is unexpired; drops an expired one. Caller holds the lock."""
+        expires = self._auto_approve.get(session_id)
+        if expires is None:
+            return False
         if self._clock() >= expires:
             del self._auto_approve[session_id]
-            return None
-        if owner is not None and not self._remote_enabled():
-            return None  # _remote_enabled() has dropped it, or Remote mode never saw it on
-        return entry
+            return False
+        return True
 
     def auto_approve_enabled(self, session_id: str) -> bool:
         """Whether the session auto-approves right now, switching it off if it has expired."""
         with self._lock:
-            return self._live_auto_approve(session_id) is not None
-
-    def auto_approve_owner(self, session_id: str) -> Optional[str]:
-        """The device id that switched the session on, or None when off, expired or set by the PC."""
-        with self._lock:
-            entry = self._live_auto_approve(session_id)
-            return entry[1] if entry is not None else None
-
-    def clear_auto_approve_by(self, device_id: str) -> None:
-        """Remove only the auto-approve entries `device_id` switched on."""
-        with self._lock:
-            for session_id in [sid for sid, (_, owner) in self._auto_approve.items() if owner == device_id]:
-                del self._auto_approve[session_id]
+            return self._is_auto_approving(session_id)
 
     def last_auto_approved(self, session_id: str) -> Optional[dict[str, str]]:
         """`{tool_name, at}` of the latest prompt approved for the session, if any."""
@@ -210,7 +171,7 @@ class PendingDecisions:
 
     # ------------------------------------------------------------ prompts
 
-    def register(self, session_id: str, tool_name: str, tool_input: dict, portal: bool = False) -> str:
+    def register(self, session_id: str, tool_name: str, tool_input: dict) -> str:
         """Store a new pending prompt for the session and return its API-generated id.
 
         Call from the event loop that will wait on it (request_decision does), so a release from
@@ -228,7 +189,6 @@ class PendingDecisions:
             created_at=self._clock(),
             created_wall=self._wall_clock(),
             loop=loop,
-            portal=portal,
         )
         with self._lock:
             self._prompts.setdefault(session_id, []).append(prompt)
@@ -280,8 +240,7 @@ class PendingDecisions:
             prompt = self._find(session_id, prompt_id)
             if prompt is None:
                 return None
-            return {"id": prompt.id, "tool_name": prompt.tool_name, "tool_input": prompt.tool_input,
-                    "portal": prompt.portal}
+            return {"id": prompt.id, "tool_name": prompt.tool_name, "tool_input": prompt.tool_input}
 
     def answer(self, session_id: str, prompt_id: str, answer: dict[str, Any]) -> bool:
         """Resolve the prompt with `answer`. False means it is gone (answered, cleared or expired) -
@@ -314,7 +273,7 @@ class PendingDecisions:
         """
         now = self._clock()
         with self._lock:
-            candidates = [p for prompts in self._prompts.values() for p in prompts if not p.portal]
+            candidates = [p for prompts in self._prompts.values() for p in prompts]
 
         cleared: list[_Prompt] = []
         for prompt in candidates:
@@ -338,19 +297,14 @@ class PendingDecisions:
             released.append(prompt.id)
         return released
 
-    async def request_decision(
-        self, session_id: str, tool_name: str, tool_input: dict, portal: bool = False
-    ) -> dict[str, Any]:
+    async def request_decision(self, session_id: str, tool_name: str, tool_input: dict) -> dict[str, Any]:
         """Called by the relay hook's request: register the prompt and wait for its answer.
 
         Returns the answer (`{decision: "allow"}`, `{decision: "deny", reason}` or `{decision:
         "answer", answers}`), or `{decision: None}` when it was cleared, timed out or the hook's
         connection dropped - the hook then prints nothing and the terminal dialog stays the only way.
-
-        A portal prompt has no timeout: it waits until answered or cleared, and a cancelled wait
-        removes it (the `finally` below), so no surface keeps showing a prompt nobody awaits.
         """
-        prompt_id = self.register(session_id, tool_name, tool_input, portal)
+        prompt_id = self.register(session_id, tool_name, tool_input)
         with self._lock:
             prompt = self._find(session_id, prompt_id)
         assert prompt is not None
@@ -361,7 +315,7 @@ class PendingDecisions:
             self.approve_pending(session_id)
 
         try:
-            await asyncio.wait_for(prompt.event.wait(), timeout=None if portal else self._max_age)
+            await asyncio.wait_for(prompt.event.wait(), timeout=self._max_age)
         except asyncio.TimeoutError:
             pass
         finally:
