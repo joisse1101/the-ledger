@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { TimelineCard } from "../api/types";
+import type { Note, TimelineCard } from "../api/types";
 import { buildTimeline, clockWithDay, dayLabel, duration, metaText, readLastVisit, summaryTiles, writeLastVisit } from "./timeline";
 
 const NOW = new Date(2026, 11, 15, 8, 10);
@@ -54,6 +54,42 @@ describe("buildTimeline", () => {
     expect(quiet.bands.map((b) => [b.kind, b.cards.length])).toEqual([["since", 0], ["day", 1]]);
     const first = buildTimeline(cards, null, NOW);
     expect(first.bands.map((b) => b.kind)).toEqual(["now", "day", "day"]);
+  });
+});
+
+function note(over: Partial<Note>): Note {
+  return { id: 1, kind: "thought", text: "A thought", session_id: null, issue_id: null, next_action: "", remind_at: null, done_at: null, created_at: at(15, 8, 12), updated_at: "", ...over };
+}
+
+describe("buildTimeline with notes", () => {
+  const cards = [
+    card({ session_id: "a", status: "working", updated_at: at(15, 8, 5) }),
+    card({ session_id: "b", status: "ended", updated_at: at(15, 1, 0) }),
+    card({ session_id: "d", status: "ended", updated_at: at(14, 9, 0) }),
+  ];
+  const last = new Date(2026, 11, 14, 23, 40);
+
+  it("interleaves a note with the cards of its band in time order, newest first", () => {
+    const notes = [note({ id: 1, session_id: "a", created_at: at(15, 8, 12) }), note({ id: 2, session_id: "a", created_at: at(15, 7, 0) })];
+    const { bands } = buildTimeline(cards, last, NOW, notes);
+    expect(bands[0].entries.map((e) => e.key)).toEqual(["note-1", "card-a", "note-2"]);
+    expect(bands[0].notes.map((n) => n.id)).toEqual([1, 2]);
+    expect(bands[0].sub).toBe("1 running or waiting · 2 notes");
+  });
+
+  it("puts a note with no live session in Since you left when it is newer than the last visit, else in its day", () => {
+    const notes = [note({ id: 3, created_at: at(15, 8, 9) }), note({ id: 4, created_at: at(14, 10, 0) })];
+    const { bands } = buildTimeline(cards, last, NOW, notes);
+    expect(bands.map((b) => b.kind)).toEqual(["now", "since", "day"]);
+    expect(bands[1].entries.map((e) => e.key)).toEqual(["note-3", "card-b"]);
+    expect(bands[2].entries.map((e) => e.key)).toEqual(["note-4", "card-d"]);
+  });
+
+  it("makes a band for a day that holds only a note, newest day first", () => {
+    const { bands } = buildTimeline(cards, null, NOW, [note({ id: 5, created_at: at(13, 9, 0) })]);
+    expect(bands.map((b) => b.label)).toEqual(["Now", "Today", "Yesterday", "Sun 13 Dec"]);
+    expect(bands[3].cards).toHaveLength(0);
+    expect(bands[3].sub).toBe("1 note");
   });
 });
 

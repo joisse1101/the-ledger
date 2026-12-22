@@ -1,103 +1,112 @@
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { useDoneNote, useDueNotes, useIssues, useMeta, useNotes, useSnoozeNote } from "../../api/queries";
+import { useDoneNote, useIssues, useMeta, useSnoozeNote } from "../../api/queries";
 import type { Note } from "../../api/types";
 import { NoteCard } from "./NoteCard";
 import { NoteForm } from "./NoteForm";
 import styles from "./NoteCard.module.css";
 
-/** The Timeline's notes: the Due today card at the top, the notes themselves, and the empty state that
- *  offers Add note when there are no notes and no reminders yet (AddNote board, frames D and F). */
-export function NotesSection({ sessionTitles, now }: { sessionTitles: Record<string, string>; now: Date }) {
+/** One note on the Timeline, in a band next to the sessions or in Due today. A reminder that is due has Done and
+ *  Snooze; every note has Edit. A remote device sees the note and can press nothing (AddNote board, frames D and H). */
+export function TimelineNote({
+  note,
+  sessionTitles,
+  now,
+  due = false,
+}: {
+  note: Note;
+  sessionTitles: Record<string, string>;
+  now: Date;
+  due?: boolean;
+}) {
   const isLocal = useMeta().data?.is_local === true;
-  const notes = useNotes();
-  const due = useDueNotes();
   const issues = useIssues();
   const done = useDoneNote();
   const snooze = useSnoozeNote();
-  const [form, setForm] = useState(false);
+  const [editing, setEditing] = useState(false);
   const [params] = useSearchParams();
   const target = Number(params.get("note"));
-  const issueTitles = useMemo(() => new Map((issues.data ?? []).map((issue) => [issue.id, issue.title])), [issues.data]);
-  // An Issue note shows under Issues, as the issue it made, not here.
-  const shown = useMemo(() => (notes.data ?? []).filter((note) => note.kind !== "issue").reverse(), [notes.data]);
-
-  useEffect(() => {
-    if (Number.isInteger(target) && target > 0 && shown.some((note) => note.id === target)) {
-      document.getElementById(`note-${target}`)?.scrollIntoView?.({ block: "center" });
-    }
-  }, [target, shown]);
-
-  if (!notes.data || !due.data) return null;
-  const dueNotes = due.data;
-  const card = (note: Note, actions?: React.ReactNode) => (
-    <NoteCard
-      note={note}
-      now={now}
-      sessionTitle={note.session_id ? sessionTitles[note.session_id] : undefined}
-      issueTitle={note.issue_id !== null ? issueTitles.get(note.issue_id) : undefined}
-      isTarget={note.id === target}
-      actions={actions}
-    />
+  const isTarget = note.id === target;
+  const issueTitle = useMemo(
+    () => (note.issue_id !== null ? (issues.data ?? []).find((issue) => issue.id === note.issue_id)?.title : undefined),
+    [issues.data, note.issue_id],
   );
 
+  useEffect(() => {
+    if (isTarget) document.getElementById(`note-${note.id}`)?.scrollIntoView?.({ block: "center" });
+  }, [isTarget, note.id]);
+
+  const action = `button ${styles.action}`;
   return (
     <>
-      {dueNotes.length > 0 && (
-        <section className={styles.section} aria-label="Due today">
-          <div className={styles.sectionHead}>
-            <h2>Due today</h2>
-            <span>
-              {dueNotes.length} {dueNotes.length === 1 ? "reminder" : "reminders"}
-            </span>
-          </div>
-          <ul className={styles.list}>
-            {dueNotes.map((note) => (
-              <li key={note.id}>
-                {card(
-                  note,
-                  isLocal && (
-                    <>
-                      <button type="button" className="button button-primary" onClick={() => done.mutate(note.id)}>
-                        Done
-                      </button>
-                      <button type="button" className="button" onClick={() => snooze.mutate({ id: note.id, until: "hour" })}>
-                        Snooze 1 hour
-                      </button>
-                      <button type="button" className="button" onClick={() => snooze.mutate({ id: note.id, until: "tomorrow" })}>
-                        Snooze to tomorrow
-                      </button>
-                    </>
-                  ),
-                )}
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-      {shown.length > 0 && (
-        <section className={styles.section} aria-label="Notes">
-          <div className={styles.sectionHead}>
-            <h2>Notes</h2>
-            <span>by you, newest first</span>
-          </div>
-          <ul className={styles.list}>
-            {shown.map((note) => (
-              <li key={note.id}>{card(note)}</li>
-            ))}
-          </ul>
-        </section>
-      )}
-      {notes.data.length === 0 && dueNotes.length === 0 && isLocal && (
-        <div className={`lg-empty lg-state ${styles.empty}`}>
-          <h3>No notes yet</h3>
-          <p>Type a line in the quick note field, or press Add note. A note with a reminder comes back here on its day.</p>
-          <button type="button" className="button button-primary" onClick={() => setForm(true)}>
-            Add note
-          </button>
-          {form && <NoteForm onClose={() => setForm(false)} />}
-        </div>
-      )}
+      <NoteCard
+        note={note}
+        now={now}
+        due={due}
+        sessionTitle={note.session_id ? sessionTitles[note.session_id] : undefined}
+        issueTitle={issueTitle}
+        isTarget={isTarget}
+        actions={
+          isLocal && (
+            <>
+              {due && (
+                <>
+                  <button type="button" className={action} onClick={() => done.mutate(note.id)}>
+                    Done
+                  </button>
+                  <button type="button" className={action} onClick={() => snooze.mutate({ id: note.id, until: "hour" })}>
+                    Snooze 1 hour
+                  </button>
+                  <button type="button" className={action} onClick={() => snooze.mutate({ id: note.id, until: "tomorrow" })}>
+                    Snooze to tomorrow
+                  </button>
+                </>
+              )}
+              <button type="button" className={action} onClick={() => setEditing(true)}>
+                Edit
+              </button>
+            </>
+          )
+        }
+      />
+      {editing && <NoteForm editing={note} onClose={() => setEditing(false)} />}
     </>
+  );
+}
+
+/** The Due today card at the top of the Timeline: each reminder that has reached its day stays until Done or Snooze. */
+export function DueToday({ notes, sessionTitles, now }: { notes: Note[]; sessionTitles: Record<string, string>; now: Date }) {
+  if (notes.length === 0) return null;
+  return (
+    <section aria-label="Due today">
+      <div className="lg-band-title">
+        <h2>Due today</h2>
+        <span>
+          {notes.length} {notes.length === 1 ? "reminder" : "reminders"}
+        </span>
+      </div>
+      <ul className={styles.list}>
+        {notes.map((note) => (
+          <li key={note.id}>
+            <TimelineNote note={note} sessionTitles={sessionTitles} now={now} due />
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** Nothing captured yet: no notes and no reminders. One primary action, Add note (AddNote board, frame F). */
+export function NotesEmpty() {
+  const [form, setForm] = useState(false);
+  return (
+    <div className={`lg-empty lg-state ${styles.empty}`}>
+      <h3>No notes yet</h3>
+      <p>Type a line in the quick note field, or press Add note. A note with a reminder comes back here on its day.</p>
+      <button type="button" className="button button-primary" onClick={() => setForm(true)}>
+        Add note
+      </button>
+      {form && <NoteForm onClose={() => setForm(false)} />}
+    </div>
   );
 }

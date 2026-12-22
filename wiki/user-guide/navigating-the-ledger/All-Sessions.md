@@ -140,7 +140,7 @@ A note is a line of your own: a **Log** (a dated entry), an **Issue** (something
 
 An empty note is never saved: the message says so under the field and nothing is lost. A reminder day must be today or later. A note of type **Issue** needs a repo, because it becomes an Open issue under Issues, marked "Added by you". A message confirms each save and offers **Show in Timeline** and **Undo**.
 
-A note's next action is its first line, so a reminder tells you what to do without reading the rest. A reminder that reaches its day shows as a **Due today** card at the top of the Timeline until you press **Done**, **Snooze 1 hour** or **Snooze to tomorrow**. A note tagged to an issue shows in that issue's trace under "What happened since".
+Your notes sit in the Timeline among the sessions, in time order: a note about a running session is in Now, a newer one is in Since you left, and an older one is under its day. A note shows its text first and its next action on a tinted bar under it, so a reminder tells you what to do at a glance. Press **Edit** on a note to change it. Notes are hidden while you filter by status or show only flagged sessions. A reminder that reaches its day shows as a **Due today** card at the top of the Timeline until you press **Done**, **Snooze 1 hour** or **Snooze to tomorrow**. A note tagged to an issue shows in that issue's trace under "What happened since".
 
 ## Delete a session
 

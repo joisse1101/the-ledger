@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import type { TimelineCard as Card, TimelineResponse } from "../../api/types";
-import { useMeta, useTimeline, useTranscripts } from "../../api/queries";
+import { useDueNotes, useMeta, useNotes, useTimeline, useTranscripts } from "../../api/queries";
 import type { SessionFiltersState } from "../../hooks/useSessionFilters";
+import { bandNotes, notesShown } from "../../lib/notes";
 import { summarizeFilters, toApiParams } from "../../lib/sessionFilters";
 import { buildTimeline, clockWithDay, readLastVisit, summaryTiles, writeLastVisit } from "../../lib/timeline";
 import { FlagIssueDialog } from "./FlagIssueDialog";
 import { SessionsFilterBar } from "./SessionsFilterBar";
-import { NotesSection } from "./NotesSection";
+import { DueToday, NotesEmpty, TimelineNote } from "./NotesSection";
 import { TimelineNoteBar } from "./QuickNote";
 import { TimelineCard } from "./TimelineCard";
 import { TimelineSummary } from "./TimelineSummary";
@@ -58,15 +59,27 @@ export function TimelineView({
     };
   }, []);
 
+  const total = query.data ? Object.values(query.data.counts ?? {}).reduce((sum, n) => sum + n, 0) : 0;
   const cards = useMemo(() => query.data?.cards ?? [], [query.data]);
   const sessionTitles = useMemo(() => Object.fromEntries(cards.map((c) => [c.session_id, c.title])), [cards]);
-  const timeline = useMemo(() => buildTimeline(cards, lastVisit, now), [cards, lastVisit, now]);
+  const notes = useNotes();
+  const due = useDueNotes();
+  const dueNotes = useMemo(() => (notesShown(filters) ? (due.data ?? []) : []), [due.data, filters]);
+  const listed = useMemo(
+    () => bandNotes(notes.data ?? [], new Set(dueNotes.map((note) => note.id)), filters, cards, now),
+    [notes.data, dueNotes, filters, cards, now],
+  );
+  const timeline = useMemo(() => buildTimeline(cards, lastVisit, now, listed), [cards, lastVisit, now, listed]);
+  // With no sessions at all, only the bands that hold a note are worth drawing.
+  const bands = useMemo(
+    () => (total === 0 ? timeline.bands.filter((band) => band.entries.length > 0) : timeline.bands),
+    [timeline, total],
+  );
   const tiles = useMemo(
     () => summaryTiles(query.data?.counts ?? EMPTY_COUNTS, cards, lastVisit, now),
     [query.data, cards, lastVisit, now],
   );
   const summary = summarizeFilters(filters, view);
-  const total = query.data ? Object.values(query.data.counts ?? {}).reduce((sum, n) => sum + n, 0) : 0;
   const unfiltered = summary.count === 0;
   // Open checkpoint for a session these filters leave out: say so, with a way to show it.
   const focusHidden = query.data !== undefined && focusSession !== null && !cards.some((card) => card.session_id === focusSession);
@@ -74,7 +87,8 @@ export function TimelineView({
   return (
     <section aria-label="Timeline">
       <TimelineNoteBar />
-      <NotesSection sessionTitles={sessionTitles} now={now} />
+      {notes.data && due.data && notes.data.length === 0 && due.data.length === 0 && isLocal && <NotesEmpty />}
+      <DueToday notes={dueNotes} sessionTitles={sessionTitles} now={now} />
       <SessionsFilterBar
         view={view}
         filters={filters}
@@ -102,10 +116,10 @@ export function TimelineView({
           <p>The Ledger writes a summary only when you press Summarise on the card, after you confirm the estimate.</p>
         </div>
       )}
-      {query.data && total > 0 && (
+      {query.data && (total > 0 || bands.length > 0) && (
         <>
-          <TimelineSummary tiles={tiles} />
-          {cards.length === 0 && (
+          {total > 0 && <TimelineSummary tiles={tiles} />}
+          {cards.length === 0 && total > 0 && (
             <div className="lg-empty lg-state">
               <h3>No sessions match these filters</h3>
               <p>{summary.text}</p>
@@ -115,9 +129,9 @@ export function TimelineView({
             </div>
           )}
           <div className="lg-bands">
-            {timeline.bands.map((band, index) => (
+            {bands.map((band, index) => (
               <div key={band.key} className="lg-band-wrap">
-                {band.kind === "day" && timeline.bands[index - 1]?.kind !== "day" && lastVisit && (
+                {band.kind === "day" && bands[index - 1]?.kind !== "day" && lastVisit && (
                   <div className="lg-marker">
                     <i />
                     <span>You were last here at {clockWithDay(lastVisit, now)}</span>
@@ -129,24 +143,28 @@ export function TimelineView({
                     <h2>{band.label}</h2>
                     {band.sub && <span>{band.sub}</span>}
                   </div>
-                  {band.cards.length === 0 ? (
+                  {band.entries.length === 0 ? (
                     <div className="lg-empty lg-state">
                       <h3>Nothing new since {clockWithDay(lastVisit as Date, now)}</h3>
                       <p>No session has finished or been handed over since you were last here.</p>
                     </div>
                   ) : (
                     <ul className="lg-list">
-                      {band.cards.map((card) => (
-                        <li key={card.session_id}>
-                          <TimelineCard
-                            card={card}
-                            now={now}
-                            onOpenSession={onOpenSession}
-                            onFlag={isLocal ? setFlagging : undefined}
-                            canFlagRows={isLocal}
-                            onShowIssue={showIssue}
-                            focusCheckpoint={card.session_id === focusSession ? focusCheckpoint : null}
-                          />
+                      {band.entries.map((entry) => (
+                        <li key={entry.key}>
+                          {entry.type === "note" ? (
+                            <TimelineNote note={entry.note} sessionTitles={sessionTitles} now={now} />
+                          ) : (
+                            <TimelineCard
+                              card={entry.card}
+                              now={now}
+                              onOpenSession={onOpenSession}
+                              onFlag={isLocal ? setFlagging : undefined}
+                              canFlagRows={isLocal}
+                              onShowIssue={showIssue}
+                              focusCheckpoint={entry.card.session_id === focusSession ? focusCheckpoint : null}
+                            />
+                          )}
                         </li>
                       ))}
                     </ul>

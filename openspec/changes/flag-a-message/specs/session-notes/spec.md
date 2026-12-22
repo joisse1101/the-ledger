@@ -31,7 +31,7 @@ A note of type Issue SHALL need a repo and SHALL create an Open issue marked as 
 - **THEN** the request is refused as invalid and nothing is saved
 
 ### Requirement: Notes in the Timeline and in an issue's trace
-Notes SHALL be listed beside sessions on the Timeline. A note tied to a session SHALL also show in that session's checkpoint history, and a note tagged to an issue SHALL join that issue's trace in time order. Each SHALL be labelled as a note by the user with its type, and its next action SHALL show above its text.
+Notes SHALL be placed inside the Timeline bands among the sessions, in time order. A note tied to a session SHALL also show in that session's checkpoint history, and a note tagged to an issue SHALL join that issue's trace in time order. Each SHALL be labelled as a note by the user with its type, and its next action SHALL show on a tinted bar under its text.
 
 #### Scenario: Session history
 - **WHEN** a note is tied to a session

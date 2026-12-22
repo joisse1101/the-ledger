@@ -1,6 +1,8 @@
 // The pure parts of the notes UI: the types' words, the reminder days and the toast text.
 
-import type { NoteKind } from "../api/types";
+import type { Note, NoteKind, TimelineCard } from "../api/types";
+import type { SessionFilters } from "./sessionFilters";
+import { isFinished } from "./timeline";
 
 export const NOTE_KINDS: NoteKind[] = ["log", "issue", "thought"];
 export const NOTE_KIND_LABELS: Record<NoteKind, string> = { log: "Log", issue: "Issue", thought: "Thought" };
@@ -66,4 +68,37 @@ export function savedToastText({ kind, sessionTitle, issueTitle, remindOn }: Sav
   text += ".";
   if (remindOn) text += ` Reminder: ${dayWords(remindOn)}.`;
   return text;
+}
+
+/** The Timeline shows your notes only while the filters are at All statuses and not Flagged only: a status
+ *  or a flag says which sessions to list, and a note is neither (SessionsTimeline board). */
+export function notesShown(filters: SessionFilters): boolean {
+  return filters.status === "all" && !filters.flaggedOnly;
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const RANGE_DAYS = { day: 1, week: 7, month: 30 } as const;
+
+/** The notes the Timeline lists as part of its bands: not an Issue note (that shows under Issues), not a due
+ *  one (that sits in Due today), written inside the range, and with a project chosen only those tied to a
+ *  session that is on the page. A note tied to a live session stays whatever its age. */
+export function bandNotes(notes: Note[], dueIds: Set<number>, filters: SessionFilters, cards: TimelineCard[], now: Date): Note[] {
+  if (!notesShown(filters)) return [];
+  const sessions = new Map(cards.map((card) => [card.session_id, card]));
+  let from = now.getTime() - RANGE_DAYS[filters.range] * DAY_MS;
+  let to = Infinity;
+  if (filters.months.length) {
+    const [firstYear, firstMonth] = filters.months[0].split("-").map(Number);
+    const [lastYear, lastMonth] = filters.months[filters.months.length - 1].split("-").map(Number);
+    from = new Date(firstYear, firstMonth - 1, 1).getTime();
+    to = new Date(lastYear, lastMonth, 1).getTime();
+  }
+  return notes.filter((note) => {
+    if (note.kind === "issue" || dueIds.has(note.id)) return false;
+    const card = note.session_id ? sessions.get(note.session_id) : undefined;
+    if (filters.projects.length && !card) return false;
+    if (card && !isFinished(card.status)) return true;
+    const at = Date.parse(note.created_at);
+    return at >= from && at < to;
+  });
 }

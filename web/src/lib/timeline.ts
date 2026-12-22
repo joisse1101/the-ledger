@@ -1,7 +1,7 @@
 // The pure parts of the Timeline view: which band a card belongs to, the summary tiles, and the
 // small time words the cards use. Kept out of the components so they can be tested on their own.
 
-import type { LiveStatus, TimelineCard, TimelineResponse } from "../api/types";
+import type { LiveStatus, Note, TimelineCard, TimelineResponse } from "../api/types";
 
 export const LAST_VISIT_KEY = "ledger.timeline.lastVisit";
 /** The first summary is due this long after a session starts (the default of the hourly setting). */
@@ -13,12 +13,22 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 
 export type BandKind = "now" | "since" | "day";
 
+/** One row of a band: a session card or a note by the user, placed by its time. */
+export type BandEntry =
+  | { type: "card"; key: string; at: number; card: TimelineCard }
+  | { type: "note"; key: string; at: number; note: Note };
+
 export interface Band {
   key: string;
   kind: BandKind;
   label: string;
   sub: string;
+  /** The session cards of the band, newest activity first. */
   cards: TimelineCard[];
+  /** The notes of the band, newest first. */
+  notes: Note[];
+  /** Cards and notes together in time order, newest first (the AddNote board, frame D). */
+  entries: BandEntry[];
 }
 
 export interface Timeline {
@@ -73,8 +83,26 @@ export function isFinished(status: LiveStatus | null | undefined): boolean {
   return status === "ended" || status === "handed-over";
 }
 
-/** Sorts newest activity first, then splits into Now, Since you left and a band per earlier day. */
-export function buildTimeline(cards: TimelineCard[], lastVisit: Date | null, now: Date): Timeline {
+const noteWord = (count: number) => `${count} ${count === 1 ? "note" : "notes"}`;
+
+/** The band's sub line with a note count added when the band holds notes. */
+function withNotes(sub: string, count: number): string {
+  if (!count) return sub;
+  return sub ? `${sub} · ${noteWord(count)}` : noteWord(count);
+}
+
+function makeBand(key: string, kind: BandKind, label: string, sub: string, cards: TimelineCard[], notes: Note[]): Band {
+  const entries: BandEntry[] = [
+    ...cards.map((card): BandEntry => ({ type: "card", key: `card-${card.session_id}`, at: stamp(card.updated_at), card })),
+    ...notes.map((note): BandEntry => ({ type: "note", key: `note-${note.id}`, at: stamp(note.created_at), note })),
+  ].sort((a, b) => b.at - a.at);
+  return { key, kind, label, sub: withNotes(sub, notes.length), cards, notes, entries };
+}
+
+/** Sorts newest activity first, then splits into Now, Since you left and a band per earlier day. A note joins
+ *  the Now band when it is tied to a session still in it, the Since you left band when it is newer than the last
+ *  visit, and otherwise the band of its day; cards and notes then sit together in time order. */
+export function buildTimeline(cards: TimelineCard[], lastVisit: Date | null, now: Date, notes: Note[] = []): Timeline {
   const sorted = [...cards].sort((a, b) => stamp(b.updated_at) - stamp(a.updated_at));
   const nowCards: TimelineCard[] = [];
   const sinceCards: TimelineCard[] = [];
@@ -87,35 +115,37 @@ export function buildTimeline(cards: TimelineCard[], lastVisit: Date | null, now
       days.set(day, [...(days.get(day) ?? []), card]);
     }
   }
+  const liveSessions = new Set(nowCards.map((card) => card.session_id));
+  const nowNotes: Note[] = [];
+  const sinceNotes: Note[] = [];
+  const dayNotes = new Map<number, Note[]>();
+  for (const note of [...notes].sort((a, b) => stamp(b.created_at) - stamp(a.created_at))) {
+    if (note.session_id && liveSessions.has(note.session_id)) nowNotes.push(note);
+    else if (lastVisit && stamp(note.created_at) > lastVisit.getTime()) sinceNotes.push(note);
+    else {
+      const day = startOfDay(new Date(stamp(note.created_at)));
+      dayNotes.set(day, [...(dayNotes.get(day) ?? []), note]);
+    }
+  }
   const bands: Band[] = [];
-  if (nowCards.length) {
+  if (nowCards.length || nowNotes.length) {
     const waiting = nowCards.filter((c) => c.status === "needs-you").length;
-    bands.push({
-      key: "now",
-      kind: "now",
-      label: "Now",
-      sub: waiting ? `${nowCards.length} running or waiting, ${waiting} needs you` : `${nowCards.length} running or waiting`,
-      cards: nowCards,
-    });
+    const sub = nowCards.length
+      ? waiting ? `${nowCards.length} running or waiting, ${waiting} needs you` : `${nowCards.length} running or waiting`
+      : "";
+    bands.push(makeBand("now", "now", "Now", sub, nowCards, nowNotes));
   }
   if (lastVisit) {
-    bands.push({
-      key: "since",
-      kind: "since",
-      label: `Since you left (${clockWithDay(lastVisit, now)})`,
-      sub: sinceCards.length ? `${sinceCards.length} finished or handed over` : "",
-      cards: sinceCards,
-    });
+    bands.push(
+      makeBand("since", "since", `Since you left (${clockWithDay(lastVisit, now)})`, sinceCards.length ? `${sinceCards.length} finished or handed over` : "", sinceCards, sinceNotes),
+    );
   }
-  for (const [day, dayCards] of days) {
+  const dayKeys = [...new Set([...days.keys(), ...dayNotes.keys()])].sort((a, b) => b - a);
+  for (const day of dayKeys) {
+    const dayCards = days.get(day) ?? [];
     const date = new Date(day);
-    bands.push({
-      key: `day-${day}`,
-      kind: "day",
-      label: dayLabel(date, now),
-      sub: `${dayCards.length} ${dayCards.length === 1 ? "session" : "sessions"}`,
-      cards: dayCards,
-    });
+    const sub = dayCards.length ? `${dayCards.length} ${dayCards.length === 1 ? "session" : "sessions"}` : "";
+    bands.push(makeBand(`day-${day}`, "day", dayLabel(date, now), sub, dayCards, dayNotes.get(day) ?? []));
   }
   return { bands, lastVisit };
 }

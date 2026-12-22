@@ -3,8 +3,9 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createQueryClient } from "../../api/queryClient";
+import { useDueNotes, useNotes } from "../../api/queries";
 import type { Note } from "../../api/types";
-import { NotesSection } from "./NotesSection";
+import { DueToday, NotesEmpty, TimelineNote } from "./NotesSection";
 
 const NOW = new Date(2026, 11, 15, 8, 30);
 
@@ -38,11 +39,32 @@ function stubApi(api: Api) {
   return calls;
 }
 
+/** What the Timeline does with the notes: Due today on top, each note as a card. */
+function Harness() {
+  const titles = { "mock-1": "Release ui-library 2.1" };
+  const notes = useNotes().data;
+  const due = useDueNotes().data;
+  if (!notes || !due) return null;
+  return (
+    <>
+      {notes.length === 0 && due.length === 0 && <NotesEmpty />}
+      <DueToday notes={due} sessionTitles={titles} now={NOW} />
+      <ul>
+        {notes.filter((n) => n.kind !== "issue").map((n) => (
+          <li key={n.id}>
+            <TimelineNote note={n} sessionTitles={titles} now={NOW} />
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
 function renderSection(url = "/") {
   render(
     <QueryClientProvider client={createQueryClient()}>
       <MemoryRouter initialEntries={[url]}>
-        <NotesSection sessionTitles={{ "mock-1": "Release ui-library 2.1" }} now={NOW} />
+        <Harness />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -56,7 +78,7 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("the notes on the Timeline", () => {
-  it("draws a note by you with its next action first, session, issue and reminder", async () => {
+  it("draws a note by you with its text, next action, session, issue and reminder, as the board does", async () => {
     const log = note({ id: 2, kind: "log", session_id: "mock-1", issue_id: 4, remind_at: new Date(2026, 11, 16, 8, 0).toISOString() });
     stubApi({ notes: [log], due: [] });
     renderSection();
@@ -66,14 +88,25 @@ describe("the notes on the Timeline", () => {
     await waitFor(() => expect(card).toHaveTextContent('Issue: Focus ring token missing'));
     expect(card).toHaveTextContent("Remind Wed 16 Dec");
     const text = card.textContent ?? "";
-    expect(text.indexOf("Next action")).toBeLessThan(text.indexOf("Compare cost per checkpoint"));
+    expect(text.indexOf("Compare cost per checkpoint")).toBeLessThan(text.indexOf("Next action"));
+    expect(card).toHaveTextContent("Next action: Ask in the design review");
   });
 
-  it("shows no card for an Issue note, which shows under Issues", async () => {
-    stubApi({ notes: [note({ id: 3, kind: "issue" }), note({ id: 4, text: "A loose thought" })], due: [] });
+  it("gives a note on this PC an Edit button that opens the form on it, and no Done or Snooze", async () => {
+    stubApi({ notes: [note({ id: 5, text: "A loose thought" })], due: [] });
     renderSection();
-    await screen.findByText("A loose thought");
-    expect(screen.getAllByRole("article")).toHaveLength(1);
+    const card = await screen.findByRole("article", { name: "Note by you, Thought" });
+    const edit = await within(card).findByRole("button", { name: "Edit" });
+    expect(within(card).queryByRole("button", { name: "Done" })).not.toBeInTheDocument();
+    fireEvent.click(edit);
+    expect(await screen.findByLabelText("What do you want to remember?")).toHaveValue("A loose thought");
+  });
+
+  it("gives every note button a 44 px target through the shared tap token", async () => {
+    stubApi({ notes: [note({ id: 5 })], due: [] });
+    renderSection();
+    const card = await screen.findByRole("article", { name: "Note by you, Thought" });
+    expect((await within(card).findByRole("button", { name: "Edit" })).className).toMatch(/action/);
   });
 
   it("says No notes yet with an Add note button when there are no notes and no reminders", async () => {
@@ -100,7 +133,9 @@ describe("Due today", () => {
     renderSection();
     const section = await screen.findByRole("region", { name: "Due today" });
     expect(section).toHaveTextContent("1 reminder");
-    fireEvent.click(within(section).getByRole("button", { name: "Done" }));
+    expect(section).toHaveTextContent("Due today");
+    expect(within(section).getByRole("article")).toHaveTextContent("Remind Tue 15 Dec");
+    fireEvent.click(await within(section).findByRole("button", { name: "Done" }));
     fireEvent.click(within(section).getByRole("button", { name: "Snooze 1 hour" }));
     fireEvent.click(within(section).getByRole("button", { name: "Snooze to tomorrow" }));
     await waitFor(() => expect(calls.filter((c) => c.method === "POST")).toHaveLength(3));

@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createQueryClient } from "../../api/queryClient";
-import type { TimelineCard, TimelineResponse } from "../../api/types";
+import type { Note, TimelineCard, TimelineResponse } from "../../api/types";
 import { SessionsPage } from "../../pages/SessionsPage";
 import { LAST_VISIT_KEY } from "../../lib/timeline";
 
@@ -37,7 +37,7 @@ function card(over: Partial<TimelineCard>): TimelineCard {
 const COUNTS = { working: 0, "working-in-background": 0, "needs-you": 0, "your-turn": 0, "handed-over": 0, ended: 0 };
 const OPTIONS = { projects: ["alpha", "beta"], versions: [], branches: [], worktrees: [] };
 
-function stubApi(cards: TimelineCard[], counts: Partial<typeof COUNTS> = {}, opts: { isLocal?: boolean; estimate?: Response; run?: Response } = {}) {
+function stubApi(cards: TimelineCard[], counts: Partial<typeof COUNTS> = {}, opts: { isLocal?: boolean; estimate?: Response; run?: Response; notes?: Note[]; due?: Note[] } = {}) {
   vi.stubGlobal("matchMedia", (query: string) => ({ matches: true, media: query, addEventListener: () => {}, removeEventListener: () => {} }));
   const response: TimelineResponse = { cards, counts: { ...COUNTS, ...counts }, status_counts: { all: 0, ongoing: 0, "handed-over": 0, ended: 0 }, range: "week", months: [] };
   const fetchMock = vi.fn(async (input: string) => {
@@ -46,6 +46,8 @@ function stubApi(cards: TimelineCard[], counts: Partial<typeof COUNTS> = {}, opt
     if (input.startsWith("/api/timeline")) return respond(response);
     if (input.startsWith("/api/transcripts")) return respond({ items: [], total: 0, options: OPTIONS });
     if (input.startsWith("/api/issues")) return respond({ issues: [] });
+    if (input === "/api/notes/due") return respond({ notes: opts.due ?? [] });
+    if (input === "/api/notes") return respond({ notes: opts.notes ?? [] });
     if (input.endsWith("/handover/estimate")) return opts.estimate ?? respond({ model: "sonnet", input_tokens: 14200, reply_cap_tokens: 2000 });
     if (input.endsWith("/checkpoints/estimate")) return opts.estimate ?? respond({ model: "haiku", input_tokens: 6800, reply_cap_tokens: 300 });
     if (input.endsWith("/handover/write") || input.endsWith("/checkpoints/summarise")) {
@@ -66,6 +68,10 @@ function stubApi(cards: TimelineCard[], counts: Partial<typeof COUNTS> = {}, opt
   });
   vi.stubGlobal("fetch", fetchMock);
   return fetchMock;
+}
+
+function noteOf(over: Partial<Note>): Note {
+  return { id: 1, kind: "thought", text: "A loose thought", session_id: null, issue_id: null, next_action: "", remind_at: null, done_at: null, created_at: iso(15, 8, 5), updated_at: "", ...over };
 }
 
 function Search() {
@@ -426,5 +432,58 @@ describe("a card's actions and pull request", () => {
     expect(link).toHaveAttribute("href", "https://example.com/pr/12");
     expect(done).toHaveTextContent("merged");
     expect(within(screen.getByRole("article", { name: "Live one" })).queryByText(/Pull request/)).toBeNull();
+  });
+});
+
+describe("notes in the Timeline", () => {
+  const last = () => window.localStorage.setItem(LAST_VISIT_KEY, new Date(2026, 11, 14, 23, 40).toISOString());
+
+  it("puts each note in its band between the sessions, in time order", async () => {
+    last();
+    stubApi(
+      [card({ session_id: "a", title: "Working one", updated_at: iso(15, 8, 0) }), card({ session_id: "b", title: "Finished one", status: "ended", status_label: "Ended", updated_at: iso(15, 0, 15) })],
+      { working: 1, ended: 1 },
+      { notes: [noteOf({ id: 1, text: "Note in Now", session_id: "a", created_at: iso(15, 8, 5) }), noteOf({ id: 2, text: "Note since", created_at: iso(15, 6, 0) })] },
+    );
+    renderTimeline();
+    const now = await screen.findByRole("region", { name: "Now" });
+    const noteNow = await within(now).findByText("Note in Now");
+    const titleNow = within(now).getByRole("heading", { name: "Working one" });
+    expect(titleNow.compareDocumentPosition(noteNow) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+    const since = screen.getByRole("region", { name: /Since you left/ });
+    const text = since.textContent ?? "";
+    expect(text.indexOf("Note since")).toBeGreaterThan(-1);
+    expect(text.indexOf("Note since")).toBeLessThan(text.indexOf("Finished one"));
+    expect(since).toHaveTextContent("1 note");
+    expect(screen.queryByRole("region", { name: "Notes" })).not.toBeInTheDocument();
+  });
+
+  it("lists a due reminder under Due today only, once, with Done and Snooze", async () => {
+    const dueNote = noteOf({ id: 7, text: "Check the changelog", remind_at: iso(15, 8, 0) });
+    stubApi([card({ session_id: "a" })], { working: 1 }, { notes: [dueNote], due: [dueNote] });
+    renderTimeline();
+    const section = await screen.findByRole("region", { name: "Due today" });
+    expect(await within(section).findByRole("button", { name: "Done" })).toBeInTheDocument();
+    expect(screen.getAllByText("Check the changelog")).toHaveLength(1);
+  });
+
+  it("hides the notes while a status filter or Flagged only is on", async () => {
+    stubApi([card({ session_id: "a", status: "ended", status_label: "Ended" })], { ended: 1 }, { notes: [noteOf({ id: 1, text: "Hidden note" })] });
+    renderTimeline("/sessions?view=timeline&status=ended");
+    await screen.findByRole("region", { name: /Today|Since|Now/ });
+    expect(screen.queryByText("Hidden note")).not.toBeInTheDocument();
+  });
+
+  it("still lists notes when there are no sessions at all", async () => {
+    stubApi([], {}, { notes: [noteOf({ id: 1, text: "A note with no sessions", created_at: iso(14, 9, 0) })] });
+    renderTimeline();
+    expect(await screen.findByText("A note with no sessions")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "No sessions in the Timeline yet" })).toBeInTheDocument();
+  });
+
+  it("says No notes yet with Add note when there are no notes and no reminders", async () => {
+    stubApi([card({ session_id: "a" })], { working: 1 });
+    renderTimeline();
+    expect(await screen.findByRole("heading", { name: "No notes yet" })).toBeInTheDocument();
   });
 });
