@@ -362,7 +362,17 @@ def test_item_carries_the_typed_status_and_the_raw_word():
 
 def test_waiting_item_carries_its_reason():
     item = _quiet_snapshot("waiting", None, waiting_for="input needed").get()[0]
-    assert (item["status"], item["status_label"], item["waiting_for"]) == ("needs-you", "Has a question", "input needed")
+    assert (item["status"], item["status_label"], item["waiting_for"]) == ("needs-you", "Asking a question", "input needed")
+
+
+def test_a_permission_wait_without_a_known_tool_says_needs_decision():
+    item = _quiet_snapshot("waiting", None, waiting_for="permission prompt").get()[0]
+    assert (item["status"], item["status_label"]) == ("needs-you", "Needs decision")
+
+
+def test_an_unlisted_registry_word_gives_no_status_but_keeps_the_raw_word():
+    item = _quiet_snapshot("sleeping", None).get()[0]
+    assert (item["status"], item["status_raw"], item["quiet_minutes"]) == (None, "sleeping", None)
 
 
 def test_a_silent_working_session_is_quiet_and_counts_up():
@@ -417,7 +427,7 @@ def _idle(updated):
     )
 
 
-def test_an_idle_session_with_a_current_handover_is_handed_over():
+def test_an_idle_session_with_a_handover_is_handed_over():
     snapshot = LiveSnapshot(
         load_sessions=lambda: [_idle(datetime(2026, 1, 1, 10, tzinfo=timezone.utc))],
         live_context=lambda sid, cwd: None, transcript_activity=lambda sid, cwd: None,
@@ -427,30 +437,20 @@ def test_an_idle_session_with_a_current_handover_is_handed_over():
     assert (item["status"], item["status_label"], item["status_raw"]) == ("handed-over", "Handed over", "idle")
 
 
-def test_a_handover_older_than_the_sessions_last_change_does_not_count():
+def test_a_handover_stays_open_after_the_session_changed_since_it_was_written():
     snapshot = LiveSnapshot(
         load_sessions=lambda: [_idle(datetime(2026, 1, 1, 11, tzinfo=timezone.utc))],
-        live_context=lambda sid, cwd: None, transcript_activity=lambda sid, cwd: None,
+        live_context=lambda sid, cwd: None, transcript_activity=lambda sid, cwd: datetime(2026, 1, 1, 12),
         handover_times=lambda ids: {"s1": "2026-01-01T10:20:00+00:00"},
     )
-    assert snapshot.get()[0]["status"] == "your-turn"
-
-
-def test_a_newer_transcript_line_also_ends_the_handover():
-    snapshot = LiveSnapshot(
-        load_sessions=lambda: [_idle(datetime(2026, 1, 1, 10, tzinfo=timezone.utc))],
-        live_context=lambda sid, cwd: None,
-        transcript_activity=lambda sid, cwd: datetime(2026, 1, 1, 12),
-        handover_times=lambda ids: {"s1": "2026-01-01T10:20:00+00:00"},
-    )
-    assert snapshot.get()[0]["status"] == "your-turn"
+    assert snapshot.get()[0]["status"] == "handed-over"
 
 
 def test_a_working_session_is_not_handed_over_and_a_broken_lookup_is_ignored():
     busy = ClaudeSession(**{**_idle(None).__dict__, "status": "busy"})
     snapshot = LiveSnapshot(load_sessions=lambda: [busy], live_context=lambda s, c: None,
                             handover_times=lambda ids: {"s1": "2026-01-01T10:20:00+00:00"})
-    assert snapshot.get()[0]["status"] == "working"
+    assert snapshot.get()[0]["status"] == "working"  # a resumed turn shows its running status
 
     def broken(ids):
         raise RuntimeError("db gone")
@@ -466,3 +466,15 @@ def test_last_change_is_the_later_of_registry_and_transcript():
     )
     assert snapshot.last_change("s1") == datetime(2026, 1, 1, 10, 30, tzinfo=timezone.utc)
     assert snapshot.last_change("nope") is None
+
+
+def test_only_an_open_handover_makes_a_live_session_handed_over(isolated_db):
+    from app.repositories import session_log_store as store
+    from app.domain import live_snapshot
+
+    store.add_handover("mock-open", "2026-12-15T03:12:00+00:00", "h.md", "t")
+    handover = store.add_handover("mock-done", "2026-12-15T03:12:00+00:00", "h.md", "t")
+    issue = store.create_handover_issue("Resume: x", "d", "r", "2026-12-15T03:12:00+00:00", handover["id"], "mock-done", "x", "h.md")
+    store.add_event(issue["id"], "resolved", "you", None, "", "", "2026-12-15T04:00:00+00:00", lambda i, e: "closed")
+
+    assert set(live_snapshot._stored_handover_times(["mock-open", "mock-done"])) == {"mock-open"}

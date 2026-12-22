@@ -5,11 +5,13 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional, Sequence
 
-from app.domain.session_status import SessionStatus, handover_is_current
+from app.domain.session_status import ONGOING, SessionStatus, claude_call_block_reason, resolve_status, status_label
 
 RANGES = {"day": timedelta(days=1), "week": timedelta(days=7), "month": timedelta(days=30)}
 DEFAULT_RANGE = "week"
-STATUS_FILTERS = ("all", "ongoing", "completed", "handed-over")
+STATUS_FILTERS = ("all", "ongoing", "ended", "handed-over")
+# The old name of `ended`, still accepted from saved links and callers and normalised at the boundary.
+STATUS_FILTER_ALIASES = {"completed": "ended"}
 _FIRST_PROMPT_LIMIT = 400
 
 Window = list[tuple[datetime, datetime]]
@@ -49,28 +51,37 @@ def in_window(updated_at: Optional[datetime], window: Window) -> bool:
 
 
 def check_status_filter(value: str) -> str:
-    if value not in STATUS_FILTERS:
+    """The filter value as `STATUS_FILTERS` spells it (`completed` becomes `ended`); ValueError for any other."""
+    normalised = STATUS_FILTER_ALIASES.get(value, value)
+    if normalised not in STATUS_FILTERS:
         raise ValueError(f"status must be one of {', '.join(STATUS_FILTERS)}")
-    return value
+    return normalised
 
 
-def matches_status(status: str, status_filter: str) -> bool:
-    """`ongoing` is every status but ended and handed-over; `completed` is ended."""
+def matches_status(status: Optional[str], status_filter: str) -> bool:
+    """`ongoing` is exactly the `ONGOING` statuses; a session with no status matches only `all`."""
     if status_filter == "all":
         return True
-    if status_filter == "completed":
-        return status == SessionStatus.ENDED.value
-    if status_filter == "handed-over":
-        return status == SessionStatus.HANDED_OVER.value
-    return status not in (SessionStatus.ENDED.value, SessionStatus.HANDED_OVER.value)
+    if status is None:
+        return False
+    if status_filter == "ongoing":
+        return SessionStatus(status) in ONGOING
+    return status == status_filter
 
 
-def count_by_status(statuses: Sequence[str]) -> dict[str, int]:
-    """One entry per status in the set (zero included), so a strip never has a hole."""
+def count_by_status(statuses: Sequence[Optional[str]]) -> dict[str, int]:
+    """One entry per status in the set (zero included), so a strip never has a hole. A session with no
+    status is in none of them."""
     counts = {status.value: 0 for status in SessionStatus}
     for status in statuses:
-        counts[status] = counts.get(status, 0) + 1
+        if status is not None:
+            counts[status] = counts.get(status, 0) + 1
     return counts
+
+
+def count_by_filter(statuses: Sequence[Optional[str]]) -> dict[str, int]:
+    """The number of sessions behind each Status option: all, ongoing, handed-over and ended."""
+    return {option: sum(matches_status(status, option) for status in statuses) for option in STATUS_FILTERS}
 
 
 def _checkpoint(row: Optional[dict[str, Any]]) -> Optional[dict[str, Any]]:
@@ -86,30 +97,72 @@ def _checkpoint(row: Optional[dict[str, Any]]) -> Optional[dict[str, Any]]:
     return card
 
 
+def _parse_instant(value: object) -> Optional[datetime]:
+    if not isinstance(value, str):
+        return None
+    try:
+        return _aware(datetime.fromisoformat(value.replace("Z", "+00:00")))
+    except ValueError:
+        return None
+
+
+def _nothing_since(stamp: object, session_updated_at: object) -> bool:
+    """Whether nothing happened in the session after `stamp`. A time that cannot be read counts as nothing."""
+    written, updated = _parse_instant(stamp), _parse_instant(session_updated_at)
+    return written is None or updated is None or written >= updated
+
+
 def session_status(
     live_item: Optional[dict[str, Any]], handover: Optional[dict[str, Any]]
-) -> tuple[str, str, Optional[int]]:
-    """A session's status, label and Quiet minutes: `ended` when not live, `handed-over` when idle with a handover."""
+) -> tuple[Optional[str], str, Optional[int]]:
+    """A session's status, label and Quiet minutes, by `resolve_status`: not live is `ended`, or `handed-over`
+    while a handover exists; a live session keeps its running status, and is `handed-over` when idle with one."""
+    handover_open = handover is not None and handover.get("open", True)
     if live_item is None:
-        return SessionStatus.ENDED.value, "Ended", None
-    status, label, quiet = live_item["status"], live_item["status_label"], live_item.get("quiet_minutes")
-    if (
-        status == SessionStatus.YOUR_TURN.value and handover is not None
-        and handover_is_current(handover.get("created_at"), live_item.get("updated_at"))
-    ):
-        status, label = SessionStatus.HANDED_OVER.value, "Handed over"
-    return status, label, quiet
+        status = resolve_status(None, False, handover_open)
+        return status.value, status_label(status), None
+    live_status = live_item.get("status")
+    running = SessionStatus(live_status) if live_status else None
+    status = resolve_status(running, True, handover_open)
+    quiet = live_item.get("quiet_minutes")
+    if status is None:
+        return None, live_item["status_label"], quiet
+    label = live_item["status_label"] if status is running else status_label(status)
+    return status.value, label, quiet
 
 
 def _handover_failure(
-    status: str, live_item: Optional[dict[str, Any]], failure: Optional[dict[str, Any]]
+    status: Optional[str], live_item: Optional[dict[str, Any]], failure: Optional[dict[str, Any]]
 ) -> Optional[dict[str, Any]]:
     """The failed handover attempt a Your turn card shows, while nothing happened in the session since it failed."""
     if failure is None or live_item is None or status != SessionStatus.YOUR_TURN.value:
         return None
-    if not handover_is_current(failure["created_at"], live_item.get("updated_at")):
+    if not _nothing_since(failure["created_at"], live_item.get("updated_at")):
         return None
     return {"created_at": failure["created_at"], "error": failure["error"]}
+
+
+def claude_field(
+    status: Optional[str], updated_at: object, ok_checkpoint_at: Optional[str], zone: Any = None
+) -> dict[str, Any]:
+    """The card's Claude actions: availability by status, Summarise also off when the session has not
+    changed since the latest good summary (a cheap proxy; the estimate gives the exact answer), and
+    `again` when Write handover would replace a handover. `run` is the in-flight run (none yet)."""
+    reason = claude_call_block_reason(status) or ""
+    summarise = {"enabled": not reason, "reason": reason}
+    moment = _parse_instant(ok_checkpoint_at)
+    if not reason and moment is not None and _nothing_since(ok_checkpoint_at, updated_at):
+        summarise = {
+            "enabled": False,
+            "reason": f"Nothing new since the last summary at {moment.astimezone(zone):%H:%M}. No call is made.",
+        }
+    return {
+        "summarise": summarise,
+        "write_handover": {
+            "enabled": not reason, "reason": reason, "again": status == SessionStatus.HANDED_OVER.value,
+        },
+        "run": None,
+    }
 
 
 def build_card(
@@ -120,8 +173,12 @@ def build_card(
     checkpoint_count: int,
     flag_count: int,
     handover_failure: Optional[dict[str, Any]] = None,
+    ok_checkpoint_at: Optional[str] = None,
+    latest_issue: Optional[dict[str, Any]] = None,
+    handover_view: Optional[dict[str, Any]] = None,
+    handover_issue: Optional[dict[str, Any]] = None,
 ) -> dict[str, Any]:
-    """One Timeline card. A live idle session with a handover is `handed-over`; one not live is `ended`."""
+    """One Timeline card. A session with a handover is `handed-over` unless it is running a turn or waiting; one not live and without one is `ended`."""
     status, label, quiet = session_status(live_item, handover)
     return {
         "session_id": transcript.session_id,
@@ -129,6 +186,8 @@ def build_card(
         "project": transcript.project,
         "git_branch": transcript.git_branch,
         "worktree": transcript.worktree,
+        "folder": transcript.folder,
+        "folder_exists": transcript.folder_exists,
         "started_at": transcript.started_at.isoformat() if transcript.started_at else None,
         "updated_at": transcript.updated_at.isoformat() if transcript.updated_at else None,
         "why": transcript.first_prompt[:_FIRST_PROMPT_LIMIT],
@@ -138,8 +197,13 @@ def build_card(
         "latest_checkpoint": _checkpoint(checkpoint),
         "checkpoint_count": checkpoint_count,
         "flag_count": flag_count,
+        "latest_issue": latest_issue,
+        "handover_issue": handover_issue,
         "handover_failure": _handover_failure(status, live_item, handover_failure),
-        "handover": (
+        "claude": claude_field(
+            status, transcript.updated_at.isoformat() if transcript.updated_at else None, ok_checkpoint_at
+        ),
+        "handover": handover_view or (
             {"created_at": handover["created_at"], "pointer": handover["pointer"]} if handover else None
         ),
     }

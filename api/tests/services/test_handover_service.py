@@ -1,6 +1,7 @@
 """The handover writer with a fake model and a throwaway project-memory folder: no test starts `claude`
 and none touches the real ~/.claude."""
 
+import math
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -12,7 +13,7 @@ from app.repositories import session_log_store as store
 from app.repositories.claude_sessions import ClaudeSession
 from app.repositories.db import paths, snapshot
 from app.services import handover_service
-from app.services.errors import Conflict, NotFound
+from app.services.errors import Conflict, EstimateFailed, NotFound
 from test_api_data import _add_session
 
 CWD = "/h/alpha"
@@ -60,14 +61,14 @@ def world(isolated_db, write_config, write_transcript, monkeypatch):
     return fake, use, add, memory
 
 
-def test_a_session_idle_long_enough_gets_a_handover_in_the_table_and_in_memory(world):
+def test_a_handover_is_saved_in_the_table_and_in_memory(world):
     fake, use, add, memory = world
     add("mock-a")
     use(_session("mock-a", minutes_ago=30))
 
-    written = handover_service.run_due()
+    written = handover_service.run("mock-a")
 
-    assert [w["session_id"] for w in written] == ["mock-a"]
+    assert written["handover"]["session_id"] == "mock-a"
     assert fake.calls[0][1] == "sonnet" and "build the parser" in fake.calls[0][0]
     saved = store.latest_handover("mock-a")
     assert saved["text"] == ANSWER and saved["pointer"].startswith("handover-") and saved["pointer"].endswith(".md")
@@ -81,84 +82,113 @@ def test_the_memory_index_keeps_other_lines_and_does_not_repeat_a_handover(world
     memory.mkdir(parents=True)
     (memory / "MEMORY.md").write_text("- [Other](other.md) - keep me", encoding="utf-8")
     use(_session("mock-a"))
-    handover_service.retry("mock-a")
+    handover_service.run("mock-a")
     store_pointer = store.latest_handover("mock-a")["pointer"]
-    handover_service.retry("mock-a")  # same file name: the index line is not added twice
+    handover_service.run("mock-a")  # same file name: the index line is not added twice
     index = (memory / "MEMORY.md").read_text(encoding="utf-8")
     assert index.startswith("- [Other](other.md) - keep me\n") and index.count(f"({store_pointer})") == 1
 
 
-def test_a_session_not_idle_long_enough_or_not_idle_is_left_alone(world):
-    fake, use, add, _ = world
-    add("mock-a"), add("mock-b"), add("mock-c")
-    use(_session("mock-a", minutes_ago=5), _session("mock-b", status="busy", minutes_ago=90), _session("mock-c", status="shell", minutes_ago=90))
-    assert handover_service.run_due() == [] and fake.calls == []
-
-
-def test_the_minutes_setting_decides(world, isolated_settings):
-    fake, use, add, _ = world
-    add("mock-a")
-    use(_session("mock-a", minutes_ago=30))
-    from app.services import settings_service
-    settings_service.save_settings(None, None, raw_handover_minutes=45)
-    assert handover_service.run_due() == []
-    settings_service.save_settings(None, None, raw_handover_minutes=10)
-    assert len(handover_service.run_due()) == 1
-
-
-def test_a_handed_over_session_is_not_written_again(world):
-    fake, use, add, _ = world
-    add("mock-a")
-    use(_session("mock-a", minutes_ago=30))
-    # The live snapshot of production knows its handovers; the test one is told here.
-    monkey = deps.live
-    handover_service.run_due()
-    monkey._handover_times = lambda ids: {i: store.latest_handover(i)["created_at"] for i in ids if store.latest_handover(i)}
-    monkey._computed_at = None
-    assert handover_service.run_due() == []
-    assert len(fake.calls) == 1
-
-
-def test_a_failure_is_recorded_once_and_not_retried_by_the_timer(world):
-    fake, use, add, memory = world
-    fake.error = ClaudeRunFailed("Sign in to Claude Code, then Retry.")
-    add("mock-a")
-    use(_session("mock-a", minutes_ago=30))
-
-    assert handover_service.run_due() == []
-    assert store.handover_failures(["mock-a"])["mock-a"]["error"] == "Sign in to Claude Code, then Retry."
-    assert store.latest_handover("mock-a") is None and not memory.exists()
-    assert handover_service.run_due() == [] and len(fake.calls) == 1
-
-
-def test_retry_writes_now_clears_the_failure_and_ignores_the_wait(world):
+def test_run_writes_now_clears_the_failure_and_ignores_the_wait(world):
     fake, use, add, _ = world
     add("mock-a")
     use(_session("mock-a", minutes_ago=2))
     store.record_handover_failure("mock-a", datetime.now(timezone.utc).isoformat(), "old")
 
-    saved = handover_service.retry("mock-a")
+    saved = handover_service.run("mock-a")
 
-    assert saved["text"] == ANSWER and store.handover_failures(["mock-a"]) == {}
+    assert saved["handover"]["text"] == ANSWER and store.handover_failures(["mock-a"]) == {}
 
 
-def test_a_failed_retry_says_why(world):
+def test_a_failed_run_says_why(world):
     fake, use, add, _ = world
     fake.error = ClaudeRunFailed("Claude did not answer in time. Retry later.")
     add("mock-a")
     use(_session("mock-a"))
     with pytest.raises(Conflict, match="did not answer"):
-        handover_service.retry("mock-a")
+        handover_service.run("mock-a")
 
 
-def test_retry_needs_a_live_session_that_waits_for_you(world):
-    _, use, add, _ = world
+def test_run_is_refused_while_a_turn_runs_or_a_question_waits(world):
+    fake, use, add, _ = world
     add("mock-a"), add("mock-b")
-    use(_session("mock-a", status="busy"))
-    with pytest.raises(Conflict):
-        handover_service.retry("mock-a")
+    use(_session("mock-a", status="busy"), _session("mock-b", status="waiting"))
+    with pytest.raises(Conflict, match="A turn is running"):
+        handover_service.run("mock-a")
+    with pytest.raises(Conflict, match="Answer the question first"):
+        handover_service.run("mock-b")
     with pytest.raises(NotFound):
-        handover_service.retry("mock-b")
+        handover_service.run("mock-nope")
+    assert fake.calls == []
+
+
+def test_an_ended_session_gets_a_handover_with_the_folder_from_its_transcript(world):
+    fake, use, add, memory = world
+    add("mock-a")
+    use()  # not live: Ended
+
+    saved = handover_service.run("mock-a")
+
+    assert saved["handover"]["text"] == ANSWER
+    assert (memory / saved["handover"]["pointer"]).is_file()
+
+
+def test_a_handed_over_session_gets_a_new_latest_handover(world):
+    fake, use, add, _ = world
+    add("mock-a")
+    use()
+    fake.answers = ["## Goal\nfirst", "## Goal\nsecond"]
+    handover_service.run("mock-a")
+    handover_service.run("mock-a")  # Handed over now: "Write handover again"
+    assert store.latest_handover("mock-a")["text"] == "## Goal\nsecond"
+
+
+def test_plan_matches_the_prompt_the_run_sends_and_calls_no_claude(world):
+    fake, use, add, _ = world
+    add("mock-a")
+    use()
+
+    estimate = handover_service.plan("mock-a")
+    assert fake.calls == []
+    handover_service.run("mock-a")
+
+    prompt, model = fake.calls[0]
+    assert estimate == {
+        "model": "sonnet", "input_tokens": math.ceil(len(prompt) / 4), "reply_cap_tokens": 2000,
+        "nothing_new": False,
+    }
+    assert model == "sonnet" and "2,000 tokens" in prompt
+
+
+def test_plan_caps_the_input_at_about_15000_tokens(world, isolated_db, write_transcript):
+    _, use, _, _ = world
+    lines = [
+        {"type": "user", "timestamp": "2024-01-01T10:00:00Z", "cwd": CWD, "sessionId": "mock-big",
+         "message": {"content": f"{n:03d} " + "z" * 1990}}
+        for n in range(60)  # 120,000 characters of text
+    ]
+    write_transcript(isolated_db / "projects" / paths.sanitize_project_path(CWD) / "mock-big.jsonl", lines)
+    snapshot.refresh()
+    use()
+
+    tokens = handover_service.plan("mock-big")["input_tokens"]
+
+    # 60,000 characters of text (15,000 tokens) plus the fixed instructions and title.
+    assert 15_000 <= tokens <= 15_000 + 200
+
+
+def test_plan_of_an_unknown_session_is_not_found_and_an_unreadable_file_is_an_estimate_failure(world, monkeypatch):
+    _, use, add, _ = world
+    add("mock-a")
+    use()
+    with pytest.raises(NotFound):
+        handover_service.plan("mock-nope")
+    monkeypatch.setattr(
+        "app.services.checkpoint_service.new_text",
+        lambda path, cursor, strict=False: (_ for _ in ()).throw(OSError("gone")),
+    )
+    with pytest.raises(EstimateFailed):
+        handover_service.plan("mock-a")
 
 
 def test_an_unwritable_memory_folder_still_saves_the_handover(world, monkeypatch):
@@ -167,6 +197,85 @@ def test_an_unwritable_memory_folder_still_saves_the_handover(world, monkeypatch
     use(_session("mock-a"))
     memory.write_text("a file where the folder should be", encoding="utf-8")
 
-    handover_service.retry("mock-a")
+    handover_service.run("mock-a")
 
     assert store.latest_handover("mock-a")["pointer"] == ""
+
+
+def test_a_handover_creates_its_resume_issue_and_the_run_result_carries_it(world):
+    fake, use, add, _ = world
+    add("mock-a")
+    use()
+
+    result = handover_service.run("mock-a")
+
+    issue = result["issue"]
+    assert issue["status"] == "handed-over" and issue["title"].startswith("Resume: ")
+    saved = store.latest_handover("mock-a")
+    assert saved["issue_id"] == issue["id"] and saved["message_count"] == 1
+    assert len(fake.calls) == 1  # the issue made no Claude call
+
+
+def test_each_handover_gets_its_own_file(world):
+    _, use, add, memory = world
+    add("mock-a")
+    use()
+
+    first = handover_service.run("mock-a")["handover"]["pointer"]
+    second = handover_service.run("mock-a")["handover"]["pointer"]
+    third = handover_service.run("mock-a")["handover"]["pointer"]
+
+    assert second == first.replace(".md", "-2.md") and third == first.replace(".md", "-3.md")
+    assert all((memory / name).is_file() for name in (first, second, third))
+    index = (memory / "MEMORY.md").read_text(encoding="utf-8")
+    assert all(f"({name})" in index for name in (first, second, third))
+
+
+def test_a_failed_issue_keeps_the_handover_and_says_why(world, monkeypatch):
+    _, use, add, _ = world
+    add("mock-a")
+    use()
+    monkeypatch.setattr(
+        "app.services.issue_trace_service._create_or_join", lambda *a: (_ for _ in ()).throw(__import__("sqlite3").OperationalError("locked"))
+    )
+
+    result = handover_service.run("mock-a")
+
+    assert result["issue"] == {"error": "The issue could not be created."}
+    assert store.latest_handover("mock-a")["text"] == ANSWER
+
+
+def test_the_resume_prompt_names_the_file_with_the_home_as_tilde_and_the_issue(world, monkeypatch, tmp_path):
+    from app.services import handover_files, session_log_service
+    _, use, add, _ = world
+    add("mock-a")
+    use()
+    handover_service.run("mock-a")
+    monkeypatch.setattr(handover_files.Path, "home", staticmethod(lambda: paths.projects_dir().parent.parent))
+
+    view = session_log_service.get_handover("mock-a")
+
+    lines = view["resume_prompt"].splitlines()
+    assert lines[0] == "Resume the work from the handover in my project memory:"
+    assert lines[1].startswith("~/") and lines[1].endswith(view["pointer"]) and "alice" not in lines[1]
+    issue = view["issue"]
+    assert lines[2] == f"Issue: {issue['title']} (Ledger issue #{issue['id']}). Read the handover, then continue where it stops."
+    assert ANSWER.splitlines()[0] not in view["resume_prompt"]
+
+
+def test_no_resume_prompt_without_a_saved_file_or_after_the_issue_is_resolved(world):
+    from app.services import session_log_service
+    _, use, add, memory = world
+    add("mock-a")
+    use()
+    memory.write_text("a file where the folder should be", encoding="utf-8")
+    handover_service.run("mock-a")
+    view = session_log_service.get_handover("mock-a")
+    assert view["resume_prompt"] is None and view["resume_prompt_reason"] == "No handover file was saved"
+
+    memory.unlink()
+    handover_service.run("mock-a")
+    issue_id = session_log_service.get_handover("mock-a")["issue"]["id"]
+    assert session_log_service.get_handover("mock-a")["resume_prompt"]
+    session_log_service.update_issue(issue_id, status="closed")
+    assert session_log_service.get_handover("mock-a")["resume_prompt"] is None

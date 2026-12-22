@@ -149,6 +149,11 @@ def test_a_request_with_no_client_address_is_not_local():
     assert sent[0]["status"] == 401
 
 
+def test_a_remote_token_request_reaches_data_routes_without_a_device_header(token):
+    for path in ("/api/meta", "/api/live", "/api/transcripts"):
+        assert remote().get(path, headers=BEARER).status_code == 200
+
+
 def test_websockets_are_refused(token):
     with pytest.raises(WebSocketDisconnect):
         with remote().websocket_connect("/ws", headers=BEARER):

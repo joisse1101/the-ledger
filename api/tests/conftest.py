@@ -78,15 +78,6 @@ def no_real_remote_mode(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def no_real_terminal_host(monkeypatch):
-    """The terminal routes and /api/live talk to the session host through deps.terminal_host; no test may
-    reach a real one (or read api/.ledger/terminal-host.json)."""
-    from tests.fake_terminal_host_client import FakeHostClient
-
-    monkeypatch.setattr(deps, "terminal_host", FakeHostClient())
-
-
-@pytest.fixture(autouse=True)
 def isolated_settings(tmp_path, monkeypatch):
     """Point the settings file at tmp_path, so no test reads or writes the real api/.ledger/settings.json."""
     path = tmp_path / "settings.json"
@@ -119,3 +110,14 @@ def _no_real_stable_home(tmp_path, monkeypatch):
     """Point LEDGER_STABLE_HOME at an empty folder so no test (or PowerShell script a test runs)
     sees the user's real LOCALAPPDATA Ledger folder. A test that needs a stable home sets its own."""
     monkeypatch.setenv("LEDGER_STABLE_HOME", str(tmp_path / "no-stable-home"))
+
+
+@pytest.fixture(autouse=True)
+def _no_leftover_claude_runs():
+    """Forget the in-memory Claude runs before and after each test, so no run leaks between tests."""
+    from app.services import claude_run_service
+
+    claude_run_service.reset()
+    yield
+    claude_run_service.wait_all()
+    claude_run_service.reset()

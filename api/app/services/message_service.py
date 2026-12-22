@@ -5,9 +5,11 @@ from __future__ import annotations
 from collections import deque
 from dataclasses import dataclass
 from itertools import islice
-from typing import Optional
+from typing import Iterator, Optional
 
-from app.domain.transcript_messages import MAX_FIELD_CHARS, Message, parse_messages  # noqa: F401 (re-exported for the tool text)
+from app.domain.transcript_messages import (  # noqa: F401 (MAX_FIELD_CHARS is re-exported for the tool text)
+    MAX_FIELD_CHARS, AnchoredMessage, Message, anchor_messages, parse_messages,
+)
 from app.services import session_service
 from app.services.errors import NotFound
 
@@ -36,6 +38,47 @@ def read_messages(session_id: str, offset: int, limit: int, include_tool_activit
     except FileNotFoundError as err:  # removed between the check and the open
         raise NotFound("this session's messages are no longer available (its transcript file is gone)") from err
     return MessagePage(session_id, offset, kept[:limit], len(kept) > limit)
+
+
+_GONE = "this session's messages are no longer available (its transcript file is gone)"
+
+
+@dataclass(frozen=True)
+class AnchoredPage:
+    messages: list[AnchoredMessage]
+    has_more: bool
+
+
+def read_anchored(session_id: str, offset: int, limit: int) -> AnchoredPage:
+    """Messages `offset` to `offset + limit` counted with tool activity included, each with the
+    index and block position a flag stores. Streams the file as far as the page and one more."""
+    path = session_service.transcript_file(session_id)
+    if path is None or not path.is_file():
+        raise NotFound(_GONE)
+    try:
+        with path.open(encoding="utf-8", errors="replace") as lines:
+            kept = list(islice(anchor_messages(parse_messages(lines, True)), offset, offset + limit + 1))
+    except FileNotFoundError as err:  # removed between the check and the open
+        raise NotFound(_GONE) from err
+    return AnchoredPage(kept[:limit], len(kept) > limit)
+
+
+def scan_anchored(session_id: str) -> Iterator[AnchoredMessage]:
+    """Every message with its anchor, streamed in transcript order."""
+    path = session_service.transcript_file(session_id)
+    if path is None or not path.is_file():
+        raise NotFound(_GONE)
+    try:
+        with path.open(encoding="utf-8", errors="replace") as lines:
+            yield from anchor_messages(parse_messages(lines, True))
+    except FileNotFoundError as err:  # removed between the check and the open
+        raise NotFound(_GONE) from err
+
+
+def find_anchored(session_id: str, index: int) -> Optional[AnchoredMessage]:
+    """The message at `index`, or None when the transcript has fewer messages."""
+    page = read_anchored(session_id, index, 1)
+    return page.messages[0] if page.messages else None
 
 
 @dataclass(frozen=True)

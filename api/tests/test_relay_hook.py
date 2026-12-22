@@ -11,7 +11,6 @@ Windows PowerShell only, like every other file under hooks/.
 """
 
 import json
-import os
 import shutil
 import socket
 import subprocess
@@ -291,22 +290,8 @@ def test_a_bad_payload_is_silent_and_registers_nothing(api, payload):
     assert api.store.for_session(SESSION) == []
 
 
-def _without_portal_variable() -> dict:
-    return {k: v for k, v in os.environ.items() if k != "LEDGER_PORTAL_SESSION"}
-
-
-def test_a_portal_session_is_not_relayed_and_stays_silent(api):
-    env = {**_without_portal_variable(), "LEDGER_PORTAL_SESSION": "1"}
-
-    out, code = _Hook(_payload(), port=api.port, env=env).result()
-
-    assert (out, code) == ("", 0)
-    assert api.store.for_session(SESSION) == []
-    assert api.store.relay_hook_seen() is False  # it never even reached the API
-
-
-def test_without_the_portal_variable_the_prompt_is_relayed(api):
-    hook = _Hook(_payload(), port=api.port, env=_without_portal_variable())
+def test_an_ordinary_prompt_is_relayed(api):
+    hook = _Hook(_payload(), port=api.port)
     prompt = api.prompts()[0]
 
     api.answer(prompt["id"], {"decision": "allow"})

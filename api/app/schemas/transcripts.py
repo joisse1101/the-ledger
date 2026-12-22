@@ -42,6 +42,8 @@ def transcript_item(
         "version": transcript.version,
         "git_branch": transcript.git_branch,
         "worktree": transcript.worktree,
+        "folder": transcript.folder,
+        "folder_exists": transcript.folder_exists,
         "live": transcript.session_id in live_ids,
         "parent_session_id": lineage.parent_id(transcript.session_id),
         "subagent_count": lineage.subagent_count(transcript.session_id),
@@ -54,11 +56,18 @@ def transcript_item(
 
 
 def transcript_page_json(
-    page: Page, live_ids: set[str], lineage: Lineage, statuses: dict[str, dict] | None = None
+    page: Page,
+    live_ids: set[str],
+    lineage: Lineage,
+    statuses: dict[str, dict] | None = None,
+    status_counts: dict[str, int] | None = None,
 ) -> dict:
-    """The sessions list body."""
-    return {
+    """The sessions list body; `status_counts` (when given) is the number behind each Status option."""
+    body = {
         "items": [transcript_item(t, live_ids, lineage, statuses) for t in page.items],
         "total": page.total,
         "options": page.options,
     }
+    if status_counts is not None:
+        body["status_counts"] = status_counts
+    return body

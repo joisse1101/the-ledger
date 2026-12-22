@@ -1,10 +1,9 @@
-"""The Ledger's handovers: when a session has been Your turn for a while, a headless Sonnet run writes a
+"""The Ledger's handovers: when the user asks, a headless Sonnet run writes a
 note for whoever picks the work up (goal, done, open decisions, next step, files touched).
 
 The note is saved twice: in the handovers table (the Timeline card shows it and the session becomes Handed
 over) and as a file in Claude Code's project memory, `~/.claude/projects/<folder>/memory/`, so a later
-session in that folder can read it. A failed run is remembered once per quiet spell and is never retried on
-its own; the card offers Retry. Everything that starts `claude` goes through `cli`, which tests replace.
+session in that folder can read it. A failed run is remembered and never retried on its own; the card offers Retry, which goes back through the confirmation. Everything that starts `claude` goes through `cli`, which tests replace.
 """
 
 from __future__ import annotations
@@ -18,31 +17,31 @@ from typing import Any, Optional
 
 from app import deps
 from app.core.log_context import log_event
-from app.domain.session_status import SessionStatus
+from app.domain.session_status import claude_call_block_reason
 from app.infra.claude_cli import ClaudeCli, ClaudeRunFailed
 from app.repositories import claude_transcripts, session_log_store as store
-from app.repositories.db import paths
-from app.services import checkpoint_service, session_log_service, settings_service
-from app.services.errors import Conflict, NotFound
+from app.services import checkpoint_service, handover_files, issue_trace_service, session_log_service
+from app.services.errors import Conflict, EstimateFailed, NotFound
 
 logger = logging.getLogger(__name__)
 
 cli = ClaudeCli()
 
 MODEL = "sonnet"
-MAX_SESSIONS_PER_RUN = 3
 MAX_PROMPT_CHARS = 60_000
 MAX_HANDOVER_CHARS = 8_000
-MEMORY_INDEX = "MEMORY.md"
+MEMORY_INDEX = handover_files.MEMORY_INDEX
+REPLY_CAP_TOKENS = MAX_HANDOVER_CHARS // checkpoint_service.CHARS_PER_TOKEN  # 2,000
 
 _INSTRUCTIONS = (
     "You write a handover note for a coding session that has gone quiet, for whoever continues the work in "
     "a fresh session. Reply in Markdown with exactly these five sections, in this order, and nothing else: "
     "'## Goal', '## Done', '## Open decisions', '## Next step', '## Files touched'. Be specific and short: "
-    "bullets, file paths, commands. Write 'None' under a section with nothing to say."
+    "bullets, file paths, commands. Write 'None' under a section with nothing to say. Keep the whole reply "
+    "under about 2,000 tokens (8,000 characters)."
 )
 
-# A run and a Retry must not write one handover twice at once.
+# Two runs must not write one handover twice at once.
 _lock = threading.Lock()
 
 
@@ -56,19 +55,14 @@ def _prompt(title: str, checkpoint: str, text: str) -> str:
     return f"{_INSTRUCTIONS}\n\nSession title: {title}\n\n{before}Transcript:\n{kept}\n"
 
 
-def _slug(text: str) -> str:
-    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:40] or "session"
-
-
 def memory_dir(cwd: str) -> Path:
-    """Claude Code's project memory folder for sessions that run in `cwd`."""
-    return paths.projects_dir() / paths.sanitize_project_path(cwd) / "memory"
+    return handover_files.memory_dir(cwd)
 
 
-def _save_to_memory(cwd: str, session_id: str, title: str, text: str, when: datetime) -> str:
+def _save_to_memory(cwd: str, session_id: str, title: str, text: str, when: datetime, earlier: int = 0) -> str:
     """Write the handover file and index it. Returns the file name, or "" when the folder is not writable
     (the handover is still kept in the history store)."""
-    name = f"handover-{_slug(title)}-{session_id[:8]}.md"
+    name = handover_files.file_name(title, session_id, earlier)
     folder = memory_dir(cwd)
     heading = f"Handover: {title}"
     body = (
@@ -91,26 +85,60 @@ def _save_to_memory(cwd: str, session_id: str, title: str, text: str, when: date
     return name
 
 
-def _write(session_id: str, cwd: str) -> Optional[dict[str, Any]]:
-    """Write one session's handover, or record the failure. None when there is nothing to write from.
-    The caller holds `_lock`."""
+def _transcript_of(session_id: str):
     transcript = next(iter(claude_transcripts.load_transcripts([session_id])), None)
     if transcript is None:
         raise NotFound(f"Unknown session {session_id}")
-    text, _ = checkpoint_service.new_text(transcript.path, 0)
+    return transcript
+
+
+def _build(session_id: str, strict: bool = False):
+    """The one prompt builder, shared by `plan` and the run: `(transcript, prompt)`. The prompt is None when
+    the session has no text to write a handover from."""
+    transcript = _transcript_of(session_id)
+    text, _ = checkpoint_service.new_text(transcript.path, 0, strict)
     if not text:
-        return None
+        return transcript, None
     checkpoints = store.list_checkpoints(session_id)
     summary = next((c["summary"] for c in checkpoints if c["state"] == "ok"), "")
+    return transcript, _prompt(transcript.title, summary, text)
+
+
+def plan(session_id: str) -> dict[str, Any]:
+    """What a handover run would send, worked out from the exact prompt it would use and without calling
+    Claude: `{model, input_tokens, reply_cap_tokens, nothing_new}`. EstimateFailed when the transcript
+    cannot be read."""
     try:
-        answer = cli.ask(_prompt(transcript.title, summary, text), model=MODEL)
+        _, prompt = _build(session_id, strict=True)
+    except OSError as err:
+        raise EstimateFailed("The transcript could not be read.") from err
+    return {
+        "model": MODEL,
+        "input_tokens": 0 if prompt is None else checkpoint_service.tokens_for(prompt),
+        "reply_cap_tokens": REPLY_CAP_TOKENS,
+        "nothing_new": prompt is None,
+    }
+
+
+def _write(session_id: str) -> Optional[dict[str, Any]]:
+    """Write one session's handover, or record the failure. None when there is nothing to write from.
+    The project folder comes from the transcript, so an Ended session works. The caller holds `_lock`."""
+    transcript, prompt = _build(session_id)
+    if prompt is None:
+        return None
+    try:
+        answer = cli.ask(prompt, model=MODEL)
     except ClaudeRunFailed as err:
         log_event(logger, logging.WARNING, "handover.failed", "A handover could not be written")
         store.record_handover_failure(session_id, _now().isoformat(), str(err))
         return None
     when = _now()
-    pointer = _save_to_memory(cwd, session_id, transcript.title, answer[:MAX_HANDOVER_CHARS], when)
-    saved = session_log_service.save_handover(session_id, answer[:MAX_HANDOVER_CHARS], pointer)
+    cwd = transcript.cwd or deps.live.cwd_for(session_id) or ""
+    earlier = store.count_handovers(session_id)
+    pointer = _save_to_memory(cwd, session_id, transcript.title, answer[:MAX_HANDOVER_CHARS], when, earlier)
+    saved = session_log_service.save_handover(
+        session_id, answer[:MAX_HANDOVER_CHARS], pointer, message_count=transcript.message_count
+    )
     store.clear_handover_failure(session_id)
     log_event(logger, logging.INFO, "handover.written", "A handover was written", saved_to_memory=bool(pointer))
     return saved
@@ -120,45 +148,25 @@ def _live_item(session_id: str) -> Optional[dict[str, Any]]:
     return next((i for i in deps.live.get() if i["session_id"] == session_id), None)
 
 
-def run_due(now: Optional[datetime] = None) -> list[dict[str, Any]]:
-    """Write a handover for each live session that has been Your turn for the set minutes, is not already
-    Handed over and has not failed since it went quiet. At most `MAX_SESSIONS_PER_RUN`."""
-    now = now or _now()
-    minutes = settings_service.get_handover_minutes()
-    items = [i for i in deps.live.get() if i["status"] == SessionStatus.YOUR_TURN.value]
-    failures = store.handover_failures([i["session_id"] for i in items])
-    written: list[dict[str, Any]] = []
-    with _lock:
-        for item in items:
-            if len(written) >= MAX_SESSIONS_PER_RUN:
-                break
-            session_id = item["session_id"]
-            since = deps.live.last_change(session_id)
-            cwd = deps.live.cwd_for(session_id)
-            if since is None or cwd is None or (now - since).total_seconds() < minutes * 60:
-                continue
-            failure = failures.get(session_id)
-            if failure is not None and datetime.fromisoformat(failure["created_at"]) >= since:
-                continue  # already tried in this quiet spell: only Retry asks again
-            saved = _write(session_id, cwd)
-            if saved is not None:
-                written.append(saved)
-    log_event(logger, logging.INFO, "handover.run", "Handover run finished", written=len(written))
-    return written
+def after_handover_saved(session_id: str, handover: dict[str, Any]) -> Optional[dict[str, Any]]:
+    """The one hook that runs once after a handover is saved: it creates (or joins) the resume issue, with no
+    Claude call, and returns `{id, title, status}`, or `{"error": ...}` when the issue could not be made. It
+    never raises, so a failed issue never undoes the handover."""
+    return issue_trace_service.create_for_handover(session_id, handover)
 
 
-def retry(session_id: str) -> dict[str, Any]:
-    """Write the handover now, without waiting. Conflict unless the session is Your turn right now.
-    A failed run raises Conflict with the reason, so the card can show it."""
-    item = _live_item(session_id)
-    if item is None:
-        raise NotFound("That session is not running now")
-    if item["status"] != SessionStatus.YOUR_TURN.value:
-        raise Conflict("A handover can only be written while the session is waiting for you")
-    cwd = deps.live.cwd_for(session_id)
+def run(session_id: str) -> dict[str, Any]:
+    """Write the handover (the work of a confirmed run). Allowed for Your turn, Ended and Handed over
+    sessions (the status helper decides); a Handed over one gets a new latest handover. A failed run saves
+    nothing, keeps its reason in `handover_failures` and raises Conflict with it. Returns
+    `{handover, issue}`; `issue` is what `after_handover_saved` gave."""
+    _transcript_of(session_id)
+    reason = claude_call_block_reason(session_log_service.status_of(session_id))
+    if reason:
+        raise Conflict(reason)
     with _lock:
-        saved = _write(session_id, cwd or "")
+        saved = _write(session_id)
     if saved is None:
         failure = store.handover_failures([session_id]).get(session_id)
         raise Conflict(failure["error"] if failure else "Nothing to write a handover from")
-    return saved
+    return {"handover": saved, "issue": after_handover_saved(session_id, saved)}

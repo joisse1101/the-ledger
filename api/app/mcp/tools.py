@@ -27,6 +27,7 @@ from app.schemas.sessions import session_json
 from app.schemas.transcripts import SortField, transcript_page_json
 from app.services import (
     checkpoint_service,
+    issue_trace_service,
     message_service,
     overview_service,
     progress_report_service,
@@ -108,7 +109,7 @@ def list_sessions(
         offset,
         top_level_only=False,
     )
-    return transcript_page_json(result.page, result.live_ids, result.lineage, result.statuses)
+    return transcript_page_json(result.page, result.live_ids, result.lineage, result.statuses, result.status_counts)
 
 
 def get_session(session_id: str) -> dict[str, Any]:
@@ -163,14 +164,21 @@ def get_progress_report(
     months: Optional[list[str]] = None,
     projects: Optional[list[str]] = None,
     include_ongoing: bool = False,
+    status: Optional[str] = None,
 ) -> dict[str, Any]:
     if time_range is not None and months:
         raise ToolError("give time_range or months, not both")
     return _as_tool_error(
         lambda: progress_report_service.get_report(
-            time_range, months or (), projects or (), include_ongoing
+            time_range, months or (), projects or (), include_ongoing, status=status or "all"
         )
     )
+
+
+def get_issue_trace(issue_id: int) -> dict[str, Any]:
+    if issue_id < 1:
+        raise ToolError(f"issue_id must be a positive number: {issue_id}")
+    return _as_tool_error(lambda: issue_trace_service.trace(issue_id))
 
 
 SESSION_HEADER = "x-ledger-session"
@@ -297,7 +305,8 @@ def register(server: MCPServer) -> None:
     ))
     add(list_live_sessions, (
         "List the Claude Code sessions running now, with the state the Live page shows for each: status "
-        "(one of working, working-in-background, needs-you, your-turn, handed-over, ended, unknown), "
+        "(one of working, working-in-background, needs-you, your-turn, handed-over, ended; absent when the "
+        "registry word is not one the Ledger knows), "
         "status_label, status_raw (the registry word), waiting_for, quiet_minutes (set when a working "
         "session's transcripts have been silent past the Quiet threshold), title, context size and any "
         "pending permission prompt. Takes no parameters."
@@ -307,8 +316,19 @@ def register(server: MCPServer) -> None:
         "each with its time, title, why it started and its pull request, as Markdown ready to paste into a "
         "report, plus the same data as a list. Parameters: time_range, one of 'day', 'week' (the default) or "
         "'month', counted back from now; or months, a list of 'YYYY-MM' (they replace time_range; give one or "
-        "the other); projects, project names as list_sessions shows them, to keep only those; include_ongoing (default false) to add a Still going list. The "
+        "the other); projects, project names as list_sessions shows them, to keep only those; include_ongoing (default false) to add a Still going list; "
+        "status (optional), one of 'all' (the default), 'ongoing' (working, working-in-background, needs-you, your-turn), "
+        "'handed-over' or 'ended' ('completed' is accepted as 'ended'). The "
         "'markdown' field is the same text the dashboard's Copy as text gives."
+    ))
+    add(get_issue_trace, (
+        "Follow where an issue went. For the 'Resume: <title>' issue a handover creates it returns the issue "
+        "(id, title, status Handed over, Resumed, Resolved and so on, repo), the session that carries it now or "
+        "last did, and the events oldest first: handover written, resumed (found from the session id or from the "
+        "resume prompt), linked by hand, handed over again, resolved and reopened, each with its time, how it was "
+        "found, session id, session title and handover file name; plus the evidence count and the same text as the "
+        "dashboard's For tools panel in 'markdown'. It returns no handover text and changes nothing. Parameter "
+        "issue_id: the issue's number. An unknown issue is an error. Proposed tool: the shape may change."
     ))
     add(log_checkpoint, (
         "Add a short note about your own session's progress to its Timeline card, shown as 'Note from the "

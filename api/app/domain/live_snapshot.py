@@ -8,18 +8,22 @@ served as is - N devices cost about one recompute per TTL, not N.
 
 from __future__ import annotations
 
+import logging
 import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Optional
 
+from app.core.log_context import log_event
 from app.domain.compact_grade import grade_compact
 from app.domain.context import formatting, tail
 from app.domain.session_memory import SeenSession
-from app.domain.session_status import QUIET_STATUSES, handover_is_current, status_from_registry
+from app.domain.session_status import QUIET_STATUSES, status_from_registry
 from app.repositories.db import queries
 from app.repositories import claude_sessions, session_log_store, settings_store
+
+logger = logging.getLogger(__name__)
 
 LIVE_TTL_SECONDS = 1.0
 
@@ -29,7 +33,8 @@ def _iso(value) -> Optional[str]:
 
 
 def _stored_handover_times(session_ids: list[str]) -> dict[str, str]:
-    return {sid: row["created_at"] for sid, row in session_log_store.latest_handovers(session_ids).items()}
+    # Only an open handover (its issue not resolved) keeps a session Handed over.
+    return {sid: row["created_at"] for sid, row in session_log_store.latest_handovers(session_ids).items() if row["open"]}
 
 
 def _parse(value: Optional[str]) -> Optional[datetime]:
@@ -51,7 +56,7 @@ def _recency(session) -> tuple:
 def _merge_by_session_id(sessions: list) -> list[tuple[Any, list[int]]]:
     """One (winning session, all its pids) per session id, in the loaded order of first appearance.
 
-    Two processes can run one session id (a portal terminal continuing a session that is still
+    Two processes can run one session id (a session continued while it is still
     running elsewhere); the newest registry entry wins and the winner's pid comes first.
     """
     groups: dict[str, list] = {}
@@ -106,6 +111,9 @@ class LiveSnapshot:
         # Told about every fresh registry read, so a session memory sees each poll.
         self._on_refresh = on_refresh
         self._lock = threading.Lock()
+        # Told about every fresh set of items (the session's status, first prompt and start), for things that
+        # watch for a change, such as a resumed handover. A listener must not call back into this snapshot.
+        self._listeners: list[Callable[[list[dict[str, Any]]], None]] = []
         self._computed_at: Optional[float] = None
         self._items: list[dict[str, Any]] = []
         self._cwds: dict[str, str] = {}
@@ -126,6 +134,16 @@ class LiveSnapshot:
             self._computed_at = now
             if self._on_refresh is not None:
                 self._on_refresh([self._seen(s) for s in sessions])
+            for listener in self._listeners:
+                try:
+                    listener(self._items)
+                except Exception:  # a watcher's failure never breaks the live list
+                    log_event(logger, logging.WARNING, "live.listener_failed", "A live snapshot listener failed", exc_info=True)
+
+    def add_listener(self, listener: Callable[[list[dict[str, Any]]], None]) -> None:
+        """Call `listener(items)` after each fresh computation, under the snapshot's lock."""
+        if listener not in self._listeners:
+            self._listeners.append(listener)
 
     def get(self) -> list[dict[str, Any]]:
         """The live sessions, newest-updated first, each with its `context` (or None)."""
@@ -236,22 +254,13 @@ class LiveSnapshot:
         except Exception:
             return {}
 
-    def _handover_is_current(self, s, handover_at: str) -> bool:
-        try:
-            last = self._transcript_activity(s.session_id, s.cwd)
-        except Exception:
-            last = None
-        stamps = [t.replace(tzinfo=timezone.utc) if t.tzinfo is None else t for t in (s.updated_at, last) if t]
-        return handover_is_current(handover_at, max(stamps).isoformat() if stamps else None)
-
     @staticmethod
     def _seen(s) -> SeenSession:
         return SeenSession(s.session_id, s.cwd, s.project or Path(s.cwd).name, _iso(s.started_at))
 
     def _item(self, s, git_branch: str, pids: list[int], handover_at: Optional[str] = None) -> dict[str, Any]:
-        # Handed over only while nothing happened in the session after its handover was written.
-        handed_over = handover_at is not None and self._handover_is_current(s, handover_at)
-        info = status_from_registry(s.status, s.waiting_for, handed_over=handed_over)
+        # A handover on record is an open one (the rule `resolve_status` uses for every surface).
+        info = status_from_registry(s.status, s.waiting_for, handed_over=handover_at is not None)
         return {
             "session_id": s.session_id,
             "pid": s.pid,
@@ -260,7 +269,7 @@ class LiveSnapshot:
             "project": s.project,
             "git_branch": git_branch,
             "title": s.title,
-            "status": info.status.value,
+            "status": info.status.value if info.status else None,
             "status_label": info.label,
             "status_raw": info.raw,
             "waiting_for": info.waiting_for,

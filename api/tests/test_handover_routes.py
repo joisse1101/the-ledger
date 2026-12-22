@@ -1,18 +1,18 @@
-"""Retry a handover and resume from one, over HTTP, with a fake model and a fake session host."""
+"""Write a handover over HTTP, with a fake model."""
 
-import json
+import dataclasses
+import threading
 from datetime import datetime, timedelta, timezone
 
 import pytest
 
 from app import deps
 from app.domain.live_snapshot import LiveSnapshot
-from app.domain.start_targets import StartTarget
 from app.infra.claude_cli import ClaudeRunFailed
-from app.repositories import claude_transcripts, session_log_store as store
 from app.repositories.claude_sessions import ClaudeSession
 from app.repositories.db import snapshot
-from app.services import handover_service, terminal_service, terminal_target_service
+from app.repositories import session_log_store as store
+from app.services import claude_run_service, handover_service
 from test_api_data import TOKEN, _add_session, _client, _remote_client
 
 SID = "mock-a"
@@ -22,11 +22,14 @@ ANSWER = "## Goal\nShip it\n\n## Next step\nRun tests"
 class FakeCli:
     def __init__(self):
         self.error = None
+        self.calls = 0
+        self.answer = ANSWER
 
     def ask(self, prompt, model="haiku"):
+        self.calls += 1
         if self.error:
             raise self.error
-        return ANSWER
+        return self.answer
 
 
 @pytest.fixture
@@ -47,79 +50,118 @@ def world(isolated_db, write_config, write_transcript, monkeypatch, tmp_path):
     monkeypatch.setattr(deps, "live", LiveSnapshot(
         load_sessions=lambda: [session], live_context=lambda i, c: None, transcript_activity=lambda i, c: None, ttl=0,
     ))
-    target = StartTarget("t" * 16, str(folder), "alpha", "project", str(folder), str(folder))
-    monkeypatch.setattr(terminal_target_service, "list_targets", lambda: [target])
-    monkeypatch.setattr(terminal_service, "_recorded_folder", lambda session_id: str(folder))
     monkeypatch.setattr(deps, "access_token", TOKEN)
     return fake, folder
 
 
-def test_retry_writes_a_handover_and_the_card_becomes_handed_over(world, isolated_db):
-    resp = _client().post(f"/api/sessions/{SID}/handover/retry")
-    assert resp.status_code == 200 and resp.json()["text"] == ANSWER
-    card = next(c for c in _client().get("/api/timeline").json()["cards"] if c["session_id"] == SID)
+def _card():
+    return next(c for c in _client().get("/api/timeline").json()["cards"] if c["session_id"] == SID)
+
+
+def _write(body=None, client=None):
+    return (client or _client()).post(f"/api/sessions/{SID}/handover/write", json={"confirmed": True} if body is None else body)
+
+
+def test_write_answers_202_then_saves_a_handover_and_the_card_becomes_handed_over(world, isolated_db):
+    resp = _write()
+    assert resp.status_code == 202 and resp.json()["run"]["state"] == "running"
+    claude_run_service.wait(SID)
+    card = _card()
     assert card["handover"] is not None and card["handover_failure"] is None
+    run = card["claude"]["run"]
+    assert (run["action"], run["state"], run["model"]) == ("handover", "done", "sonnet")
+    assert run["result"]["handover"]["text"] == ANSWER and run["result"]["issue"]["status"] == "handed-over"
 
 
-def test_a_failed_retry_is_409_and_the_card_shows_the_failure(world):
+def test_a_write_without_the_confirmed_flag_is_refused_and_runs_nothing(world):
+    fake, _ = world
+    fake.calls = 0
+    for body in ({}, {"confirmed": False}):
+        assert _write(body).status_code == 422
+    assert _client().post(f"/api/sessions/{SID}/handover/write").status_code == 422
+    assert fake.calls == 0 and _card()["claude"]["run"] is None
+
+
+def test_a_failed_write_saves_nothing_and_leaves_the_reason_on_the_card(world):
     fake, _ = world
     fake.error = ClaudeRunFailed("Sign in to Claude Code, then Retry.")
-    resp = _client().post(f"/api/sessions/{SID}/handover/retry")
-    assert resp.status_code == 409 and "Sign in" in resp.json()["detail"]
-    card = next(c for c in _client().get("/api/timeline").json()["cards"] if c["session_id"] == SID)
-    assert card["status"] == "your-turn" and card["handover_failure"]["error"].startswith("Sign in")
+    assert _write().status_code == 202
+    claude_run_service.wait(SID)
+    card = _card()
+    assert card["handover"] is None and card["status"] == "your-turn"
+    assert card["handover_failure"]["error"].startswith("Sign in")
+    assert (card["claude"]["run"]["state"], card["claude"]["run"]["error"]) == ("failed", "Sign in to Claude Code, then Retry.")
+    # Retry goes back through the confirmation and clears the failure when it works.
+    fake.error = None
+    assert _write().status_code == 202
+    claude_run_service.wait(SID)
+    assert _card()["handover"] is not None and _card()["handover_failure"] is None
 
 
-def test_retry_and_resume_are_local_only(world):
+def test_the_after_save_hook_runs_once_with_the_saved_handover(world, monkeypatch):
+    seen = []
+    monkeypatch.setattr(handover_service, "after_handover_saved", lambda sid, handover: seen.append((sid, handover["text"])))
+    _write()
+    claude_run_service.wait(SID)
+    assert seen == [(SID, ANSWER)]
+
+
+def test_a_second_write_while_one_runs_is_409_already_running(world, monkeypatch):
+    gate = threading.Event()
+    monkeypatch.setattr(handover_service, "run", lambda sid: gate.wait(5) and {"handover": {}, "issue": None})
+    from app.services import claude_actions_service
+    monkeypatch.setitem(claude_actions_service.RUNNERS, "handover", ("sonnet", handover_service.run))
+    assert _write().status_code == 202
+    resp = _write()
+    assert (resp.status_code, resp.json()["detail"]) == (409, "Already running.")
+    assert _card()["claude"]["run"]["state"] == "running"
+    gate.set()
+    claude_run_service.wait(SID)
+
+
+def test_write_is_local_only(world):
     remote = _remote_client()
-    assert remote.post(f"/api/sessions/{SID}/handover/retry").status_code == 403
-    assert remote.post(f"/api/sessions/{SID}/resume-from-handover", json={}).status_code == 403
-    no_csrf = _remote_client(csrf=False)
-    assert no_csrf.post(f"/api/sessions/{SID}/resume-from-handover", json={}).status_code == 403
+    resp = _write(client=remote)
+    assert (resp.status_code, resp.json()["detail"]) == (403, "Only on the PC the Ledger runs on.")
+    assert _write(client=_remote_client(csrf=False)).status_code == 403
+    assert world[0].calls == 0
 
 
-def test_resume_from_handover_needs_a_handover(world):
-    assert _client().post(f"/api/sessions/{SID}/resume-from-handover", json={}).status_code == 404
+def test_the_old_retry_route_is_gone(world):
+    assert _client().post(f"/api/sessions/{SID}/handover/retry").status_code in (404, 405)
 
 
-def test_resume_from_handover_starts_a_fresh_session_in_the_same_folder_and_sends_the_handover(world):
-    _, folder = world
-    store.add_handover(SID, datetime.now(timezone.utc).isoformat(), "h.md", ANSWER)
-
-    resp = _client().post(f"/api/sessions/{SID}/resume-from-handover", json={"cols": 100, "rows": 30})
-
-    assert resp.status_code == 200 and resp.json()["seeded"] is True
-    started = deps.terminal_host.started[0]
-    assert started["mode"] == "new" and started["resume_id"] is None
-    assert started["target"]["path"] == str(folder) and started["target"]["guard_root"] == str(folder)
-    sent = json.loads(deps.terminal_host.connections[0].sent[0])
-    assert sent["type"] == "send" and ANSWER in sent["text"] and "Next step" in sent["text"]
-    assert deps.terminal_host.connections[0].closed
+def test_a_working_session_is_409_and_nothing_runs(world, monkeypatch):
+    session = deps.live._load_sessions()[0]
+    monkeypatch.setattr(deps, "live", LiveSnapshot(
+        load_sessions=lambda: [dataclasses.replace(session, status="busy")],
+        live_context=lambda i, c: None, transcript_activity=lambda i, c: None, ttl=0,
+    ))
+    resp = _write()
+    assert (resp.status_code, resp.json()["detail"]) == (409, "A turn is running. Wait until it ends.")
+    assert world[0].calls == 0
 
 
-def test_resume_from_handover_refuses_a_folder_that_is_no_longer_a_target(world, monkeypatch):
-    store.add_handover(SID, datetime.now(timezone.utc).isoformat(), "", ANSWER)
-    monkeypatch.setattr(terminal_target_service, "list_targets", lambda: [])
-    assert _client().post(f"/api/sessions/{SID}/resume-from-handover", json={}).status_code == 403
-    assert deps.terminal_host.started == []
+def test_a_handed_over_session_can_write_again_and_an_ended_one_works(world, monkeypatch):
+    fake, _ = world
+    _write()
+    claude_run_service.wait(SID)
+    assert _card()["status"] == "handed-over" and _card()["claude"]["write_handover"]["again"] is True
+    fake.answer = "## Goal\nsecond"
+    assert _write().status_code == 202
+    claude_run_service.wait(SID)
+    assert store.latest_handover(SID)["text"] == "## Goal\nsecond"
+    # Not live any more: Ended.
+    monkeypatch.setattr(deps, "live", LiveSnapshot(
+        load_sessions=lambda: [], live_context=lambda i, c: None, transcript_activity=lambda i, c: None, ttl=0,
+    ))
+    fake.answer = "## Goal\nthird"
+    assert _write().status_code == 202
+    claude_run_service.wait(SID)
+    assert store.latest_handover(SID)["text"] == "## Goal\nthird"
 
 
-def test_resume_from_handover_refuses_a_missing_folder_and_a_path_in_the_body(world, tmp_path, monkeypatch):
-    store.add_handover(SID, datetime.now(timezone.utc).isoformat(), "", ANSWER)
-    assert _client().post(f"/api/sessions/{SID}/resume-from-handover", json={"path": "C:/x"}).status_code == 422
-    gone = tmp_path / "gone"
-    monkeypatch.setattr(terminal_service, "_recorded_folder", lambda s: str(gone))
-    monkeypatch.setattr(terminal_target_service, "list_targets", lambda: [
-        StartTarget("g" * 16, str(gone), "g", "project", str(gone), str(gone))])
-    assert _client().post(f"/api/sessions/{SID}/resume-from-handover", json={}).status_code == 422
+def test_the_resume_from_handover_route_is_gone(world):
+    assert _client().post(f"/api/sessions/{SID}/resume-from-handover", json={}).status_code in (404, 405)
 
 
-def test_a_session_that_could_not_be_seeded_still_starts(world, monkeypatch):
-    store.add_handover(SID, datetime.now(timezone.utc).isoformat(), "", ANSWER)
-
-    async def refuse(portal_id):
-        raise terminal_service.TerminalHostError("no")
-
-    monkeypatch.setattr(deps.terminal_host, "attach", refuse)
-    resp = _client().post(f"/api/sessions/{SID}/resume-from-handover", json={})
-    assert resp.status_code == 200 and resp.json()["seeded"] is False

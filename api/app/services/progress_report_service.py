@@ -29,13 +29,14 @@ def get_report(
     now: Optional[datetime] = None,
     zone: Optional[tzinfo] = None,
 ) -> dict[str, Any]:
-    """`{range_label, markdown, projects, completed_count, ongoing_count}`; see `report_rules.build_report`."""
+    """`{range_label, markdown, projects, completed_count, ongoing_count, status_counts}`; see `report_rules.build_report`."""
     try:
         report_rules.check_group_by(group_by)
     except ValueError as err:
         raise InvalidInput(str(err)) from err
     moment = now or datetime.now(timezone.utc)
-    cards = session_log_service.get_timeline(range_name, months, projects, status, flagged_only, moment)["cards"]
+    timeline_result = session_log_service.get_timeline(range_name, months, projects, status, flagged_only, moment)
+    cards = timeline_result["cards"]
     finished = [card for card in cards if report_rules.is_completed(card)]
     outcomes = _outcomes(finished)
     texts = {sid: outcome_service.outcome_text(found) for sid, found in outcomes["found"].items()}
@@ -48,6 +49,7 @@ def get_report(
         "range_label": label,
         "markdown": report_rules.render_markdown(body, label, group_by),
         **body,
+        "status_counts": timeline_result["status_counts"],
     }
 
 

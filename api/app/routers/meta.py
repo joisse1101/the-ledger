@@ -26,7 +26,7 @@ async def get_meta(request: Request) -> dict:
         "refreshed_at": iso(snapshot_service.refreshed_at()),
         "is_local": is_local(request),
         "remote_mode": remote_service.remote_mode_status(),
-        "relay_hook_seen": await prompt_service.auto_approve_available(),
+        "relay_hook_seen": prompt_service.auto_approve_available(),
     }
 
 

@@ -1,6 +1,6 @@
-"""requirements.txt lists every third-party package the backend and the terminal host import.
+"""requirements.txt lists every third-party package the backend imports.
 
-Reads the source of the modules reached from `app.terminal_host.__main__` and `app.main` by
+Reads the source of the modules reached from `app.cli` and `app.main` by
 following `app.*` imports. Nothing is imported or run. A package that only arrives as another
 package's dependency does not count: it has to be listed directly.
 """
@@ -14,7 +14,7 @@ from pathlib import Path
 API_DIR = Path(__file__).resolve().parents[1]
 APP_DIR = API_DIR / "app"
 REQUIREMENTS = API_DIR / "requirements.txt"
-ENTRY_MODULES = ("app.terminal_host.__main__", "app.main")
+ENTRY_MODULES = ("app.cli", "app.main")
 REQUIREMENT_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*")
 
 
@@ -131,12 +131,13 @@ def test_requirements_list_every_package_the_app_imports():
     )
 
 
-def test_scan_reaches_the_host_and_finds_known_packages():
+def test_scan_reaches_the_app_and_finds_known_packages():
     modules, imported = _scan()
     distributions = packages_distributions()
     imported_distributions = {
         _normalize(d) for name in imported for d in distributions.get(name, [name])
     }
 
-    assert "app.terminal_host.permissions" in modules
-    assert {"claude-agent-sdk", "websockets"} <= imported_distributions
+    assert "app.routers.live" in modules
+    assert {"fastapi", "starlette", "uvicorn"} <= imported_distributions
+    assert not {"claude-agent-sdk", "websockets"} & imported_distributions

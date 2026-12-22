@@ -90,6 +90,8 @@ def recap_json(transcript: Optional[claude_transcripts.ClaudeTranscript], live_i
             "cost_source": transcript.cost_source,
             "unpriced_models": transcript.unpriced_models,
             "cost_state_flagged": transcript.cost_state_flagged,
+            "folder": transcript.folder,
+            "folder_exists": transcript.folder_exists,
         }
     elif live_item is not None:
         # Brand new: the registry knows it, the snapshot doesn't yet.
@@ -107,6 +109,8 @@ def recap_json(transcript: Optional[claude_transcripts.ClaudeTranscript], live_i
             "cost_source": None,
             "unpriced_models": [],
             "cost_state_flagged": False,
+            "folder": "",
+            "folder_exists": False,
         }
     else:
         return None

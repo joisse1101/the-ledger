@@ -58,6 +58,16 @@ class ClaudeTranscript:
         """The ~/.claude/projects/ folder name of the project this session belongs to."""
         return paths.project_folder(self.path, self.cwd, self.worktree, self.scratch)
 
+    @property
+    def folder(self) -> str:
+        """The folder the session was started in (not the last `cwd`); "" when it cannot be told."""
+        return paths.started_in_folder(self.path, self.cwd)
+
+    @property
+    def folder_exists(self) -> bool:
+        """Whether `folder` is still a directory on this PC; False when `folder` is empty."""
+        return bool(self.folder) and Path(self.folder).is_dir()
+
 
 @dataclass
 class ClaudeSubagent:

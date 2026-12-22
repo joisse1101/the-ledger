@@ -105,15 +105,6 @@ def test_the_newest_ended_comes_first():
     assert [s.session_id for s in memory.ended()] == ["b", "a"]
 
 
-def test_a_portal_link_survives_into_the_ended_entry():
-    memory = SessionMemory(clock=Clock())
-    memory.observe([_seen()])
-    memory.note_terminal("s1", "portal-9")
-    memory.observe([])
-
-    assert memory.ended()[0].terminal_id == "portal-9"
-
-
 def test_the_live_snapshot_feeds_the_memory_on_every_refresh():
     clock = Clock()
     memory = SessionMemory(clock=clock)

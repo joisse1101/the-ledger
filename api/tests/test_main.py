@@ -1,3 +1,4 @@
+import asyncio
 import json
 import logging
 import os
@@ -12,6 +13,7 @@ from app.repositories.db import snapshot
 from app import main as app_main
 from app import deps, refresh
 from app.domain.live_snapshot import LiveSnapshot
+from app.infra.claude_cli import ClaudeCli
 
 
 def test_no_cors_middleware_is_registered():
@@ -231,6 +233,29 @@ def test_lifespan_seeds_the_snapshot(isolated_db, monkeypatch):
     monkeypatch.setattr(snapshot.atexit, "register", lambda *a: None)
     with _client() as started:
         assert started.get("/api/meta").json()["refreshed_at"] is not None
+
+
+def test_lifespan_starts_no_task_that_reaches_claude(isolated_db, monkeypatch):
+    # Claude runs only when the user asks: nothing the backend starts on its own may call `claude`.
+    monkeypatch.setattr(snapshot, "_started", False)
+    monkeypatch.setattr(snapshot.atexit, "register", lambda *a: None)
+    asked = []
+    monkeypatch.setattr(ClaudeCli, "ask", lambda self, *a, **kw: asked.append(a) or pytest.fail("claude was asked"))
+    monkeypatch.setattr(ClaudeCli, "__init__", lambda self, *a, **kw: pytest.fail("a ClaudeCli was built at startup"))
+    started = []
+    real_create_task = asyncio.create_task
+
+    def spy(coro, **kwargs):
+        started.append(coro.cr_frame.f_globals["__name__"] + "." + coro.__qualname__)
+        return real_create_task(coro, **kwargs)
+
+    monkeypatch.setattr(app_main.asyncio, "create_task", spy)
+
+    with _client() as started_client:
+        started_client.get("/api/meta")
+
+    assert asked == []
+    assert started == ["app.refresh.refresh_loop"]
 
 
 # ------------------------------------------------ logging

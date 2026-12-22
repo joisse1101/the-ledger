@@ -32,4 +32,4 @@ def get_transcripts(
         q, project, version, branch, worktree, sort, dir == "asc", limit, offset,
         range_name=range, months=months, status=status, flagged_only=flagged_only,
     )
-    return transcript_page_json(result.page, result.live_ids, result.lineage, result.statuses)
+    return transcript_page_json(result.page, result.live_ids, result.lineage, result.statuses, result.status_counts)
