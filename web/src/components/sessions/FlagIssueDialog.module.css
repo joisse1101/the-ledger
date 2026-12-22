@@ -309,6 +309,15 @@
   align-self: flex-start;
 }
 
+/* A touch screen needs a 44 px target for the text link. */
+@media (hover: none) {
+  .body > .link {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap-flag);
+  }
+}
+
 .excerptLabel {
   margin-top: 0.25rem;
   font-size: var(--font-xs);

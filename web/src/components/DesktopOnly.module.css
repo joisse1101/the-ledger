@@ -2,3 +2,10 @@
   color: var(--text-muted);
   margin: 0 0 1rem;
 }
+
+/* The way back is a real tap target on a touch screen. */
+.back {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap-flag);
+}

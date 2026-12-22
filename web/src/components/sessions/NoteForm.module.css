@@ -74,8 +74,8 @@
 
 .chips :global(.button[aria-pressed="true"]) {
   border-color: var(--brand-border-strong);
-  background: var(--brand-surface-subtle);
-  color: var(--brand-text-dark);
+  background: var(--brand-border-muted);
+  color: var(--text-main);
 }
 
 .invalid {
