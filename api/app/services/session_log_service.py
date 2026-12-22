@@ -152,13 +152,40 @@ def _cwd_of(session_id: str) -> str:
     return (transcript.cwd if transcript is not None else "") or deps.live.cwd_for(session_id) or ""
 
 
+def _handover_trace_of(issue_id: int) -> Optional[dict[str, Any]]:
+    """The one-line trace of a handover issue for the session card: when the handover was written and, once
+    it was taken up, which session carries it and since when. None when the issue has no trace."""
+    try:
+        trace = get_issue(issue_id)["trace"]
+    except NotFound:
+        return None
+    if not trace:
+        return None
+    events = trace["events"]
+    written = next((e for e in events if e["label_kind"] == "handover_written"), None)
+    taken = [e for e in events if e["label_kind"] in ("resumed", "linked") and e["session_id"]]
+    carrier = taken[-1] if taken else None
+    return {
+        "written_at": written["at"] if written else None,
+        "resumed_in": {"session_id": carrier["session_id"], "title": carrier["session_title"]} if carrier else None,
+        "resumed_at": carrier["at"] if carrier else None,
+    }
+
+
 def handover_summary(session_id: str) -> dict[str, Any]:
     """A session's latest handover as a card shows it, and the handover issue it writes or carries (both None
-    when it has none): what the session card needs for Copy resume prompt and its issue line."""
+    when it has none): what the session card needs for Copy resume prompt and its issue line. It also holds
+    the session's typed status and flag count (the card's header) and the issue's one-line trace."""
     handover = store.latest_handover(session_id)
+    live = next((item for item in deps.live.get() if item["session_id"] == session_id), None)
+    status, label, quiet = timeline.session_status(live, handover)
+    issue = store.handover_issues_of([session_id]).get(session_id)
     return {
         "handover": handover_view(handover, _cwd_of(session_id)) if handover else None,
-        "handover_issue": store.handover_issues_of([session_id]).get(session_id),
+        "handover_issue": issue,
+        "handover_trace": _handover_trace_of(issue["id"]) if issue else None,
+        "status": status, "status_label": label, "quiet_minutes": quiet,
+        "flag_count": store.open_flag_counts([session_id]).get(session_id, 0),
     }
 
 

@@ -120,8 +120,9 @@ def test_get_session_equals_the_session_route(client):
     body, error = call(client, "get_session", session_id="aaa-1")
     assert error is None
     route = _route(client, "/api/sessions/aaa-1")
-    # The route adds the session's handover and its issue (for Copy resume prompt); the tool carries neither.
-    assert body == {k: v for k, v in route.items() if k not in ("handover", "handover_issue")}
+    # The route adds what the card needs (handover, its issue and trace, status, flag count); the tool carries none of it.
+    card_only = ("handover", "handover_issue", "handover_trace", "status", "status_label", "quiet_minutes", "flag_count")
+    assert body == {k: v for k, v in route.items() if k not in card_only}
     assert body["session_id"] == "aaa-1"
 
 

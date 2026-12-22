@@ -64,6 +64,16 @@ def test_latest_handover_wins(isolated_db):
     assert store.latest_handovers(["mock-s1"])["mock-s1"]["pointer"] == "/m/b.md"
 
 
+def test_a_card_bookmark_is_a_flag_and_not_an_issue(isolated_db):
+    bug = store.create_issue("issue", "Bug", "d", "example/repo", "2024-01-01T10:00:00+00:00")
+    flag = store.create_issue("bookmark", "Look later", "", "", "2024-01-02T10:00:00+00:00")
+    written = store.create_issue("bookmark", "Filed", "", "r", "2024-01-03T10:00:00+00:00", "https://example.com/issues/3")
+    store.link_session(flag["id"], "mock-s1", "found", "2024-01-02T10:00:00+00:00")
+    assert [i["id"] for i in store.list_issues()] == [written["id"], bug["id"]]
+    assert [i["id"] for i in store.list_issues(session_id="mock-s1")] == []
+    assert store.open_flag_counts(["mock-s1"]) == {"mock-s1": 1}  # still counted as a flag
+
+
 def test_issues_links_and_open_flag_counts(isolated_db):
     one = store.create_issue("issue", "Bug", "d", "example/repo", "2024-01-01T10:00:00+00:00")
     two = store.create_issue("bookmark", "Look later", "", "", "2024-01-02T10:00:00+00:00")

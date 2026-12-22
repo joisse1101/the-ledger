@@ -249,7 +249,7 @@ def test_the_card_names_the_issue_a_checkpoint_flag_is_evidence_for(world):
     issue = _issue("Parser bug")
     flag = _flag(started=True).json()["flag"]
     _client().put(f"/api/checkpoint-flags/{flag['id']}/issue", json={"issue_id": issue["id"]})
-    assert store.latest_issues([SID])[SID] == {"id": issue["id"], "title": "Parser bug"}
+    assert store.latest_issues([SID])[SID] == {"id": issue["id"], "title": "Parser bug", "status": issue["status"]}
 
 
 def test_evidence_lists_both_kinds_oldest_added_first_with_the_checkpoint_fields(world):

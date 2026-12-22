@@ -230,9 +230,15 @@ def clear_portal_start(issue_id: int, portal_id: str) -> None:
         conn.execute("DELETE FROM issue_portal_starts WHERE issue_id = ? AND portal_id = ?", (issue_id, portal_id))
 
 
+# A bookmark that was never written to a repo is only a flag on a card (FlagIssue board, states 2 and 4): it is
+# counted and linked like any flag, but it is not an issue, so the Issues list leaves it out.
+_ONLY_A_FLAG = "kind = 'bookmark' AND status = 'open' AND issue_url = ''"
+
+
 def list_issues(status: Optional[str] = None, session_id: Optional[str] = None) -> list[dict[str, Any]]:
-    """Issues newest first, optionally of one status or linked to one session."""
-    clauses, params = [], []
+    """Issues newest first, optionally of one status or linked to one session. A card flag kept only as a
+    bookmark is not an issue and is left out."""
+    clauses, params = [f"NOT ({_ONLY_A_FLAG})"], []
     if status is not None:
         clauses.append("status = ?")
         params.append(status)
@@ -440,28 +446,30 @@ def open_flag_counts(session_ids: list[str]) -> dict[str, int]:
 # the session found. A flag keeps naming its issue once resolved (like the flag count); a found link to a
 # resolved issue or a bookmark row is not named.
 _LATEST_ISSUE_SOURCES = (
-    "SELECT f.session_id, i.id AS issue_id, i.title, f.updated_at AS at FROM message_flags f"
+    "SELECT f.session_id, i.id AS issue_id, i.title, i.status, f.updated_at AS at FROM message_flags f"
     " JOIN flagged_issues i ON i.id = f.issue_id",
-    "SELECT f.session_id, i.id AS issue_id, i.title, f.updated_at AS at FROM checkpoint_flags f"
+    "SELECT f.session_id, i.id AS issue_id, i.title, i.status, f.updated_at AS at FROM checkpoint_flags f"
     " JOIN flagged_issues i ON i.id = f.issue_id",
-    "SELECT s.session_id, i.id AS issue_id, i.title, s.linked_at AS at FROM issue_sessions s"
+    "SELECT s.session_id, i.id AS issue_id, i.title, i.status, s.linked_at AS at FROM issue_sessions s"
     " JOIN flagged_issues i ON i.id = s.issue_id"
     " WHERE s.role = 'found' AND i.kind != 'bookmark' AND i.status != 'closed'",
 )
 
 
 def latest_issues(session_ids: list[str]) -> dict[str, dict[str, Any]]:
-    """Per session id, its newest named issue as `{id, title}`. Ids with none are left out."""
+    """Per session id, its newest named issue as `{id, title, status}`. Ids with none are left out."""
     if not session_ids:
         return {}
     marks = ",".join("?" * len(session_ids))
     union = " UNION ALL ".join(_LATEST_ISSUE_SOURCES)
     with connection.connect_history() as conn:
         rows = conn.execute(
-            f"SELECT session_id, issue_id, title FROM ({union}) WHERE session_id IN ({marks}) ORDER BY at ASC, issue_id ASC",
+            f"SELECT session_id, issue_id, title, status FROM ({union}) WHERE session_id IN ({marks}) ORDER BY at ASC, issue_id ASC",
             session_ids,
         ).fetchall()
-    return {row["session_id"]: {"id": row["issue_id"], "title": row["title"]} for row in rows}
+    return {
+        row["session_id"]: {"id": row["issue_id"], "title": row["title"], "status": row["status"]} for row in rows
+    }
 
 
 def purge_session(session_id: str) -> dict[str, int]:

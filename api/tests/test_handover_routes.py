@@ -165,3 +165,33 @@ def test_the_resume_from_handover_route_is_gone(world):
     assert _client().post(f"/api/sessions/{SID}/resume-from-handover", json={}).status_code in (404, 405)
 
 
+
+
+def test_the_session_card_carries_its_status_flag_count_and_handover_trace(world):
+    first = _client().get(f"/api/sessions/{SID}").json()
+    assert first["status"] == "your-turn" and first["flag_count"] == 0
+    assert first["handover"] is None and first["handover_trace"] is None
+    _write()
+    claude_run_service.wait(SID)
+    card = _client().get(f"/api/sessions/{SID}").json()
+    assert card["status"] == "handed-over" and card["status_label"] == "Handed over"
+    assert card["handover_issue"]["role"] == "origin"
+    trace = card["handover_trace"]
+    assert trace["written_at"] and trace["resumed_in"] is None and trace["resumed_at"] is None
+
+
+def test_write_handover_reaches_the_real_command_line_with_model_sonnet(world, monkeypatch):
+    import subprocess
+    from app.infra.claude_cli import ClaudeCli
+
+    calls = []
+
+    def fake_run(args, **kwargs):
+        calls.append(args)
+        return subprocess.CompletedProcess(args, 0, ANSWER, "")
+
+    monkeypatch.setattr(handover_service, "cli", ClaudeCli(run=fake_run, which=lambda name: "C:/bin/claude.exe"))
+    _write()
+    claude_run_service.wait(SID)
+    assert len(calls) == 1
+    assert calls[0][calls[0].index("--model") + 1] == "sonnet"

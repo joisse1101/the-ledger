@@ -154,7 +154,7 @@ def claude_field(
     if not reason and moment is not None and _nothing_since(ok_checkpoint_at, updated_at):
         summarise = {
             "enabled": False,
-            "reason": f"Nothing new since the last summary at {moment.astimezone(zone):%H:%M}. No call is made.",
+            "reason": f"Nothing new was said since the last summary at {moment.astimezone(zone):%H:%M}, so there is nothing to summarise.",
         }
     return {
         "summarise": summarise,

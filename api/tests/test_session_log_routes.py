@@ -389,7 +389,7 @@ def test_the_card_names_the_issue_of_its_latest_flag_and_ignores_a_bookmark(log)
         issue_id=new["id"],
     )
     cards = {c["session_id"]: c for c in session_log_service.get_timeline()["cards"]}
-    assert cards["mock-a"]["latest_issue"] == {"id": new["id"], "title": "Newer bug"}
+    assert cards["mock-a"]["latest_issue"] == {"id": new["id"], "title": "Newer bug", "status": "open"}
 
 
 def test_the_card_keeps_naming_a_resolved_issue_of_its_message_flag(log):
@@ -397,4 +397,4 @@ def test_the_card_keeps_naming_a_resolved_issue_of_its_message_flag(log):
     session_log_service.store.update_issue(issue["id"], "2024-01-02T10:00:00+00:00", "closed", None)
     _flag_message("mock-a", 1, issue_id=issue["id"])
     cards = {c["session_id"]: c for c in session_log_service.get_timeline()["cards"]}
-    assert cards["mock-a"]["latest_issue"] == {"id": issue["id"], "title": "Done bug"}
+    assert cards["mock-a"]["latest_issue"] == {"id": issue["id"], "title": "Done bug", "status": "closed"}

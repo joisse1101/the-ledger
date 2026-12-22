@@ -169,7 +169,7 @@ def test_summarise_is_off_when_nothing_changed_since_the_last_good_summary():
     claude = timeline.build_card(_transcript(), None, None, None, 0, 0, ok_checkpoint_at=when)["claude"]
     stamp = (NOW + timedelta(minutes=5)).astimezone()
     assert claude["summarise"] == {
-        "enabled": False, "reason": f"Nothing new since the last summary at {stamp:%H:%M}. No call is made.",
+        "enabled": False, "reason": f"Nothing new was said since the last summary at {stamp:%H:%M}, so there is nothing to summarise.",
     }
     assert claude["write_handover"]["enabled"] is True  # only Summarise has the nothing-new rule
     earlier = (NOW - timedelta(minutes=5)).isoformat()

@@ -152,8 +152,8 @@ def get_overview(
 
 
 def list_live_sessions(ctx: Context) -> dict[str, Any]:
-    # Terminal linking is left out: terminals are not part of MCP. The caller's locality decides
-    # whether pending prompts are shown, as on the Live page; an unreadable request counts as remote.
+    # The caller's locality decides whether pending prompts are shown, as on the Live page; an
+    # unreadable request counts as remote.
     request = ctx.request_context.request
     local = isinstance(request, Request) and is_local(request)
     return {"sessions": prompt_service.live_with_prompts(local)}

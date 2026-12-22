@@ -231,6 +231,16 @@ def test_handed_over_counts_as_completed_and_ongoing_is_left_out_by_default():
     assert (body["completed_count"], body["ongoing_count"]) == (1, 0)
 
 
+def test_a_handed_over_task_carries_its_resume_issue_for_the_badge_and_chip():
+    issue = {"id": 7, "title": "Resume: Flaky test", "status": "handed-over", "role": "origin"}
+    cards = [_card(status="handed-over", status_label="Handed over", handover_issue=issue), _card(session_id="y")]
+
+    done = rules.build_report(cards, {}, {}, False, "project", UTC)["projects"][0]["completed"]
+
+    assert {item["session_id"]: item["handover_issue"] for item in done}["mock-1"] == issue
+    assert [item["handover_issue"] for item in done if item["session_id"] == "y"] == [None]
+
+
 def test_an_empty_report_says_so():
     body = rules.build_report([], {}, {}, True, "project", UTC)
 
