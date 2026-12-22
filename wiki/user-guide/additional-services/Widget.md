@@ -34,6 +34,18 @@ The widget runs on Windows only. It talks to the Ledger on your PC and nothing e
 10. Drag the window to move it. It remembers where you left it.
 11. Right-click the tray icon for **Open Ledger**, **Start backend**, show or hide, and **Quit**.
 
+## Get a reminder
+
+When a reminder you set on a note becomes due, the widget shows one amber line above the session list, and Windows shows a notification titled "Reminder · The Ledger". You set a reminder when you add a note in the dashboard.
+
+1. Read the line: "Due today" (or "Overdue" if it was due on an earlier day) and the note text.
+2. Click **Done** to clear the reminder everywhere. The line, the notification and the Timeline's Due today card all go.
+3. Click **Snooze**, then **1 hour** or **Tomorrow 08:00**, to bring it back later.
+4. In the notification, press **Done** or **Snooze 1 hour**. Clicking the notification itself brings the widget forward.
+5. A due reminder notifies once. If you restart the widget while it is still due, it may notify again.
+
+The widget reads reminders only from the Ledger on your PC.
+
 ## Take a break
 
 1. Read the countdown at the left of the top bar. It shows the time to the next break as minutes and seconds.

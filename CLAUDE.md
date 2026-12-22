@@ -81,7 +81,6 @@ python scripts/check_docs.py    # docs check, from the repo root: links, code pa
 | Overview page and charts | [Frontend: overview page](wiki/contributing/frontend/Overview-Page.md) |
 | Projects page | [Frontend: projects page](wiki/contributing/frontend/Projects-Page.md) |
 | Files page, file-drop routes | [Frontend: files page](wiki/contributing/frontend/Files-Page.md), [Backend: API routes](wiki/contributing/backend/API-Routes.md) |
-| Terminals pages, device pairing in the browser | [Frontend: terminals pages](wiki/contributing/frontend/Terminals-Page.md) |
 | `ButtonSelector`, `ConfirmDialog`, formatting | [Frontend: shared components](wiki/contributing/frontend/Shared-Components.md) |
 | Nginx gateway, HTTPS, LAN access | [Gateway](wiki/contributing/services/Gateway.md) |
 | Toast hooks, relay hook | [Hooks](wiki/contributing/services/Hooks.md) |

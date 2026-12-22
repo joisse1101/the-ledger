@@ -14,7 +14,7 @@ A session whose Claude Code process is running now, found in Claude Code's regis
 
 ### Pending decision
 
-A prompt a live session is blocked on, such as a tool-permission dialog or a question. It can be answered from the dashboard or from the terminal; whichever answers first wins. The [relay hook](#relay-hook) is what delivers these prompts to the backend.
+A prompt a live session is blocked on, such as a tool-permission dialog or a question. It can be answered from the dashboard or from your own console; whichever answers first wins. The [relay hook](#relay-hook) is what delivers these prompts to the backend.
 
 ### Auto-approve
 
@@ -23,18 +23,6 @@ A per-session switch that answers `allow` to pending decisions automatically. It
 ### Compact
 
 Claude Code's compaction, which summarizes a long conversation to free context space. The dashboard grades each live session by time since its latest activity, the newest request that reached Claude (a tool result sent back counts): `ok`, `should` (after 45 minutes) or `needs` (after 55 minutes).
-
-### Portal session
-
-An interactive Claude Code started from the dashboard and shown in the browser as a terminal. It can start only in a listed project or one of its worktrees. See [Live sessions and prompts](contributing/backend/Live-Sessions-And-Prompts.md#portal-terminals).
-
-### Session host
-
-A separate background process that owns every portal session, so they keep running when the backend restarts. It is planned in the browser-terminal change and does not exist yet.
-
-### Guard hook
-
-A `PreToolUse` hook that refuses a portal session's tool calls that reach outside its project folder. It catches mistakes and is not a security boundary. See [Live sessions and prompts](contributing/backend/Live-Sessions-And-Prompts.md#the-guard-hook).
 
 ## Access
 
@@ -53,10 +41,6 @@ A secret that a remote device sends to prove it may use the API. It is made when
 ### MCP key
 
 A secret a Claude Code on another device sends to use the dashboard's read-only MCP endpoint, `/api/mcp`. You make it in Settings on the PC, it is shown once, and it can be revoked one at a time. It works only at that path and only while Remote mode is on; it opens nothing else, and the access token does not work there. See [Security](contributing/backend/Security.md#the-mcp-endpoint).
-
-### Paired device
-
-A phone or other browser that has been approved on the PC and proves itself with a key it holds, so a stolen access token alone is not enough to use portal terminals. It is planned in the browser-terminal change and does not exist yet.
 
 ## Data and hooks
 

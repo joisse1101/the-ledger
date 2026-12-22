@@ -22,9 +22,9 @@ The page area (`main.content`) is capped at 100rem and centred on every page. Th
 
 ### Navigation
 
-`AppShell` renders `Nav` as a top bar at medium and wide, or as a fixed bottom tab bar at narrow. At narrow, `viewport !== "narrow"` puts the nav in the header instead. Below wide, links use their short labels (`labelMobile`) and the refresh caption drops its label. The top links are plain tabs with no fill: the active one has a 2px accent underline and the hovered one a faint underline; the bottom bar is one row for any number of tabs. Manage Projects and Manage Sessions are `desktopOnly` entries, so the phone bar (narrow) leaves them out and shows only Live, Overview and, when allowed, Files and Settings; they stay in the top bar at medium and wide.
+`AppShell` renders `Nav` as a top bar at medium and wide, or as a fixed bottom tab bar at narrow. At narrow, `viewport !== "narrow"` puts the nav in the header instead. Below wide, links use their short labels (`labelMobile`) and the refresh caption drops its label. The top links are plain tabs with no fill: the active one has a 2px accent underline and the hovered one a faint underline; the bottom bar is one row for any number of tabs. Manage Projects and Manage Sessions are `desktopOnly` entries, so the phone bar (narrow) leaves them out and shows only Live, Overview and, when allowed, Files and Settings (the bar never hides, since no page takes the whole screen); they stay in the top bar at medium and wide.
 
-The Terminals entry (`remoteOrLocal`) shows to the machine running the app always, and to another device only while Remote mode is on. See [Frontend: terminals pages](Terminals-Page.md).
+There is no Terminals entry. An address under `/terminals` falls through to the catch-all route and redirects to Live, as any unknown address does.
 
 ### Server banner
 
@@ -47,8 +47,6 @@ The first card on the Settings page is "About this copy". It is read-only (a hea
 The page's main part, after that card, is two folder-list cards, Worktree folders and Scratch folders. Both are the page-local `FolderListCard` component (it shares `SettingsPage.module.css`), given a title, a tooltip, a hint, the folders and the save mutation. Only the worktree card passes a built-in row: `.claude/worktrees` is listed with a "Built in" label and no Remove button. <!-- docs-check: ignore --> Every user folder, in either card, has Remove, and an input adds one. The scratch card starts with `.scratch` (removable) and says that sessions started in `<repo>/<folder>/<name>` count under the repo's project, shown as `scratch <name>`. The scratch card's add input and button are named "Add a scratch folder" and "Add scratch folder", so they stay distinct from the worktree card's "Add a folder" and "Add". The add form appears once the settings have loaded, so an add never replaces a list that has not been seen.
 
 The Settings page also has a "Session status" card with one number, "Quiet after (1 to 240 minutes)", saved on its own by `useSaveQuietMinutes` as `session_status.quiet_minutes` (default 30). It sets when a working session shows the amber Quiet warning.
-
-The Terminals card has the id `terminals`. `SettingsPage` scrolls it into view when the address ends in `#terminals` (the link the Terminals page shows at the session limit), once the saved settings have loaded, because the cards above change height until then.
 
 Every add or remove sends the whole list to `PUT /api/settings` at once: `useSaveSettings` sends `worktree_folders`, `useSaveScratchFolders` sends `scratch_folders`. The controls are disabled and "Saving..." shows while the server re-files sessions. If a folder is refused, its reason shows inline (for a folder already in the other list, the server says so) and the input and list stay as they were. On success the transcripts, session, overview, projects and live queries reload.
 

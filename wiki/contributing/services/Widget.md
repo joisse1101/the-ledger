@@ -8,13 +8,14 @@ This page explains how the desktop widget in `widget/` is built: its window, how
 
 `widget/` is a small Electron app (a desktop app built on web technology). Its window is frameless and always on top. It lists the live Claude Code sessions with each one's context size, so the Ledger is useful without opening it. A live session is defined in the [Glossary](../../Glossary.md#live-session).
 
-It only reads sessions, apart from three switches and a joke window that does nothing. It is Windows-only, like `hooks/`. It has its own `package.json` and imports nothing from `web/`. It is the only part of the repo that is not a service, a hook or a skill.
+It only reads sessions, apart from three switches, the Done and Snooze buttons of a due reminder, and a joke window that does nothing. It is Windows-only, like `hooks/`. It has its own `package.json` and imports nothing from `web/`. It is the only part of the repo that is not a service, a hook or a skill.
 
 ### What it writes
 
 - The Remote mode switch, through the backend.
 - The per-row auto-approve button, through the backend.
 - The AFK switch in the More menu, a local file write described under [AFK switch](#afk-switch).
+- Done and Snooze on a due reminder, through the backend; see [Due reminders](#due-reminders).
 
 ## How it works
 
@@ -63,7 +64,7 @@ A row's tint follows the typed `status` the API computes (see [Live sessions and
 - A `quiet_minutes` value gets the `quiet` class (amber background with an inset bar), a warning icon and the words "Quiet 32 min". Quiet is a hint, never red.
 - `your-turn` and `handed-over` get the `done` class (green background) and a speech-bubble icon.
 - `working-in-background` keeps the default look and gets the layered icon. It is not the "bg" pill, which marks a window-less session kind.
-- `working`, `ended` and `unknown` keep the default look. An `unknown` row shows its raw text in italics after the name.
+- `working` and `ended` keep the default look. A row with no status (a registry word the Ledger does not list) is untinted with no icon and shows no raw text; there is no unknown row.
 - No status is tinted red. Each icon span carries the status word as its hover text and accessible name.
 
 The rule is `rowTint` in `widget/src/renderer/view.ts`. The tint colours are mixed with `--bg-alpha`, so they follow the opacity setting like the window background. Text and the compact dot stay opaque.
@@ -93,6 +94,24 @@ It calls `POST /api/sessions/{id}/auto-approve` through the `setAutoApprove` bri
 #### Row click
 
 A click calls `POST /api/sessions/{id}/open-repo`, the toast-click action. A 404 shows a brief "Session ended" note and refreshes the list.
+
+### Due reminders
+
+A reminder is a note by you with a reminder time (see the backend's notes routes in [Backend API routes](../backend/API-Routes.md)). When one is due, the widget shows one line for it and raises one Windows notification. Both come from this PC's backend only: the widget reads `GET /api/notes/due` over loopback, and Done and Snooze are `POST /api/notes/{id}/done` and `POST /api/notes/{id}/snooze` with `{until: "hour" | "tomorrow"}`, which are local-only writes. No token is stored.
+
+#### Poll
+
+A second poller in `widget/src/main/index.ts` reads the due list every 30 s (`REMINDERS_POLL_MS`), apart from the 2 s live poll, because a reminder is a minutes-scale event. `fetchDueReminders` in `api.ts` returns null when the backend does not answer. Null clears the lines on the page (stale data is never shown) but leaves the notifications alone, so a backend blip never closes or repeats one. After Done or Snooze the poller refreshes at once, so the line and the notification clear together and the Timeline's Due today card goes, because the backend has cleared it.
+
+#### The line
+
+The page has a `#reminders` area between the header and the session list. Each reminder is one amber line: "Due today" (or "Overdue" when it was due on an earlier day), the note text, **Done** and **Snooze**. Snooze swaps itself for two choices, "1 hour" and "Tomorrow 08:00". The code is `renderReminders` in `widget/src/renderer/view.ts`. The area is empty and hidden when nothing is due, and hidden while collapsed. The window height includes it.
+
+#### The notification
+
+`ReminderNotifier` (`widget/src/main/reminders.ts`) raises one notification per due note, titled "Reminder · The Ledger", with two buttons: Done and Snooze 1 hour. It remembers the ids it has notified in memory only: a still-due note never notifies twice, and a widget restart may notify again. When a note leaves the due list the notification is closed and the id forgotten, so a snoozed note that falls due again notifies again. Clicking the notification brings the widget forward, where both Snooze choices live.
+
+The notification is made through an injected factory, so tests stub Electron's `Notification`. The buttons use Electron's `actions` option and the `action` event (`actionIndex`). Whether Windows renders them for every kind of build was not checked on a real screen; see the spike note in the change's design.
 
 ## Starting it
 

@@ -12,6 +12,19 @@ A [live session](../../Glossary.md#live-session) is a session whose Claude Code 
 5. Check the "Last refreshed" time beside it.
 6. If nothing is running the page says "No live sessions. Start a Claude Code session to see it here."
 
+## Read a session's status
+
+The **Status** column (a badge on a phone card) shows one of six statuses, each with an icon so colour is never the only cue:
+
+- **Working**: a turn is running.
+- **Working in background**: a shell command or monitor is still running.
+- **Needs you**: the session waits for your answer. The Decision column says "Needs decision" with the tool name, or "Asking a question".
+- **Your turn**: Claude finished and waits for your next prompt.
+- **Handed over**: a handover was written for the session and is still open. It stays Handed over after a turn runs or a question is answered, until a newer handover replaces it. A running session shows Handed over here when it is idle with an open handover.
+- **Ended**: the session's process has stopped.
+
+Quiet is not a status. A Working or Working in background session whose transcript has been silent past the Quiet threshold (30 minutes until you change it in Settings) shows an amber "Quiet for 32 min" line under its badge. If Claude Code reports a state the Ledger does not know, the row shows no badge.
+
 ## Spot sessions that need compacting
 
 [Compact](../../Glossary.md#compact) means summarising a long conversation to free space.
@@ -33,7 +46,7 @@ A [pending decision](../../Glossary.md#pending-decision) is a prompt a session i
 6. For a question, tick or pick an option for each question. Choose **Other** to type your own answer.
 7. Click **Send answer**. It stays disabled until every question has an answer.
 8. Read "Answer sent." when it worked. It appears at the top of the panel, above the "Nothing is waiting on you" line.
-9. If you see "This session already moved on", the prompt was answered somewhere else first. The terminal and the dashboard both work, and the first answer wins.
+9. If you see "This session already moved on", the prompt was answered somewhere else first. You can answer in your own terminal or in the dashboard, and the first answer wins.
 10. If the panel says "Nothing is waiting on you", no prompt is pending, or the relay hook is not installed.
 
 The panel also has **Open repo window**, which opens or focuses that session's repository in your editor on the PC. Click **Close** (the X) to close the panel.
@@ -46,7 +59,7 @@ The panel opens by itself when a session starts waiting on you.
 
 1. Wait until the dashboard has seen at least one relayed prompt. Until then the switch is hidden.
 2. Open the session's panel as above.
-3. Flip the **Auto-approve** switch beside the title. It works only in a browser on the PC that runs the Ledger.
+3. Flip the **Auto-approve** switch beside the title. It works only in a browser on the PC that runs the Ledger. On another device the page shows "Auto-approve on" as text and has no switch.
 4. Read the "Auto-approve" column or card badge to see which sessions have it on.
 5. Read "Last auto-approved" in the panel to see what was approved for you.
 6. Expect it to switch off by itself after a backend restart.
@@ -57,6 +70,7 @@ The Remote mode switch and the **QR code** button sit above the list. See [Remot
 
 ## Checked and unchecked
 
+- Checked: the six statuses and the Quiet line against `session_status.py` and `StatusBadge.tsx`; the "Needs decision" and "Asking a question" labels against `session_status.py`.
 - Checked: column headers, badge texts, button names, switch labels and messages above against `LiveList.tsx`, `LiveSessionPanel.tsx`, `LiveControl.tsx`, `DecisionPrompt.tsx` and `AutoApproveControl.tsx`.
 - Unchecked: the panel opening by itself, read from `LiveSessionsPage.tsx` only and not seen running.
 - Unchecked: the thresholds for the two compact badges. Take them from [Glossary](../../Glossary.md#compact).

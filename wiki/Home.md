@@ -19,7 +19,6 @@ It shows Overview, Sessions (Live and All), and Projects. It is an API-only Fast
 - [All sessions](user-guide/navigating-the-ledger/All-Sessions.md): search, filter, sort, open and delete past sessions
 - [Projects](user-guide/navigating-the-ledger/Projects.md): browse projects, open their charts, delete one
 - [Files](user-guide/navigating-the-ledger/Files.md): move files between the PC and another device
-- [Terminals](user-guide/navigating-the-ledger/Terminals.md): start Claude Code sessions in the browser, pair a phone
 - [Settings](user-guide/navigating-the-ledger/Settings.md): worktree grouping and widget behavior
 - [Remote access](user-guide/navigating-the-ledger/Remote-Access.md): open the dashboard from a phone or another computer
 
@@ -59,7 +58,6 @@ Start here to use the dashboard. Each page gives numbered steps for one task.
 - [Sessions page](contributing/frontend/Sessions-Page.md): Live and All pages, dialogs, prompts
 - [Projects page](contributing/frontend/Projects-Page.md): project list, detail panel, delete
 - [Files page](contributing/frontend/Files-Page.md): file-drop page, upload, single-use download links
-- [Terminals pages](contributing/frontend/Terminals-Page.md): session list, terminal view, devices tab, device proofs
 
 ### Services
 

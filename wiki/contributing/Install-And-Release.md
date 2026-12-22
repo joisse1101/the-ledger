@@ -111,7 +111,7 @@ On the first install the stable data folder is empty, so a stable dashboard woul
 .\Install-Ledger.ps1 -Release ledger-1.4.0.zip -ImportDataFrom C:\Users\me\repos\the-ledger
 ```
 
-The import copies and never moves, so the checkout is unchanged. It skips `terminal-host.json`, which holds the pid and secret of a host process that belongs to the checkout. It runs only while `data\.ledger` and `data\.history` hold no files, so a data folder with data is never touched and a second run offers nothing.
+The import copies and never moves, so the checkout is unchanged. It skips `terminal-host.json` and the terminal host logs, which an older version's host process left in the checkout (this version has no host). It runs only while `data\.ledger` and `data\.history` hold no files, so a data folder with data is never touched and a second run offers nothing.
 
 With a console and no `-ImportDataFrom`, the installer asks for a checkout folder, and an empty answer skips the import. With `-Yes` or with no console, nothing is imported unless `-ImportDataFrom` is given. Stop the checkout's backend first, so its databases are not being written while they are copied.
 
