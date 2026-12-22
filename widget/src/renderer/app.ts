@@ -1,16 +1,17 @@
-import type { LiveState, WidgetBridge } from '../shared/types'
-import { countdownText, countdownTitle, remoteTitle, renderBody, summaryText } from './view.js'
+import type { LiveState, SnoozeUntil, WidgetBridge } from '../shared/types'
+import { countdownText, countdownTitle, remoteTitle, renderBody, renderReminders, summaryText } from './view.js'
 
 const NOTE_MS = 3000
 const MAX_ROWS = 10
 const BODY_BORDER = 2 // the 1px border above and below, which offsetHeight of the children excludes
 
-/** Wires the page to the preload bridge. `doc` must contain #summary, #dev-mark, #body, #note, #countdown, #remote, #more, #collapse. */
+/** Wires the page to the preload bridge. `doc` must contain #summary, #dev-mark, #body, #note, #countdown, #reminders, #remote, #more, #collapse. */
 export function mount(doc: Document, bridge: WidgetBridge): void {
   const byId = (id: string) => doc.getElementById(id) as HTMLElement
   const summary = byId('summary')
   const body = byId('body')
   const note = byId('note')
+  const reminders = byId('reminders')
   let state: LiveState | null = null
   let noteTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -22,7 +23,7 @@ export function mount(doc: Document, bridge: WidgetBridge): void {
     // so its scrollHeight never drops below the current height and the window could not shrink.
     const lastRow = rows[Math.min(rows.length, MAX_ROWS) - 1] as HTMLElement | undefined
     const listHeight = lastRow ? lastRow.offsetTop + lastRow.offsetHeight - body.offsetTop : 0
-    bridge.setContentHeight(BODY_BORDER + bar.offsetHeight + listHeight + note.offsetHeight)
+    bridge.setContentHeight(BODY_BORDER + bar.offsetHeight + reminders.offsetHeight + listHeight + note.offsetHeight)
   }
 
   const showNote = (text: string) => {
@@ -45,6 +46,15 @@ export function mount(doc: Document, bridge: WidgetBridge): void {
     if (!(await bridge.setAutoApprove(sessionId, enabled))) showNote("Couldn't change auto-approve")
   }
 
+  const onReminderResult = async (done: Promise<boolean>, failure: string) => {
+    if (!(await done)) showNote(failure)
+  }
+  const reminderActions = {
+    onDone: (id: number) => void onReminderResult(bridge.doneReminder(id), "Couldn't mark the reminder done"),
+    onSnooze: (id: number, until: SnoozeUntil) =>
+      void onReminderResult(bridge.snoozeReminder(id, until), "Couldn't snooze the reminder"),
+  }
+
   const render = () => {
     summary.textContent = summaryText(state)
     renderBody(body, state, { onOpen, onAutoApprove })
@@ -58,6 +68,10 @@ export function mount(doc: Document, bridge: WidgetBridge): void {
   bridge.onState((next) => {
     state = next
     render()
+  })
+  bridge.onReminders((due) => {
+    renderReminders(reminders, due, reminderActions)
+    reportHeight()
   })
   bridge.onCollapsed((collapsed) => {
     doc.body.classList.toggle('collapsed', collapsed)

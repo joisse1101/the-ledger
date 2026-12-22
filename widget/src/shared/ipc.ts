@@ -30,4 +30,7 @@ export const CHANNELS = {
   menuHeight: 'widget:menu-height',
   menuInstance: 'widget:menu-instance',
   openUsage: 'widget:open-usage',
+  reminders: 'widget:reminders',
+  reminderDone: 'widget:reminder-done',
+  reminderSnooze: 'widget:reminder-snooze',
 } as const

@@ -1,4 +1,4 @@
-import type { AfkState, BreakCountdown, LiveSession, LiveState, RemoteStatus } from '../shared/types'
+import type { AfkState, BreakCountdown, DueReminder, LiveSession, LiveState, RemoteStatus, SnoozeUntil } from '../shared/types'
 
 /** Header text: the one-line summary shown both expanded and as the collapsed pill. */
 export function summaryText(state: LiveState | null): string {
@@ -108,8 +108,8 @@ function statusIcon(doc: Document, icon: IconName, label: string): HTMLElement {
 }
 
 /** What a row adds after its name for the session's status: an icon for Needs you, Your turn,
- *  Working in background and Quiet, the "Quiet N min" words, or the raw text of an unknown status.
- *  Plain working rows add nothing. */
+ *  Working in background and Quiet, or the "Quiet N min" words.
+ *  Plain working rows and rows with no status add nothing. */
 function statusExtras(doc: Document, session: LiveSession): HTMLElement[] {
   const extras: HTMLElement[] = []
   const quiet = session.quiet_minutes
@@ -122,8 +122,6 @@ function statusExtras(doc: Document, session: LiveSession): HTMLElement[] {
     extras.push(statusIcon(doc, 'background', session.status_label || 'Working in background'))
   } else if (session.status === 'your-turn' || session.status === 'handed-over') {
     extras.push(statusIcon(doc, 'turn', session.status_label || 'Your turn'))
-  } else if (session.status === 'unknown' && session.status_raw) {
-    extras.push(el(doc, 'span', 'raw-status', session.status_raw))
   }
   return extras
 }
@@ -199,6 +197,49 @@ function renderRow(doc: Document, session: LiveSession, showAutoApprove: boolean
   const tint = rowTint(session)
   if (tint) row.classList.add(tint)
   return row
+}
+
+export interface ReminderActions {
+  onDone: (id: number) => void
+  onSnooze: (id: number, until: SnoozeUntil) => void
+}
+
+const SNOOZE_CHOICES: ReadonlyArray<{ until: SnoozeUntil; label: string }> = [
+  { until: 'hour', label: '1 hour' },
+  { until: 'tomorrow', label: 'Tomorrow 08:00' },
+]
+
+const reminderButton = (doc: Document, text: string, onClick: () => void): HTMLButtonElement => {
+  const button = el(doc, 'button', 'reminder-button', text)
+  button.type = 'button'
+  button.addEventListener('click', onClick)
+  return button
+}
+
+/** One reminder line: its label, its text, Done and Snooze. Snooze swaps itself for the two choices. */
+function renderReminder(doc: Document, reminder: DueReminder, actions: ReminderActions): HTMLElement {
+  const line = el(doc, 'div', 'reminder')
+  line.dataset.reminderId = String(reminder.id)
+  const label = el(doc, 'span', 'reminder-label', reminder.overdue ? 'Overdue' : 'Due today')
+  const text = el(doc, 'span', 'reminder-text', reminder.text)
+  text.title = reminder.text
+  const buttons = el(doc, 'span', 'reminder-actions')
+  const done = reminderButton(doc, 'Done', () => actions.onDone(reminder.id))
+  const snooze = reminderButton(doc, 'Snooze', () => {
+    const choices = SNOOZE_CHOICES.map(({ until, label: choice }) =>
+      reminderButton(doc, choice, () => actions.onSnooze(reminder.id, until)),
+    )
+    buttons.replaceChildren(...choices)
+  })
+  buttons.append(done, snooze)
+  line.append(label, text, buttons)
+  return line
+}
+
+/** Replaces the reminder lines; an empty list leaves the area empty (and hidden by CSS). */
+export function renderReminders(container: HTMLElement, reminders: DueReminder[], actions: ReminderActions): void {
+  const doc = container.ownerDocument
+  container.replaceChildren(...reminders.map((reminder) => renderReminder(doc, reminder, actions)))
 }
 
 /** Replaces the list area's content for the given state. Offline never shows rows. */

@@ -1,5 +1,5 @@
 import * as path from 'node:path'
-import { app, ipcMain, Menu, nativeImage, net, protocol, Tray } from 'electron'
+import { app, ipcMain, Menu, nativeImage, net, Notification, protocol, Tray } from 'electron'
 import { chimeFolder, pollLiveAndAfk, switchAfk } from './afk'
 import { createApi } from './api'
 import { BreakController } from './breakController'
@@ -12,6 +12,7 @@ import { createMenuWindow } from './menuWindow'
 import { CHANNELS } from '../shared/ipc'
 import { trayTooltip, widgetIdentity } from './identity'
 import { startPoller } from './poller'
+import { REMINDERS_POLL_MS, ReminderNotifier } from './reminders'
 import { loadProjects, PROJECTS_POLL_MS, ProjectsTooltip } from './projectsTooltip'
 import { placeBeside, placeTooltip, RemoteTooltip } from './remoteTooltip'
 import type { RemoteStatus } from '../shared/types'
@@ -118,6 +119,38 @@ if (!app.requestSingleInstanceLock()) {
       tooltip.onStatus(status)
     }
     const remotePoller = startPoller(() => api.fetchRemote(), applyRemote)
+
+    // Due reminders: a line in the widget and one Windows notification each, from this PC's backend.
+    // Done and Snooze from either place call the local routes, then re-read so both clear at once.
+    const reminderNotifier = new ReminderNotifier(
+      (options) => new Notification({ ...options, actions: [...options.actions] }),
+      {
+        done: (id) => void api.doneReminder(id).then(() => remindersPoller.refresh()),
+        snooze: (id, until) => void api.snoozeReminder(id, until).then(() => remindersPoller.refresh()),
+        focus: () => win.show(),
+      },
+    )
+    const remindersPoller = startPoller(
+      () => api.fetchDueReminders(),
+      (reminders) => {
+        // A failed read clears the lines (never stale) but leaves the notifications alone.
+        win.sendReminders(reminders ?? [])
+        if (reminders) reminderNotifier.onDue(reminders)
+      },
+      REMINDERS_POLL_MS,
+    )
+    ipcMain.handle(CHANNELS.reminderDone, async (_event, id: unknown) => {
+      if (typeof id !== 'number' || !Number.isInteger(id)) return false
+      const ok = await api.doneReminder(id)
+      void remindersPoller.refresh()
+      return ok
+    })
+    ipcMain.handle(CHANNELS.reminderSnooze, async (_event, id: unknown, until: unknown) => {
+      if (typeof id !== 'number' || !Number.isInteger(id) || (until !== 'hour' && until !== 'tomorrow')) return false
+      const ok = await api.snoozeReminder(id, until)
+      void remindersPoller.refresh()
+      return ok
+    })
 
     // Cold start: bring up the backend if nothing answers. A backend that is already running is
     // adopted and, being not ours, is never stopped by Quit.
@@ -235,6 +268,7 @@ if (!app.requestSingleInstanceLock()) {
       remotePoller.stop()
       projectsPoller.stop()
       breakMinutesPoller.stop()
+      remindersPoller.stop()
       clearInterval(breakTick)
       tooltip.dispose()
       projects.dispose()

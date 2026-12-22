@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { BreakCountdown, LiveState, OpenRepoResult, RemoteStatus, Role, WidgetBridge } from '../shared/types'
+import type { BreakCountdown, DueReminder, LiveState, OpenRepoResult, RemoteStatus, Role, WidgetBridge } from '../shared/types'
 
 // A sandboxed preload cannot require local files, so the channel names are repeated here from
 // shared/ipc.ts; tests/ipc.test.ts fails if they drift.
@@ -31,6 +31,11 @@ const bridge: WidgetBridge = {
   openSession: (sessionId): Promise<OpenRepoResult> => ipcRenderer.invoke('widget:open-session', sessionId),
   toggleMenu: () => ipcRenderer.send('widget:toggle-menu'),
   toggleCollapse: () => ipcRenderer.send('widget:toggle-collapse'),
+  onReminders: (callback) => {
+    ipcRenderer.on('widget:reminders', (_event, reminders: DueReminder[]) => callback(reminders))
+  },
+  doneReminder: (id): Promise<boolean> => ipcRenderer.invoke('widget:reminder-done', id),
+  snoozeReminder: (id, until): Promise<boolean> => ipcRenderer.invoke('widget:reminder-snooze', id, until),
 }
 
 contextBridge.exposeInMainWorld('widget', bridge)
