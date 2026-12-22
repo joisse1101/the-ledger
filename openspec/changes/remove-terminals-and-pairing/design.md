@@ -34,6 +34,13 @@ The audit behind this design is in the explore notes of this change (`.scratch/a
 9. **Dependencies.** Remove `claude-agent-sdk` from `api/requirements.txt` after a search shows no import outside the session host. Check `websockets` (and `uvicorn[standard]`) the same way and keep it if anything else needs it; `test_runtime_requirements.py` guards the list.
 10. **Old data is ignored, not migrated.** The `terminal_max_sessions` settings key, device files, `terminal-host.json` and `session-terminals.jsonl` stay on disk. Settings loading must tolerate the old key.
 
+Deviations that stay:
+
+- **Remote start failure message.** FlowRemote draws "Could not start Remote mode: Docker is not running. Start Docker Desktop, then turn it on again." The build shows the server's reason after the prefix "Could not start Remote mode:"; the server's own wording of the reason and its tip are not rewritten.
+- **Remote time left on the PC.** Main shows the time left in the switch's tooltip on the PC, FlowRemote step 2 draws a caption; the tooltip is kept (the user accepted it). Other devices get the caption.
+- **Settings card count.** Sitemap says "6 cards"; the page also keeps three older cards (Scratch folders, Session status, MCP keys) that the boards leave out.
+- **Legacy host stop.** See decision 8: the scripts keep a labelled legacy step that stops a leftover terminal host.
+
 ## Risks / Trade-offs
 
 - Remote mode or the QR code breaks while removing connection and token code in `deps.py` and `security.py` → keep the existing security, gateway and remote-mode tests green and add one test that a remote token request still works without a device header.

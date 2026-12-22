@@ -105,7 +105,7 @@ It then checks each piece, prints a summary with the addresses, and exits non-ze
 
 Two things are left alone. A backend already answering on the chosen port is reused, and a widget that is already running is left alone.
 
-`Stop-Ledger.ps1` stops exactly what the start launched. The backend, frontend and widget PIDs are recorded to the root `.ledger-run.json` in the config root (gitignored in a checkout). A reused backend or already-running widget has no recorded PID, so it is left running. It also stops the terminal session host (below) and any gateway container, however they were started.
+`Stop-Ledger.ps1` stops exactly what the start launched. The backend, frontend and widget PIDs are recorded to the root `.ledger-run.json` in the config root (gitignored in a checkout). A reused backend or already-running widget has no recorded PID, so it is left running. It also stops a terminal host left running by an older version ([below](#leftover-terminal-host)) and any gateway container, however they were started.
 
 The gateway is not part of the default start. It comes up through **Remote mode** (the switch in the Ledger or the widget; see [Gateway](services/Gateway.md)), or with `-Remote` here:
 

@@ -16,7 +16,7 @@ The package holds:
 
 It never holds tests, `node_modules`, `.venv`, `.ledger`, `.history`, `.env` or `.git`, so no user data or state ships. The include and exclude lists are the `INCLUDE` and `EXCLUDED_NAMES` constants in the script.
 
-A package the app imports at runtime goes in `api/requirements.txt`, not only in the dev requirements file, because the installed copy installs from `requirements.txt` alone; `api/tests/test_runtime_requirements.py` checks it by reading the imports of the backend and the terminal host.
+A package the app imports at runtime goes in `api/requirements.txt`, not only in the dev requirements file, because the installed copy installs from `requirements.txt` alone; `api/tests/test_runtime_requirements.py` checks it by reading the imports of the backend.
 
 ## Build one locally
 

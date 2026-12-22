@@ -24,7 +24,7 @@ Beside the **Filters** button a **Status** row shows four options, each with the
 1. Click an option to show only those sessions. **Ongoing** means Working, Working in background, Needs you and Your turn.
 2. Read **Handed over** as sessions with an open handover, whether or not their process still runs. **Ended** is sessions whose process stopped and have no open handover.
 3. Know that a session whose state the Ledger cannot read has no status and shows only under **All**.
-4. Know that your choice is shared with the Timeline and the Progress report, and that **Clear** resets it. It is not counted in the Filters button's number.
+4. Know that your choice is shared with the Timeline and the Progress report, and that **Clear** resets it. It is counted in the Filters button's number and named in the summary beside it.
 
 ## Sort
 
@@ -147,7 +147,7 @@ Your notes sit in the Timeline among the sessions, in time order: a note about a
 Only a browser on the PC that runs the Ledger shows this control. A live session cannot be deleted.
 
 1. Open the session.
-2. Click **Delete this session**.
+2. Click **Delete session**.
 3. Read "Delete this session transcript? This cannot be undone."
 4. Click **Confirm delete**, or **Cancel** to keep it.
 

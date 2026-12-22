@@ -15,7 +15,7 @@ When the user confirms Summarise for a session, the Ledger SHALL summarise the s
 
 #### Scenario: Nothing new
 - **WHEN** a session has no new text since its last good checkpoint
-- **THEN** the estimate says so, no Claude call is made and the card says "Nothing new since the last summary"
+- **THEN** the estimate says so, no Claude call is made and the card says "Nothing new was said since the last summary at HH:MM, so there is nothing to summarise."
 
 ## MODIFIED Requirements
 

@@ -33,6 +33,10 @@ The server recomputes and never trusts a client-sent estimate (the estimate is d
 
 **D9. UI.** One shared `ClaudeRunDialog` (states: estimating, confirm, estimate failed) built on the existing dialog/`ConfirmDialog` styling; the card and the report supply the texts. Buttons are normal, not primary. The settings card is static text.
 
+## Deviations that stay
+
+Where the boards disagree on the wording of a Claude action, the build follows the page-level board of that state and the others are recorded in `session-and-issue-statuses/design.md` (run lines, Nothing new, handover failure wording, the MCP default of `include_ongoing`). The Summarise done line is TimelineStates 10's "Summary added to the card: checkpoint HH:MM, written by Claude Haiku. About N tokens sent.", not FlowClaudeOnRequest's "Summarised / Now: ...".
+
 ## Risks / Trade-offs
 
 - Estimate and prompt drift -> one builder (D1).

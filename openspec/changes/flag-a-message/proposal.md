@@ -16,7 +16,7 @@ This change applies after change 1 (terminal removal) is applied and committed. 
 - **Add note.** Notes of type Log, Issue or Thought with an optional session, issue tag, next action and remind-me date: a quick note field and a full form on the Timeline and on a session, "Note by you" cards, a Due today card, an Issue-type note that becomes an Open issue added by you, and notes inside an issue's trace.
 - **Reminders outside the page.** The desktop widget shows one line for a due reminder and raises a Windows notification, each with Done and Snooze.
 - **Data.** New tables `message_flags`, `checkpoint_flags` and `notes` in `history.db`, and `PRAGMA foreign_keys = ON` on every connection.
-- **Deviations from the issue text, following the boards.** A bookmark makes no issue (messages and checkpoints). Card-level flags stay as they are today.
+- **Deviations from the issue text, following the boards.** A bookmark makes no issue (messages and checkpoints). A card flag ended with Just bookmark or Copy a prompt also makes no issue: only a flag is kept (FlagIssue states 2 and 4).
 - **BREAKING:** none for users. Reading a session's messages over the API is new; remote reads follow the existing rules.
 
 ## Capabilities

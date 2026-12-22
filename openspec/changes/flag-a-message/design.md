@@ -24,7 +24,7 @@ The boards are in `.scratch/terminal-removal-message-flag-design/`: FlagIssue, F
 
 **Non-Goals:**
 - Handover evidence and `get_issue_trace` (change 5). The evidence list is built so a third source can join.
-- Changing card-level flags: the dialog opened from a Timeline card keeps today's behaviour (a bookmark stays an issue row), except for the shared steps change 1 and the statuses change touch.
+- Reworking the card-level dialog beyond its endings: Write an issue from a card still saves the flag first and then writes the issue (a failed write keeps the flag). Just bookmark and Copy a prompt from a card now keep only a flag (see D-card below).
 - Issue status names (the statuses change owns them) and the Claude-on-request actions.
 - Flagging a note by the user, or a tool call on its own.
 
@@ -159,7 +159,12 @@ Closed after the first review of the web UI against the boards:
 - **Done state.** A copied prompt ends with Close only, as FlagIssue state 4 draws it; "Copy again" is gone.
 - **Open checkpoint under Group by Project or filters.** Open checkpoint drops `?group=` because that grouping draws the report, which has no cards. If the session is still hidden by filters the Timeline says so and offers Clear filters.
 
+Card flags (second review, FlagIssue states 1 to 4): Just bookmark and Copy a prompt from a Timeline card keep only a flag and make no issue, as the board draws it ("No issue was made: the flag is kept on its own", "it does not appear under Issues"). The earlier build kept a bookmark as an issue row and gave a copied prompt an issue row too, with the reason that the card flow was out of scope; that reason did not hold, because the board draws those frames for the card. Now the card dialog saves a `bookmark` row for both endings. The server leaves an open bookmark row with no issue link out of the issue list (`session_log_store.list_issues`), so it is not under Issues and not in the Issues count, but it is still linked to the session and counts in "N flagged" and Flagged only. Write an issue from a card keeps the chosen tag. Rows saved before this change stay readable: an old open bookmark disappears from the Issues list and stays a flag on its card; an old copied-prompt row stays an issue. The card hints now read as on the board ("Make a prompt for a fresh session and copy it.", "Only the flag is kept. It is not an issue.").
+
 Deviations that stay:
+
+- **Card tag text: "N flagged".** CheckpointFlag frame E draws "2 flagged checkpoints" on the card, while the issue text, FlowMessageFlag and FlowTimeline say "N flagged". The tag counts checkpoints, messages and open card issues, so "checkpoints" would be wrong; the build keeps "N flagged". The history header still says "N flagged checkpoints".
+- **Resumes chip wording.** HandoverIssue state 2 draws "Resumes: Resume: <title>", while SessionsTimeline, TimelineCard and FlowClaudeOnRequest draw "Resumes issue: <title>". The page-level boards win: the chip reads "Resumes issue: <title>".
 
 - **See how has no target on the board.** SessionsIssues draws the link without saying where it goes. It opens the Timeline, where a checkpoint or message is flagged and tagged.
 - **Quick note confirmation.** AddNote frame A1 draws an inline line with Add details and Undo for the one-line field, and frame C draws the toast for the form. Both are built as drawn, so the quick note is not a toast even though the rest of the project avoids toasts for copy feedback.

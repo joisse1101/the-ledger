@@ -76,6 +76,10 @@ A pure builder returns `trace` (`current_session`, `now_in`, a `hint` when the c
 ### D10. UI review outcome
 Fixed after review: the trace row shows the event label first and the date and detail under it; the list card reads "Last carrier" when the issue is not Resumed; the card line reads "Handover issue:"; a disabled Read handover points at its reason. Not changed, by choice: the trace is oldest first in every state (the board lists newest first in state 7 only); today's events show the time only (the weekday and date appear on other days); the resolve hint omits "with a result" because the Ledger does not know the result; the session card keeps the resume actions in the existing resume block and has no Read handover button (the Timeline card has it); Reopen leaves a visible "Reopened" event. States 1, 4, 8 and 9 and the live carrier of state 2 were covered by the component tests, not in the browser (they need a second handover, a resume by id, a live carrier or a deleted folder). The CSS change after the review was not browser-reviewed again.
 
+### D11. Session card and report, second review
+
+The session card's handover issue line now ends with the trace sentence of SessionDetail ("Resumed in <session>. Trace: handover written Tue 15 Dec 03:12, resumed 08:20."), from `handover_trace` on `GET /api/sessions/{id}`, and Read handover sits next to Copy resume prompt on rows, the card and the Timeline card. The progress report marks a handed over line with its badge and "Open resume issue: <title>". The chip reads "Resumes issue: <title>" (SessionsTimeline, TimelineCard, FlowClaudeOnRequest), not HandoverIssue's "Resumes: Resume: <title>".
+
 ## Risks / Trade-offs
 
 - [False Resumed from appended metadata] → message count rule, a test with a metadata-only append.
