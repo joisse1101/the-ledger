@@ -597,7 +597,7 @@ The usage window's numbers SHALL be invented. It SHALL make no network request a
 - **THEN** no request is made by the window, and the disclaimer is shown
 
 ### Requirement: Row tints follow the session status
-A widget row SHALL be tinted by the session's typed status: `needs-you` warm, `your-turn` and `handed-over` green, `working` and `working-in-background` untinted, `unknown` untinted. A session that is Quiet SHALL get an amber tint and a warning icon. No row SHALL be tinted red because of its status. Each tinted row SHALL carry a small icon and its status word on hover, and a `working-in-background` row SHALL carry the layered icon, not the "bg" pill, which keeps meaning a window-less session kind.
+A widget row SHALL be tinted by the session's typed status: `needs-you` warm, `your-turn` and `handed-over` green, `working` and `working-in-background` untinted. A row with no readable status SHALL be untinted and show no badge or raw word. A session that is Quiet SHALL get an amber tint and a warning icon. No row SHALL be tinted red because of its status. Each tinted row SHALL carry a small icon and its status word on hover, and a `working-in-background` row SHALL carry the layered icon, not the "bg" pill, which keeps meaning a window-less session kind. The widget SHALL list running sessions only.
 
 #### Scenario: Background shell
 - **WHEN** a session's status is `working-in-background`
@@ -609,4 +609,19 @@ A widget row SHALL be tinted by the session's typed status: `needs-you` warm, `y
 
 #### Scenario: Unknown status
 - **WHEN** a session reports a status the Ledger does not list
-- **THEN** its row is untinted and the hover text shows the raw word
+- **THEN** its row is untinted and shows no status icon, word or raw text
+
+### Requirement: Widget shows a due reminder
+The widget SHALL show one line for a due reminder, with its text, Done and Snooze, and SHALL raise one Windows notification for it, also with Done and Snooze. Done SHALL clear the reminder everywhere. Snooze SHALL offer one hour or tomorrow at 08:00. The widget SHALL read reminders only from this PC's backend.
+
+#### Scenario: Due line
+- **WHEN** a reminder becomes due while the widget runs
+- **THEN** the widget shows its line and one notification appears
+
+#### Scenario: Done clears
+- **WHEN** the user presses Done on the widget line
+- **THEN** the line and the Timeline's Due today card both go
+
+#### Scenario: Notified once
+- **WHEN** the same due reminder is still due on the next poll
+- **THEN** no second notification appears

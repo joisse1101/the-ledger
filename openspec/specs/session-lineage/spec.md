@@ -111,14 +111,6 @@ The system SHALL show a session as a child only when the lineage hook recorded a
 - **WHEN** the ledger scans
 - **THEN** the link that closes the cycle is ignored and both sessions are still listed
 
-### Requirement: Ledger terminal sessions are not children by mistake
-A session started by the ledger's own browser terminals SHALL NOT inherit a parent id from the environment the ledger itself was started in.
-
-#### Scenario: Ledger started from a Claude session
-- **GIVEN** the ledger was started from a shell command of session `mock-session-a`
-- **WHEN** a session is started from a ledger terminal
-- **THEN** that session is not linked to `mock-session-a`
-
 ### Requirement: Lineage survives transcript pruning
 The system SHALL keep each session's parent link and its subagent summaries in the durable history store. A session pruned from disk still shows its place in the tree and its subagents.
 
@@ -167,18 +159,3 @@ The system SHALL NOT price, and SHALL NOT name as an unpriced model, a response 
 - **GIVEN** a session with a turn on a model the pricing table does not recognize, and a `<synthetic>` response
 - **WHEN** the ledger scans transcripts
 - **THEN** only the unrecognized model is named as unpriced
-
-### Requirement: The hook records the terminal link
-On every session start the lineage hook SHALL, when given a terminals file, append one JSON line holding the session id, the time, the working folder, the chain of parent processes (name, id, start time) and the VS Code process id from the environment when set. It SHALL print nothing and exit 0 whatever happens, and a failure to write SHALL NOT stop the other jobs of the hook.
-
-#### Scenario: Link recorded
-- **WHEN** a session starts and the hook has a terminals file
-- **THEN** one line for that session with a non-empty process chain is appended
-
-#### Scenario: No terminals file
-- **WHEN** the hook has no terminals file
-- **THEN** nothing is recorded and the other jobs run as before
-
-#### Scenario: Unwritable file
-- **WHEN** the terminals file cannot be written
-- **THEN** the hook prints nothing, exits 0 and still records the lineage link

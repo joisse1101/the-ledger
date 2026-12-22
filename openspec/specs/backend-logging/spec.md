@@ -71,7 +71,7 @@ The backend SHALL log one line per HTTP request when it ends, with event `http.r
 - **THEN** its line shows the route as `unmatched`, not the requested path
 
 #### Scenario: WebSocket ends
-- **WHEN** a terminal WebSocket connection closes
+- **WHEN** a WebSocket connection closes
 - **THEN** one line is logged with the route template, the close code and how long the connection lasted
 
 ### Requirement: An access line's level follows its outcome
@@ -109,14 +109,14 @@ The backend SHALL log at ERROR every unhandled exception raised while serving a 
 - **THEN** the access line is a WARNING with status 401 and a reason naming the failed token check, and the token value appears nowhere in the line
 
 ### Requirement: Secrets and request contents are never logged
-The backend SHALL NOT write a request's query string or raw path, a request or response body, a cookie or `Authorization` value, an access token, an MCP key, a download ticket or a terminal ticket to any log. An attribute whose name marks it as a secret (token, secret, key, ticket, authorization, cookie or password) SHALL be written as `***`. A message that contains a bearer value or a `token=` pair SHALL have that value masked.
+The backend SHALL NOT write a request's query string or raw path, a request or response body, a cookie or `Authorization` value, an access token, an MCP key or a download ticket to any log. An attribute whose name marks it as a secret (token, secret, key, ticket, authorization, cookie or password) SHALL be written as `***`. A message that contains a bearer value or a `token=` pair SHALL have that value masked.
 
 #### Scenario: Ticket in the path
 - **WHEN** a file is downloaded through `/api/files/download/<ticket>`
 - **THEN** the access line shows the route template `/api/files/download/{ticket}` and the ticket value appears nowhere in the log
 
 #### Scenario: Token in the query string
-- **WHEN** a WebSocket opens with a ticket in the query string
+- **WHEN** a request carries an access token in its query string
 - **THEN** no log line contains the query string
 
 #### Scenario: Secret attribute
@@ -151,17 +151,6 @@ The backend SHALL set logging up exactly once in the process that serves request
 #### Scenario: Unwritable log folder
 - **WHEN** the log folder cannot be created or written
 - **THEN** the backend still starts, the console shows the problem once, and requests are served
-
-### Requirement: The terminal host logs the same way and carries the request ID
-The terminal session host SHALL write its logs through the same format to `terminal-host.jsonl` in the same folder as the backend's, never to the backend's file. A request that makes the backend call the host SHALL pass its request ID, and the host's lines for that call SHALL carry it as `trace_id`.
-
-#### Scenario: Host starts a session
-- **WHEN** a request makes the backend ask the host to start a terminal session
-- **THEN** the host's line for that call is in `terminal-host.jsonl` and has the same `trace_id` as the backend's lines for that request
-
-#### Scenario: Host output no longer lost
-- **WHEN** the host logs a line while running detached with no console
-- **THEN** the line is in `terminal-host.jsonl`
 
 ### Requirement: Tests never write to the real log folder
 The test suite SHALL point the log folder at a temporary folder for every test, so no test creates, reads or rotates a log file in the real data folder.

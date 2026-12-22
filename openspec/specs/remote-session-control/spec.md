@@ -182,7 +182,34 @@ installed. Instructions for installing it SHALL be documented alongside the toas
 - **WHEN** the user runs the uninstaller choosing only the relay hook
 - **THEN** the relay hook is removed and any installed toast hooks are left in place
 
-### Requirement: A live session can auto-approve its plain permission prompts
+### Requirement: Auto-approve is offered only once the relay hook has been seen
+The app SHALL offer the auto-approve switch only after at least one prompt has been relayed to it since the backend started, or while a portal session runs, because otherwise no prompt ever reaches the app and auto-approve could never act. Until then no auto-approve switch, button or column SHALL be shown anywhere. Once a prompt has been relayed, the switch SHALL be offered for every live session until the backend restarts.
+
+#### Scenario: No prompt relayed yet
+- **WHEN** the backend has started, no session has had a prompt relayed to it, and no portal session runs
+- **THEN** the Ledger and the widget show no auto-approve control
+
+#### Scenario: First prompt unlocks every session
+- **WHEN** any live session has a prompt relayed to the app
+- **THEN** the auto-approve control becomes available for all live sessions, including ones that have
+  not had a prompt
+
+#### Scenario: Portal session offers it from the start
+- **WHEN** no prompt has been relayed yet and a portal session is running
+- **THEN** the auto-approve control is available for that portal session
+
+#### Scenario: Backend restarts
+- **WHEN** the backend restarts
+- **THEN** the auto-approve control is hidden again until the next prompt is relayed or a portal session runs
+
+### Requirement: Flagging actions stay on this PC
+Flagging an issue, drafting its prompt, starting a session from it and writing it as a GitHub issue SHALL accept only requests from this PC. A remote device SHALL get 403 even with a valid token, and the Timeline SHALL not show the flag button or the Issues actions to it.
+
+#### Scenario: Remote device
+- **WHEN** a remote device calls `POST /api/issues/draft`, `/api/issues/{id}/start-session` or `/api/issues/{id}/write`
+- **THEN** the answer is 403
+
+### Requirement: Auto-approve is switched only on the PC
 The app SHALL let the user switch auto-approve on or off for one live session at a time. While it is
 on for a session, a pending permission prompt of that session SHALL be approved by the app without
 waiting for a person, as if the user had approved it, and the terminal dialog SHALL go away. Only a
@@ -194,13 +221,8 @@ hard resets, piping a download into a shell, disk formatting, or shutdown) SHALL
 person, as SHALL a shell command prompt whose command text cannot be read. Switching it on SHALL also approve the plain permission prompts that are already
 pending for that session. Auto-approve SHALL be off for a session by default, SHALL turn itself off
 when the session is no longer live, after 8 hours, and after the app's backend restarts. It SHALL NOT
-affect any other session. A request from the machine running the app SHALL be able to switch it. A
-request from another device SHALL be able to switch it only while Remote mode is ready and only when it
-carries the access token and a valid proof of a paired device, as terminal requests do. Any other
-device SHALL be able to see its state but not change it, even with a valid token. Auto-approve that a
-paired device switched on SHALL also turn itself off when Remote mode turns off, whether switched off
-or expired, and when that device is revoked; auto-approve that the machine running the app switched
-on SHALL NOT.
+affect any other session. Only a request from the machine running the app SHALL be able to switch it. Any other
+device SHALL be able to see its state but not change it, even with a valid token. Turning Remote mode off SHALL NOT change it.
 
 #### Scenario: Plain permission prompt is approved
 - **WHEN** auto-approve is on for a live session and it reaches a tool-permission dialog
@@ -238,57 +260,20 @@ on SHALL NOT.
 - **WHEN** a session with auto-approve on is no longer live, 8 hours pass, or the backend restarts
 - **THEN** auto-approve is off for that session
 
-#### Scenario: A paired device switches it
-- **WHEN** Remote mode is ready and a paired device sends the access token and a valid device proof
-  to switch auto-approve on for a live session
-- **THEN** auto-approve is on for that session, and prompts already pending are handled as when the
-  PC switches it on
-
 #### Scenario: Another device tries to switch it
-- **WHEN** a device other than the machine running the app tries to switch auto-approve without a
-  valid device proof, with or without a valid token
+- **WHEN** a device other than the machine running the app tries to switch auto-approve, with or
+  without a valid token, and whether or not Remote mode is ready
 - **THEN** it is refused and the state is unchanged
-
-#### Scenario: A device tries to switch it while Remote mode is off
-- **WHEN** a paired device tries to switch auto-approve while Remote mode is not ready
-- **THEN** it is refused and the state is unchanged
-
-#### Scenario: Remote mode ends a device's auto-approve
-- **WHEN** a paired device switched auto-approve on for a session and Remote mode is then switched
-  off or expires
-- **THEN** auto-approve is off for that session, and stays off when Remote mode is turned on again
 
 #### Scenario: Remote mode does not end the PC's auto-approve
 - **WHEN** the machine running the app switched auto-approve on for a session and Remote mode then
   turns off
 - **THEN** auto-approve stays on for that session until one of its own limits ends it
 
-### Requirement: Auto-approve is offered only once the relay hook has been seen
-The app SHALL offer the auto-approve switch only after at least one prompt has been relayed to it since the backend started, or while a portal session runs, because otherwise no prompt ever reaches the app and auto-approve could never act. Until then no auto-approve switch, button or column SHALL be shown anywhere. Once a prompt has been relayed, the switch SHALL be offered for every live session until the backend restarts.
-
-#### Scenario: No prompt relayed yet
-- **WHEN** the backend has started, no session has had a prompt relayed to it, and no portal session runs
-- **THEN** the Ledger and the widget show no auto-approve control
-
-#### Scenario: First prompt unlocks every session
-- **WHEN** any live session has a prompt relayed to the app
-- **THEN** the auto-approve control becomes available for all live sessions, including ones that have
-  not had a prompt
-
-#### Scenario: Portal session offers it from the start
-- **WHEN** no prompt has been relayed yet and a portal session is running
-- **THEN** the auto-approve control is available for that portal session
-
-#### Scenario: Backend restarts
-- **WHEN** the backend restarts
-- **THEN** the auto-approve control is hidden again until the next prompt is relayed or a portal session runs
-
-### Requirement: Auto-approved prompts are visible
+### Requirement: Auto-approved prompts are visible on every device
 The app SHALL show, for each live session, whether auto-approve is on, and SHALL show in the session's
 control view the most recent prompt it approved automatically (the tool name and when), so the user can
-see what was approved on their behalf. When a paired device switched auto-approve on, the app SHALL
-also show that device's name beside the "on" state, so the user can see who let the session run
-unattended.
+see what was approved on their behalf. Another device SHALL see the state as read-only text with no device name.
 
 #### Scenario: Last auto-approved prompt
 - **WHEN** a session with auto-approve on has had a prompt approved automatically
@@ -298,47 +283,6 @@ unattended.
 - **WHEN** auto-approve is on but nothing has been approved automatically
 - **THEN** no auto-approved line is shown
 
-#### Scenario: Switched on by a device
-- **WHEN** a paired device named "alice-phone" switched auto-approve on for a session
-- **THEN** wherever that session's auto-approve state is shown, it reads as on and names "alice-phone"
-
-#### Scenario: Switched on by the PC
-- **WHEN** the machine running the app switched auto-approve on for a session
-- **THEN** its state reads as on and names no device
-
-### Requirement: A portal session's prompts reach the app without the relay hook
-Every permission request and multiple-choice question of a portal session SHALL become a pending prompt of its live session, whether or not the relay hook is installed, and SHALL be shown in the Live list and in the conversation view. Whichever surface answers first SHALL win, auto-approve SHALL apply as for relayed prompts, and the Remote mode gate SHALL apply to other devices. Each request SHALL become one pending prompt, never two.
-
-#### Scenario: Answered from the Live list
-- **WHEN** a portal session asks to run a command and the user approves it from the Live list
-- **THEN** the command runs, and the conversation view shows the prompt as allowed
-
-#### Scenario: Relay hook installed too
-- **WHEN** the relay hook is installed and a portal session asks to run a command
-- **THEN** the Live list shows exactly one pending prompt for it
-
-#### Scenario: Auto-approve applies
-- **WHEN** auto-approve is on for a portal session and it asks for a prompt the auto-approve rules allow
-- **THEN** the prompt is approved without waiting for a person
-
-#### Scenario: Remote mode off
-- **WHEN** Remote mode is off and a paired phone tries to answer a portal session's prompt
-- **THEN** the answer is refused and the prompt stays pending
-
-### Requirement: A portal session's prompt waits until answered
-A portal session has no terminal dialog, so its pending prompt SHALL stay open until a person or auto-approve answers it, or the session ends. It SHALL NOT be answered by a timeout. A portal session has no Stop control, so ending the session is the only way to cancel a turn that waits on a prompt.
-
-#### Scenario: Unanswered for an hour
-- **WHEN** a portal session's prompt is not answered for an hour
-- **THEN** it is still pending and can still be answered
-
-#### Scenario: Stopped while waiting
-- **WHEN** the user ends the session while a prompt is pending
-- **THEN** the prompt is withdrawn from every surface and the session is listed as ended
-
-### Requirement: Flagging actions stay on this PC
-Flagging an issue, drafting its prompt, starting a session from it and writing it as a GitHub issue SHALL accept only requests from this PC. A remote device SHALL get 403 even with a valid token, and the Timeline SHALL not show the flag button or the Issues actions to it.
-
-#### Scenario: Remote device
-- **WHEN** a remote device calls `POST /api/issues/draft`, `/api/issues/{id}/start-session` or `/api/issues/{id}/write`
-- **THEN** the answer is 403
+#### Scenario: Another device sees the state
+- **WHEN** auto-approve is on for a session and the page is open on another device
+- **THEN** that device sees "Auto-approve on" as read-only text, with no switch and no device name

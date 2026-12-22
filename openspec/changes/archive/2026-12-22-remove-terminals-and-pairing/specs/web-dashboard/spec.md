@@ -55,16 +55,3 @@ The app SHALL NOT offer a Terminals page, a device pairing page, a Terminals nav
 ### Requirement: Open in terminal on Timeline cards
 **Reason**: Open in terminal needs the focus-terminal action, which is removed.
 **Migration**: Copy resume command on the same card.
-
-## MODIFIED Requirements
-
-### Requirement: Failed handover and Resume from handover on the Timeline
-A Timeline card whose handover could not be written SHALL show a "Handover failed" chip beside Your turn, the reason and a Retry button, and SHALL keep its status.
-
-#### Scenario: Retry
-- **WHEN** the user presses Retry
-- **THEN** the handover is requested again and the card updates
-
-#### Scenario: Remote device
-- **WHEN** the page is open on another device
-- **THEN** Retry is not shown

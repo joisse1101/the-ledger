@@ -392,40 +392,6 @@ line with the new list before the save completes, as saving the worktree-folder 
 - **THEN** after the save the Overview no longer shows a `smoke` project and counts those sessions
   under `eval`
 
-### Requirement: Settings page sets how many portal sessions run at once
-The Settings page SHALL have a "Terminals" section with the number of portal sessions that may run at once, labelled "Sessions running at once". The number SHALL be a whole number from 1 to 10, and 4 when never set. A value outside that range, or not a whole number, SHALL be rejected with a message saying why and SHALL leave the stored number unchanged.
-
-#### Scenario: Never set
-- **WHEN** the user opens the Settings page and has never saved the number
-- **THEN** the section shows 4
-
-#### Scenario: Saved
-- **WHEN** the user enters 6 and saves
-- **THEN** the section shows 6 after a reload, and a sixth portal session can start
-
-#### Scenario: Out of range or not a whole number
-- **WHEN** the user saves 0, 11, 2.5 or text
-- **THEN** the page shows the reason next to the field and the stored number is unchanged
-
-### Requirement: The session limit applies to new starts and stays local
-A saved session limit SHALL apply to the next start, continue or resume, and SHALL NOT end portal sessions already running. It SHALL be stored only on the machine running the app, in the same place as the other settings, SHALL be independent of them, and reading or saving it SHALL be refused unless the request is local.
-
-#### Scenario: Running sessions keep running
-- **WHEN** five portal sessions run and the user saves 2
-- **THEN** all five keep running and the next start is refused
-
-#### Scenario: Survives a restart
-- **WHEN** the user sets the limit to 6 and the app is restarted
-- **THEN** the section shows 6 and six portal sessions may run
-
-#### Scenario: Independent of other settings
-- **WHEN** the user changes the session limit
-- **THEN** the worktree folders, the widget settings, the break length and the Remote mode duration are unchanged, and changing any of those leaves the limit as it was
-
-#### Scenario: Remote request refused
-- **WHEN** a device on the network reads or saves the session limit, even with a valid access token
-- **THEN** it is refused and the stored number is unchanged
-
 ### Requirement: Settings page sets the Quiet threshold
 The Settings page SHALL have a "Session status" section with the number of minutes of transcript silence after which a working session shows the Quiet warning. The number SHALL be a whole number from 1 to 240, and 30 when never set. A value outside that range, or not a whole number, SHALL be rejected with a message saying why and SHALL leave the stored number unchanged. Reading or saving it SHALL be refused unless the request is local.
 
@@ -441,31 +407,13 @@ The Settings page SHALL have a "Session status" section with the number of minut
 - **WHEN** the user saves 0, 241 or 7.5
 - **THEN** the number is not changed and the page explains it must be a whole number from 1 to 240
 
-### Requirement: Checkpoint interval setting
-Settings SHALL let the user choose how often the Ledger writes checkpoints, 1 hour or 2 hours (1 hour until set). The value SHALL be saved with the other settings under `checkpoints.interval_hours`, validated (any other value is refused with a reason) and readable and changeable from the local machine only.
+### Requirement: Settings shows a Claude calls card
+Settings SHALL show a "Claude calls" card that says the Ledger calls Claude only when the user asks, that each run shows an estimate first and counts against the user's Claude plan, and that the card is information only. It SHALL have no input, toggle or Save button, and `GET /api/settings` SHALL no longer return `checkpoints` or `handover`. A request that sets them SHALL be ignored.
 
-#### Scenario: Save
-- **WHEN** the user picks 2 h
-- **THEN** `GET /api/settings` returns `checkpoints.interval_hours` 2
+#### Scenario: Card only
+- **WHEN** the user opens Settings
+- **THEN** the Claude calls card is shown with no control, and no checkpoint or handover timer control exists
 
-#### Scenario: Invalid value
-- **WHEN** a request sets 3
-- **THEN** it is refused as invalid and nothing is saved
-
-### Requirement: Handover minutes setting
-Settings SHALL let the user choose how many minutes a session waits in Your turn before the Ledger writes its handover, a whole number from 5 to 240 (20 until set). The value SHALL be saved under `handover.after_minutes`, validated (any other value is refused with a reason) and readable and changeable from the local machine only. The control SHALL state that each handover sends the transcript to Claude and counts against the user's plan usage.
-
-#### Scenario: Save
-- **WHEN** the user saves 45
-- **THEN** `GET /api/settings` returns `handover.after_minutes` 45
-
-#### Scenario: Invalid value
-- **WHEN** a request sets 3
-- **THEN** it is refused as invalid and nothing is saved
-
-### Requirement: The Terminals section of Settings has an address of its own
-The "Terminals" section of the Settings page SHALL be reachable through the address fragment `#terminals`, so a link from another page can open Settings with that section in view.
-
-#### Scenario: Open by fragment
-- **WHEN** the user opens the Settings page with `#terminals` in the address
-- **THEN** the page scrolls to the "Terminals" section and shows "Sessions running at once"
+#### Scenario: Phone width
+- **WHEN** the page is 390 px wide
+- **THEN** the same card is shown with the same text
