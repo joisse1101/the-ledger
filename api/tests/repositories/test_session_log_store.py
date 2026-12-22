@@ -1,6 +1,9 @@
 """The session-log tables in history.db."""
 
 import sqlite3
+import threading
+
+import pytest
 
 from app.repositories import message_flag_store, session_log_store as store
 from app.repositories.db import connection, paths, snapshot
@@ -152,25 +155,200 @@ def test_issue_statuses_are_the_five_current_words():
     assert store.ISSUE_STATUSES == ("open", "handed-over", "resumed", "written", "closed")
 
 
-def test_an_issue_stored_as_started_becomes_open_with_its_links_and_a_second_open_changes_nothing(isolated_db):
-    issue = store.create_issue("issue", "Old", "d", "example/repo", "2024-01-01T10:00:00+00:00")
-    other = store.create_issue("issue", "Done", "", "", "2024-01-02T10:00:00+00:00")
-    store.link_session(issue["id"], "mock-s1", "found", "2024-01-01T10:00:00+00:00")
-    store.link_session(issue["id"], "mock-s2", "working", "2024-01-03T10:00:00+00:00")
-    store.update_issue(other["id"], "2024-01-04T10:00:00+00:00", "written", None)
+LINKED_TABLES = (
+    "flagged_issues", "issue_sessions", "handovers", "message_flags", "checkpoint_flags", "notes", "issue_events",
+)
+
+# `flagged_issues` as it shipped before the status CHECK.
+OLDER_FLAGGED_ISSUES = (
+    "CREATE TABLE flagged_issues (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, title TEXT NOT NULL,"
+    " description TEXT NOT NULL DEFAULT '', repo TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'open',"
+    " created_at TEXT NOT NULL, updated_at TEXT NOT NULL, issue_url TEXT NOT NULL DEFAULT '')"
+)
+
+
+def _raw_history():
+    """A plain connection: it runs no schema code and leaves foreign keys off."""
     conn = sqlite3.connect(paths.history_db_path())
-    conn.execute("UPDATE flagged_issues SET status = 'started' WHERE id = ?", (issue["id"],))
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def _make_older_store(monkeypatch, statuses):
+    """A store written before the status CHECK, with one issue per status (ids from 1)."""
+    conn = _raw_history()
+    conn.execute("PRAGMA journal_mode = WAL")  # as every version of the app has left a real store
+    conn.execute(OLDER_FLAGGED_ISSUES)
+    with monkeypatch.context() as patch:
+        patch.setattr(connection, "_add_issue_status_check", lambda _: None)
+        connection.ensure_history_schema(conn)
+        connection.ensure_log_schema(conn)
+    for status in statuses:
+        conn.execute(
+            "INSERT INTO flagged_issues (kind, title, status, created_at, updated_at) VALUES ('issue', 't', ?, ?, ?)",
+            (status, NOW, NOW),
+        )
     conn.commit()
     conn.close()
 
-    migrated = store.get_issue(issue["id"])  # opening the store runs the migration
 
-    assert migrated["status"] == "open"
-    assert [(l["session_id"], l["role"]) for l in store.issue_links([issue["id"]])[issue["id"]]] == [
-        ("mock-s1", "found"), ("mock-s2", "working"),
-    ]
-    assert store.get_issue(other["id"])["status"] == "written"
-    assert store.get_issue(issue["id"]) == migrated  # a second open changes nothing
+def _link_everything_to(issue_id):
+    conn = _raw_history()
+    conn.execute("INSERT INTO issue_sessions VALUES (?, 'mock-s1', 'found', ?)", (issue_id, NOW))
+    conn.execute(
+        "INSERT INTO handovers (session_id, created_at, text, issue_id) VALUES ('mock-s1', ?, 'h', ?)",
+        (NOW, issue_id),
+    )
+    conn.execute(
+        "INSERT INTO message_flags (session_id, message_index, role, kind, excerpt, issue_id, created_at, updated_at)"
+        " VALUES ('mock-s1', 0, 'user', 'text', 'x', ?, ?, ?)",
+        (issue_id, NOW, NOW),
+    )
+    conn.execute(
+        "INSERT INTO checkpoint_flags (session_id, excerpt, issue_id, created_at, updated_at)"
+        " VALUES ('mock-s1', 'x', ?, ?, ?)",
+        (issue_id, NOW, NOW),
+    )
+    conn.execute(
+        "INSERT INTO notes (kind, text, issue_id, created_at, updated_at) VALUES ('log', 'n', ?, ?, ?)",
+        (issue_id, NOW, NOW),
+    )
+    conn.execute(
+        "INSERT INTO issue_events (issue_id, kind, how, created_at) VALUES (?, 'resolved', 'you', ?)",
+        (issue_id, NOW),
+    )
+    conn.commit()
+    conn.close()
+
+
+def _dump():
+    conn = _raw_history()
+    try:
+        rows = {t: [dict(r) for r in conn.execute(f"SELECT * FROM {t} ORDER BY rowid")] for t in LINKED_TABLES}
+        rows["schema"] = [tuple(r) for r in conn.execute("SELECT name, sql FROM sqlite_master ORDER BY name")]
+        rows["sequence"] = sorted(tuple(r) for r in conn.execute("SELECT name, seq FROM sqlite_sequence"))
+    finally:
+        conn.close()
+    return rows
+
+
+def test_upgrading_an_older_store_keeps_every_row_and_opens_unknown_statuses(isolated_db, monkeypatch):
+    _make_older_store(monkeypatch, ["started", "bogus", "written"])
+    _link_everything_to(1)
+    before = _dump()
+
+    with connection.connect_history() as conn:
+        foreign_keys = conn.execute("PRAGMA foreign_keys").fetchone()[0]
+    after = _dump()
+
+    assert foreign_keys == 1
+    assert [i["status"] for i in after["flagged_issues"]] == ["open", "open", "written"]
+    expected = [{**issue, "status": new["status"]} for issue, new in zip(before["flagged_issues"], after["flagged_issues"])]
+    assert after["flagged_issues"] == expected
+    for table in LINKED_TABLES[1:]:
+        assert after[table] == before[table] and len(after[table]) == 1
+    with connection.connect_history():
+        pass
+    assert _dump() == after  # a second open changes nothing
+
+
+def test_a_failed_upgrade_rolls_back_and_leaves_foreign_keys_on(isolated_db, monkeypatch):
+    _make_older_store(monkeypatch, ["started"])
+    conn = _raw_history()
+    conn.execute(
+        "INSERT INTO notes (kind, text, issue_id, created_at, updated_at) VALUES ('log', 'n', 999, ?, ?)", (NOW, NOW)
+    )
+    conn.commit()
+    conn.execute("PRAGMA foreign_keys = ON")
+    before = _dump()
+
+    with pytest.raises(sqlite3.IntegrityError, match="missing issue"):
+        connection.ensure_log_schema(conn)
+
+    assert conn.execute("PRAGMA foreign_keys").fetchone()[0] == 1
+    assert not conn.in_transaction
+    assert _dump() == before
+    conn.close()
+
+
+def test_two_connections_opening_an_older_store_both_succeed_with_foreign_keys_on(isolated_db, monkeypatch):
+    _make_older_store(monkeypatch, ["started"])
+    real_check, real_rebuild = connection._lacks_status_check, connection._rebuild_flagged_issues
+    both_saw_it_older = threading.Barrier(2, timeout=10)
+    seen = threading.local()
+    rechecks, rebuilds, foreign_keys = [], [], []
+
+    def check(conn):
+        lacks = real_check(conn)
+        if not hasattr(seen, "first"):  # hold both at the first test, so one must find the upgrade done at the second
+            seen.first = True
+            both_saw_it_older.wait()
+        else:
+            rechecks.append(lacks)
+        return lacks
+
+    def rebuild(conn):
+        rebuilds.append(conn)
+        real_rebuild(conn)
+
+    def open_store():
+        with connection.connect_history() as conn:
+            foreign_keys.append(conn.execute("PRAGMA foreign_keys").fetchone()[0])
+
+    monkeypatch.setattr(connection, "_lacks_status_check", check)
+    monkeypatch.setattr(connection, "_rebuild_flagged_issues", rebuild)
+    threads = [threading.Thread(target=open_store) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=30)
+
+    assert foreign_keys == [1, 1]
+    assert sorted(rechecks) == [False, True] and len(rebuilds) == 1
+    assert _dump()["flagged_issues"][0]["status"] == "open"
+
+
+@pytest.mark.parametrize("statuses", [["open", "open"], ["open"]], ids=["others left", "only issue"])
+def test_upgrading_does_not_reuse_a_deleted_newest_number(isolated_db, monkeypatch, statuses):
+    _make_older_store(monkeypatch, statuses)
+    deleted_id = len(statuses)
+    conn = _raw_history()
+    conn.execute("DELETE FROM flagged_issues WHERE id = ?", (deleted_id,))
+    conn.commit()
+    conn.close()
+
+    created = store.create_issue("issue", "new", "", "", NOW)
+
+    assert created["id"] == deleted_id + 1
+
+
+@pytest.mark.parametrize("write", [
+    "INSERT INTO flagged_issues (kind, title, status, created_at, updated_at) VALUES ('issue', 't', 'started', 'x', 'x')",
+    "UPDATE flagged_issues SET status = 'bogus'",
+], ids=["insert", "update"])
+@pytest.mark.parametrize("older", [False, True], ids=["new store", "upgraded store"])
+def test_the_store_refuses_an_unknown_status(isolated_db, monkeypatch, write, older):
+    if older:
+        _make_older_store(monkeypatch, [])
+    store.create_issue("issue", "t", "", "", NOW)
+    before = _dump()
+
+    with pytest.raises(sqlite3.IntegrityError), connection.connect_history() as conn:
+        conn.execute(write)
+
+    assert _dump() == before
+
+
+def test_opening_an_older_store_drops_the_unused_portal_table(isolated_db):
+    conn = _raw_history()
+    conn.execute("CREATE TABLE issue_portal_starts (issue_id INTEGER NOT NULL, portal_id TEXT NOT NULL)")
+    conn.commit()
+    conn.close()
+
+    with connection.connect_history():
+        pass
+
+    assert "issue_portal_starts" not in _tables(paths.history_db_path())
 
 
 def test_a_handover_failure_is_one_row_per_session_and_clears(isolated_db):
@@ -188,7 +366,6 @@ def _seed_log(session_id):
     store.record_handover_failure(session_id, "2024-01-01T12:00:00+00:00", "boom")
     issue = store.create_issue("issue", "t", "d", "", "2024-01-01T10:00:00+00:00")
     store.link_session(issue["id"], session_id, "found", "2024-01-01T10:00:00+00:00")
-    store.add_portal_start(issue["id"], session_id)
     return issue["id"]
 
 
@@ -198,14 +375,11 @@ def test_purge_session_removes_its_log_rows_and_only_unlinks_issues(isolated_db)
 
     deleted = store.purge_session("mock-s1")
 
-    assert deleted == {
-        "checkpoints": 1, "handovers": 1, "handover_failures": 1, "issue_sessions": 1, "issue_portal_starts": 1,
-    }
+    assert deleted == {"checkpoints": 1, "handovers": 1, "handover_failures": 1, "issue_sessions": 1}
     assert store.list_checkpoints("mock-s1") == []
     assert store.latest_handover("mock-s1") is None
     assert store.handover_failures(["mock-s1"]) == {}
     assert store.issue_links([issue_id]) == {}
-    assert store.portal_starts() == []
     assert store.get_issue(issue_id) is not None  # the flagged issue itself stays
     assert len(store.list_checkpoints("mock-s2")) == 1  # another session is untouched
 
@@ -229,5 +403,5 @@ def test_purge_session_keeps_its_message_flags_and_their_text(isolated_db):
 
 def test_purge_session_with_no_rows_is_a_no_op(isolated_db):
     assert store.purge_session("mock-none") == {
-        "checkpoints": 0, "handovers": 0, "handover_failures": 0, "issue_sessions": 0, "issue_portal_starts": 0,
+        "checkpoints": 0, "handovers": 0, "handover_failures": 0, "issue_sessions": 0,
     }
