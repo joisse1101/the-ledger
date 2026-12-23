@@ -12,6 +12,21 @@ from app.repositories.db import paths
 
 _BUSY_TIMEOUT_MS = 10_000
 
+# The one list of issue statuses: the service check and the database CHECK are both built from it.
+ISSUE_STATUSES = ("open", "handed-over", "resumed", "written", "closed")
+_ISSUE_STATUS_CHECK = f"CHECK (status IN ({', '.join(repr(status) for status in ISSUE_STATUSES)}))"
+_FLAGGED_ISSUES_COLUMNS = f"""(
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL,
+    title TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    repo TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'open' {_ISSUE_STATUS_CHECK},
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    issue_url TEXT NOT NULL DEFAULT ''
+)"""
+
 
 def session_id_filter(session_ids: Optional[list[str]]) -> tuple[str, list[str]]:
     """A ` WHERE session_id IN (...)` clause and its parameters; no clause when `session_ids` is None."""
@@ -84,10 +99,11 @@ def _ensure_durable_schema(conn: sqlite3.Connection) -> None:
 
 
 def ensure_log_schema(conn: sqlite3.Connection) -> None:
-    """The session log: checkpoints, handovers (and the last failed attempt per session), flagged issues, their session links, the portal sessions started for them, message flags, checkpoint flags, notes and the events of handover issues.
+    """The session log: checkpoints, handovers (and the last failed attempt per session), flagged issues, their session links, message flags, checkpoint flags, notes and the events of handover issues.
 
     Only `history.db` gets these (they must outlive the snapshot), so `ledger.db` never runs this.
     """
+    conn.execute(f"CREATE TABLE IF NOT EXISTS flagged_issues {_FLAGGED_ISSUES_COLUMNS}")
     conn.executescript(
         """
         CREATE TABLE IF NOT EXISTS checkpoints (
@@ -114,17 +130,6 @@ def ensure_log_schema(conn: sqlite3.Connection) -> None:
             created_at TEXT NOT NULL,
             error TEXT NOT NULL DEFAULT ''
         );
-        CREATE TABLE IF NOT EXISTS flagged_issues (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            kind TEXT NOT NULL,
-            title TEXT NOT NULL,
-            description TEXT NOT NULL DEFAULT '',
-            repo TEXT NOT NULL DEFAULT '',
-            status TEXT NOT NULL DEFAULT 'open',
-            created_at TEXT NOT NULL,
-            updated_at TEXT NOT NULL,
-            issue_url TEXT NOT NULL DEFAULT ''
-        );
         CREATE TABLE IF NOT EXISTS issue_sessions (
             issue_id INTEGER NOT NULL,
             session_id TEXT NOT NULL,
@@ -133,11 +138,6 @@ def ensure_log_schema(conn: sqlite3.Connection) -> None:
             PRIMARY KEY (issue_id, session_id)
         );
         CREATE INDEX IF NOT EXISTS issue_sessions_by_session ON issue_sessions (session_id);
-        CREATE TABLE IF NOT EXISTS issue_portal_starts (
-            issue_id INTEGER NOT NULL,
-            portal_id TEXT NOT NULL,
-            PRIMARY KEY (issue_id, portal_id)
-        );
         CREATE TABLE IF NOT EXISTS message_flags (
             id             INTEGER PRIMARY KEY AUTOINCREMENT,
             session_id     TEXT    NOT NULL,   -- no foreign key: the flag must outlive its session's rows
@@ -220,9 +220,62 @@ def ensure_log_schema(conn: sqlite3.Connection) -> None:
             if "duplicate column name" not in str(err):
                 raise  # a locked database or a missing table is a real failure
     conn.execute("CREATE INDEX IF NOT EXISTS handovers_by_issue ON handovers (issue_id)")
-    # The `started` issue status is gone (the portal "Start a session" action was removed): an
-    # issue stored that way is open again. Session links are untouched; a second run changes nothing.
-    conn.execute("UPDATE flagged_issues SET status = 'open' WHERE status = 'started'")
+    conn.execute("DROP TABLE IF EXISTS issue_portal_starts")  # left by the removed "Start a session" action
+    _add_issue_status_check(conn)
+
+
+def _lacks_status_check(conn: sqlite3.Connection) -> bool:
+    row = conn.execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'flagged_issues'").fetchone()
+    return _ISSUE_STATUS_CHECK not in row[0]
+
+
+def _add_issue_status_check(conn: sqlite3.Connection) -> None:
+    """Give an older store's `flagged_issues` the status CHECK. All or nothing; a second run changes nothing."""
+    if not _lacks_status_check(conn):
+        return
+    # SQLite ignores the foreign key setting inside a transaction, so it is changed only outside one.
+    conn.commit()
+    conn.execute("PRAGMA foreign_keys = OFF")
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        if _lacks_status_check(conn):  # another connection may have upgraded while this one waited
+            _rebuild_flagged_issues(conn)
+        conn.commit()
+    finally:
+        conn.rollback()  # does nothing after the commit
+        conn.execute("PRAGMA foreign_keys = ON")
+
+
+def _rebuild_flagged_issues(conn: sqlite3.Connection) -> None:
+    """SQLite cannot add a constraint to a table, so copy it into a new one. A status outside the list
+    (`started`, from the removed "Start a session" action) becomes `open`. The caller holds the transaction,
+    so this runs statement by statement: `executescript` would commit it."""
+    sequence = conn.execute("SELECT seq FROM sqlite_sequence WHERE name = 'flagged_issues'").fetchone()
+    conn.execute(f"CREATE TABLE flagged_issues_new {_FLAGGED_ISSUES_COLUMNS}")
+    marks = ",".join("?" * len(ISSUE_STATUSES))
+    conn.execute(
+        "INSERT INTO flagged_issues_new"
+        " (id, kind, title, description, repo, status, created_at, updated_at, issue_url)"
+        " SELECT id, kind, title, description, repo,"
+        f" CASE WHEN status IN ({marks}) THEN status ELSE 'open' END,"
+        " created_at, updated_at, issue_url FROM flagged_issues",
+        ISSUE_STATUSES,
+    )
+    conn.execute("DROP TABLE flagged_issues")
+    conn.execute("ALTER TABLE flagged_issues_new RENAME TO flagged_issues")
+    if sequence is not None:
+        # A deleted issue's number must stay used. Delete and insert, because no row exists when nothing was copied.
+        highest = conn.execute("SELECT COALESCE(MAX(id), 0) FROM flagged_issues").fetchone()[0]
+        conn.execute("DELETE FROM sqlite_sequence WHERE name = 'flagged_issues'")
+        conn.execute(
+            "INSERT INTO sqlite_sequence (name, seq) VALUES ('flagged_issues', ?)", (max(sequence[0], highest),)
+        )
+    broken = [row for row in conn.execute("PRAGMA foreign_key_check") if row["parent"] == "flagged_issues"]
+    if broken:
+        raise sqlite3.IntegrityError(
+            f"cannot add the issue status check: {len(broken)} row(s) refer to a missing issue,"
+            f" first in table {broken[0]['table']}"
+        )
 
 
 def ensure_history_schema(conn: sqlite3.Connection) -> None:
@@ -248,6 +301,7 @@ def ensure_history_schema(conn: sqlite3.Connection) -> None:
             project TEXT NOT NULL,
             worktree TEXT NOT NULL DEFAULT '',
             scratch TEXT NOT NULL DEFAULT '',
+            start_folder TEXT NOT NULL DEFAULT '',
             title TEXT NOT NULL DEFAULT '',
             last_message TEXT NOT NULL DEFAULT '',
             first_prompt TEXT NOT NULL DEFAULT '',
@@ -288,3 +342,9 @@ def ensure_history_schema(conn: sqlite3.Connection) -> None:
             conn.execute(ddl)
         except sqlite3.OperationalError:
             pass
+    try:
+        conn.execute("ALTER TABLE transcripts ADD COLUMN start_folder TEXT NOT NULL DEFAULT ''")
+    except sqlite3.OperationalError as err:
+        # Only "already there" is expected; a locked or damaged database must not be hidden.
+        if "duplicate column name" not in str(err):
+            raise

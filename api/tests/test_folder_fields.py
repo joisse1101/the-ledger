@@ -1,4 +1,5 @@
-"""`folder` and `folder_exists` on the sessions list, the session recap and the Timeline cards.
+"""`folder` and `folder_exists` on the sessions list, the session recap, the Timeline cards and the
+handover issue trace.
 
 `folder` is where the session was started, not the last `cwd` a `cd` left behind. Mock folders live
 under tmp_path; transcripts are filed under the sanitized start folder as Claude Code does.
@@ -10,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from app.repositories.db import paths, snapshot
+from app.services import issue_trace_service, session_log_service
 from test_api_data import _client
 
 
@@ -77,10 +79,10 @@ def test_a_worktree_session_reports_the_worktree_folder(world):
     assert item["folder_exists"] is True
 
 
-def test_a_session_that_cds_out_of_its_start_folder_has_no_folder(world):
+def test_a_session_that_cds_out_of_its_start_folder_reports_the_start_folder(world):
     item = _items(world)["mock-out"]
-    assert item["folder"] == ""
-    assert item["folder_exists"] is False
+    assert item["folder"] == str(world["plain"])
+    assert item["folder_exists"] is True
 
 
 def test_the_timeline_cards_carry_the_same_fields(world):
@@ -89,12 +91,37 @@ def test_the_timeline_cards_carry_the_same_fields(world):
     assert cards["mock-gone"]["folder_exists"] is False
     assert cards["mock-cd"]["folder"] == str(world["sub"])
     assert cards["mock-wt"]["folder"] == str(world["worktree"])
+    assert (cards["mock-out"]["folder"], cards["mock-out"]["folder_exists"]) == (str(world["plain"]), True)
 
 
-def test_the_session_recap_carries_the_same_fields(world):
-    recap = _client().get("/api/sessions/mock-cd").json()["recap"]
-    assert recap["folder"] == str(world["sub"])
+@pytest.mark.parametrize(("session_id", "start"), [("mock-cd", "sub"), ("mock-out", "plain")])
+def test_the_session_recap_carries_the_same_fields(world, session_id, start):
+    recap = _client().get(f"/api/sessions/{session_id}").json()["recap"]
+    assert recap["folder"] == str(world[start])
     assert recap["folder_exists"] is True
+
+
+@pytest.mark.parametrize(("session_id", "start"), [("mock-cd", "sub"), ("mock-out", "plain")])
+def test_the_handover_issue_trace_reports_the_start_folder(world, session_id, start):
+    handover = session_log_service.save_handover("mock-plain", "## Goal\nx", "handover-mock.md", message_count=1)
+    issue_id = issue_trace_service.create_for_handover("mock-plain", handover)["id"]
+    client = _client()
+
+    linked = client.post(f"/api/issues/{issue_id}/sessions", json={"session_id": session_id}).json()
+
+    current = linked["trace"]["current_session"]
+    assert current["session_id"] == session_id
+    assert (current["folder"], current["folder_exists"]) == (str(world[start]), True)
+
+
+def test_a_handover_issue_resume_prompt_points_at_the_memory_folder_the_handover_was_saved_in(world, tmp_path):
+    handover = session_log_service.save_handover("mock-out", "## Goal\nx", "handover-mock.md", message_count=1)
+    issue_id = issue_trace_service.create_for_handover("mock-out", handover)["id"]
+
+    issue = next(i for i in _client().get("/api/issues").json()["issues"] if i["id"] == issue_id)
+
+    saved_in = paths.sanitize_project_path(str(tmp_path / "elsewhere"))
+    assert f"{saved_in}/memory/handover-mock.md" in issue["resume"]["resume_prompt"]
 
 
 def test_started_in_folder_of_an_empty_cwd_is_empty(tmp_path):

@@ -1,6 +1,7 @@
 """The handover issue over HTTP: the writes are local only, the reads write nothing."""
 
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
 
@@ -122,7 +123,7 @@ def test_a_handover_issue_carries_the_resume_prompt_and_the_carriers_folder(worl
     issue = next(i for i in client.get("/api/issues").json()["issues"] if i["id"] == world)
 
     assert issue["resume"]["session_id"] == "mock-a" and f"(Ledger issue #{world})" in issue["resume"]["resume_prompt"]
-    assert issue["trace"]["current_session"]["folder"] == CWD
+    assert issue["trace"]["current_session"]["folder"] == str(Path(CWD))  # the start folder, as a path
     assert issue["trace"]["current_session"]["folder_exists"] is False  # the mock folder is not on disk
     client.patch(f"/api/issues/{world}", json={"status": "closed"})
     closed = next(i for i in client.get("/api/issues").json()["issues"] if i["id"] == world)

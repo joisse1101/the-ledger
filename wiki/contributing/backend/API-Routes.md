@@ -155,7 +155,7 @@ Local requests only: 403 otherwise. A valid token does not authorize a delete.
 
 409 if `live.is_live_now(id)`. That is a fresh registry read, not the snapshot that is up to 1 second old. So a session that just started cannot be deleted on stale data.
 
-404 if unknown. Otherwise it calls `claude_transcripts.delete_transcript` under the refresh lock. That removes the transcript file, the session's `<session id>/` folder (subagent transcripts and tool results) and its transcript and subagent rows in both stores. Child sessions are kept: their link now names a missing session, so they list as top-level orphans. It then calls `session_log_store.purge_session`, which deletes the session's rows in the log tables (checkpoints, handovers, the last handover failure, issue links and pending portal starts). The flagged issues stay, only unlinked, and so do the message flags with their saved text (evidence outlives its session). See [History store](History-Store.md#the-session-log).
+404 if unknown. Otherwise it calls `claude_transcripts.delete_transcript` under the refresh lock. That removes the transcript file, the session's `<session id>/` folder (subagent transcripts and tool results) and its transcript and subagent rows in both stores. Child sessions are kept: their link now names a missing session, so they list as top-level orphans. It then calls `session_log_store.purge_session`, which deletes the session's rows in the log tables (checkpoints, handovers, the last handover failure and issue links). The flagged issues stay, only unlinked, and so do the message flags with their saved text (evidence outlives its session). See [History store](History-Store.md#the-session-log).
 
 ### Timeline and session log
 

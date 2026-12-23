@@ -1,0 +1,2 @@
+- archive: which change to archive | the name from the run argument or ask | harden-session-log-and-resume-folder | run mode takes the argument
+- archive: sync the delta specs into the main specs | sync or archive without syncing | sync | run mode syncs without asking

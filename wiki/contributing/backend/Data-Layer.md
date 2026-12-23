@@ -120,7 +120,13 @@ The project list follows the same rule. Claude Code records every worktree direc
 
 `ClaudeTranscript.folder` is the folder a session was started in, as a path, and `folder_exists` is whether it is still a directory. The Copy resume command uses them, because `claude --resume` only finds a session when it runs in that folder. `project_folder` cannot serve: it is a sanitized folder name, which cannot be turned back into a path, and the stored `cwd` is the last directory seen, which a `cd` may have moved below the start.
 
-`paths.started_in_folder` walks from `cwd` up through its parents and returns the first whose sanitized form is the transcript's own folder name, because Claude Code files a transcript under the sanitized start folder. A worktree or scratch session is filed under its own folder, not the repo's, so it reports the worktree or run folder. A session that `cd`ed out of its start folder has no matching parent, so `folder` is empty and `folder_exists` is false. `folder_exists` is checked with `Path.is_dir()` each time a payload is built. Neither value is stored.
+`paths.started_in_folder` walks from a `cwd` up through its parents and returns the first whose sanitized form is the transcript's own folder name, because Claude Code files a transcript under the sanitized start folder. A worktree or scratch session is filed under its own folder, not the repo's, so it reports the worktree or run folder.
+
+The start folder is stored, in the `start_folder` column of `transcripts`. The scanner runs `started_in_folder` over the transcript's folders in the order first seen and keeps the first match, so a later `cd` out of the start folder does not change it. The very first `cwd` in a file is not always the start folder, which is why the match is used. `ClaudeTranscript.folder` returns the column. A row with an empty column falls back to `started_in_folder` on the last `cwd`, and `folder` is empty when that finds nothing either.
+
+`folder_exists` is checked with `Path.is_dir()` each time a payload is built and is not stored.
+
+The handover resume prompt is different: it names the handover file under the last `cwd`, because that is the project memory folder the file was saved in.
 
 The `transcripts` table has a `scratch TEXT NOT NULL DEFAULT ''` column next to `worktree`. `history.db` gains it through the additive `ALTER TABLE` list in `connection.ensure_history_schema`. The upsert and snapshot column lists and `ClaudeTranscript.scratch` carry it, and the member and delete queries select it.
 

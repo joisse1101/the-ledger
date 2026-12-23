@@ -13,7 +13,7 @@ from app.repositories.db import connection
 CHECKPOINT_SOURCES = ("ledger", "session")
 CHECKPOINT_STATES = ("ok", "failed")
 ISSUE_KINDS = ("issue", "bookmark")
-ISSUE_STATUSES = ("open", "handed-over", "resumed", "written", "closed")
+ISSUE_STATUSES = connection.ISSUE_STATUSES
 LINK_ROLES = ("found", "working")
 
 
@@ -209,25 +209,6 @@ def update_issue(
             " issue_url = COALESCE(?, issue_url), repo = COALESCE(?, repo) WHERE id = ?",
             (updated_at, status, issue_url, repo, issue_id),
         )
-
-
-def add_portal_start(issue_id: int, portal_id: str) -> None:
-    """Remember the portal session started for an issue, until its Claude session id is known."""
-    with connection.connect_history() as conn:
-        conn.execute(
-            "INSERT OR IGNORE INTO issue_portal_starts (issue_id, portal_id) VALUES (?, ?)", (issue_id, portal_id)
-        )
-
-
-def portal_starts() -> list[tuple[int, str]]:
-    with connection.connect_history() as conn:
-        rows = conn.execute("SELECT issue_id, portal_id FROM issue_portal_starts").fetchall()
-    return [(row["issue_id"], row["portal_id"]) for row in rows]
-
-
-def clear_portal_start(issue_id: int, portal_id: str) -> None:
-    with connection.connect_history() as conn:
-        conn.execute("DELETE FROM issue_portal_starts WHERE issue_id = ? AND portal_id = ?", (issue_id, portal_id))
 
 
 # A bookmark that was never written to a repo is only a flag on a card (FlagIssue board, states 2 and 4): it is
@@ -473,8 +454,8 @@ def latest_issues(session_ids: list[str]) -> dict[str, dict[str, Any]]:
 
 
 def purge_session(session_id: str) -> dict[str, int]:
-    """Delete one session's log rows: its checkpoints, handovers, last handover failure, issue
-    links and pending portal starts (where the id is the portal session's).
+    """Delete one session's log rows: its checkpoints, handovers, last handover failure and issue
+    links.
 
     The flagged issues themselves stay; only their link to this session goes. Message flags and checkpoint
     flags and notes, and the events of handover issues, are kept on purpose: they are evidence and
@@ -485,7 +466,4 @@ def purge_session(session_id: str) -> dict[str, int]:
     with connection.connect_history() as conn:
         for table in ("checkpoints", "handovers", "handover_failures", "issue_sessions"):
             deleted[table] = conn.execute(f"DELETE FROM {table} WHERE session_id = ?", (session_id,)).rowcount
-        deleted["issue_portal_starts"] = conn.execute(
-            "DELETE FROM issue_portal_starts WHERE portal_id = ?", (session_id,)
-        ).rowcount
     return deleted

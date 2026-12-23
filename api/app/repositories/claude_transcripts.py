@@ -52,6 +52,8 @@ class ClaudeTranscript:
     # The session that started this one, as the lineage hook recorded it; None for a top-level
     # session. It may name a session that has since been deleted - see `app.domain.lineage`.
     parent_session_id: Optional[str] = None
+    # The start folder the scanner found and the store keeps; "" when none was found (see `folder`).
+    start_folder: str = ""
 
     @property
     def project_folder(self) -> str:
@@ -61,7 +63,7 @@ class ClaudeTranscript:
     @property
     def folder(self) -> str:
         """The folder the session was started in (not the last `cwd`); "" when it cannot be told."""
-        return paths.started_in_folder(self.path, self.cwd)
+        return self.start_folder or paths.started_in_folder(self.path, self.cwd)
 
     @property
     def folder_exists(self) -> bool:
@@ -114,6 +116,7 @@ def _row_to_transcript(row: sqlite3.Row) -> ClaudeTranscript:
         worktree=row["worktree"],
         scratch=row["scratch"],
         parent_session_id=row["parent_session_id"],
+        start_folder=row["start_folder"],
     )
 
 

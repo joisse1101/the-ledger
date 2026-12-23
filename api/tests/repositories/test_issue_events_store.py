@@ -11,7 +11,7 @@ NOW = "2026-12-15T03:12:00+00:00"
 
 
 def _status_of(issue, events):
-    return events[-1]["kind"]  # the real rule lives in the domain; the store only stores what it is given
+    return "resumed"  # the real rule lives in the domain; the store only stores the status it is given
 
 
 def _issue():

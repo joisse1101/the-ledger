@@ -297,6 +297,7 @@ def _scan_transcript_file(
     session_id = path.stem
     cwd = ""
     first_cwd = ""
+    visited_cwds: dict[str, None] = {}  # each distinct cwd once, in the order first seen
     version = ""
     git_branch = ""
     started_at: Optional[datetime] = None
@@ -335,6 +336,8 @@ def _scan_transcript_file(
 
                 cwd = entry.get("cwd", cwd)
                 first_cwd = first_cwd or cwd
+                if cwd:
+                    visited_cwds[cwd] = None
                 version = entry.get("version", version)
                 git_branch = entry.get("gitBranch", git_branch)
                 session_id = entry.get("sessionId", session_id)
@@ -455,6 +458,11 @@ def _scan_transcript_file(
     placed = placement.name if placement else ""
     is_scratch = placement is not None and placement.kind == "scratch"
 
+    # `claude --resume` looks in the folder the transcript is filed under, which is not always the
+    # first cwd in the file, so take the first visited folder that matches it.
+    found_folders = (paths.started_in_folder(path, visited) for visited in visited_cwds)
+    start_folder = next((folder for folder in found_folders if folder), "")
+
     return {
         "session_id": session_id,
         "path": path,
@@ -475,6 +483,7 @@ def _scan_transcript_file(
         "project": project,
         "worktree": "" if is_scratch else placed,
         "scratch": placed if is_scratch else "",
+        "start_folder": start_folder,
         "title": title,
         "last_message": last_message,
         "first_prompt": first_prompt,

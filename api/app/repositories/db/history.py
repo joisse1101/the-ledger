@@ -24,6 +24,7 @@ def serialize_transcript_row(row: dict[str, Any]) -> dict[str, Any]:
         "used_openspec": int(row.get("used_openspec", False)),
         "worktree": row.get("worktree", ""),
         "scratch": row.get("scratch", ""),
+        "start_folder": row.get("start_folder", ""),
         "parent_session_id": row.get("parent_session_id"),
     }
 
@@ -74,13 +75,13 @@ _TRANSCRIPT_UPSERT_SQL = """
     INSERT INTO transcripts (
         session_id, path, cwd, version, git_branch, started_at,
         updated_at, message_count, cost, cost_source, unpriced_models, cost_state_flagged, model,
-        used_openspec, context, project, worktree, scratch, title, last_message, first_prompt,
+        used_openspec, context, project, worktree, scratch, start_folder, title, last_message, first_prompt,
         parent_session_id
     ) VALUES (
         :session_id, :path, :cwd, :version, :git_branch, :started_at,
         :updated_at, :message_count, :cost, :cost_source, :unpriced_models, :cost_state_flagged,
-        :model, :used_openspec, :context, :project, :worktree, :scratch, :title, :last_message, :first_prompt,
-        :parent_session_id
+        :model, :used_openspec, :context, :project, :worktree, :scratch, :start_folder, :title, :last_message,
+        :first_prompt, :parent_session_id
     )
     ON CONFLICT(session_id) DO UPDATE SET
         path = excluded.path,
@@ -100,6 +101,7 @@ _TRANSCRIPT_UPSERT_SQL = """
         project = excluded.project,
         worktree = excluded.worktree,
         scratch = excluded.scratch,
+        start_folder = COALESCE(NULLIF(excluded.start_folder, ''), transcripts.start_folder),
         title = excluded.title,
         last_message = excluded.last_message,
         first_prompt = excluded.first_prompt,
@@ -114,9 +116,10 @@ def upsert_history_transcripts(rows: list[dict[str, Any]]) -> None:
     A row whose `session_id` already exists is overwritten in place rather than duplicated,
     so re-running a backup against a still-growing session never creates a second row for it.
 
-    The live scan wins for every column, with two exceptions that keep lineage durable: a scan
-    with no parent link leaves the stored parent id alone, and subagents are upserted by
-    `(session_id, agent_id)`, so one whose transcript file is gone stays.
+    The live scan wins for every column, with three exceptions that keep what was once known: a scan
+    with no parent link leaves the stored parent id alone, a scan that finds no start folder leaves
+    the stored one alone, and subagents are upserted by `(session_id, agent_id)`, so one whose
+    transcript file is gone stays.
     """
     if not rows:
         return

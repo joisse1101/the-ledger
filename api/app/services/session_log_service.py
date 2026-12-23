@@ -207,7 +207,7 @@ def _session_facts(session_ids: list[str]) -> dict[str, dict[str, Any]]:
     facts = {}
     for transcript in claude_transcripts.load_transcripts(session_ids):
         card = timeline.build_card(transcript, live.get(transcript.session_id), handovers.get(transcript.session_id), None, 0, 0)
-        facts[transcript.session_id] = {"title": card["title"] or transcript.first_prompt[:_TITLE_FALLBACK] or transcript.session_id, "status": card["status"], "status_label": card["status_label"], "project": transcript.project, "exists": True, **_folder_facts(transcript.cwd or live.get(transcript.session_id, {}).get("cwd"))}
+        facts[transcript.session_id] = {"title": card["title"] or transcript.first_prompt[:_TITLE_FALLBACK] or transcript.session_id, "status": card["status"], "status_label": card["status_label"], "project": transcript.project, "exists": True, "folder": transcript.folder, "folder_exists": transcript.folder_exists}
     for session_id in session_ids:  # a session with no transcript yet is still there while it is live
         if session_id not in facts and session_id in live:
             item = live[session_id]
@@ -216,7 +216,8 @@ def _session_facts(session_ids: list[str]) -> dict[str, dict[str, Any]]:
 
 
 def _folder_facts(cwd: Optional[str]) -> dict[str, Any]:
-    """The folder a session ran in and whether it is still there, for Copy resume command."""
+    """A live session's folder, as the registry reports it, and whether it is still there, for Copy resume
+    command. A session with a transcript reports `ClaudeTranscript.folder` instead."""
     return {"folder": cwd or "", "folder_exists": bool(cwd) and Path(cwd).is_dir()}
 
 
@@ -278,7 +279,7 @@ def _evidence(issue_ids: list[int], events: dict[int, list[dict[str, Any]]]) -> 
     return evidence
 
 
-def _resume_of(events: list[dict[str, Any]], facts: dict[str, dict[str, Any]]) -> Optional[dict[str, Any]]:
+def _resume_of(events: list[dict[str, Any]]) -> Optional[dict[str, Any]]:
     """The latest handover of a handover issue as a card shows it (file, resume prompt or why there is none),
     with the session that wrote it. None when the handover row is gone with its session."""
     last = next((e for e in reversed(events) if e["kind"] == issue_trace.HANDOVER_WRITTEN), None)
@@ -288,8 +289,8 @@ def _resume_of(events: list[dict[str, Any]], facts: dict[str, dict[str, Any]]) -
     handover = store.handover_by_pointer(session_id, last["pointer"]) if last["pointer"] else store.latest_handover(session_id)
     if handover is None:
         return None
-    folder = facts.get(session_id, {}).get("folder", "")
-    return {"session_id": session_id, **handover_view(handover, folder)}
+    # The last cwd, not the start folder: the handover file was saved in that folder's project memory.
+    return {"session_id": session_id, **handover_view(handover, _cwd_of(session_id))}
 
 
 def _with_links(issues: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -320,7 +321,7 @@ def _with_links(issues: list[dict[str, Any]]) -> list[dict[str, Any]]:
             **issue, "sessions": sessions,
             "found_in": first_handover["session_id"] if first_handover else (found[0] if found else None),
             "handover": handover_issue,
-            "resume": _resume_of(issue_events, facts) if handover_issue else None,
+            "resume": _resume_of(issue_events) if handover_issue else None,
             "trace": issue_trace.build_trace(issue["status"], issue_events, facts) if handover_issue else None,
             "events": [
                 {"id": e["id"], "kind": e["kind"], "at": e["created_at"], "session_id": e["session_id"]}
