@@ -159,3 +159,22 @@ Listing issues for a session SHALL also return the handover issues the session w
 #### Scenario: Not a flag
 - **WHEN** a session has an unresolved handover issue and no other issue
 - **THEN** its flag count is 0
+
+### Requirement: The history store refuses an unknown issue status
+The history store itself SHALL refuse a write that gives an issue a status outside `open`, `handed-over`, `resumed`, `written` and `closed`. Opening an older store SHALL add this refusal without losing an issue, a link, a flag, a note or an event, SHALL turn any other stored status into `open`, and SHALL NOT let a later issue reuse the number of a deleted one.
+
+#### Scenario: Direct write of an unknown status
+- **WHEN** a row with a status outside the five is inserted into or updated in the history store, past the API
+- **THEN** the store refuses it and keeps its earlier content
+
+#### Scenario: Upgrade an older store
+- **WHEN** the app opens a store written before this change, with issues that have links, flags, notes and events
+- **THEN** every row is still there with the same numbers, and a second start changes nothing
+
+#### Scenario: Unknown value in an older store
+- **WHEN** an older store holds an issue with a status outside the five
+- **THEN** the issue is Open after the upgrade
+
+#### Scenario: Numbers are not reused
+- **WHEN** the newest issue was deleted before the upgrade and another is created after it
+- **THEN** the new issue gets a higher number than the deleted one had

@@ -1112,6 +1112,14 @@ Every Timeline card, All sessions row and session card of a session that is not 
 - **WHEN** a session is Needs you, Your turn, Handed over or Ended
 - **THEN** the button is shown
 
+#### Scenario: Session left its start folder
+- **WHEN** a session later changed to a folder outside the one it was started in
+- **THEN** the button is enabled and the copied command uses the start folder
+
+#### Scenario: Handover issue view
+- **WHEN** the user presses Copy resume command on a handover issue's view and the carrying session changed directory
+- **THEN** the copied command uses the folder that session was started in
+
 ### Requirement: Copy resume command feedback has no toast
 After a successful copy the button SHALL read "Copied" with a check icon for about two seconds and then return to its label. An inline status line under it SHALL read "Resume command copied. Paste it in a terminal." and SHALL be announced as a status message. The line SHALL keep its space when empty, and no toast SHALL appear.
 
