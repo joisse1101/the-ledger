@@ -15,7 +15,7 @@
 
 ## 4. Final check
 
-- [ ] 4.1 Run the full API tests, the docs tooling tests, the web tests and build, and the docs check. Verify every command exits 0, then remove what the change created under `.scratch/`.
+- [x] 4.1 Run the full API tests, the docs tooling tests, the web tests and build, and the docs check. Verify every command exits 0, then remove what the change created under `.scratch/`.
 
 ## Workflow follow-up
 
