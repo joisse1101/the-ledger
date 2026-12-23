@@ -20,7 +20,7 @@ See proposal.md for why. All paths are under `api/app/`.
 **Non-Goals:**
 
 - Making `flagged_issues` `STRICT`, adding a check on its `kind`, or adding a foreign key to `issue_sessions`. The data model rules would ask for them, but issue 170 does not, and each adds a way for the upgrade to fail on old data.
-- Changing which project memory folder a handover is saved in. It also uses the last folder, but the resume prompt carries the full file path. The real run records where the file lands.
+- Changing which project memory folder a handover is saved in. It also uses the last folder, but the resume prompt carries the full file path. Nobody has checked this with the real `claude`.
 
 ## Decisions
 
@@ -51,8 +51,6 @@ The new upgrade replaces the separate `UPDATE` from `started` to `open`.
 
 **One source for the folder on the API.** `_session_facts` uses `ClaudeTranscript.folder` and `folder_exists`. A live session with no transcript yet keeps using the folder the registry reports.
 
-**The real run uses throwaway everything.** The backend runs with `LEDGER_DATA_DIR` set to a new folder under `.scratch/`, and the actions are used only on a mock session started in a private throwaway repo cloned under `.scratch/`. A fresh data folder is used instead of a copy of the real one, so that no real history is involved; the upgrade is covered by tests on a mock older store. The user creates or approves the repo, and confirms before `gh issue create` runs.
-
 ## Risks / Trade-offs
 
 - A failed upgrade raises on every open, so the app does not work until it is fixed. → The rollback leaves the data unchanged, and the error is visible at startup.
@@ -64,7 +62,3 @@ The new upgrade replaces the separate `UPDATE` from `started` to `open`.
 ## Migration Plan
 
 The upgrade runs at the first open of `history.db`, with no step for the user. To roll back, run the older version: it ignores the new column, creates the dropped table again and reads the constrained table normally.
-
-## Open Questions
-
-- What the real `claude` and `gh` do differently from the fakes is unknown until the run. A difference that changes a requirement gets its own spec delta before it is fixed.

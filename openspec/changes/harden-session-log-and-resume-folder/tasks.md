@@ -13,15 +13,10 @@
 - [x] 2.2 Make `ClaudeTranscript.folder` return the column with today's derivation as the fallback, and make `_session_facts` use `folder` and `folder_exists`. Verify with tests in `api/tests/test_folder_fields.py` that the sessions list, session card, Timeline card and handover issue trace all report the start folder after a `cd` out of it and after a `cd` into a subfolder.
 - [x] 2.3 Docs task: modified `wiki/contributing/backend/Data-Layer.md` (the start folder is stored) and modified `wiki/contributing/backend/History-Store.md` (the new column). Verify: `python scripts/check_docs.py` passes.
 
-## 3. Real run of `claude` and `gh`
-
-This group needs the user, so the main session does it itself.
-
-- [ ] 3.1 Have the user create or approve a private throwaway repo. Clone it under `.scratch/`, start one Claude Code session in it with mock content that later changes directory out of the clone, and start the backend with `LEDGER_DATA_DIR` set to a new folder under `.scratch/`. Verify the session and the repo show in the app.
-- [ ] 3.2 Run Summarise, Write handover and Copy resume command on that session with the real `claude`, and paste the copied lines in a terminal. Record each result, and where the handover file landed, in `openspec/changes/harden-session-log-and-resume-folder/real-run.md`. Verify the file has one result line per action.
-- [ ] 3.3 After the user confirms, run Write an issue with the real `gh` against the throwaway repo and add the result to `real-run.md`, with no repo address or user name. Verify the issue exists in the throwaway repo and the app shows its link.
-- [ ] 3.4 Fix each difference from the fakes, with a test that fails without the fix, or list it in `real-run.md` with why it stays. Verify every difference in the file is marked fixed or listed.
-
 ## 4. Final check
 
 - [ ] 4.1 Run the full API tests, the docs tooling tests, the web tests and build, and the docs check. Verify every command exits 0, then remove what the change created under `.scratch/`.
+
+## Workflow follow-up
+
+- The real run of `claude` and `gh` (issue 170 item 4) was skipped at the user's request on 2026-12-23. See `real-run.md`; issue 170 stays open for it.

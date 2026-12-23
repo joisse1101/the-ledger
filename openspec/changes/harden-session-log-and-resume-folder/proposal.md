@@ -10,7 +10,7 @@ PR #169 left four things undone that were not worth blocking the merge (GitHub i
 - The unused `issue_portal_starts` table and its helper functions are removed, and an existing store drops the table at startup.
 - Each session's start folder is saved when its transcript is scanned, so Copy resume command keeps it after the session changes directory.
 - Copy resume command on a handover issue's view uses the start folder. Today it uses the last folder, which breaks the existing requirement.
-- `claude` and `gh` are run for real, once, for Summarise, Write handover, Write an issue and Copy resume command. Each difference from the fakes is fixed or listed.
+- The real run of `claude` and `gh` that issue 170 asks for was skipped at the user's request. `real-run.md` records the four actions as not tested.
 
 Not in scope: new features, and any change to the statuses themselves.
 
@@ -31,7 +31,6 @@ None.
 - Code: `api/app/repositories/db/` (schema, upgrade, scanner, transcript writes), `api/app/repositories/claude_transcripts.py`, `api/app/repositories/session_log_store.py`, `api/app/services/session_log_service.py`, and their tests.
 - Data: `history.db` has one table rebuilt, one table dropped and one column added. A version older than this change can still open the upgraded file.
 - API and web: no route or field changes.
-- External: the real run creates one issue in a private throwaway GitHub repo and uses a small amount of Claude usage.
 
 Wiki pages:
 
