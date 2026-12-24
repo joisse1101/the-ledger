@@ -68,6 +68,8 @@ export function FlagForm({ source, point, session, error, saving, options, choic
   const handingOver = choice === "handover";
   const byCommand = handingOver && way === "command";
   const running = source.type !== "note" && isTurnRunning(source.session.status);
+  // Nothing can be copied or run, so there is nothing to type a note for.
+  const stuck = handingOver && way === "install" && running;
   const whole = byCommand ? null : wholeSessionLine(source, point);
   const lost = byCommand ? lostPointLine(source, point) : null;
   return (
@@ -127,20 +129,22 @@ export function FlagForm({ source, point, session, error, saving, options, choic
           </span>
         </p>
       )}
-      <div className={styles.field}>
-        <label className={styles.label} htmlFor={`${id}-note`}>
-          Note (optional)
-        </label>
-        <textarea
-          id={`${id}-note`}
-          className="field"
-          rows={2}
-          value={note}
-          disabled={saving}
-          onChange={(event) => onNote(event.target.value)}
-          onBlur={onNoteBlur}
-        />
-      </div>
+      {!stuck && (
+        <div className={styles.field}>
+          <label className={styles.label} htmlFor={`${id}-note`}>
+            Note (optional)
+          </label>
+          <textarea
+            id={`${id}-note`}
+            className="field"
+            rows={2}
+            value={note}
+            disabled={saving}
+            onChange={(event) => onNote(event.target.value)}
+            onBlur={onNoteBlur}
+          />
+        </div>
+      )}
       {children}
       {byCommand && <CommandPreview note={note} refusals={refusals} />}
       {handingOver && way !== "command" && !running && <p className={styles.hint}>{separateRunLine(source)}</p>}

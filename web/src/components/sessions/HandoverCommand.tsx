@@ -25,7 +25,7 @@ export function CommandPreview({ note, refusals }: { note: string; refusals: num
   return (
     <>
       {note.trim() && <p className={styles.hint}>Your note fills the text after /handover.</p>}
-      <pre className={styles.command}>{handoverCommand(note)}</pre>
+      <pre className={styles.command} tabIndex={0} aria-label="The command">{handoverCommand(note)}</pre>
       {refusals > 0 && (
         <p ref={refusedRef} className={styles.alert} role="alert" tabIndex={-1}>
           <WarningIcon />

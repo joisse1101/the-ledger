@@ -45,6 +45,16 @@ Checking on mock data showed that a later message was noticed only after the nex
 ### D5. How the page knows the command is there
 `GET /api/meta` says whether the marked file is installed. Only the page on the PC uses it. The dialog cannot know whether a session is connected to MCP; the command itself says so when it is not.
 
+### Differences from the design
+- An open session keeps "Review estimate…" as the second choice; frame 19 draws only the command.
+- From a message or checkpoint the dialog adds that the command carries only the note.
+- The file name ends with the first 8 characters of the session id, so a session finds its own file again.
+- The row of the new follow-up has no "seen" time.
+
+### Not checked
+- Whether Claude Code holds a custom skill typed during a turn until the turn ends. The docs say it for commands in general.
+- The command in a real Claude Code session, reconnecting with `/mcp` included. It was walked through with a script on mock data: Ledger stopped, saved, saved again, the turn ended, a later message.
+
 ## Risks / Trade-offs
 
 - [The user sends another message before the Ledger saw the session idle] → that pickup is missed and the follow-up stays Waiting. The user can link the session or mark it done.

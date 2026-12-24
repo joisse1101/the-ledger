@@ -623,6 +623,7 @@ describe("/handover for an open session", () => {
 
   it("says how to install it to a Working session, with nothing to copy or run", async () => {
     const { dialog } = await chooseHandOver(of("working"), { installed: false });
+    expect(screen.queryByLabelText("Note (optional)")).toBeNull();
 
     expect(dialog).toHaveTextContent(".\\Install-Ledger.ps1");
     expect(dialog.querySelector("pre")).toBeNull();

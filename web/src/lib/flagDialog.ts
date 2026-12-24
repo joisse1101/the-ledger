@@ -121,7 +121,7 @@ export function handoverWay(source: FlagSource, installed: boolean | undefined):
 
 /** What Copy /handover copies: the command, with the note on its line when there is one. */
 export function handoverCommand(note: string): string {
-  const oneLine = note.replace(/\r\n|\r|\n/g, " ").trim();
+  const oneLine = note.trim().replace(/\s*[\r\n]\s*/g, " ");
   return oneLine ? `/handover ${oneLine}` : "/handover";
 }
 

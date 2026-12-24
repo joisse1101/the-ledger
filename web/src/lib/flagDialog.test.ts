@@ -33,6 +33,7 @@ describe("handing over an open session", () => {
     ["", "/handover"],
     ["  \n ", "/handover"],
     [" one\r\ntwo\nthree ", "/handover one two three"],
+    ["one\n\n   two  \n three", "/handover one two three"],
   ])("copies the note %j as %s", (note, command) => {
     expect(handoverCommand(note)).toBe(command);
   });
