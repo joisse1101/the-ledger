@@ -50,11 +50,12 @@ def filter_transcripts(
     versions: Sequence[str] = (),
     branches: Sequence[str] = (),
     worktrees: Sequence[str] = (),
+    search_names: bool = False,
 ) -> list[ClaudeTranscript]:
     """Sessions matching every given filter.
 
     - `search` is a case-insensitive *literal* substring (no regex/wildcards) of the
-      session ID, last message or first prompt.
+      session ID, last message or first prompt; with `search_names` also of the title or project.
     - Each selected list matches any of its values; the five conditions combine with AND.
     """
     needle = search.casefold()
@@ -64,6 +65,9 @@ def filter_transcripts(
     for transcript in transcripts:
         if needle and not (
             _contains(transcript.session_id, needle)
+            or (search_names and (
+                _contains(transcript.title or "", needle) or _contains(transcript.project or "", needle)
+            ))
             or _contains(transcript.last_message, needle)
             or _contains(transcript.first_prompt, needle)
         ):
@@ -124,7 +128,10 @@ def query(
     ascending: bool = False,
     limit: int = DEFAULT_PAGE_SIZE,
     offset: int = 0,
+    first_project: str = "",
+    search_names: bool = False,
 ) -> Page:
+    """One page. `first_project` puts that project's sessions before all others, each part in the asked order."""
     matched = filter_transcripts(
         transcripts,
         search=search,
@@ -132,8 +139,11 @@ def query(
         versions=versions,
         branches=branches,
         worktrees=worktrees,
+        search_names=search_names,
     )
     ordered = sort_transcripts(matched, sort, ascending)
+    if first_project:
+        ordered.sort(key=lambda transcript: transcript.project != first_project)  # stable
     return Page(
         items=ordered[offset : offset + limit],
         total=len(ordered),

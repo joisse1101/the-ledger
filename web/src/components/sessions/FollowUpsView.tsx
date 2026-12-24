@@ -49,7 +49,7 @@ export function FollowUpsView() {
   const rows = inKind.filter((followUp) => followUp.status === status);
   const nothingWaiting = status === "waiting" && countByStatus(all).waiting === 0;
   // After Undo the row is back, and takes the focus. The lines about an action go when the filters change.
-  const { busy, handlers, acted, messages, dialog } = useFollowUpActions(`${status} ${kind} ${named}`, (followUp) => {
+  const { busy, handlers, acted, messages, removedLine, dialog } = useFollowUpActions(`${status} ${kind} ${named}`, (followUp) => {
     setRowToFocus(followUp.id);
     return null;
   });
@@ -152,7 +152,7 @@ export function FollowUpsView() {
       )}
       <ul ref={listRef} className={styles.list}>
         {rows.map((followUp) => (
-          <FollowUpRow key={followUp.id} followUp={followUp} now={now} canAct={canAct} busy={busy} handlers={handlers} />
+          <FollowUpRow key={followUp.id} followUp={followUp} now={now} canAct={canAct} busy={busy} handlers={handlers} removed={removedLine(followUp.id, true)} />
         ))}
       </ul>
       {dialog}

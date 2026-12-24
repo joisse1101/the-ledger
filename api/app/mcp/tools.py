@@ -325,7 +325,7 @@ def register(server: MCPServer) -> None:
         "Follow where a follow-up went: one thing the user flagged to come back to (a Fix later, a Bookmark or a "
         "Handover). It returns the follow-up (number, kind, title, status Waiting, Picked up or Done and project), "
         "the session that continues it, and its steps oldest first: flagged, handover "
-        "written, picked up, linked by hand, marked done and reopened, each with its time, how it was found, "
+        "written, picked up, linked by hand, suggestion declined, marked done and reopened, each with its time, how it was found, "
         "session id, session title and handover file name; plus the same facts as text in 'markdown'. It returns no "
         "handover text and changes nothing. Parameter number: the follow-up's number, the <n> of FU-<n>. An "
         "unknown number is an error. Proposed tool: the shape may change."

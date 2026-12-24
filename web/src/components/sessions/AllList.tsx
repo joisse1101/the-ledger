@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMeta, useTranscripts } from "../../api/queries";
 import type { SortDirection, SortField, TranscriptItem } from "../../api/types";
 import { useDebouncedValue } from "../../hooks/useDebouncedValue";
@@ -17,7 +17,7 @@ import { useCopyResume } from "./CopyResumeCommand";
 import { FlagDialog } from "./FlagDialog";
 import { FlagTag } from "./FlagTag";
 import { FollowUpLine } from "./FollowUpLine";
-import { LinkSessionDialog } from "./LinkSessionDialog";
+import { SessionPickerDialog } from "./SessionPickerDialog";
 import { menuItems } from "./sessionMenu";
 import type { ContinueSource } from "../../lib/continueDialog";
 import type { FlagSource } from "../../lib/flagDialog";
@@ -239,7 +239,19 @@ export function AllList({ onSelect, onReadHandover, filterState }: AllListProps)
   // Flagging, linking and Continue write on the PC only: another device's menu has the reading items.
   const isLocal = useMeta().data?.is_local === true;
   const [dialog, setDialog] = useState<RowDialog | null>(null);
-  const closeDialog = useCallback(() => setDialog(null), []);
+  const [closes, setCloses] = useState(0);
+  const closeDialog = useCallback(() => {
+    setDialog(null);
+    setCloses((count) => count + 1);
+  }, []);
+  // The row a dialog was opened from may be gone by the close: the list itself then takes the focus.
+  const sectionRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const section = sectionRef.current;
+    if (closes === 0 || !section || (document.activeElement && document.activeElement !== document.body)) return;
+    section.tabIndex = -1;
+    section.focus();
+  }, [closes]);
   const tableColumns = useMemo(
     () => [...columns, liveColumn, actionsColumnFor(isLocal, { onSelect, onReadHandover, onDialog: setDialog })],
     [isLocal, onSelect, onReadHandover],
@@ -278,7 +290,7 @@ export function AllList({ onSelect, onReadHandover, filterState }: AllListProps)
   };
 
   return (
-    <section aria-label="All sessions" className="all-sessions">
+    <section ref={sectionRef} aria-label="All sessions" className="all-sessions">
       <SessionsFilterBar
         view={filterState.view}
         filters={filters}
@@ -407,7 +419,7 @@ export function AllList({ onSelect, onReadHandover, filterState }: AllListProps)
         </div>
       )}
       {dialog?.kind === "continue" && <ContinueDialog followUp={dialog.followUp} onClose={closeDialog} />}
-      {dialog?.kind === "link" && <LinkSessionDialog followUp={{ id: dialog.followUpId }} onClose={closeDialog} />}
+      {dialog?.kind === "link" && <SessionPickerDialog followUpId={dialog.followUpId} onClose={closeDialog} />}
       {dialog?.kind === "flag" && (
         <FlagDialog source={dialog.source} initialChoice={dialog.handOver ? "handover" : undefined} onClose={closeDialog} />
       )}

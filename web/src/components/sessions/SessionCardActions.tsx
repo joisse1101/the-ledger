@@ -1,7 +1,7 @@
 // The session card's actions: Flag and Hand over in its header, the row under it (where the work went,
 // Continue and its companions, Copy resume command) and the dialogs they open.
 
-import { useId } from "react";
+import { useId, useState } from "react";
 import { useSessionOrigin } from "../../api/queries";
 import type { SessionResponse } from "../../api/types";
 import { sessionActions, showsResumeCommand, type SessionAction, type SessionActionId } from "../../lib/sessionActions";
@@ -12,7 +12,7 @@ import { CopyResumeButton, ResumeStatusLine, resumeCommandText, useCopyResume } 
 import { FlagDialog } from "./FlagDialog";
 import { FollowUpLine, FollowUpRetry } from "./FollowUpLine";
 import { useReadHandover } from "./HandoverText";
-import { LinkSessionDialog } from "./LinkSessionDialog";
+import { SessionPickerDialog } from "./SessionPickerDialog";
 
 export type CardDialog = "flag" | "hand-over" | "continue" | "link";
 
@@ -155,8 +155,10 @@ export function CardResumeRow({
 export function CardDialogs({ data, dialog, onClose }: { data: SessionResponse; dialog: CardDialog; onClose: () => void }) {
   const origin = useSessionOrigin(data.session_id);
   const followUp = handoverContinue(data.handover, origin?.project ?? "");
+  // Kept from the opening: linking closes the follow-up, and the picker still has its result to show.
+  const [linkId] = useState(followUp?.id);
   if (dialog === "continue") return followUp && <ContinueDialog followUp={followUp} onClose={onClose} />;
-  if (dialog === "link") return followUp && <LinkSessionDialog followUp={{ id: followUp.id }} onClose={onClose} />;
+  if (dialog === "link") return linkId === undefined ? null : <SessionPickerDialog followUpId={linkId} onClose={onClose} />;
   return (
     <FlagDialog
       source={{

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 from pathlib import Path
 from typing import Any, Optional
@@ -109,6 +110,76 @@ _TRANSCRIPT_UPSERT_SQL = """
 """
 
 
+_EDITED_FILE_UPSERT_SQL = """
+    INSERT INTO session_edited_files (session_id, path, last_edited_at)
+    VALUES (?, ?, ?)
+    ON CONFLICT(session_id, path) DO UPDATE SET last_edited_at = excluded.last_edited_at
+    WHERE excluded.last_edited_at > IFNULL(session_edited_files.last_edited_at, '')
+"""
+
+
+def _path_key(path: str) -> str:
+    """What makes two spellings one file: Windows does not tell letter cases apart."""
+    return path.casefold() if os.name == "nt" else path
+
+
+def _upsert_edited_files(conn: sqlite3.Connection, rows: list[dict[str, Any]]) -> None:
+    """Add or update the `edited_files` of each row; nothing is removed.
+
+    A file keeps the spelling it was first stored with, in every session, so one file never has two rows in a
+    session and a lookup by path is exact.
+    """
+    records = [(row["session_id"], file) for row in rows for file in row.get("edited_files", [])]
+    if not records:
+        return
+    # The write lock comes before the read, so two writers cannot store two spellings of one file.
+    if not conn.in_transaction:
+        conn.execute("BEGIN IMMEDIATE")
+    spelling: dict[str, str] = {}
+    stored: dict[tuple[str, str], str] = {}  # (session id, path) -> last edit, "" when unknown
+    for row in conn.execute("SELECT session_id, path, last_edited_at FROM session_edited_files"):
+        spelling.setdefault(_path_key(row["path"]), row["path"])
+        stored[(row["session_id"], row["path"])] = row["last_edited_at"] or ""
+    # A refresh finds the same files every time, so only new and later ones are written.
+    changed = []
+    for session_id, file in records:
+        path = spelling.setdefault(_path_key(file["path"]), file["path"])
+        last = stored.get((session_id, path))
+        if last is None or (file["last_edited_at"] or "") > last:
+            changed.append((session_id, path, file["last_edited_at"]))
+    if changed:
+        conn.executemany(_EDITED_FILE_UPSERT_SQL, changed)
+
+
+def upsert_edited_files(rows: list[dict[str, Any]]) -> None:
+    """Record the edited files of `scan_transcripts()`-shaped rows in `history.db`."""
+    with connection.connect_history() as conn:
+        _upsert_edited_files(conn, rows)
+
+
+def shared_edits(session_ids: list[str]) -> dict[str, dict[str, dict[str, Optional[str]]]]:
+    """Per session of `session_ids`, every other session that edited a file it edited, as
+    `{session_id: {other_id: {path: when the other last edited it}}}`; a session with none is left out.
+
+    A path is inside its repo, so sessions of other repos can come back: the caller checks the project.
+    """
+    if not session_ids:
+        return {}
+    marks = ",".join("?" * len(session_ids))
+    found: dict[str, dict[str, dict[str, Optional[str]]]] = {}
+    with connection.connect_history() as conn:
+        for row in conn.execute(
+            "SELECT mine.session_id AS mine_id, other.session_id, other.path, other.last_edited_at"
+            " FROM session_edited_files mine JOIN session_edited_files other"
+            " ON other.path = mine.path AND other.session_id != mine.session_id"
+            f" WHERE mine.session_id IN ({marks})",
+            list(session_ids),
+        ):
+            others = found.setdefault(row["mine_id"], {})
+            others.setdefault(row["session_id"], {})[row["path"]] = row["last_edited_at"]
+    return found
+
+
 def upsert_history_transcripts(rows: list[dict[str, Any]]) -> None:
     """Insert or update `history.db` transcript rows, keyed by `session_id`.
 
@@ -127,6 +198,7 @@ def upsert_history_transcripts(rows: list[dict[str, Any]]) -> None:
     with connection.connect_history() as conn:
         conn.executemany(_TRANSCRIPT_UPSERT_SQL, [serialize_transcript_row(r) for r in rows])
         conn.executemany(_SUBAGENT_UPSERT_SQL, subagent_rows)
+        _upsert_edited_files(conn, rows)
 
 
 def correct_placement_rows() -> None:

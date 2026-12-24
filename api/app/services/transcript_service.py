@@ -66,6 +66,8 @@ def list_transcripts(
     months: Sequence[str] = (),
     status: str = "all",
     flagged_only: bool = False,
+    first_project: str = "",
+    search_names: bool = False,
 ) -> TranscriptPage:
     """`top_level_only` leaves out every session whose parent is still known, so the total and the
     paging count top-level sessions and orphans only; the MCP tool lists every session."""
@@ -86,7 +88,8 @@ def list_transcripts(
         flags = session_log_store.open_flag_counts(ids)
         candidates = [t for t in candidates if flags.get(t.session_id, 0) > 0]
     matched = transcript_query.filter_transcripts(
-        candidates, search=q, projects=projects, versions=versions, branches=branches, worktrees=worktrees
+        candidates, search=q, projects=projects, versions=versions, branches=branches, worktrees=worktrees,
+        search_names=search_names,
     )
     status_counts = timeline.count_by_filter([statuses[t.session_id]["status"] for t in matched])
     candidates = [t for t in candidates if timeline.matches_status(statuses[t.session_id]["status"], status)]
@@ -101,6 +104,8 @@ def list_transcripts(
         ascending=ascending,
         limit=limit,
         offset=offset,
+        first_project=first_project,
+        search_names=search_names,
     )
     page_ids = [t.session_id for t in page.items]
     links = session_links.session_links(page_ids)

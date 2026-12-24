@@ -28,7 +28,7 @@ All of the disk-reading lives here: `~/.claude.json` and `~/.claude/projects/*/*
 
 ### Refreshing
 
-`refresh()` rescans both sources. It resolves each transcript's `project` from the just-scanned project list. It matches the transcript's on-disk parent folder against `sanitize_project_path()`. It replaces the `projects` and `transcripts` tables' contents in one pass. It stamps a `meta.refreshed_at` timestamp. `refreshed_at()` reads that timestamp back.
+`refresh()` rescans both sources. It resolves each transcript's `project` from the just-scanned project list. It matches the transcript's on-disk parent folder against `sanitize_project_path()`. It replaces the `projects` and `transcripts` tables' contents in one pass. It first records the edited files in `history.db`. It stamps a `meta.refreshed_at` timestamp. `refreshed_at()` reads that timestamp back.
 
 This is the only place disk gets rescanned. It runs in three ways:
 
@@ -104,6 +104,16 @@ A subagent is nested under the subagent whose file holds the `Agent` tool call n
 
 `used_openspec` is set by a `/opsx:*` slash command, or an `openspec-*` or `opsx:*` Skill call, anywhere in the session.
 
+### Edited files
+
+The scanner also collects the files each session changed, so that two sessions that worked on the same thing can be found. The requirements are in `openspec/specs/session-edited-files/spec.md`. <!-- docs-check: ignore -->
+
+A tool call counts when its name is `Edit`, `Write` or `MultiEdit` (field `file_path`) or `NotebookEdit` (field `notebook_path`), and its `tool_result` has arrived without `is_error`. `MultiEdit` is only in older transcripts. A refused or failed call is an error, so it does not count, and neither does a call with no result yet. Shell commands are not read. Edits in a subagent's transcript are cached with the rest of that file and count for the session, and so do the edits of every transcript file that carries the session's ID.
+
+Each path is made relative to the repo, with `/`. The repo is the one a worktree or scratch session was split from, otherwise the folder the session was started in. The `<folder>/<name>` of a worktree inside it is stripped, so the main checkout and every worktree give one path. A file outside the repo, or in Claude Code's own folder (`~/.claude`, memory files included), is dropped. A Windows path is compared without letter case.
+
+`scan_transcripts()` puts them on the session row as `edited_files`. `refresh()` and `backup_history.py` both write them to [the history store](History-Store.md#edited-files); `ledger.db` has no table for them.
+
 `project` matches the on-disk parent folder against each project's `sanitize_project_path()`. It falls back to a guess derived from the cwd or folder.
 
 `worktree` and `scratch` are described next.
@@ -134,7 +144,7 @@ The `transcripts` table has a `scratch TEXT NOT NULL DEFAULT ''` column next to 
 
 `delete_project_transcripts(cwd)` removes every folder holding a member transcript. It skips a folder that also holds non-members. `delete_transcript(session_id)` removes one transcript.
 
-Both look up the affected path or paths via `queries`. Both remove the real files, tolerating one already gone. See [History store](History-Store.md). Both then delete just those rows from both `ledger.db` and `history.db`.
+Both look up the affected path or paths via `queries`. Both remove the real files, tolerating one already gone. See [History store](History-Store.md). Both then delete just those rows from both `ledger.db` and `history.db`, the sessions' edited files included.
 
 ## `settings_store.py`
 

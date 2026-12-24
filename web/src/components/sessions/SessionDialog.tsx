@@ -509,6 +509,22 @@ export function SessionDialog({ sessionId, onClose, onOpenSession, focusMessage 
   // The open dialog of the card's actions, with the session it was opened for.
   const [cardDialog, setCardDialog] = useState<{ sessionId: string; dialog: CardDialog } | null>(null);
 
+  // How often a card dialog closed. When the button that opened it is gone, the focus is left on the page
+  // body or on the dialog itself: it goes to the card's main action, else to the Close button.
+  const [cardCloses, setCardCloses] = useState(0);
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (cardCloses === 0 || !dialog) return;
+    const active = document.activeElement;
+    if (active && active !== document.body && active !== dialog) return;
+    const main = dialog.querySelector<HTMLElement>('[data-action="continue"]:enabled, [data-action="hand-over"]:enabled');
+    (main ?? dialog.querySelector<HTMLElement>(".session-dialog-close"))?.focus();
+  }, [cardCloses]);
+  const closeCardDialog = () => {
+    setCardDialog(null);
+    setCardCloses((count) => count + 1);
+  };
+
   const data = session.data;
   const shown = data && data.session_id === sessionId ? data : null;
   const openCardDialog = (dialog: CardDialog) => shown && setCardDialog({ sessionId: shown.session_id, dialog });
@@ -594,7 +610,7 @@ export function SessionDialog({ sessionId, onClose, onOpenSession, focusMessage 
         </div>
       </div>
       {shown && cardDialog?.sessionId === shown.session_id && (
-        <CardDialogs data={shown} dialog={cardDialog.dialog} onClose={() => setCardDialog(null)} />
+        <CardDialogs data={shown} dialog={cardDialog.dialog} onClose={closeCardDialog} />
       )}
     </dialog>
   );

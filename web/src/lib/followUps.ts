@@ -7,6 +7,7 @@ import type {
   FollowUpKind,
   FollowUpStatus,
   FollowUpStep,
+  FollowUpSuggestion,
   MessageFollowUpFlag,
 } from "../api/types";
 import { dateWithClock } from "./timeline";
@@ -220,6 +221,34 @@ export function hintText(followUp: FollowUp): string {
   return "";
 }
 
+/** Why the Ledger suggests a session, in words. */
+export function whyText(suggestion: FollowUpSuggestion): string {
+  const edited =
+    suggestion.shared_count > 1
+      ? `${suggestion.shared_count} of the same files, among them ${suggestion.shared_file}`
+      : `the same file, ${suggestion.shared_file}`;
+  return `${dateWithClock(suggestion.started_at)}. Why: same project, started after the handover, and it edited ${edited}.`;
+}
+
+/** "today 08:25", else "2 Dec": when a session in the picker was last active. */
+export function sessionWhen(value: string | null, now: Date): string {
+  if (!value) return "time unknown";
+  const at = new Date(value);
+  const [, day, month, clock] = dateWithClock(at).split(" ");
+  if (at.toDateString() === now.toDateString()) return `today ${clock}`;
+  return at.getFullYear() === now.getFullYear() ? `${day} ${month}` : `${day} ${month} ${at.getFullYear()}`;
+}
+
+/** What linking a session does to a follow-up of this kind and status. */
+export function linkEffect(followUp: Pick<FollowUp, "kind" | "status">, session: string): string {
+  const status = FOLLOW_UP_STATUS_LABELS[followUp.status];
+  let effect: string;
+  if (followUp.kind === "handover") effect = "moves this handover to Done";
+  else if (followUp.kind === "bookmark") effect = `keeps the bookmark ${status}`;
+  else effect = followUp.status === "waiting" ? "moves this to Picked up" : `keeps this ${status}`;
+  return `Links ${session} and ${effect}. You can undo it.`;
+}
+
 // ---- the actions ----
 
 export type FollowUpActionId = "continue" | "link" | "done" | "reopen" | "unlink";
@@ -236,23 +265,26 @@ export const ACTION_LABELS: Record<FollowUpActionId, string> = {
 export function actionsFor(followUp: FollowUp): FollowUpActionId[] {
   const done = followUp.status === "done";
   const actions: FollowUpActionId[] = done ? ["reopen"] : ["continue", "link", "done"];
-  if (followUp.status !== "waiting" && undoableLink(followUp)) actions.push("unlink");
+  // A linked bookmark stays Waiting and can be unlinked too.
+  if (undoableLink(followUp)) actions.push("unlink");
   return actions;
 }
 
 /** What a click does and what comes next, for the button's tooltip. */
-export function actionTooltip(action: FollowUpActionId): string {
+export function actionTooltip(action: FollowUpActionId, suggested?: string, kind?: FollowUpKind): string {
   switch (action) {
     case "continue":
       return "Opens the continue dialog for this follow-up. Nothing changes until you copy a command or prompt.";
     case "link":
       return "Opens the session list for this follow-up. Pick the session where you did the work, then confirm.";
     case "done":
-      return "Moves this to Done now. You can undo it.";
+      return `Moves this to Done now.${suggested ? ` Also links ${suggested}.` : ""} You can undo it.`;
     case "reopen":
       return "Moves this back to Waiting. Then press Continue when you are ready.";
     case "unlink":
-      return "Removes this link and sets the follow-up back to Waiting. Both sessions stay.";
+      return kind === "bookmark"
+        ? "Removes this link. The bookmark keeps its place in the list, and both sessions stay."
+        : "Removes this link and sets the follow-up back to Waiting. Both sessions stay.";
   }
 }
 
@@ -263,22 +295,33 @@ export function handoverSessionDeleted(followUp: FollowUp): boolean {
 }
 
 /** The line that says what an action did, worded from the server's answer. */
-export function actionMessage(action: "done" | "reopen" | "unlink" | "link", answer: FollowUp): string {
+export function actionMessage(action: "done" | "done-linked" | "reopen" | "unlink" | "link", answer: FollowUp): string {
   const status = FOLLOW_UP_STATUS_LABELS[answer.status];
+  const session = answer.current_session?.title ?? "the session";
   switch (action) {
     case "done":
       return `Marked done: ${answer.title}. It is under ${status} now.`;
+    case "done-linked":
+      return `Marked done. ${answer.title} is under ${status}, and no session or note was deleted. Linked to ${session}.`;
     case "reopen":
       return `Reopened: ${answer.title}. It is ${status} again.`;
     case "unlink":
-      return `Link removed: ${answer.title} is ${status} again.`;
-    case "link": {
-      const session = answer.current_session?.title ?? "the session";
-      if (answer.status === "done") return `Linked to ${session} and moved to Done.`;
-      if (answer.status === "picked-up") return `Linked to ${session}. It is under Picked up now.`;
+      return answer.kind === "bookmark" && answer.status === "waiting"
+        ? `Link removed: ${answer.title} is still ${status}.`
+        : `Link removed: ${answer.title} is ${status} again.`;
+    case "link":
+      if (answer.status === "done") return `Linked to ${session} and marked done.`;
+      if (answer.status === "picked-up") return `Linked to ${session}. Now Picked up.`;
+      if (answer.kind === "bookmark") return `Linked to ${session}. The bookmark stays Waiting until you press Mark done.`;
       return `Linked to ${session}. Still Waiting.`;
-    }
   }
+}
+
+/** What comes after a link, by what became of the follow-up. */
+export function linkNext(followUp: Pick<FollowUp, "status">): string {
+  if (followUp.status === "done") return "Next: nothing more to do. Reopen it in Follow-ups if the work is not finished.";
+  if (followUp.status === "picked-up") return "Next: press Mark done in Follow-ups once the fix is finished.";
+  return "Next: find it in Follow-ups when you want to press Mark done.";
 }
 
 // ---- the trail ----
@@ -330,8 +373,13 @@ export function trailSteps(followUp: FollowUp): TrailStep[] {
   const steps = originSteps(followUp);
   const session = followUp.current_session;
   const done = followUp.status === "done";
+  // A Mark done that a later Reopen took back no longer counts.
+  const closed = [...followUp.steps].reverse().find((s) => s.kind === "done" || s.kind === "reopened");
   if (session) {
-    const who = session.how === "hand" ? "linked by you" : "linked by the Ledger";
+    // Mark done on a suggestion links and closes as one action.
+    const link = [...followUp.steps].reverse().find((s) => s.kind === "linked");
+    const onDone = done && closed?.kind === "done" && link?.action_id === closed.action_id;
+    const who = session.how !== "hand" ? "linked by the Ledger" : onDone ? "linked when you marked it done" : "linked by you";
     steps.push(
       trailStep("continued", "continued", "Continued in", {
         session: { title: session.title, deleted: session.deleted, target: { type: "session", sessionId: session.session_id } },
@@ -345,8 +393,6 @@ export function trailSteps(followUp: FollowUp): TrailStep[] {
     steps.push(trailStep("done", "done", "Not done yet", { happened: false }));
     return steps;
   }
-  // A Mark done that a later Reopen took back no longer counts.
-  const closed = [...followUp.steps].reverse().find((s) => s.kind === "done" || s.kind === "reopened");
   let detail = "";
   if (closed?.kind === "done") detail = `${dateWithClock(closed.at)} · by you`;
   else if (session) detail = `${dateWithClock(session.at)} · because it was picked up`;

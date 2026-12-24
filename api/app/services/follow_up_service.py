@@ -1,5 +1,5 @@
 """Follow-ups: making a handover's or a session's, finding a pickup, linking a session by hand, Mark done,
-Reopen, Undo, Restore, and reading them.
+Reopen, the answer to a suggestion, Undo, Restore, and reading them.
 
 Everything that writes here is for this PC: the routes check locality, and the only automatic writer is
 `reconcile`, which `pickup_loop` calls while the backend runs. Reading a follow-up or its trace never records
@@ -26,13 +26,14 @@ from app.repositories import (
     checkpoint_flag_store, claude_transcripts, message_flag_store, note_store, session_log_store as store,
 )
 from app.repositories.db import queries
-from app.services import session_log_service
+from app.services import session_log_service, suggestion_service
 from app.services.errors import Conflict, InvalidInput, NotFound, ServiceError
 
 logger = logging.getLogger(__name__)
 
 SESSION_NOT_FOUND = "Session not found. It may have ended or been deleted."
 HANDOVER_FAILED = "The follow-up could not be created."
+SUGGESTION_CHANGED = "The suggestion changed. Reload and try again."
 # Saves the flag of the point a handover was made from: the open transaction, the follow-up's id and the time.
 AddPoint = Callable[[sqlite3.Connection, int, str], object]
 # The kinds a session can be flagged as by hand; a handover's follow-up comes only from a handover.
@@ -209,11 +210,38 @@ def link(follow_up_id: int, session_id: str) -> dict[str, Any]:
     return _record(follow_up_id, store.NewEvent(trace_rules.LINKED, "hand", session_id, title))
 
 
-def mark_done(follow_up_id: int) -> dict[str, Any]:
-    """Close a follow-up that is not Done. Returns `{"follow_up", "action_id"}`."""
+def _record_on_suggestion(follow_up_id: int, session_id: str, events: list[store.NewEvent]) -> dict[str, Any]:
+    """Store one user action on the suggested session; Conflict, with nothing changed, when `session_id` is no
+    longer the suggestion."""
+    def still_suggested(follow_up: dict[str, Any], stored: list[dict[str, Any]]) -> bool:
+        suggestion = suggestion_service.suggestions([follow_up], {follow_up_id: stored}).get(follow_up_id)
+        return suggestion is not None and suggestion["session_id"] == session_id
+
+    action_id = store.new_action_id()
+    if not store.add_checked_events(follow_up_id, action_id, events, _stamp(), _status_of, still_suggested):
+        raise Conflict(SUGGESTION_CHANGED)
+    return {"follow_up": get_follow_up(follow_up_id), "action_id": action_id}
+
+
+def mark_done(follow_up_id: int, link_session_id: Optional[str] = None) -> dict[str, Any]:
+    """Close a follow-up that is not Done. With `link_session_id`, the suggestion the page showed, link that
+    session too, as one action. Returns `{"follow_up", "action_id"}`."""
     if require(follow_up_id)["status"] == trace_rules.DONE_STATUS:
         raise Conflict("This follow-up is already done")
-    return _record(follow_up_id, store.NewEvent(trace_rules.DONE, "you"))
+    done = store.NewEvent(trace_rules.DONE, "you")
+    if link_session_id is None:
+        return _record(follow_up_id, done)
+    title, _ = session_facts_for_flag(link_session_id)
+    linked = store.NewEvent(trace_rules.LINKED, "hand", link_session_id, title)
+    return _record_on_suggestion(follow_up_id, link_session_id, [linked, done])
+
+
+def dismiss(follow_up_id: int, session_id: str) -> dict[str, Any]:
+    """The user's no to the suggested session. Returns `{"follow_up", "action_id"}`."""
+    require(follow_up_id)
+    title, _ = session_facts_for_flag(session_id)
+    event = store.NewEvent(trace_rules.DISMISSED, "you", session_id, title)
+    return _record_on_suggestion(follow_up_id, session_id, [event])
 
 
 def _handover_message_count(follow_up_id: int) -> Optional[int]:
@@ -235,7 +263,7 @@ def reopen(follow_up_id: int) -> dict[str, Any]:
 
 
 def undo(follow_up_id: int, action_id: str) -> dict[str, Any]:
-    """Take back a link, a pickup, Mark done or Reopen. Returns `{"follow_up"}`."""
+    """Take back a link, a pickup, a refused suggestion, Mark done or Reopen. Returns `{"follow_up"}`."""
     require(follow_up_id)
     undone = store.undo_action(
         follow_up_id, action_id, _stamp(), _status_of, message_count=_handover_message_count(follow_up_id)
@@ -246,7 +274,7 @@ def undo(follow_up_id: int, action_id: str) -> dict[str, Any]:
 
 
 def restore(follow_up_id: int, action_id: str) -> dict[str, Any]:
-    """Put back a link or a pickup right after it was undone. Returns `{"follow_up"}`."""
+    """Put back a link, a pickup or a refused suggestion right after it was undone. Returns `{"follow_up"}`."""
     require(follow_up_id)
     if store.restore_action(follow_up_id, action_id, _stamp(), _status_of) is None:
         raise Conflict("This can no longer be put back")
@@ -334,6 +362,7 @@ def _views(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
         for items in group.values() for item in items if item["session_id"]
     }
     facts = _session_facts(sorted(session_ids))
+    suggested = suggestion_service.suggestions(rows, events)
     views = []
     for row in rows:
         row_events = events.get(row["id"], [])
@@ -347,6 +376,7 @@ def _views(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
             "flags": [_flag_item(flag, facts) for flag in flags],
             "notes": notes.get(row["id"], []),
             "handover": _handover_of(row, facts),
+            "suggestion": suggested.get(row["id"]),
         })
     return views
 
@@ -376,6 +406,7 @@ def trace(follow_up_id: int) -> dict[str, Any]:
             "status": follow_up["status"], "project": follow_up["project"], "issue_url": follow_up["issue_url"],
         },
         "current_session": follow_up["current_session"],
+        "suggestion": follow_up["suggestion"],
         "events": [
             {
                 "kind": step["kind"], "at": step["at"], "how": step["how"], "session_id": step["session_id"],
@@ -414,6 +445,8 @@ def _wait_started(handover: dict[str, Any], events: list[dict[str, Any]]) -> tup
     the latest of the handover, a reopen and an undo. A count of None is unknown."""
     points = [(_instant(handover["created_at"]), handover["message_count"])]
     for event in events:
+        if event["kind"] == trace_rules.DISMISSED:  # a no to a suggestion, undone or not, says nothing here
+            continue
         if event["undone_at"]:
             points.append((_instant(event["undone_at"]), event["message_count"]))
         elif event["kind"] == trace_rules.REOPENED:

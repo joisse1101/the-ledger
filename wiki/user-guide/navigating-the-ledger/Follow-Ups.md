@@ -62,11 +62,38 @@ The number on the **Follow-ups** tab counts the Waiting ones.
 Point at a button, or tab to it, to read what it does. Only a browser on the PC that runs the Ledger shows these buttons; another device can read the list and the trail.
 
 1. Press **Continue** to carry on with it. See [Continue a follow-up](#continue-a-follow-up).
-2. Press **I continued this in…** to pick the live session where you did the work, then **Link session**.
+2. Press **I continued this in…** to say where you did the work. See [Link the session yourself](#link-the-session-yourself).
 3. Press **Mark done** to close it, or **Reopen** to set a Done one back to Waiting.
 4. Press **Undo link** to take the continuing session off.
 
 After each of these a message says what happened and offers **Undo**. It stays until your next action or until you choose another status or kind. If the change cannot be saved, the page says "Couldn't save the change" with the reason, and the follow-up stays as it was.
+
+## Answer a suggestion
+
+For a Waiting handover the Ledger may ask "Continued in ...?". It names a session of the same project that started after the handover and edited a file that the handed-over session also edited. Nothing is linked until you answer.
+
+1. Press **Why this match** to read, on the trail, when that session started and which file both edited.
+2. Press **Yes, link it** to link it. The handover moves to Done.
+3. Or press **No, keep waiting**. The row says "Suggestion removed. Still Waiting.", and that session is not suggested for it again unless you press **Undo**. Another session can still be suggested later.
+
+**Mark done** on a follow-up that shows a suggestion also links that session, and its tooltip says so. One **Undo** takes back both. If the suggestion changed in the meantime, the page says so, changes nothing and loads the list again. Another device sees the question and the reason, without buttons.
+
+No suggestion does not mean that nobody carried on:
+
+- A session whose transcript was already deleted is never suggested.
+- Files changed only by shell commands are not seen.
+
+## Link the session yourself
+
+1. Press **I continued this in…**. Sessions of the same project come first, each with its project and when it was last active.
+2. Choose one, or type a title or project under **Search sessions**. **Load more** shows the next ones. **Clear search** empties the box.
+3. Press **Link this session**. It is off until you choose, and its tooltip says what happens to the follow-up.
+
+From the list or the trail the dialog closes and a message offers **Undo**. From a session card or a "…" menu it stays open, says what was linked and what comes next, and offers **Undo**, **View in Follow-ups** and **Close**.
+
+A linked bookmark stays Waiting until you press **Mark done**, and **Undo link** takes the link off.
+
+The session that wrote a handover is not listed for that handover. If the chosen session was deleted meanwhile, the dialog says "Not linked." and **Back to the sessions** shows the list again.
 
 ## Continue a follow-up
 
@@ -105,7 +132,7 @@ The address of a trail can be saved or shared, and it opens the same follow-up a
 
 ## Checked and unchecked
 
-- Checked: the steps above against `FollowUpsView.tsx`, `FollowUpRow.tsx`, `FollowUpTrail.tsx`, `FlagDialog.tsx`, `ContinueDialog.tsx` and their tests.
+- Checked: the steps above against `FollowUpsView.tsx`, `FollowUpRow.tsx`, `FollowUpTrail.tsx`, `FlagDialog.tsx`, `ContinueDialog.tsx`, `FollowUpSuggestion.tsx`, `SessionPickerDialog.tsx` and their tests.
 - Unchecked: not clicked through in a running browser.
 
 ## More detail

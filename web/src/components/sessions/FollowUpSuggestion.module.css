@@ -1,0 +1,9 @@
+.ask { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; font-size: var(--font-sm); line-height: 1.5; overflow-wrap: anywhere; }
+.ask a { text-decoration: underline; }
+.box { display: flex; flex-direction: column; gap: 0.5rem; padding: 0.625rem 0.75rem; border-radius: var(--radius-md); background: var(--brand-border-muted); line-height: 1.45; overflow-wrap: anywhere; }
+.box:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }
+.box a { color: var(--text-main); text-decoration: underline; }
+.buttons { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.ask .quiet, .box .quiet { border-color: transparent; background: transparent; color: var(--brand-text); font-weight: 600; }
+:global([data-theme="dark"]) .box a,
+:global([data-theme="dark"]) .box .quiet { color: var(--brand-text-hover); }

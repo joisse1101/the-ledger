@@ -28,8 +28,13 @@ def config_path() -> Path:
     return Path.home() / ".claude.json"
 
 
+def claude_dir() -> Path:
+    """Claude Code's own folder."""
+    return Path.home() / ".claude"
+
+
 def projects_dir() -> Path:
-    return Path.home() / ".claude" / "projects"
+    return claude_dir() / "projects"
 
 
 _NOT_ASCII_ALNUM = re.compile(r"[^A-Za-z0-9]")

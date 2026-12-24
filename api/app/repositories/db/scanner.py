@@ -2,17 +2,19 @@
 
 from __future__ import annotations
 
+import posixpath
 import re
 from collections import Counter
-from dataclasses import dataclass
-from datetime import datetime
+from dataclasses import dataclass, replace
+from datetime import datetime, timezone
+from functools import lru_cache
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 import json
 
 from app.core import headless
-from app.core.worktrees import parse_placement
+from app.core.worktrees import BUILT_IN_FOLDER, parse_placement
 from app.repositories import settings_store
 from app.repositories.db import history, links, paths
 
@@ -310,6 +312,116 @@ def count_messages(path: Path) -> Optional[int]:
     return count
 
 
+# Claude Code's file-editing tools, each with the input field that names the file. `MultiEdit` is no longer in
+# its tool list, but older transcripts hold it.
+_EDIT_TOOL_FIELDS = {"Edit": "file_path", "Write": "file_path", "MultiEdit": "file_path", "NotebookEdit": "notebook_path"}
+
+# An edited file (as the tool call named it) -> the time of its last edit; None when no line had a time.
+_Edits = dict[str, Optional[datetime]]
+
+
+def _add_edit(edits: _Edits, file: str, at: Optional[datetime]) -> None:
+    last = edits.get(file)
+    edits[file] = at if last is None or (at is not None and at > last) else last
+
+
+class _EditTracker:
+    """The files one transcript edited. A call counts only once its result arrives, in a later user line, and is
+    no error (a failed or refused call is one)."""
+
+    def __init__(self) -> None:
+        self.edits: _Edits = {}
+        self._open: dict[str, tuple[str, Optional[datetime]]] = {}  # tool_use id -> (file, time of the call)
+
+    def see(self, entry: dict[str, Any], at: Optional[datetime]) -> None:
+        # Runs on every line of every transcript, so it leaves as early as it can.
+        kind = entry.get("type")
+        if kind != "assistant" and not (kind == "user" and self._open):
+            return
+        message = entry.get("message")
+        content = message.get("content") if isinstance(message, dict) else None
+        if not isinstance(content, list):
+            return
+        for block in content:
+            if not isinstance(block, dict):
+                continue
+            if kind == "assistant":
+                if block.get("type") == "tool_use":
+                    self._open_call(block, at)
+            elif block.get("type") == "tool_result" and isinstance(block.get("tool_use_id"), str):
+                call = self._open.pop(block["tool_use_id"], None)
+                if call is not None and block.get("is_error") is not True:
+                    _add_edit(self.edits, *call)
+
+    def _open_call(self, block: dict[str, Any], at: Optional[datetime]) -> None:
+        name = block.get("name")
+        field = _EDIT_TOOL_FIELDS.get(name) if isinstance(name, str) else None
+        if field is None or not isinstance(block.get("id"), str):
+            return
+        tool_input = block.get("input")
+        file = tool_input.get(field) if isinstance(tool_input, dict) else None
+        if isinstance(file, str) and file:
+            self._open[block["id"]] = (file, at)
+
+
+# Sessions of one repo edit the same files over and over, so both the reader and its answers are kept.
+@lru_cache(maxsize=256)
+def _repo_path_reader(root: str, worktree_folders: tuple[str, ...], claude_dir: str) -> Callable[[str], Optional[str]]:
+    """Turns an edited file into its path inside the repo at `root`, with "/", so the main checkout and each
+    worktree give the same one; None for a file outside the repo or in Claude Code's own folder. A Windows path
+    (drive letter or share) is compared without letter case."""
+    windows = root[1:2] == ":" or root.startswith(("//", "\\\\"))
+
+    def parts(path: str) -> list[str]:
+        return posixpath.normpath(path.replace("\\", "/")).rstrip("/").split("/")
+
+    def keys(segments: list[str]) -> list[str]:
+        return [segment.casefold() for segment in segments] if windows else segments
+
+    root_keys, claude_keys = keys(parts(root)), keys(parts(claude_dir))
+    # Longest first, as `parse_worktree` matches them.
+    worktrees = [keys(folder.split("/")) for folder in sorted({BUILT_IN_FOLDER, *worktree_folders}, key=len, reverse=True)]
+
+    @lru_cache(maxsize=4096)
+    def read(file: str) -> Optional[str]:
+        segments = parts(file)
+        found = keys(segments)
+        if found[: len(claude_keys)] == claude_keys or found[: len(root_keys)] != root_keys:
+            return None
+        start = len(root_keys)
+        for folder in worktrees:
+            # `<folder>/<name>/<file>`: the worktree's own copy of the repo starts after its name.
+            after = start + len(folder) + 1
+            if len(found) > after and found[start : after - 1] == folder:
+                start = after
+                break
+        return "/".join(segments[start:]) or None
+
+    return read
+
+
+def _utc_text(at: Optional[datetime]) -> Optional[str]:
+    if at is None:
+        return None
+    return (at if at.tzinfo else at.replace(tzinfo=timezone.utc)).astimezone(timezone.utc).isoformat()
+
+
+def _edited_files(edits: _Edits, root: str, worktree_folders: tuple[str, ...], claude_dir: str) -> list[dict[str, Any]]:
+    """The `{path, last_edited_at}` records of `edits`, one per file inside the repo at `root`."""
+    if not root or not edits:
+        return []
+    read = _repo_path_reader(root, worktree_folders, claude_dir)
+    windows = root[1:2] == ":" or root.startswith(("//", "\\\\"))
+    found: dict[str, tuple[str, _Edits]] = {}  # comparison key -> (spelling, its latest time)
+    for file, at in edits.items():
+        path = read(file)
+        if path is None:
+            continue
+        _, times = found.setdefault(path.casefold() if windows else path, (path, {}))
+        _add_edit(times, "", at)
+    return [{"path": path, "last_edited_at": _utc_text(times[""])} for path, times in found.values()]
+
+
 def _scan_transcript_file(
     path: Path,
     project_by_folder: dict[str, str],
@@ -337,6 +449,7 @@ def _scan_transcript_file(
     ai_title: Optional[str] = None
     last_assistant_text: Optional[str] = None
     first_user_text: Optional[str] = None
+    tracker = _EditTracker()
 
     try:
         with path.open("r", encoding="utf-8") as f:
@@ -366,6 +479,8 @@ def _scan_transcript_file(
 
                 if _is_message(entry):
                     message_count += 1
+
+                tracker.see(entry, timestamp)
 
                 if entry.get("type") == "ai-title":
                     ai_title = entry.get("aiTitle") or ai_title
@@ -509,6 +624,10 @@ def _scan_transcript_file(
         "title": title,
         "last_message": last_message,
         "first_prompt": first_prompt,
+        # Not stored as they are: `scan_transcripts` turns them into `edited_files`. The root is the repo's
+        # for a worktree or scratch run, otherwise the folder the session started in.
+        "edits": tracker.edits,
+        "edit_root": placement.repo_root if placement else start_folder or first_cwd,
     }
 
 
@@ -519,6 +638,7 @@ class _SubagentFile:
     record: dict[str, Any]
     started_tool_use_ids: frozenset[str]  # `Agent` tool calls made inside this transcript
     parent_tool_use_id: str  # the `Agent` tool call that started this subagent
+    edits: _Edits
 
 
 _UNKNOWN_AGENT_TYPE = "unknown"
@@ -561,6 +681,7 @@ def _parse_subagent_file(path: Path) -> Optional[_SubagentFile]:
     seen_message_ids: set[str] = set()
     started_tool_use_ids: set[str] = set()
     parsed_any = False
+    tracker = _EditTracker()
 
     try:
         with path.open("r", encoding="utf-8") as f:
@@ -580,6 +701,8 @@ def _parse_subagent_file(path: Path) -> Optional[_SubagentFile]:
 
                 if entry.get("type") in ("user", "assistant") and not entry.get("isMeta"):
                     message_count += 1
+
+                tracker.see(entry, timestamp)
 
                 message = entry.get("message")
                 if entry.get("type") != "assistant" or not isinstance(message, dict):
@@ -628,6 +751,7 @@ def _parse_subagent_file(path: Path) -> Optional[_SubagentFile]:
         record=record,
         started_tool_use_ids=frozenset(started_tool_use_ids),
         parent_tool_use_id=parent_tool_use_id if isinstance(parent_tool_use_id, str) else "",
+        edits=tracker.edits,
     )
 
 
@@ -681,11 +805,7 @@ def scan_subagents(directory: Path) -> dict[str, list[dict[str, Any]]]:
             continue
         seen_paths.add(str(path))
         # The cache hands back the same object each time, so place on a copy of the record.
-        copy = _SubagentFile(
-            record=dict(file.record),
-            started_tool_use_ids=file.started_tool_use_ids,
-            parent_tool_use_id=file.parent_tool_use_id,
-        )
+        copy = replace(file, record=dict(file.record, edits=file.edits))
         files_by_session.setdefault(copy.record["session_id"], []).append(copy)
     for stale in set(_subagent_cache) - seen_paths:
         del _subagent_cache[stale]
@@ -718,6 +838,7 @@ def scan_transcripts(project_by_folder: dict[str, str]) -> list[dict[str, Any]]:
     worktree_folders = settings_store.load_worktree_folders()
     scratch_folders = settings_store.load_scratch_folders()
     rows_by_session: dict[str, dict[str, Any]] = {}
+    edits_by_session: dict[str, _Edits] = {}
     for path in directory.glob("*/*.jsonl"):
         row = _scan_transcript_file(path, project_by_folder, worktree_folders, scratch_folders)
         if row is None or headless.is_headless_cwd(row["cwd"]):
@@ -727,9 +848,19 @@ def scan_transcripts(project_by_folder: dict[str, str]) -> list[dict[str, Any]]:
         kept = rows_by_session.get(row["session_id"])
         if kept is None or _is_newer(row, kept):
             rows_by_session[row["session_id"]] = row
+        # The edits of every file of the session count, whichever one gives its row.
+        for file, at in row.pop("edits").items():
+            _add_edit(edits_by_session.setdefault(row["session_id"], {}), file, at)
     subagents_by_session = scan_subagents(directory)
+    claude_dir = str(paths.claude_dir())
     for session_id, row in rows_by_session.items():
-        _add_subagent_spend(row, subagents_by_session.get(session_id, []))
+        subagents = subagents_by_session.get(session_id, [])
+        edits = edits_by_session.get(session_id, {})
+        for agent in subagents:
+            for file, at in agent.pop("edits").items():
+                _add_edit(edits, file, at)
+        row["edited_files"] = _edited_files(edits, row.pop("edit_root"), worktree_folders, claude_dir)
+        _add_subagent_spend(row, subagents)
     _add_parent_ids(rows_by_session)
     return list(rows_by_session.values())
 

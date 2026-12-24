@@ -143,6 +143,20 @@ _LOG_SCHEMA = (
 )
 
 
+# The files each session edited. A read model of the transcripts (~/.claude/projects, subagents included) while
+# they exist, and the only record once Claude Code prunes them. Only `history.db` has it.
+_EDITED_FILES_SCHEMA = (
+    """CREATE TABLE IF NOT EXISTS session_edited_files (
+        id             INTEGER PRIMARY KEY AUTOINCREMENT,
+        session_id     TEXT NOT NULL,      -- no foreign key: a refresh writes these before the backup writes the transcripts row
+        path           TEXT NOT NULL,      -- inside the repo, with "/"
+        last_edited_at TEXT,               -- null when the transcript line has no time
+        UNIQUE (session_id, path)
+    ) STRICT""",
+    "CREATE INDEX IF NOT EXISTS session_edited_files_by_path ON session_edited_files (path)",
+)
+
+
 def session_id_filter(session_ids: Optional[list[str]]) -> tuple[str, list[str]]:
     """A ` WHERE session_id IN (...)` clause and its parameters; no clause when `session_ids` is None."""
     if session_ids is None:
@@ -208,9 +222,11 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
 
 
 def _ensure_durable_schema(conn: sqlite3.Connection) -> None:
-    """Everything `history.db` holds: the shared transcript tables and the session log."""
+    """Everything `history.db` holds: the shared transcript tables, the session log and the edited files."""
     ensure_history_schema(conn)
     ensure_log_schema(conn)
+    for statement in _EDITED_FILES_SCHEMA:
+        conn.execute(statement)
 
 
 def ensure_log_schema(conn: sqlite3.Connection) -> None:

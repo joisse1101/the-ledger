@@ -68,6 +68,22 @@ class LinkBody(BaseModel):
     session_id: str = Field(pattern=SESSION_ID_PATTERN)
 
 
+class DismissBody(BaseModel):
+    """The suggested session the user said no to."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    session_id: str = Field(pattern=SESSION_ID_PATTERN)
+
+
+class DoneBody(BaseModel):
+    """The suggestion the page showed, to link while marking done."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    link_session_id: Optional[str] = Field(default=None, pattern=SESSION_ID_PATTERN)
+
+
 class ActionBody(BaseModel):
     """The action to undo or to put back."""
 

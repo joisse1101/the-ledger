@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, useSearchParams, type To } from "react-router-dom";
+import { Link, useLocation, useSearchParams, type To } from "react-router-dom";
 import { ApiError } from "../../api/client";
 import { useHandover } from "../../api/queries";
 import type { FollowUp, FollowUpHandover, Note } from "../../api/types";
@@ -15,6 +15,7 @@ import {
 import { dateWithClock } from "../../lib/timeline";
 import { HintTip } from "../HintTip";
 import { FollowUpActions, FollowUpKindBadge, FollowUpStatusBadge, SessionName } from "./FollowUpRow";
+import { FollowUpSuggestion } from "./FollowUpSuggestion";
 import { NoteCard } from "./NoteCard";
 import { useFollowUpActions } from "./useFollowUpActions";
 import styles from "./FollowUpTrail.module.css";
@@ -100,9 +101,16 @@ export function FollowUpTrail({ followUp, canAct, back }: FollowUpTrailProps) {
   const toggleRef = useRef<HTMLButtonElement>(null);
   const noteRef = useRef<HTMLDivElement>(null);
   const wasReading = useRef(false);
-  const { busy, handlers, messages, dialog } = useFollowUpActions(String(followUp.id), (answer) =>
+  const { busy, handlers, messages, removedLine, removedUndo, dialog } = useFollowUpActions(String(followUp.id), (answer) =>
     `Undone. It is ${FOLLOW_UP_STATUS_LABELS[answer.status]} again.`,
   );
+
+  // Why this match on a row lands on the reason.
+  const whyRef = useRef<HTMLDivElement>(null);
+  const asked = (useLocation().state as { focusSuggestion?: boolean } | null)?.focusSuggestion === true;
+  useEffect(() => {
+    if (asked) whyRef.current?.focus();
+  }, [asked]);
 
   // Opening the note and coming back both move the focus with what is on screen.
   useEffect(() => {
@@ -174,6 +182,8 @@ export function FollowUpTrail({ followUp, canAct, back }: FollowUpTrailProps) {
               </p>
             )}
             {quoted?.excerpt && <blockquote className={styles.quote}>“{quoted.excerpt}”</blockquote>}
+            {removedLine(followUp.id, false)}
+            <FollowUpSuggestion followUp={followUp} canAct={canAct} busy={busy} handlers={handlers} why groupRef={whyRef} />
             <ol className={styles.trail} aria-label="Trail">
               {trailSteps(followUp).map((step) => (
                 <StepItem key={step.key} step={step} />
@@ -189,6 +199,7 @@ export function FollowUpTrail({ followUp, canAct, back }: FollowUpTrailProps) {
           <FollowUpActions followUp={followUp} busy={busy} handlers={handlers} only={noteShown ? ["continue"] : undefined} tipAlign="start">
             {toggle}
             {open}
+            {!noteShown && removedUndo(followUp.id)}
           </FollowUpActions>
         ) : (
           (toggle || open) && (

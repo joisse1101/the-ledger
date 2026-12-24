@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import sqlite3
 from pathlib import Path
-from typing import Any, Callable, Optional
+from typing import Optional
 
 from app.repositories.db import connection, history, paths
 
@@ -98,19 +98,6 @@ def transcript_dirs_for_project(project_path: str) -> set[Path]:
     return {Path(row["path"]).parent for row in members} - shared
 
 
-def _delete_transcript_rows_by_project_in(
-    connect: Callable[[], Any], folder: str
-) -> None:
-    with connect() as conn:
-        rows = conn.execute("SELECT session_id, path, cwd, worktree, scratch FROM transcripts").fetchall()
-        session_ids = [row["session_id"] for row in rows if _is_member(row, folder)]
-        if session_ids:
-            conn.executemany(
-                "DELETE FROM transcripts WHERE session_id = ?",
-                [(sid,) for sid in session_ids],
-            )
-
-
 def delete_transcript_rows_by_project(project_path: str) -> None:
     """Remove a project's transcript rows from both `ledger.db` and `history.db`.
 
@@ -118,8 +105,19 @@ def delete_transcript_rows_by_project(project_path: str) -> None:
     `history.db` row (a session already pruned from disk) carries the same `path` shape.
     """
     folder = paths.sanitize_project_path(project_path)
-    _delete_transcript_rows_by_project_in(connection.connect, folder)
-    _delete_transcript_rows_by_project_in(connection.connect_history, folder)
+    # A session not yet backed up is in ledger.db only, and its edited files are in history.db.
+    members, _ = _member_rows(folder)
+    with connection.connect_history() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        rows = conn.execute("SELECT session_id, path, cwd, worktree, scratch FROM transcripts").fetchall()
+        session_ids = {row["session_id"] for row in members}
+        session_ids |= {row["session_id"] for row in rows if _is_member(row, folder)}
+        keys = [(sid,) for sid in session_ids]
+        conn.executemany("DELETE FROM transcripts WHERE session_id = ?", keys)
+        conn.executemany("DELETE FROM session_edited_files WHERE session_id = ?", keys)
+    # ledger.db goes last: if the history delete fails, a retry still finds the sessions there.
+    with connection.connect() as conn:
+        conn.executemany("DELETE FROM transcripts WHERE session_id = ?", keys)
 
 
 def transcript_path_for_session(session_id: str) -> Optional[Path]:
@@ -148,3 +146,4 @@ def delete_transcript_row(session_id: str) -> None:
     with connection.connect_history() as conn:
         conn.execute("DELETE FROM transcripts WHERE session_id = ?", (session_id,))
         conn.execute("DELETE FROM subagents WHERE session_id = ?", (session_id,))
+        conn.execute("DELETE FROM session_edited_files WHERE session_id = ?", (session_id,))

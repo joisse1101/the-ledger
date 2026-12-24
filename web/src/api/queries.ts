@@ -202,7 +202,7 @@ export function useLive({ auto, enabled = true }: { auto: boolean; enabled?: boo
 }
 
 /** The All list, one page at a time: `fetchNextPage` is "Load more". */
-export function useTranscripts(query: TranscriptQuery) {
+export function useTranscripts(query: TranscriptQuery, enabled = true) {
   const limit = query.limit ?? PAGE_SIZE;
   return useInfiniteQuery({
     queryKey: [...keys.transcripts, query],
@@ -210,6 +210,8 @@ export function useTranscripts(query: TranscriptQuery) {
       apiFetch<TranscriptsResponse>(
         withQuery("/api/transcripts", {
           q: query.q,
+          first_project: query.first_project,
+          search_names: query.search_names ? "true" : undefined,
           project: query.project,
           version: query.version,
           branch: query.branch,
@@ -230,6 +232,7 @@ export function useTranscripts(query: TranscriptQuery) {
       return loaded < last.total ? loaded : undefined;
     },
     placeholderData: keepPreviousData, // typing in the search box doesn't blank the list
+    enabled,
   });
 }
 
@@ -336,10 +339,13 @@ export function useWaitingFollowUpCount() {
 
 // A follow-up shows in the Follow-ups view, on the All list, the Timeline, session cards and the report, and on
 // the flags it came from.
+function reloadFollowUps(client: ReturnType<typeof useQueryClient>) {
+  const shown = [keys.followUps, keys.transcripts, keys.timeline, ["session"], ["session-messages"], ["checkpoint-flags"], ["progress-report"]];
+  return Promise.all(shown.map((key) => client.invalidateQueries({ queryKey: key })));
+}
+
 function refreshFollowUps(client: ReturnType<typeof useQueryClient>) {
-  for (const key of [keys.followUps, keys.transcripts, keys.timeline, ["session"], ["session-messages"], ["checkpoint-flags"], ["progress-report"]]) {
-    void client.invalidateQueries({ queryKey: key });
-  }
+  void reloadFollowUps(client);
 }
 
 /** Drafts the session prompt and the GitHub issue from a note, or from the flagged point when the note is
@@ -475,7 +481,16 @@ function putFollowUp(client: ReturnType<typeof useQueryClient>, answer: { follow
 export function useMarkDone() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (id: number) => apiFetch<FollowUpAction>(`/api/follow-ups/${id}/done`, { method: "POST" }),
+    // `linkSessionId` is the suggestion the page shows: it is linked too, as one action.
+    mutationFn: (target: number | { id: number; linkSessionId?: string }) => {
+      const { id, linkSessionId } = typeof target === "number" ? { id: target, linkSessionId: undefined } : target;
+      return apiFetch<FollowUpAction>(
+        `/api/follow-ups/${id}/done`,
+        linkSessionId === undefined
+          ? { method: "POST" }
+          : { method: "POST", headers: JSON_HEADERS, body: JSON.stringify({ link_session_id: linkSessionId }) },
+      );
+    },
     onSuccess: (answer) => putFollowUp(client, answer),
     onSettled: () => refreshFollowUps(client),
   });
@@ -502,7 +517,7 @@ export function useUndoFollowUp() {
         body: JSON.stringify({ action_id: actionId }),
       }),
     onSuccess: (answer) => putFollowUp(client, answer),
-    onSettled: () => refreshFollowUps(client),
+    onSettled: () => reloadFollowUps(client),
   });
 }
 
@@ -522,11 +537,27 @@ export function useRestoreFollowUp() {
 }
 
 /** Links a session to a follow-up by hand; 404 when it was deleted meanwhile, 409 when already linked. */
+// Resolves once what shows follow-ups is loaded again, so the focus can be placed on what is really there.
 export function useLinkSession() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: ({ id, sessionId }: { id: number; sessionId: string }) =>
       apiFetch<FollowUpAction>(`/api/follow-ups/${id}/link`, {
+        method: "POST",
+        headers: JSON_HEADERS,
+        body: JSON.stringify({ session_id: sessionId }),
+      }),
+    onSuccess: (answer) => putFollowUp(client, answer),
+    onSettled: () => reloadFollowUps(client),
+  });
+}
+
+/** "No, keep waiting": the Ledger stops suggesting this session for this follow-up. Local requests only. */
+export function useDismissSuggestion() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, sessionId }: { id: number; sessionId: string }) =>
+      apiFetch<FollowUpAction>(`/api/follow-ups/${id}/dismiss`, {
         method: "POST",
         headers: JSON_HEADERS,
         body: JSON.stringify({ session_id: sessionId }),

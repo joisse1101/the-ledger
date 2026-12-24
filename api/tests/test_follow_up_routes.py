@@ -6,10 +6,11 @@ import pytest
 from fastapi.routing import iter_route_contexts
 
 from app import deps
+from app.core import headless
 from app.domain.live_snapshot import LiveSnapshot
 from app.main import app
 from app.repositories import checkpoint_flag_store, message_flag_store, note_store, session_log_store as store
-from app.repositories.db import connection, snapshot
+from app.repositories.db import connection, history, snapshot
 from app.services import follow_up_service, issue_service, session_log_service
 from test_api_data import TOKEN, _add_session, _client, _remote_client
 
@@ -258,6 +259,7 @@ _WRITES = {
     ("POST", "/api/follow-ups/{follow_up_id}/link"): {"session_id": "mock-b"},
     ("POST", "/api/follow-ups/{follow_up_id}/prompt"): None,
     ("POST", "/api/follow-ups/{follow_up_id}/done"): None,
+    ("POST", "/api/follow-ups/{follow_up_id}/dismiss"): {"session_id": "mock-b"},
     ("POST", "/api/follow-ups/{follow_up_id}/reopen"): None,
     ("POST", "/api/follow-ups/{follow_up_id}/undo"): {"action_id": "x"},
     ("POST", "/api/follow-ups/{follow_up_id}/restore"): {"action_id": "x"},
@@ -315,3 +317,169 @@ def test_reads_from_another_device_answer_and_record_nothing(world):
         assert remote.get(path).status_code == 200, path
 
     assert _stored() == before
+
+
+# ---- The suggestion ----
+
+
+def _later(hours: float) -> str:
+    return (datetime.now(timezone.utc) + timedelta(hours=hours)).isoformat()
+
+
+def _edit(session_id: str, *paths: str) -> None:
+    history.upsert_edited_files(
+        [{"session_id": session_id, "edited_files": [{"path": p, "last_edited_at": None} for p in paths]}]
+    )
+
+
+@pytest.fixture
+def suggesting(world, isolated_db, write_transcript):
+    """`mock-c` started after the handover of `mock-a` and edited a file it edited: the follow-up's number."""
+    _add_session(isolated_db, write_transcript, "mock-c", CWD, text="carry the parser on", ts=_later(1))
+    snapshot.refresh()
+    _edit("mock-a", "src/parser.py", "README.md")
+    _edit("mock-c", "src/parser.py")
+    return world
+
+
+def _suggestion(client, follow_up_id):
+    return client.get(f"/api/follow-ups/{follow_up_id}").json()["follow_up"]["suggestion"]
+
+
+def test_every_view_of_a_follow_up_carries_the_suggestion_and_reading_records_nothing(suggesting):
+    client = _client()
+    before = _stored()
+
+    one = _suggestion(client, suggesting)
+    assert one == {
+        "session_id": "mock-c", "title": one["title"], "started_at": one["started_at"], "shared_file": "parser.py",
+        "shared_count": 1,
+    }
+    assert one["title"] and one["started_at"].endswith("+00:00")
+    assert _listed(client)[0]["suggestion"] == one
+    assert client.get(f"/api/follow-ups/{suggesting}/trace").json()["suggestion"] == one
+    assert _stored() == before
+
+
+def test_a_fix_later_or_a_bookmark_of_the_same_session_gets_no_suggestion(suggesting):
+    client = _client()
+    for kind in ("fix-later", "bookmark"):
+        flagged = client.post("/api/follow-ups", json={"session_id": "mock-a", "kind": kind}).json()
+        assert flagged["follow_up"]["status"] == "waiting" and flagged["follow_up"]["suggestion"] is None
+    assert _suggestion(client, suggesting)["session_id"] == "mock-c"
+
+
+def test_yes_links_the_suggested_session(suggesting):
+    answer = _client().post(f"/api/follow-ups/{suggesting}/link", json={"session_id": "mock-c"}).json()
+    assert answer["follow_up"]["status"] == "done" and answer["follow_up"]["suggestion"] is None
+    assert answer["follow_up"]["current_session"]["session_id"] == "mock-c"
+
+
+def test_no_is_remembered_until_it_is_undone(suggesting):
+    client = _client()
+    said = client.post(f"/api/follow-ups/{suggesting}/dismiss", json={"session_id": "mock-c"}).json()
+    follow_up = said["follow_up"]
+    assert (follow_up["status"], follow_up["suggestion"], follow_up["current_session"]) == ("waiting", None, None)
+    assert follow_up["steps"][-1]["kind"] == "dismissed" and follow_up["steps"][-1]["undoable"]
+    text = client.get(f"/api/follow-ups/{suggesting}/trace").json()["markdown"]
+    assert "Suggestion declined, session mock-c" in text
+
+    action = {"action_id": said["action_id"]}
+    undone = client.post(f"/api/follow-ups/{suggesting}/undo", json=action).json()["follow_up"]
+    assert undone["suggestion"]["session_id"] == "mock-c"
+    restored = client.post(f"/api/follow-ups/{suggesting}/restore", json=action).json()["follow_up"]
+    assert restored["suggestion"] is None
+
+
+def test_the_next_match_is_suggested_after_a_no(suggesting, isolated_db, write_transcript):
+    client = _client()
+    client.post(f"/api/follow-ups/{suggesting}/dismiss", json={"session_id": "mock-c"})
+    _add_session(isolated_db, write_transcript, "mock-d", CWD, text="also the parser", ts=_later(2))
+    snapshot.refresh()
+    _edit("mock-d", "src/parser.py")
+
+    assert _suggestion(client, suggesting)["session_id"] == "mock-d"
+
+
+def test_done_with_the_suggestion_links_it_and_one_undo_takes_both_back(suggesting):
+    client = _client()
+    said = client.post(f"/api/follow-ups/{suggesting}/done", json={"link_session_id": "mock-c"}).json()
+    steps = said["follow_up"]["steps"][-2:]
+    assert [s["kind"] for s in steps] == ["linked", "done"]
+    assert {s["action_id"] for s in steps} == {said["action_id"]}
+    assert said["follow_up"]["status"] == "done"
+
+    action = {"action_id": said["action_id"]}
+    undone = client.post(f"/api/follow-ups/{suggesting}/undo", json=action).json()["follow_up"]
+    assert (undone["status"], undone["current_session"]) == ("waiting", None)
+    # Linked by hand and undone: the same session is suggested again.
+    assert undone["suggestion"]["session_id"] == "mock-c"
+    restored = client.post(f"/api/follow-ups/{suggesting}/restore", json=action).json()["follow_up"]
+    assert [s["kind"] for s in restored["steps"][-2:]] == ["linked", "done"] and restored["status"] == "done"
+
+
+@pytest.mark.parametrize("body", [None, {}])
+def test_done_without_a_session_links_nothing(suggesting, body):
+    extra = {} if body is None else {"json": body}
+    follow_up = _client().post(f"/api/follow-ups/{suggesting}/done", **extra).json()["follow_up"]
+    assert (follow_up["status"], follow_up["current_session"], follow_up["suggestion"]) == ("done", None, None)
+
+
+@pytest.mark.parametrize("suffix, key", [("done", "link_session_id"), ("dismiss", "session_id")])
+def test_a_session_that_is_not_the_suggestion_is_a_conflict_and_nothing_changes(suggesting, suffix, key):
+    client = _client()
+    before = _stored()
+
+    response = client.post(f"/api/follow-ups/{suggesting}/{suffix}", json={key: "mock-b"})
+
+    assert response.status_code == 409 and response.json()["detail"]
+    assert _stored() == before
+
+
+@pytest.mark.parametrize("suffix, body", [
+    ("done", {"link_session_id": "mock-c"}), ("dismiss", {"session_id": "mock-c"}),
+])
+def test_answering_the_suggestion_from_another_device_is_refused(suggesting, suffix, body):
+    before = _stored()
+    assert _remote_client().post(f"/api/follow-ups/{suggesting}/{suffix}", json=body).status_code == 403
+    assert _stored() == before
+
+
+def test_a_pickup_the_user_undid_is_not_suggested(suggesting):
+    event = store.NewEvent("picked_up", "prompt", "mock-c", "x")
+    store.add_event(suggesting, "mock-action", event, _later(1), lambda f, e: "done")
+    store.undo_action(suggesting, "mock-action", _later(1), lambda f, e: "waiting")
+
+    assert _suggestion(_client(), suggesting) is None
+
+
+def test_a_child_session_and_a_run_of_the_ledger_are_not_suggested(suggesting, monkeypatch):
+    with connection.connect() as conn:
+        conn.execute("UPDATE transcripts SET parent_session_id = 'mock-a' WHERE session_id = 'mock-c'")
+    assert _suggestion(_client(), suggesting) is None
+
+    with connection.connect() as conn:
+        conn.execute("UPDATE transcripts SET parent_session_id = NULL WHERE session_id = 'mock-c'")
+    assert _suggestion(_client(), suggesting)["session_id"] == "mock-c"
+    monkeypatch.setattr(headless, "is_headless_cwd", lambda cwd: True)
+    assert _suggestion(_client(), suggesting) is None
+
+
+def test_the_picker_puts_one_project_first_and_finds_by_title_and_project(world, isolated_db, write_transcript):
+    _add_session(isolated_db, write_transcript, "mock-z", "/h/zulu", text="other work", ts=_later(1))
+    snapshot.refresh()
+    with connection.connect() as conn:
+        conn.execute("UPDATE transcripts SET title = 'mock heading' WHERE session_id = 'mock-b'")
+    client = _client()
+
+    def ids(**params):
+        answer = client.get("/api/transcripts", params=params).json()
+        return [item["session_id"] for item in answer["items"]]
+
+    assert ids()[0] == "mock-z"
+    assert ids(first_project="alpha")[-1] == "mock-z"
+    assert ids(first_project="alpha", limit=2, offset=2) == ["mock-z"]
+    assert ids(search_names=True, q="heading") == ["mock-b"]
+    assert ids(search_names=True, q="zulu") == ["mock-z"]
+    assert ids(first_project="alpha", q="heading") == []
+    assert ids(q="heading") == []

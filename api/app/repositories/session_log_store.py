@@ -19,9 +19,9 @@ FOLLOW_UP_KINDS = connection.FOLLOW_UP_KINDS
 FOLLOW_UP_STATUSES = connection.FOLLOW_UP_STATUSES
 FOLLOW_UP_EVENT_KINDS = connection.FOLLOW_UP_EVENT_KINDS
 # The events Undo may take back.
-UNDOABLE_EVENT_KINDS = ("picked_up", "linked", "done", "reopened")
+UNDOABLE_EVENT_KINDS = ("picked_up", "linked", "dismissed", "done", "reopened")
 # The undone events Restore may put back, with the Mark done that the same undo took.
-RESTORABLE_EVENT_KINDS = ("picked_up", "linked")
+RESTORABLE_EVENT_KINDS = ("picked_up", "linked", "dismissed")
 
 
 def _dict(row: Optional[sqlite3.Row]) -> Optional[dict[str, Any]]:
@@ -200,6 +200,8 @@ def handover_failures(session_ids: list[str]) -> dict[str, dict[str, Any]]:
 StatusOf = Callable[[dict[str, Any], list[dict[str, Any]]], str]
 # Given the open transaction and the follow-up's id, save what belongs with it (a flag).
 Attach = Callable[[sqlite3.Connection, int], object]
+# Given the follow-up row and every event of it, whether the events to add still apply.
+Check = Callable[[dict[str, Any], list[dict[str, Any]]], bool]
 
 
 @dataclass(frozen=True)
@@ -376,6 +378,25 @@ def add_event(
         return _restate(conn, follow_up_id, created_at, status_of)
 
 
+def add_checked_events(
+    follow_up_id: int, action_id: str, events: list[NewEvent], created_at: str, status_of: StatusOf, check: Check
+) -> bool:
+    """Append the events of one action when `check` still holds, all or nothing. `check` gets the follow-up row
+    and every event of it, undone ones included, read under the write lock, so nothing changes between the check
+    and the write. Returns False with nothing changed when it does not hold."""
+    with connection.connect_history() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        stored = conn.execute(
+            "SELECT * FROM follow_up_events WHERE follow_up_id = ? ORDER BY id ASC", (follow_up_id,)
+        ).fetchall()
+        if not check(_get_follow_up(conn, follow_up_id), [dict(row) for row in stored]):
+            return False
+        for event in events:
+            _insert_event(conn, follow_up_id, action_id, event, created_at)
+        _restate(conn, follow_up_id, created_at, status_of)
+        return True
+
+
 def undo_action(
     follow_up_id: int, action_id: str, undone_at: str, status_of: StatusOf, message_count: Optional[int] = None
 ) -> Optional[dict[str, Any]]:
@@ -409,12 +430,12 @@ def undo_action(
 def restore_action(
     follow_up_id: int, action_id: str, restored_at: str, status_of: StatusOf
 ) -> Optional[dict[str, Any]]:
-    """Put back the undone link or pickup of `action_id`, with everything the same undo took, and store the
+    """Put back the undone link, pickup or refused suggestion of `action_id`, with everything the same undo took, and store the
     status the events give. The message count Undo kept on them is cleared: a link, a pickup and Mark done
     carry none of their own.
 
     Returns the follow-up row, or None with nothing changed when that undo is not the newest thing that happened
-    on the follow-up, or the action is no undone link or pickup of it.
+    on the follow-up, or the action is no undone link, pickup or refused suggestion of it.
     """
     with connection.connect_history() as conn:
         conn.execute("BEGIN IMMEDIATE")  # so no step can be recorded between the check and the write
