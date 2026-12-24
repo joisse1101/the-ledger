@@ -30,7 +30,7 @@ CONTINUING_KINDS = (PICKED_UP, LINKED)
 # The events that start the wait again, so an earlier pickup no longer says who continues.
 RESTART_KINDS = (HANDOVER_WRITTEN, REOPENED)
 # The events Undo may take back.
-UNDOABLE_KINDS = (PICKED_UP, LINKED, DONE, REOPENED)
+UNDOABLE_KINDS = (PICKED_UP, LINKED, DISMISSED, DONE, REOPENED)
 
 KIND_LABELS = {FIX_LATER: "Fix later", BOOKMARK: "Bookmark", HANDOVER: "Handover"}
 STATUS_LABELS = {WAITING: "Waiting", PICKED_UP_STATUS: "Picked up", DONE_STATUS: "Done"}
@@ -42,7 +42,7 @@ _EVENT_TEXT = {
     HANDOVER_WRITTEN: "Handover written",
     PICKED_UP: "Picked up",
     LINKED: "Linked by hand",
-    DISMISSED: "Dismissed",
+    DISMISSED: "Suggestion declined",
     DONE: "Marked done",
     REOPENED: "Reopened",
 }

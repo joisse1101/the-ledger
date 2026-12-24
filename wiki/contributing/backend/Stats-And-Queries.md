@@ -36,7 +36,7 @@ It takes an optional `project_folder` and a `group_by`. So the Overview page and
 
 ### Its pieces
 
-`filter_transcripts` does a literal, case-insensitive substring match over session ID, last message and first prompt. It is AND-combined with project, version, branch and worktree membership.
+`filter_transcripts` does a literal, case-insensitive substring match over session ID, last message and first prompt (and title and project, with `search_names`). It is AND-combined with project, version, branch and worktree membership. `query()` puts the sessions of `first_project` before all others.
 
 `sort_transcripts` is stable, with missing values last in either direction.
 

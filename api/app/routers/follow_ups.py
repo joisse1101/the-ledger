@@ -1,4 +1,5 @@
-"""Follow-ups: list and read them, flag a session, continue, link, Mark done, Reopen, Undo, Restore
+"""Follow-ups: list and read them, flag a session, continue, link, Mark done, decline a suggestion, Reopen,
+Undo, Restore
 and write a GitHub issue.
 
 Writes are for this PC only; reads follow the normal access rules and record nothing."""
@@ -12,7 +13,9 @@ from starlette.concurrency import run_in_threadpool
 
 from app.core.security import is_local
 from app.schemas.common import SESSION_ID_PATTERN
-from app.schemas.follow_ups import ActionBody, DraftBody, FlagSessionBody, GithubIssueBody, LinkBody
+from app.schemas.follow_ups import (
+    ActionBody, DismissBody, DoneBody, DraftBody, FlagSessionBody, GithubIssueBody, LinkBody,
+)
 from app.services import continue_service, follow_up_service as service, issue_service
 
 router = APIRouter()
@@ -73,9 +76,16 @@ def post_follow_up_link(follow_up_id: int, body: LinkBody, request: Request) -> 
 
 
 @router.post("/api/follow-ups/{follow_up_id}/done")
-def post_follow_up_done(follow_up_id: int, request: Request) -> dict:
+def post_follow_up_done(follow_up_id: int, request: Request, body: Optional[DoneBody] = None) -> dict:
     _local_only(request)
-    return service.mark_done(follow_up_id)
+    return service.mark_done(follow_up_id, body.link_session_id if body is not None else None)
+
+
+@router.post("/api/follow-ups/{follow_up_id}/dismiss")
+def post_follow_up_dismiss(follow_up_id: int, body: DismissBody, request: Request) -> dict:
+    """"No, keep waiting" to the suggested session."""
+    _local_only(request)
+    return service.dismiss(follow_up_id, body.session_id)
 
 
 @router.post("/api/follow-ups/{follow_up_id}/reopen")
