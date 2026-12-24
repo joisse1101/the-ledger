@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation, useSearchParams, type To } from "react-router-dom";
 import { ApiError } from "../../api/client";
 import { useHandover } from "../../api/queries";
 import type { FollowUp, FollowUpHandover, Note } from "../../api/types";
 import {
   FOLLOW_UP_STATUS_LABELS,
+  actionsFor,
   handoverSessionDeleted,
   issueNumber,
   originSearch,
@@ -13,6 +14,7 @@ import {
   type TrailStep,
 } from "../../lib/followUps";
 import { dateWithClock } from "../../lib/timeline";
+import { useViewportClass } from "../../hooks/useViewportClass";
 import { HintTip } from "../HintTip";
 import { FollowUpActions, FollowUpKindBadge, FollowUpStatusBadge, SessionName } from "./FollowUpRow";
 import { FollowUpSuggestion } from "./FollowUpSuggestion";
@@ -80,6 +82,9 @@ function NoteText({ handover }: { handover: FollowUpHandover }) {
   );
 }
 
+const NARROW_LINE = "Open this on a wider screen to see the session.";
+const READ_ONLY_LINE = "Only on the PC the Ledger runs on can you act on this.";
+
 /** The session titles the follow-up knows, for the line that says where a note was written. */
 function titleOf(followUp: FollowUp, note: Note): string | undefined {
   const known = [followUp.flagged_in, followUp.current_session].find((s) => s?.session_id === note.session_id);
@@ -88,15 +93,17 @@ function titleOf(followUp: FollowUp, note: Note): string | undefined {
 
 export interface FollowUpTrailProps {
   followUp: FollowUp;
-  /** False on a remote device, which only reads. */
-  canAct: boolean;
+  /** True on a device that only reads. Undefined until that is known: no action shows then. */
+  readOnly: boolean | undefined;
   /** The list, with the status and kind that were chosen. */
   back: To;
 }
 
 /** The trail of one follow-up: where it was flagged or handed over, where it was continued and when it was
  *  done, with the same actions as its row. A handover also shows its note here. */
-export function FollowUpTrail({ followUp, canAct, back }: FollowUpTrailProps) {
+export function FollowUpTrail({ followUp, readOnly, back }: FollowUpTrailProps) {
+  const canAct = readOnly === false;
+  const narrow = useViewportClass() === "narrow";
   const [reading, setReading] = useState(false);
   const toggleRef = useRef<HTMLButtonElement>(null);
   const noteRef = useRef<HTMLDivElement>(null);
@@ -127,9 +134,15 @@ export function FollowUpTrail({ followUp, canAct, back }: FollowUpTrailProps) {
   const now = new Date();
 
   const noteShown = reading && readable !== null;
+  // Another device gets one line in place of the actions, and only the note's own button.
+  const actionsElsewhere = readOnly === true && !noteShown && actionsFor(followUp).length > 0;
   const [params] = useSearchParams();
   const quoted = quotedMessage(followUp);
-  const open = quoted && !quoted.session_deleted && (
+  const steps = trailSteps(followUp);
+  const namesSession =
+    steps.some((step) => step.session && !step.session.deleted) ||
+    (followUp.status === "waiting" && canAct && followUp.suggestion !== null && followUp.suggestion !== undefined);
+  const open = !narrow && readOnly !== true && quoted && !quoted.session_deleted && (
     <HintTip key="open" text={`Opens ${quoted.session_title || "the session"} at the bookmarked message. Nothing changes.`}>
       {(tipId) => (
         <Link
@@ -154,6 +167,9 @@ export function FollowUpTrail({ followUp, canAct, back }: FollowUpTrailProps) {
     </HintTip>
   );
 
+  // Under a long note the way back stays in sight on a phone.
+  const foot = (bar: ReactNode) => (noteShown ? <div className={styles.foot}>{bar}</div> : bar);
+
   return (
     <>
       <Link className={styles.back} to={back}>
@@ -165,7 +181,9 @@ export function FollowUpTrail({ followUp, canAct, back }: FollowUpTrailProps) {
           <FollowUpStatusBadge status={followUp.status} />
           <span className={styles.meta}>FU-{followUp.id}</span>
         </div>
-        <h2 className={styles.title}>{followUp.title}</h2>
+        <h2 className={styles.title} tabIndex={-1} data-trail-heading>
+          {noteShown && readOnly ? `${followUp.title}: handover note` : followUp.title}
+        </h2>
         {noteShown && readable ? (
           <div ref={noteRef} className={styles.note} tabIndex={-1} role="group" aria-label="Handover note">
             <NoteText handover={readable} />
@@ -183,9 +201,9 @@ export function FollowUpTrail({ followUp, canAct, back }: FollowUpTrailProps) {
             )}
             {quoted?.excerpt && <blockquote className={styles.quote}>“{quoted.excerpt}”</blockquote>}
             {removedLine(followUp.id, false)}
-            <FollowUpSuggestion followUp={followUp} canAct={canAct} busy={busy} handlers={handlers} why groupRef={whyRef} />
+            {canAct && <FollowUpSuggestion followUp={followUp} busy={busy} handlers={handlers} why groupRef={whyRef} />}
             <ol className={styles.trail} aria-label="Trail">
-              {trailSteps(followUp).map((step) => (
+              {steps.map((step) => (
                 <StepItem key={step.key} step={step} />
               ))}
             </ol>
@@ -195,19 +213,29 @@ export function FollowUpTrail({ followUp, canAct, back }: FollowUpTrailProps) {
             {deleted && <p className={styles.meta}>The handover note was deleted with its session. There is nothing to read.</p>}
           </>
         )}
-        {canAct ? (
-          <FollowUpActions followUp={followUp} busy={busy} handlers={handlers} only={noteShown ? ["continue"] : undefined} tipAlign="start">
+        {narrow && !noteShown && namesSession && <p className={styles.meta}>{NARROW_LINE}</p>}
+        {actionsElsewhere && <p className={styles.meta}>{READ_ONLY_LINE}</p>}
+        {foot(
+        canAct ? (
+          <FollowUpActions
+            followUp={followUp}
+            busy={busy}
+            handlers={handlers}
+            only={noteShown ? ["continue"] : undefined}
+            tipAlign="start"
+          >
             {toggle}
             {open}
             {!noteShown && removedUndo(followUp.id)}
           </FollowUpActions>
         ) : (
           (toggle || open) && (
-            <div className={styles.readOnly}>
+            <div className={styles.plainActions}>
               {toggle}
               {open}
             </div>
           )
+        ),
         )}
       </article>
       {dialog}

@@ -21,3 +21,18 @@
   .row > * { grid-column: 1; }
   .row > .actions { grid-column: 2; grid-row: 1 / span 6; align-self: center; justify-content: flex-end; max-width: 24rem; padding: 0; border: 0; }
 }
+
+/* One column: the main action takes a row, the others sit two by two, and a lone last one takes a row. */
+@media (--narrow) {
+  .row { padding: 1rem; }
+  .title a { display: inline-flex; align-items: center; min-height: var(--tap); }
+  .actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; }
+  .actions > * { display: flex; min-width: 0; }
+  .actions button, .actions a { box-sizing: border-box; width: 100%; padding-inline: 0.5rem; font-size: var(--font-sm); }
+  .actions > :has(> :global(.button-primary)) { grid-column: 1 / -1; }
+  .actions:not(:has(:global(.button-primary))) > :last-child:nth-child(odd),
+  .actions:has(:global(.button-primary)) > :last-child:nth-child(even) { grid-column: 1 / -1; }
+}
+
+/* Another device: every action looks as off as it is, the main one too. */
+.actions.off button:disabled { border-color: var(--border-subtle); background: var(--disabled-bg); color: var(--disabled-text); opacity: 1; cursor: not-allowed; }

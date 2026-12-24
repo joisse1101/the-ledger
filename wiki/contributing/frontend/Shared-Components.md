@@ -41,7 +41,7 @@ The look is the ui-library's `.btn.btn-option`: joined segments with only the ou
 
 Files: `web/src/components/ConfirmDialog.tsx` and its `.module.css`.
 
-`ConfirmDialog` is a small generic confirmation modal on a native `<dialog>`. It is kept mounted and synced to `open` (`showModal()`/`close()`), like `SessionDialog` but not full-screen on narrow viewports. The `sheet` prop draws it as a bottom sheet, pinned to the bottom edge at full width, instead of a centred card. Sessions' inline `DeleteControls` still confirms inline. The flag and Continue dialogs are built on it. When a dialog closes or is removed, focus goes back to what had it before.
+`ConfirmDialog` is a small generic confirmation modal on a native `<dialog>`. It is kept mounted and synced to `open` (`showModal()`/`close()`), like `SessionDialog` but not full-screen on narrow viewports. The `sheet` prop draws it as a bottom sheet, pinned to the bottom edge at full width, instead of a centred card. Sessions' inline `DeleteControls` still confirms inline. The flag, Continue, session picker and old-handovers dialogs are built on it with `drawn`; on a narrow screen those are full-screen sheets, with the title at the top, the buttons at the bottom and a close button that only shows there. When a dialog closes or is removed, focus goes back to what had it before.
 
 Its props are:
 

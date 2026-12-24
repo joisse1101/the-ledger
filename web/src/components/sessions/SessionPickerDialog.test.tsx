@@ -293,3 +293,36 @@ describe("SessionPickerDialog's controls", () => {
   });
 });
 
+
+describe("as a sheet on a narrow screen", () => {
+  beforeEach(() => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: false, media: query, addEventListener: () => {}, removeEventListener: () => {} }));
+  });
+
+  it("opens, closes with the header's close control and gives the focus back", async () => {
+    stubApi(followUp("handover"));
+    const opener = openPicker();
+    await radio(/Day two/);
+    expect(searchBox()).toHaveFocus();
+    fireEvent.click(button("Close dialog"));
+    expect(screen.queryByRole("dialog", { hidden: true })).toBeNull();
+    expect(opener).toHaveFocus();
+  });
+});
+
+describe("a failed save", () => {
+  it("shows the message above the sessions with the focus, and Retry with no Next line", async () => {
+    stubApi(followUp("handover"), { linkStatus: 500 });
+    openPicker();
+    fireEvent.click(await radio(/Day two/));
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      fireEvent.click(button(attempt ? "Retry" : "Link this session"));
+      const alert = await within(dialog()).findByRole("alert", { hidden: true });
+      await waitFor(() => expect(alert).toHaveFocus());
+      expect(alert).toHaveTextContent("Not linked.");
+      expect(alert.compareDocumentPosition(searchBox()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(button("Retry")).toBeEnabled();
+      expect(dialog()).not.toHaveTextContent("Next: press Link this session");
+    }
+  });
+});

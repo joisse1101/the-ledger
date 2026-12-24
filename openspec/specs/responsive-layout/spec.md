@@ -103,7 +103,7 @@ On medium viewports the Live, All sessions, and Projects lists SHALL be shown as
 - **THEN** it is a table that omits the lowest-priority columns
 
 ### Requirement: Projects and Sessions are desktop only
-On narrow viewports the Projects and Sessions pages SHALL NOT be shown. Opening either by address SHALL show a notice with the heading "<Page> is desktop only", the text "Reopen this page on a desktop to view it.", and a link back to the Live sessions page, and the page itself SHALL NOT load its data. On medium and wide viewports both pages SHALL be shown as before.
+On narrow viewports the Projects and Sessions pages SHALL NOT be shown, except the Follow-ups view. Opening either by address SHALL show a notice with the heading "<Page> is desktop only", the text "Reopen this page on a desktop to view it.", and a link back to the Live sessions page, and the page itself SHALL NOT load its data. On medium and wide viewports both pages SHALL be shown as before.
 
 #### Scenario: Opening Projects on a phone
 - **WHEN** the address of the Projects page is opened at 390 px wide
@@ -120,3 +120,14 @@ On narrow viewports the Projects and Sessions pages SHALL NOT be shown. Opening 
 #### Scenario: Tablet width keeps the pages
 - **WHEN** the Sessions page is opened at 700 px wide
 - **THEN** the Sessions page is shown, not the notice
+
+#### Scenario: Follow-ups on a phone
+- **WHEN** the address of the Follow-ups view is opened at 390 px wide
+- **THEN** the view is shown, not the notice
+
+### Requirement: The Sessions notice leads to Follow-ups
+The desktop-only notice of the Sessions page SHALL be headed "Manage Sessions other than Follow-ups is desktop only" and SHALL link to Follow-ups as well as to the Live sessions page.
+
+#### Scenario: Opening the Timeline on a phone
+- **WHEN** the address of the Timeline is opened at 390 px wide
+- **THEN** the notice shows with that heading, and Open Follow-ups opens the Follow-ups view

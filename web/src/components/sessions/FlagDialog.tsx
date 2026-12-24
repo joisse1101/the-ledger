@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { ApiError, NetworkError } from "../../api/client";
 import {
@@ -112,6 +112,8 @@ export function FlagDialog(props: FlagDialogProps) {
       : source.session;
 
   const [step, setStep] = useState<Step>({ name: "choose", error: null });
+  // Each failed save is its own step, so that the focus goes to the message every time.
+  const failures = useRef(0);
   const [choice, setChoice] = useState<FlagChoice | null>(() =>
     options.some((option) => option.choice === props.initialChoice && !option.off) ? props.initialChoice! : null,
   );
@@ -206,6 +208,7 @@ export function FlagDialog(props: FlagDialogProps) {
       const retried = again ? typed || madeTitle : undefined;
       setStep({ name: "saved", kind, followUpId, title: madeTitle, github: made.github ?? null, retried });
     } catch (error) {
+      failures.current += 1;
       setStep({ name: "choose", error: notSaved(error) });
     }
   }
@@ -285,7 +288,7 @@ export function FlagDialog(props: FlagDialogProps) {
       return {
         title: dialogTitle(source),
         children: chooseForm(step.error),
-        step: step.error ? "not-saved" : undefined,
+        step: step.error ? `not-saved-${failures.current}` : undefined,
         confirmLabel: step.error ? "Try again" : saveLabel(choice, options, withIssue),
         confirmDisabled: reason !== null,
         cancelTip: CANCEL_TIP,
@@ -302,7 +305,7 @@ export function FlagDialog(props: FlagDialogProps) {
       const nothing = estimate.data?.nothing_new === true;
       return {
         title: "Write a handover note?",
-        step: estimate.isError || start.isError ? "estimate-error" : "estimate",
+        step: estimate.isError || start.isError ? `estimate-error-${estimate.submittedAt}-${start.submittedAt}` : "estimate",
         children: nothing ? (
           <p>{NOTHING_TO_HAND_OVER}</p>
         ) : (

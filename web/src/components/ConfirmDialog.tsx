@@ -195,6 +195,15 @@ export function ConfirmDialog({
           )}
         </div>
       </div>
+      {/* The close control of the full-screen sheet; CSS shows it on a narrow screen only. It comes last, so the
+          dialog's first focus stays where it is on a wide one. */}
+      {drawn && (
+        <button type="button" className={`icon-button ${styles.close}`} aria-label="Close dialog" disabled={pending} onClick={onCancel}>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+            <path d="M6 6l12 12M18 6 6 18" />
+          </svg>
+        </button>
+      )}
     </dialog>
   );
 }

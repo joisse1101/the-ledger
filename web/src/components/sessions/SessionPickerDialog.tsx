@@ -46,6 +46,7 @@ export function SessionPickerDialog({
   const [error, setError] = useState<string | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const goneRef = useRef<HTMLParagraphElement>(null);
+  const errorRef = useRef<HTMLParagraphElement>(null);
   const listRef = useRef<HTMLFieldSetElement>(null);
   const wasGone = useRef(false);
   // How many rows there were when Load more was pressed.
@@ -87,6 +88,12 @@ export function SessionPickerDialog({
     if (result) resultRef.current?.focus();
     else if (undone) undoneRef.current?.focus();
   }, [result, undone]);
+
+  // The pressed button was off while saving, so the failure takes the focus, and is scrolled to.
+  useEffect(() => {
+    errorRef.current?.focus();
+    errorRef.current?.scrollIntoView?.({ block: "center" });
+  }, [error]);
 
   // The first of the new rows takes the focus: Load more may be gone by now.
   useEffect(() => {
@@ -236,15 +243,14 @@ export function SessionPickerDialog({
       open
       drawn
       title="Where did you continue this?"
-      confirmLabel={gone ? "Back to the sessions" : canLink ? "Link this session" : null}
+      confirmLabel={gone ? "Back to the sessions" : canLink ? (error ? "Retry" : "Link this session") : null}
       confirmTone="primary"
       confirmDisabled={!gone && !chosen}
       confirmTip={gone ? "Shows the session list again so you can pick another." : followUp && chosen ? linkEffect(followUp, chosen.title) : undefined}
       cancelTip={CANCEL_TIP}
-      actionsNote={canLink ? (chosen ? "Next: press Link this session. You can undo it." : "Choose a session first.") : null}
+      actionsNote={canLink && !error ? (chosen ? "Next: press Link this session. You can undo it." : "Choose a session first.") : null}
       extraActions={extra()}
       pending={link.isPending}
-      error={error}
       onConfirm={() => {
         if (!gone) return submit();
         setGone(false);
@@ -256,6 +262,14 @@ export function SessionPickerDialog({
       {followUp && (
         <p className={styles.meta}>
           {followUp.title} · FU-{followUp.id}
+        </p>
+      )}
+      {error && !gone && (
+        <p ref={errorRef} className={styles.alert} role="alert" tabIndex={-1}>
+          <WarningIcon />
+          <span>
+            <b>Not linked.</b> {error}
+          </span>
         </p>
       )}
       {undone && !gone && (

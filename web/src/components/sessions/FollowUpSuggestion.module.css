@@ -7,3 +7,7 @@
 .ask .quiet, .box .quiet { border-color: transparent; background: transparent; color: var(--brand-text); font-weight: 600; }
 :global([data-theme="dark"]) .box a,
 :global([data-theme="dark"]) .box .quiet { color: var(--brand-text-hover); }
+
+@media (--narrow) {
+  .ask > span > a { display: inline-flex; align-items: center; min-height: var(--tap); }
+}

@@ -14,6 +14,21 @@ A [follow-up](../../Glossary.md#follow-up) is one such thing. A flag on a sessio
 | Close many old handovers | Press **Review old handovers** |
 | Take the last action back | Press **Undo** on the message that appears |
 
+## On a phone
+
+In a narrow window, open Follow-ups from the **Follow-ups** row on the [Live sessions](Live-Sessions.md#open-follow-ups-from-a-phone) page. It shows without the view switch. Session names are plain text there: open the Ledger on a wider screen to see a session. The dialogs fill the screen, with a close button at the top. A device other than the PC that runs the Ledger can only read it: see [On another device](#on-another-device).
+
+## On another device
+
+A phone, tablet or second PC that opens the Ledger through [Remote access](Remote-Access.md) can read your follow-ups and change nothing. The width of the window makes no difference: the PC's own browser keeps every button when you narrow it.
+
+1. Read the line at the top: "Read only on this device. You can look here. To act, open the Ledger on the PC it runs on."
+2. Choose a **Status** and a **Kind**, and select a title to read its trail.
+3. For a handover, press **Read handover** to read the note, when it was written and its file name, then **Back to the trail**.
+4. In the list, **Continue**, **I continued this in…**, **Mark done** and **Reopen** are shown but off, with "Only on the PC the Ledger runs on." above them. A trail shows no action buttons, only a line that says only the PC can act on it.
+
+There is no **Undo link**, suggestion, count of old handovers or checklist there.
+
 ## Flag something
 
 **Flag** on a session or a note, and the flag on a message or a checkpoint, all open the same dialog. Only a browser on the PC that runs the Ledger shows them.
@@ -56,11 +71,11 @@ The number on the **Follow-ups** tab counts the Waiting ones.
 5. Select the session's name to open it at the place you flagged.
 6. Read "Continued in" or "Linked to" for the session that carries it on, and whether the Ledger or you linked it.
 
-"Nothing matches" means other follow-ups exist, so choose another kind or status. "No follow-ups waiting" offers **Open Timeline**, where you can flag a session.
+"Nothing matches" means other follow-ups exist, so choose another kind or status. "No follow-ups waiting" offers **Open Timeline**, where you can flag a session. A narrow window says to widen it first, and another device says that flagging happens on the PC.
 
 ## Act on a follow-up
 
-Point at a button, or tab to it, to read what it does. Only a browser on the PC that runs the Ledger shows these buttons; another device can read the list and the trail.
+Point at a button, or tab to it, to read what it does. These buttons work only in a browser on the PC that runs the Ledger. See [On another device](#on-another-device).
 
 1. Press **Continue** to carry on with it. See [Continue a follow-up](#continue-a-follow-up).
 2. Press **I continued this in…** to say where you did the work. See [Link the session yourself](#link-the-session-yourself).
@@ -77,7 +92,7 @@ For a Waiting handover the Ledger may ask "Continued in ...?". It names a sessio
 2. Press **Yes, link it** to link it. The handover moves to Done.
 3. Or press **No, keep waiting**. The row says "Suggestion removed. Still Waiting.", and that session is not suggested for it again unless you press **Undo**. Another session can still be suggested later.
 
-**Mark done** on a follow-up that shows a suggestion also links that session, and its tooltip says so. One **Undo** takes back both. If the suggestion changed in the meantime, the page says so, changes nothing and loads the list again. Another device sees the question and the reason, without buttons.
+**Mark done** on a follow-up that shows a suggestion also links that session, and its tooltip says so. One **Undo** takes back both. If the suggestion changed in the meantime, the page says so, changes nothing and loads the list again. Another device shows no suggestion.
 
 No suggestion does not mean that nobody carried on:
 
@@ -86,7 +101,7 @@ No suggestion does not mean that nobody carried on:
 
 ## Clear old handovers
 
-A handover is old once it has waited more than 7 days, counted from its latest handover note. The **Waiting** list then says how many there are, under the kinds **All** and **Handover**. Another device sees the count without the button.
+A handover is old once it has waited more than 7 days, counted from its latest handover note. The **Waiting** list then says how many there are, under the kinds **All** and **Handover**. Another device shows neither the count nor the checklist.
 
 1. Press **Review old handovers**. It lists the newest first, and opening it changes nothing.
 2. Check the ticks. Those with a likely continuation are ticked, the others are not. **Select all** ticks or unticks every row.

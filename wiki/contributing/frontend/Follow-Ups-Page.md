@@ -46,7 +46,26 @@ The server decides the new status. The mutation hooks put the answer's follow-up
 
 `actionsFor` gives the row and the trail the same buttons, and a note that equals the title is drawn once. `trailSteps` gives the steps: flagged or handed over (one per flag when an older follow-up has several), continued, and done. A Done follow-up that no session continued has no middle step. A Done one with no `done` step reads "because it was picked up".
 
-The note is read with `useHandover` from `GET /api/sessions/{id}/handover?file=`, only when Read handover is pressed. A deleted session takes its handover with it, so the trail then says the note is gone and offers no button. A remote device (`useMeta().is_local` false) gets no actions, and can still read the note.
+Opening a trail moves the focus to its heading, and Back to Follow-ups returns it to that row's title, or to the page heading when the row is gone. A page loaded on a trail moves nothing. On another device the note view is headed "<title>: handover note"; on a narrow screen its buttons stick above the bottom bar.
+
+The note is read with `useHandover` from `GET /api/sessions/{id}/handover?file=`, only when Read handover is pressed. A deleted session takes its handover with it, so the trail then says the note is gone and offers no button. A read-only device can read the note too.
+
+## Read only on another device
+
+`FollowUpsView` works `readOnly` out once from `useMeta().is_local`, never from the width, and passes it to the row and the trail. It is undefined until the answer arrives: then no action, reason or read-only line shows.
+
+| `readOnly` | What shows |
+|---|---|
+| false (this PC, at any width) | Every action |
+| true | The line at the top in place of the lead. A row shows the reason with the buttons of `offActions` turned off; the trail shows no action, only Read handover and one line that only the PC can act. The empty list says flagging happens on the PC and has no button |
+
+On a row, `offActions` keeps Continue, I continued this in…, Mark done and Reopen of what `actionsFor` allows; `FollowUpActions` draws them off when given `offReason`, the id of the `OffReason` line. Undo link and Undo are left out, as are the suggestion, the old-handovers banner, its checklist and a note's Flag button. The server refuses every write from another device regardless.
+
+## Narrow window
+
+A narrow window shows this view alone, without the view switch or the session card: see [Frontend: shell and theme](Shell-And-Theme.md). The same components serve both widths: CSS does the layout, and the width class only changes content. `SessionName` draws text in place of a link, the trail and the checklist say once to open this on a wider screen, Open session does not show, and the empty list has no Timeline button.
+
+The flag, Continue, picker and checklist dialogs are full-screen sheets there: see [`ConfirmDialog`](Shared-Components.md#confirmdialog).
 
 ## Suggestion
 
@@ -58,7 +77,7 @@ A follow-up carries `suggestion` (the session, when it started, one shared file'
 | No, keep waiting | `POST .../dismiss` with it |
 | Mark done, while a suggestion shows | `POST .../done` with `link_session_id`, one action for Undo |
 
-The line "Suggestion removed. Still Waiting." stands where the suggestion was, not above the list: `removedLine` of `useFollowUpActions` draws it on the row and the trail, and the trail draws its Undo (`removedUndo`) with the other buttons. A 409 on a request that named the suggestion reads "The suggestion changed"; the mutation hooks load the list again after any answer. A failure line takes the focus. Why this match opens the trail with `{focusSuggestion: true}` as router state, and the trail focuses the reason (`whyText`). A remote device gets the question and the reason without buttons.
+The line "Suggestion removed. Still Waiting." stands where the suggestion was, not above the list: `removedLine` of `useFollowUpActions` draws it on the row and the trail, and the trail draws its Undo (`removedUndo`) with the other buttons. A 409 on a request that named the suggestion reads "The suggestion changed"; the mutation hooks load the list again after any answer. A failure line takes the focus. Why this match opens the trail with `{focusSuggestion: true}` as router state, and the trail focuses the reason (`whyText`). `FollowUpSuggestion` is drawn on this PC only.
 
 ## Old handovers
 
@@ -106,6 +125,6 @@ The dialog is held by the view that outlives the thing flagged: `TimelineView` f
 
 ## Continue dialog
 
-`ContinueDialog` asks `POST /api/follow-ups/{id}/prompt` once per opening (`useContinuePrompt`). That request writes the note file, so it is local only, and a remote device gets no Continue button anywhere. The answer gives the prompt, the folder and `same_session`; the resume command is built with `resumeCommandText`. Copying sends nothing to the server.
+`ContinueDialog` asks `POST /api/follow-ups/{id}/prompt` once per opening (`useContinuePrompt`). That request writes the note file, so it is local only: a remote device never sends it, and its Continue buttons are off. The answer gives the prompt, the folder and `same_session`; the resume command is built with `resumeCommandText`. Copying sends nothing to the server.
 
 A card or an All-list row offers Continue from `handover.follow_up`, so there is none while that follow-up could not be made or once it is Done. `handoverContinue` holds that rule.

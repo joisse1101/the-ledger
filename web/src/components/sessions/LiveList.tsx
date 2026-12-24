@@ -1,5 +1,8 @@
 import { useState } from "react";
-import { useLive, useMeta } from "../../api/queries";
+import { Link } from "react-router-dom";
+import { useLive, useMeta, useWaitingFollowUpCount } from "../../api/queries";
+import { useViewportClass } from "../../hooks/useViewportClass";
+import { HintTip } from "../HintTip";
 import { formatText } from "../../lib/format";
 import type { ListColumn } from "../list/types";
 import { ResponsiveList } from "../list/ResponsiveList";
@@ -146,6 +149,27 @@ function columnsFor(relayHookSeen: boolean): ListColumn<LiveSession>[] {
   return [...baseColumns.slice(0, afterDecision), autoApproveColumn, ...baseColumns.slice(afterDecision)];
 }
 
+/** A phone's way into Follow-ups, with the number that are Waiting: the count of the view's own tab. */
+function FollowUpsLink() {
+  const waiting = useWaitingFollowUpCount().data;
+  const count = waiting === undefined ? "" : waiting === 0 ? " · none waiting" : ` · ${waiting} waiting`;
+  return (
+    <div className="follow-ups-link">
+      <HintTip text="Opens your follow-ups.">
+        {(tipId) => (
+          <Link className="list-card" to="/sessions?view=followups" aria-describedby={tipId}>
+            <span>
+              <b>Follow-ups</b>
+              {count}
+            </span>
+            <span aria-hidden="true">›</span>
+          </Link>
+        )}
+      </HintTip>
+    </div>
+  );
+}
+
 export interface LiveListProps {
   onSelect: (session: LiveSession) => void;
 }
@@ -156,6 +180,7 @@ export function LiveList({ onSelect }: LiveListProps) {
   const [auto, setAuto] = useState(true);
   const live = useLive({ auto });
   const relayHookSeen = useMeta().data?.relay_hook_seen === true;
+  const narrow = useViewportClass() === "narrow";
 
   return (
     <section aria-label="Live sessions">
@@ -171,6 +196,7 @@ export function LiveList({ onSelect }: LiveListProps) {
           <RemoteModeControl />
         </div>
       </div>
+      {narrow && <FollowUpsLink />}
       <ResponsiveList
         columns={columnsFor(relayHookSeen)}
         rows={live.data?.sessions ?? []}

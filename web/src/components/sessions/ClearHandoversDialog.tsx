@@ -3,10 +3,11 @@ import { Link, useSearchParams } from "react-router-dom";
 import { ApiError, NetworkError } from "../../api/client";
 import { useDismissSuggestion, useMarkSeveralDone, useUndoFollowUp, useUndoSeveral } from "../../api/queries";
 import type { DoneConflict, FollowUp } from "../../api/types";
+import { useViewportClass } from "../../hooks/useViewportClass";
 import { ageText, handoverCount, originSearch } from "../../lib/followUps";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { HintTip } from "../HintTip";
-import { TickIcon, WarningIcon } from "./dialogIcons";
+import { InfoIcon, TickIcon, WarningIcon } from "./dialogIcons";
 import styles from "./ClearHandoversDialog.module.css";
 
 const TITLE = "Clear old handovers";
@@ -124,6 +125,8 @@ export function ClearHandoversDialog({
   onClose: () => void;
 }) {
   const [params] = useSearchParams();
+  // A narrow screen has no session card: the sessions are not opened from here.
+  const narrow = useViewportClass() === "narrow";
   const markDone = useMarkSeveralDone();
   const undoAll = useUndoSeveral();
   const dismiss = useDismissSuggestion();
@@ -328,8 +331,9 @@ export function ClearHandoversDialog({
           </HintTip>
         }
       >
-        <p className={styles.said} role="status" data-step-focus>
-          {resultText(result)}
+        <p className={`${styles.said} ${styles.result}`} role="status" data-step-focus>
+          <InfoIcon />
+          <span>{resultText(result)}</span>
         </p>
         {alert}
       </ConfirmDialog>
@@ -380,6 +384,7 @@ export function ClearHandoversDialog({
               </small>
             </span>
           </label>
+          {narrow && handovers.some((f) => f.suggestion) && <p className={styles.meta}>Open this on a wider screen to see the session.</p>}
           <div className={styles.scroller} data-above={edges.above || undefined} data-below={edges.below || undefined}>
             <ul ref={listRef} className={styles.list} onScroll={measure}>
             {handovers.map((followUp) => {
@@ -402,20 +407,22 @@ export function ClearHandoversDialog({
                   </label>
                   {suggestion && (
                     <div className={styles.rowActions}>
-                      <HintTip floating text={`Opens ${suggestion.title} so you can check it. Nothing changes.`}>
-                        {(tipId) => (
-                          // A new tab, so this checklist and its ticks stay as they are.
-                          <Link
-                            className="button"
-                            to={{ search: originSearch(params, { type: "session", sessionId: suggestion.session_id }).toString() }}
-                            target="_blank"
-                            rel="noopener"
-                            aria-describedby={tipId}
-                          >
-                            Open session
-                          </Link>
-                        )}
-                      </HintTip>
+                      {!narrow && (
+                        <HintTip floating text={`Opens ${suggestion.title} so you can check it. Nothing changes.`}>
+                          {(tipId) => (
+                            // A new tab, so this checklist and its ticks stay as they are.
+                            <Link
+                              className="button"
+                              to={{ search: originSearch(params, { type: "session", sessionId: suggestion.session_id }).toString() }}
+                              target="_blank"
+                              rel="noopener"
+                              aria-describedby={tipId}
+                            >
+                              Open session
+                            </Link>
+                          )}
+                        </HintTip>
+                      )}
                       <HintTip floating text={`Removes the match with ${suggestion.title}. ${title} stays Waiting.`}>
                         {(tipId) => (
                           <button type="button" className={`button ${styles.quiet}`} disabled={busy} aria-describedby={tipId} onClick={() => notSameWork(followUp)}>

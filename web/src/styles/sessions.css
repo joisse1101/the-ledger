@@ -284,6 +284,22 @@
   cursor: pointer;
 }
 
+/* The row on Live that opens Follow-ups on a phone. */
+.follow-ups-link {
+  margin-bottom: 0.5rem;
+}
+
+.follow-ups-link > span {
+  display: flex;
+}
+
+.follow-ups-link .list-card {
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+  text-decoration: none;
+}
+
 .list-card:hover {
   background: var(--border-subtle);
 }

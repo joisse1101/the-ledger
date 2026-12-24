@@ -1,5 +1,6 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createQueryClient } from "../../api/queryClient";
 import type { LiveSession } from "../../api/types";
@@ -56,7 +57,9 @@ function stubApi(hookSeen: boolean) {
 function renderList() {
   render(
     <QueryClientProvider client={createQueryClient()}>
-      <LiveList onSelect={() => undefined} />
+      <MemoryRouter>
+        <LiveList onSelect={() => undefined} />
+      </MemoryRouter>
     </QueryClientProvider>,
   );
 }
@@ -288,5 +291,56 @@ describe("the Live list's status column", () => {
 
     await screen.findByText("proj-a");
     expect(screen.queryByText("sleeping")).not.toBeInTheDocument();
+  });
+});
+
+describe("the Live list's Follow-ups row", () => {
+  function renderAt(narrow: boolean, statuses: string[]) {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: !narrow,
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    const fetchSpy = vi.fn(async (url: string) => {
+      const body =
+        url === "/api/live"
+          ? { sessions: [session("on", false)] }
+          : url === "/api/follow-ups"
+            ? { follow_ups: statuses.map((status, id) => ({ id, status })) }
+            : { refreshed_at: null, is_local: true, remote_mode: REMOTE_OFF, relay_hook_seen: false };
+      return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+    });
+    vi.stubGlobal("fetch", fetchSpy);
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <MemoryRouter>
+          <LiveList onSelect={() => undefined} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    return fetchSpy;
+  }
+
+  it("says how many are waiting on a phone, and opens the list", async () => {
+    renderAt(true, [...Array<string>(7).fill("waiting"), "done", "picked-up"]);
+
+    const link = await screen.findByRole("link", { name: /Follow-ups · 7 waiting/ });
+    expect(link).toHaveAttribute("href", "/sessions?view=followups");
+    expect(link).toHaveAccessibleDescription("Opens your follow-ups.");
+  });
+
+  it("shows and says so when none is waiting", async () => {
+    renderAt(true, ["done"]);
+
+    expect(await screen.findByRole("link", { name: /Follow-ups · none waiting/ })).toBeInTheDocument();
+  });
+
+  it("is not there on a wide screen, which asks for no follow-ups", async () => {
+    const fetchSpy = renderAt(false, ["waiting"]);
+
+    await screen.findByText("proj-on");
+    expect(screen.queryByRole("link", { name: /Follow-ups/ })).not.toBeInTheDocument();
+    expect(fetchSpy.mock.calls.map(([url]) => url)).not.toContain("/api/follow-ups");
   });
 });
