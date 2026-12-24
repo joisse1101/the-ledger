@@ -71,6 +71,23 @@ export function FollowUpsView() {
 
   const all = query.data ?? [];
   const named = parseFollowUpNumber(params);
+  // Opening a trail and coming back move the focus with the page; a page loaded on a trail keeps it.
+  const cameFrom = useRef(named);
+  const toSuggestion = (location.state as { focusSuggestion?: boolean } | null)?.focusSuggestion === true;
+  useEffect(() => {
+    const before = cameFrom.current;
+    if (before === named || !query.data) return;
+    cameFrom.current = named;
+    if (named !== null) {
+      // "Why this match" lands on the reason instead.
+      if (!toSuggestion) document.querySelector<HTMLElement>("[data-trail-heading]")?.focus();
+      return;
+    }
+    const title = listRef.current?.querySelector<HTMLElement>(`[data-item="${before}"] h3 a`);
+    const heading = document.querySelector<HTMLElement>("h1");
+    if (heading && !title) heading.tabIndex = -1;
+    focusWithoutTip(title ?? heading ?? viewRef.current);
+  }, [named, query.data, toSuggestion]);
   const status = parseFollowUpStatus(params) ?? "waiting";
   const kind = parseFollowUpKind(params);
   const inKind = ofKind(all, kind);
@@ -147,6 +164,7 @@ export function FollowUpsView() {
       )}
       <div className={styles.filters}>
         <ButtonSelector
+          className={styles.chips}
           label="Status"
           value={status}
           onChange={(next) => choose(next, kind)}
@@ -160,6 +178,7 @@ export function FollowUpsView() {
           }))}
         />
         <ButtonSelector
+          className={styles.chips}
           label="Kind"
           value={kind}
           onChange={(next) => choose(status, next)}

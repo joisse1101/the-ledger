@@ -7,7 +7,7 @@ import { useViewportClass } from "../../hooks/useViewportClass";
 import { ageText, handoverCount, originSearch } from "../../lib/followUps";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { HintTip } from "../HintTip";
-import { TickIcon, WarningIcon } from "./dialogIcons";
+import { InfoIcon, TickIcon, WarningIcon } from "./dialogIcons";
 import styles from "./ClearHandoversDialog.module.css";
 
 const TITLE = "Clear old handovers";
@@ -331,8 +331,9 @@ export function ClearHandoversDialog({
           </HintTip>
         }
       >
-        <p className={styles.said} role="status" data-step-focus>
-          {resultText(result)}
+        <p className={`${styles.said} ${styles.result}`} role="status" data-step-focus>
+          <InfoIcon />
+          <span>{resultText(result)}</span>
         </p>
         {alert}
       </ConfirmDialog>

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation, useSearchParams, type To } from "react-router-dom";
 import { ApiError } from "../../api/client";
 import { useHandover } from "../../api/queries";
@@ -167,6 +167,9 @@ export function FollowUpTrail({ followUp, readOnly, back }: FollowUpTrailProps) 
     </HintTip>
   );
 
+  // Under a long note the way back stays in sight on a phone.
+  const foot = (bar: ReactNode) => (noteShown ? <div className={styles.foot}>{bar}</div> : bar);
+
   return (
     <>
       <Link className={styles.back} to={back}>
@@ -178,7 +181,9 @@ export function FollowUpTrail({ followUp, readOnly, back }: FollowUpTrailProps) 
           <FollowUpStatusBadge status={followUp.status} />
           <span className={styles.meta}>FU-{followUp.id}</span>
         </div>
-        <h2 className={styles.title}>{followUp.title}</h2>
+        <h2 className={styles.title} tabIndex={-1} data-trail-heading>
+          {noteShown && readOnly ? `${followUp.title}: handover note` : followUp.title}
+        </h2>
         {noteShown && readable ? (
           <div ref={noteRef} className={styles.note} tabIndex={-1} role="group" aria-label="Handover note">
             <NoteText handover={readable} />
@@ -210,7 +215,8 @@ export function FollowUpTrail({ followUp, readOnly, back }: FollowUpTrailProps) 
         )}
         {narrow && !noteShown && namesSession && <p className={styles.meta}>{NARROW_LINE}</p>}
         {actionsElsewhere && <p className={styles.meta}>{READ_ONLY_LINE}</p>}
-        {canAct ? (
+        {foot(
+        canAct ? (
           <FollowUpActions
             followUp={followUp}
             busy={busy}
@@ -229,6 +235,7 @@ export function FollowUpTrail({ followUp, readOnly, back }: FollowUpTrailProps) 
               {open}
             </div>
           )
+        ),
         )}
       </article>
       {dialog}

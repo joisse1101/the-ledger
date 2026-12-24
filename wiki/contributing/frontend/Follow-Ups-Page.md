@@ -46,6 +46,8 @@ The server decides the new status. The mutation hooks put the answer's follow-up
 
 `actionsFor` gives the row and the trail the same buttons, and a note that equals the title is drawn once. `trailSteps` gives the steps: flagged or handed over (one per flag when an older follow-up has several), continued, and done. A Done follow-up that no session continued has no middle step. A Done one with no `done` step reads "because it was picked up".
 
+Opening a trail moves the focus to its heading, and Back to Follow-ups returns it to that row's title, or to the page heading when the row is gone. A page loaded on a trail moves nothing. On another device the note view is headed "<title>: handover note"; on a narrow screen its buttons stick above the bottom bar.
+
 The note is read with `useHandover` from `GET /api/sessions/{id}/handover?file=`, only when Read handover is pressed. A deleted session takes its handover with it, so the trail then says the note is gone and offers no button. A read-only device can read the note too.
 
 ## Read only on another device

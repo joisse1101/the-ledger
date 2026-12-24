@@ -20,7 +20,9 @@
 
 @media (--narrow) {
   .card { padding: 1rem; }
+  .foot { position: sticky; bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom)); margin: 0 -1rem -1rem; padding: 0.5rem 1rem 1rem; border-radius: 0 0 var(--radius) var(--radius); background: var(--bg-surface); }
   .card p > a { display: inline-flex; align-items: center; min-height: var(--tap); }
   .plainActions > * { display: flex; flex: 1; }
   .plainActions button, .plainActions a { box-sizing: border-box; width: 100%; }
 }
+.title:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }

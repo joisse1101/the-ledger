@@ -313,6 +313,7 @@ describe("the trail", () => {
     await press("Read handover");
     expect(await screen.findByLabelText("Handover text")).toHaveTextContent("Where it stopped: retries work.");
     expect(trail).toHaveTextContent("Written Mon 14 Dec 23:58 · h.md in the project memory folder");
+    expect(within(trail).getByRole("heading", { level: 2 })).toHaveTextContent("Backup task retries: handover note");
     expect(buttons(trail)).toEqual(["Back to the trail"]);
     await press("Back to the trail");
     expect(steps(await card())).toHaveLength(3);

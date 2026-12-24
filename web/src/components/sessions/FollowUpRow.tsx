@@ -154,7 +154,7 @@ export function FollowUpActions({
 
   const actions = (offReason ? offActions(followUp) : actionsFor(followUp)).filter((action) => !only || only.includes(action));
   return (
-    <div className={styles.actions}>
+    <div className={offReason ? `${styles.actions} ${styles.off}` : styles.actions}>
       {actions.map(button)}
       {children}
     </div>

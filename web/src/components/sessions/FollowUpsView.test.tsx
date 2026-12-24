@@ -719,3 +719,40 @@ describe("the empty list on another device", () => {
     }
   });
 });
+
+describe("the focus between the list and a trail", () => {
+  const title = () => screen.getByRole("link", { name: "Focus ring missing" });
+
+  it("goes to the trail's heading, and back to the row's title", async () => {
+    stubApi({ followUps: [followUp()] });
+    renderView();
+    await row();
+
+    fireEvent.click(title());
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Focus ring missing" })).toHaveFocus());
+    fireEvent.click(screen.getByRole("link", { name: "Back to Follow-ups" }));
+    await waitFor(() => expect(title()).toHaveFocus());
+  });
+
+  it("is left alone when the page loads on a trail, and goes to the list when the row is not in it", async () => {
+    stubApi({ followUps: [followUp()] });
+    renderView("/sessions?view=followups&followup=1&status=done");
+
+    await screen.findByRole("heading", { name: "Focus ring missing" });
+    expect(document.body).toHaveFocus();
+    fireEvent.click(screen.getByRole("link", { name: "Back to Follow-ups" }));
+    await waitFor(() => expect(screen.getByRole("region", { name: "Follow-ups" })).toHaveFocus());
+  });
+
+  it("turns off every action on another device with the off look, and on the PC none", async () => {
+    for (const isLocal of [false, true]) {
+      stubApi({ followUps: [followUp()], isLocal });
+      renderView();
+      const item = await row();
+      const main = await within(item).findByRole("button", { name: "Continue" });
+      const bar = main.closest("div") as HTMLElement;
+      expect(/\boff\b|_off_/.test(bar.className)).toBe(!isLocal);
+      cleanup();
+    }
+  });
+});

@@ -287,3 +287,16 @@ describe("as a sheet on a narrow screen", () => {
     expect(opener).toHaveFocus();
   });
 });
+
+describe("a refused clipboard", () => {
+  it("gives the warning the focus, each time", async () => {
+    stubApi();
+    await open();
+    writeText.mockRejectedValue(new Error("no"));
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      screen.getByRole("button", { name: "Copy prompt" }).focus();
+      press("Copy prompt");
+      await waitFor(() => expect(screen.getByRole("alert")).toHaveFocus());
+    }
+  });
+});

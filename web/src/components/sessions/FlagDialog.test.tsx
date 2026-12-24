@@ -506,3 +506,16 @@ describe("as a sheet on a narrow screen", () => {
     expect(opener).toHaveFocus();
   });
 });
+
+describe("a save that fails twice", () => {
+  it("gives the message the focus both times", async () => {
+    stubApi({ saveFails: "offline" });
+    open(NOTE);
+    choose(/Fix later/);
+    for (const name of ["Save for later", "Try again"]) {
+      press(name);
+      await waitFor(() => expect(screen.getByRole("alert")).toHaveFocus());
+      screen.getByRole("button", { name: "Cancel" }).focus();
+    }
+  });
+});

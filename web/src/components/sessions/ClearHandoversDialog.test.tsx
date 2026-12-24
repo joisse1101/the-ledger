@@ -184,7 +184,7 @@ describe("the checklist", () => {
 
     press(dialog, "Mark 3 done");
 
-    const said = await within(dialog).findByText(/They are under Done/);
+    const said = (await within(dialog).findByText(/They are under Done/)).closest("p") as HTMLElement;
     expect(posts(calls)[0].body).toEqual({
       items: [{ id: 4, link_session_id: "mock-next-4" }, { id: 5, link_session_id: "mock-next-5" }, { id: 6 }],
     });

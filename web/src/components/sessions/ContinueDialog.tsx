@@ -38,7 +38,15 @@ export function ContinueDialog(props: ContinueDialogProps) {
   const [choice, setChoice] = useState<ContinueWhere | null>(null);
   const [copied, setCopied] = useState(false);
   const [again, setAgain] = useState(false);
-  const [refused, setRefused] = useState(false);
+  // How many times the clipboard said no: a second refusal brings the warning into view again.
+  const [refusals, setRefused] = useState(0);
+  const refused = refusals > 0;
+  const refusedRef = useRef<HTMLParagraphElement>(null);
+  // The warning may be below what a phone shows.
+  useEffect(() => {
+    refusedRef.current?.focus();
+    refusedRef.current?.scrollIntoView?.({ block: "center" });
+  }, [refusals]);
   const checkedRef = useRef<HTMLInputElement>(null);
 
   // While the prompt loads only Cancel can hold the focus; the choice takes it once there is one.
@@ -59,11 +67,11 @@ export function ContinueDialog(props: ContinueDialogProps) {
     // `navigator.clipboard` is missing on a plain-http page, so a throw here is an expected failure.
     try {
       await navigator.clipboard.writeText(text);
-      setRefused(false);
+      setRefused(0);
       setCopied(true);
       setAgain(repeat);
     } catch {
-      setRefused(true);
+      setRefused((count) => count + 1);
       setAgain(false);
     }
   }
@@ -79,7 +87,7 @@ export function ContinueDialog(props: ContinueDialogProps) {
           disabled={disabled}
           onChange={() => {
             setChoice(value);
-            setRefused(false);
+            setRefused(0);
           }}
         />
         <span>
@@ -90,9 +98,9 @@ export function ContinueDialog(props: ContinueDialogProps) {
     );
   }
 
-  function warning(words: React.ReactNode, urgent = true) {
+  function warning(words: React.ReactNode, urgent = true, ref?: React.Ref<HTMLParagraphElement>) {
     return (
-      <p className={styles.alert} role={urgent ? "alert" : undefined}>
+      <p ref={ref} className={styles.alert} role={urgent ? "alert" : undefined} tabIndex={ref ? -1 : undefined}>
         <WarningIcon />
         <span>{words}</span>
       </p>
@@ -160,7 +168,7 @@ export function ContinueDialog(props: ContinueDialogProps) {
             {meta}
             <pre className={styles.command}>{text}</pre>
             {where === "new" && startLine(answer)}
-            {refused && warning(COPY_FAILED)}
+            {refused && warning(COPY_FAILED, true, refusedRef)}
             <p className={styles.next} role="status" data-step-focus>
               <InfoIcon />
               <span>{copiedLine(followUp, where, answer.folder_exists)}</span>
@@ -212,7 +220,7 @@ export function ContinueDialog(props: ContinueDialogProps) {
             <span>Still open in your terminal. Carry on there.</span>
           </p>
         )}
-        {refused && warning(COPY_FAILED)}
+        {refused && warning(COPY_FAILED, true, refusedRef)}
         {text !== null && (
           <p className={styles.hint}>
             {where === "new" ? "Next: paste it into a new Claude Code session." : "Next: paste it in a terminal."}

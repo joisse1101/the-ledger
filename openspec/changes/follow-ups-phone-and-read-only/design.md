@@ -33,6 +33,7 @@ An action the design draws as off is shown with its reason. A question that only
 - The empty list of another device says where to flag, and offers no button that does nothing there.
 - One sentence sends the reader to a wider screen everywhere, once per view. The design also says "Widen this window", which does not help on a phone.
 - A sheet has a close button in its title bar. The dialog designs have none, but a phone has no Escape key.
+- A Waiting trail keeps the step "Not continued yet" on another device, as on the PC.
 - Button labels may wrap, so that 320 px fits.
 - Leaving Follow-ups on a phone is the bottom bar's Live tab. No design file draws another link.
 
