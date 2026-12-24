@@ -45,6 +45,12 @@ Also install the optional lineage hook: copies Register-SessionLineage.ps1 from 
 The hook lets the dashboard show which session started which (for example a `claude -p` run by another
 session). It adds one PowerShell start to every session start. Independent of the relay hook.
 
+.PARAMETER IncludeHandoverCommand
+Also install the optional /handover command: copies .\ledgerSkills\handover\SKILL.md to
+%USERPROFILE%\.claude\skills\handover\SKILL.md. The command needs the Ledger's MCP server connected to
+Claude Code. A handover skill there that the Ledger did not install is left as it is. Alone, with
+-SkipToastHooks, it does not touch settings.json.
+
 .PARAMETER BackendPort
 The Ledger API's port to write into the relay hook. Only used with -IncludeSessionControl; when
 omitted it comes from .env, the saved port, or the first free port in 8501-8599 (see above).
@@ -57,7 +63,7 @@ for a release, else api\.history). Install-Ledger.ps1 passes the stable copy's f
 .PARAMETER SkipToastHooks
 Leave the toast hooks alone: don't copy the toast scripts, register the claudecode:// handler, or
 touch the toast Notification/Stop hooks. Combine with -IncludeSessionControl, -IncludeChimes and/or
--IncludeLineage to install only those hooks. Does nothing on its own.
+-IncludeLineage and/or -IncludeHandoverCommand to install only those. Does nothing on its own.
 
 .PARAMETER Help
 Show this help and exit (-h works too).
@@ -77,11 +83,16 @@ Installs only the relay hook.
 .EXAMPLE
 .\Install-ClaudeHooks.ps1 -IncludeChimes -SkipToastHooks
 Installs only the chime hooks (no toast, no BurntToast, no protocol handler).
+
+.EXAMPLE
+.\Install-ClaudeHooks.ps1 -IncludeHandoverCommand -SkipToastHooks
+Installs only the /handover command.
 #>
 param(
     [switch]$IncludeSessionControl,
     [switch]$IncludeChimes,
     [switch]$IncludeLineage,
+    [switch]$IncludeHandoverCommand,
     [switch]$SkipToastHooks,
     [int]$BackendPort,
     [string]$LinksFile,
@@ -105,10 +116,24 @@ $relayMatcher = ''
 # Claude Code kills the hook mid-wait.
 $relayHookTimeout = 1810
 
-if ($SkipToastHooks -and -not $IncludeSessionControl -and -not $IncludeChimes -and -not $IncludeLineage) {
-    Write-Host 'Nothing to install: -SkipToastHooks without -IncludeSessionControl, -IncludeChimes or -IncludeLineage.'
+$changesSettings = (-not $SkipToastHooks) -or $IncludeSessionControl -or $IncludeChimes -or $IncludeLineage
+if (-not $changesSettings -and -not $IncludeHandoverCommand) {
+    Write-Host 'Nothing to install: -SkipToastHooks without -IncludeSessionControl, -IncludeChimes, -IncludeLineage or -IncludeHandoverCommand.'
     return
 }
+
+if ($IncludeHandoverCommand) {
+    $skillPath = Get-HandoverSkillPath
+    $blocked = Get-HandoverSkillBlock -Path $skillPath
+    if ($blocked) {
+        Write-Host "The /handover command was not installed: $blocked"
+    } else {
+        New-Item -ItemType Directory -Force -Path (Split-Path $skillPath) | Out-Null
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'ledgerSkills\handover\SKILL.md') -Destination $skillPath -Force
+        Write-Host "Copied the /handover command to $skillPath (it needs the Ledger's MCP server connected to Claude Code)"
+    }
+}
+if (-not $changesSettings) { return }
 
 $hooksDir = Join-Path $env:USERPROFILE '.claude\hooks'
 $toastScript = Join-Path $hooksDir 'Send-ClaudeToast.ps1'

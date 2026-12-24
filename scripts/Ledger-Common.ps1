@@ -504,17 +504,40 @@ $script:LedgerHookScripts = [ordered]@{
 }
 $script:LedgerShortcutName = 'Ledger Widget.lnk'
 
+# The line that marks an installed skill as the Ledger's. A skill file without it is the user's own.
+$script:LedgerSkillMarker = '<!-- ledger-skill: handover -->'
+
+function Get-HandoverSkillPath {
+    # Where the /handover skill is installed for the current user.
+    return (Join-Path $env:USERPROFILE '.claude\skills\handover\SKILL.md')
+}
+
+function Test-LedgerSkillFile {
+    # True when the file is there and holds the Ledger's marker on a line of its own.
+    param([Parameter(Mandatory)][string]$Path)
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $false }
+    return [bool](@(Get-Content -LiteralPath $Path) | Where-Object { $_.Trim() -eq $script:LedgerSkillMarker })
+}
+
+function Get-HandoverSkillBlock {
+    # Why the /handover skill must not be written, or $null when its path is free or holds the Ledger's file.
+    param([string]$Path = (Get-HandoverSkillPath))
+    if (-not (Test-Path -LiteralPath $Path) -or (Test-LedgerSkillFile -Path $Path)) { return $null }
+    return "you already have a skill named handover that the Ledger did not install ($Path), so it is left as it is. Rename or move it to install the /handover command."
+}
+
 function Get-ExtraState {
-    # One object per extra (shortcut, autostart, chime, toast, relay, lineage, backup) with Key,
+    # One object per extra (shortcut, autostart, chime, toast, relay, lineage, handover, backup) with Key,
     # Installed and Port. Port is the backend port the relay hook was installed for ($null on every
     # other row, and on the relay row when the hook is missing or its command names no port). The
-    # paths and -TaskExists take the places the real Desktop, Startup, settings.json and Task
-    # Scheduler would be, so a test can point them at a sandbox; -TaskExists takes the task name
+    # paths and -TaskExists take the places the real Desktop, Startup, settings.json, skill file and
+    # Task Scheduler would be, so a test can point them at a sandbox; -TaskExists takes the task name
     # and returns $true or $false.
     param(
         [string]$DesktopPath = [Environment]::GetFolderPath('Desktop'),
         [string]$StartupPath = [Environment]::GetFolderPath('Startup'),
         [string]$SettingsPath = (Join-Path $env:USERPROFILE '.claude\settings.json'),
+        [string]$SkillPath = (Get-HandoverSkillPath),
         [string]$TaskName = 'Ledger History Backup',
         [scriptblock]$TaskExists = { param($name) [bool](Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue) }
     )
@@ -542,6 +565,7 @@ function Get-ExtraState {
         if ($key -eq 'relay') { $port = Get-RelayHookPort -SettingsPath $SettingsPath }
         New-State $key (Test-HookInstalled $settings $script:LedgerHookScripts[$key]) $port
     }
+    New-State 'handover' (Test-LedgerSkillFile -Path $SkillPath)
     New-State 'backup' ([bool](& $TaskExists $TaskName))
 }
 
@@ -577,6 +601,10 @@ $script:LedgerExtraCatalog = @(
         'Lets the dashboard show which session started which, for example a "claude -p" run from another session. It adds one short PowerShell start (about 0.3 s) to every Claude Code session start and never blocks one.' `
         'Copies one script into %USERPROFILE%\.claude\hooks\ledgerScripts and edits %USERPROFILE%\.claude\settings.json to add a session-start hook (a SessionStart entry). The hook records links in the history folder of the copy the extras target.' `
         'Sessions started by other sessions are listed on their own, and your Claude Code settings are left alone.'
+    New-ExtraInfo 'handover' '/handover command' 'Claude Code commands' `
+        'Typing /handover in an open Claude Code session makes it write its own handover note and save it to Follow-ups. It needs the Ledger''s MCP server to be connected to Claude Code (Settings explains how).' `
+        'Copies one file, %USERPROFILE%\.claude\skills\handover\SKILL.md. No settings change, and a handover skill of your own is left as it is.' `
+        'No /handover command. The Ledger can still write a handover for a session from its page.'
     New-ExtraInfo 'backup' 'History backup task' 'Scheduled' `
         'Runs api\backup_history.py every day at 14:00 so the session history database keeps growing even when the app is not running.' `
         'Registers a Task Scheduler task named "Ledger History Backup" that runs as you, without elevation.' `

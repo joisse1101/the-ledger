@@ -311,3 +311,17 @@ points `-LinksFile` at the stable copy's history folder. Start a new Claude Code
 
 This removes only the `SessionStart` entry that references `Register-SessionLineage.ps1` and the
 installed script. The links file stays. Sessions started before the hook was installed stay top-level.
+
+## 9. Optional: the `/handover` command (Ledger dashboard)
+
+A Claude Code skill, not a hook. Type `/handover` in an open session and it writes its own handover note
+and saves it to the Ledger's Follow-ups. It needs the Ledger's MCP server connected to Claude Code.
+
+```powershell
+.\hooks\Install-ClaudeHooks.ps1 -IncludeHandoverCommand -SkipToastHooks
+.\hooks\Uninstall-ClaudeHooks.ps1 -IncludeHandoverCommand -SkipToastHooks
+```
+
+The install copies `ledgerSkills\handover\SKILL.md` to `%USERPROFILE%\.claude\skills\handover\`. A
+`handover` skill of your own is left as it is. `Install-Ledger.ps1 -HandoverCommand ask|yes|no|remove`
+offers the same.

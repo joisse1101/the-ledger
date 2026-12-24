@@ -21,6 +21,8 @@ Design files: `followups-command-default-desktop.dc.html`, its `-mobile` version
 ### D1. A skill file
 `hooks/ledgerSkills/handover/SKILL.md` is copied to `~/.claude/skills/handover/SKILL.md`. It holds a line that marks it as the Ledger's, which the installer looks for before it overwrites or removes the file. Alternative: a file in `commands/`. Rejected, because the docs confirm the session id only for skills.
 
+A skill of the user's own is reported as skipped, not as failed, so a `-Yes` run still succeeds. The file goes to `.claude` in the user profile, like every other extra.
+
 ### D2. File first, then the tool
 The skill tells the session to find the folder under `~/.claude/projects/` that holds `${CLAUDE_SESSION_ID}.jsonl`, write `memory/handover-<slug>-<first 8 of the id>.md` there, and call `save_handover` with the file's name. When the call fails or the tool is missing, the file is already there. A second `/handover` finds its own file by the id in the name.
 
@@ -37,6 +39,8 @@ The data-model review found nothing in the schema; one sentence of the docs was 
 Alternative: ignore messages for a fixed time. Rejected, because a turn can take minutes after the save.
 
 The server does not write the memory index; the skill does, as part of the file step. A memory folder that is itself a link is refused, because the server cannot tell where it leads. When the session's folder changed since, Continue finds the file by its name.
+
+Checking on mock data showed that a later message was noticed only after the next rescan, up to ten minutes later. For an open session with a Waiting handover the count now comes from its transcript file, read only when the file changed.
 
 ### D5. How the page knows the command is there
 `GET /api/meta` says whether the marked file is installed. Only the page on the PC uses it. The dialog cannot know whether a session is connected to MCP; the command itself says so when it is not.

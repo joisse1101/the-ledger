@@ -47,3 +47,4 @@ Wiki pages:
 - modified wiki/contributing/backend/API-Routes.md
 - modified wiki/contributing/backend/History-Store.md
 - modified wiki/contributing/backend/Logging.md
+- modified wiki/contributing/Install-And-Release.md

@@ -655,14 +655,14 @@ def _extra_sandbox(tmp_path: Path, hooks: dict[str, str] | None = None, relay_po
         events[event] = [{"matcher": "", "hooks": [{"type": "command", "command": command}]}]
     settings = tmp_path / "settings.json"
     settings.write_text(json.dumps({"hooks": events}), encoding="utf-8")
-    return {"desktop": desktop, "startup": startup, "settings": settings}
+    return {"desktop": desktop, "startup": startup, "settings": settings, "skill": tmp_path / "SKILL.md"}
 
 
 def _extra_states(box: dict[str, Path], task_exists: str = "$false") -> dict[str, tuple[str, str]]:
     """Get-ExtraState over the sandbox; maps each key to (installed, port)."""
     output = _ps(
         f"Get-ExtraState -DesktopPath '{box['desktop']}' -StartupPath '{box['startup']}' "
-        f"-SettingsPath '{box['settings']}' -TaskName '{ABSENT_TASK}' -TaskExists {{ param($n) {task_exists} }} | "
+        f"-SettingsPath '{box['settings']}' -SkillPath '{box['skill']}' -TaskName '{ABSENT_TASK}' -TaskExists {{ param($n) {task_exists} }} | "
         f"ForEach-Object {{ \"$($_.Key)|$($_.Installed)|$($_.Port)\" }}"
     )
     states = {}
@@ -675,7 +675,7 @@ def _extra_states(box: dict[str, Path], task_exists: str = "$false") -> dict[str
 def test_extras_are_all_reported_not_installed_on_a_clean_machine(tmp_path):
     states = _extra_states(_extra_sandbox(tmp_path))
 
-    assert list(states) == ["shortcut", "autostart", "chime", "toast", "relay", "lineage", "backup"]
+    assert list(states) == ["shortcut", "autostart", "chime", "toast", "relay", "lineage", "handover", "backup"]
     assert {installed for installed, _ in states.values()} == {"False"}
 
 
@@ -685,6 +685,17 @@ def test_extras_report_missing_settings_file_as_no_hooks_installed(tmp_path):
 
     assert {key: s[0] for key, s in _extra_states(box).items() if key in HOOK_SCRIPTS} == {
         "chime": "False", "toast": "False", "relay": "False", "lineage": "False"}
+
+
+@pytest.mark.parametrize("body, installed", [
+    ("---\nname: handover\n---\n<!-- ledger-skill: handover -->\n", "True"),
+    ("---\nname: handover\n---\nMy own notes on <!-- ledger-skill: handover --> lines.\n", "False"),
+])
+def test_the_handover_command_is_installed_only_when_its_file_is_marked(tmp_path, body, installed):
+    box = _extra_sandbox(tmp_path)
+    box["skill"].write_text(body, encoding="utf-8")
+
+    assert _extra_states(box)["handover"][0] == installed
 
 
 def test_shortcut_is_installed_when_the_desktop_link_exists(tmp_path):
@@ -751,7 +762,7 @@ def test_backup_is_installed_when_the_task_exists(tmp_path):
 
 # --- the extras catalog, plan and checklist -----------------------------------------------------
 
-EXTRA_KEYS = ["shortcut", "autostart", "chime", "toast", "relay", "lineage", "backup"]
+EXTRA_KEYS = ["shortcut", "autostart", "chime", "toast", "relay", "lineage", "handover", "backup"]
 
 
 def _state_snippet(installed: list[str], relay_port: int | None = None) -> str:
@@ -789,7 +800,7 @@ def test_catalog_lists_every_extra_in_state_order_with_all_three_texts():
     rows = [line.split("|") for line in output.splitlines()]
     assert [r[0] for r in rows] == EXTRA_KEYS
     assert [r[1] for r in rows] == ["Widget", "Widget", "Claude Code hooks", "Claude Code hooks",
-                                     "Claude Code hooks", "Claude Code hooks", "Scheduled"]
+                                     "Claude Code hooks", "Claude Code hooks", "Claude Code commands", "Scheduled"]
     assert all(r[2:] == ["True", "True", "True"] for r in rows)
 
 
@@ -800,6 +811,7 @@ def test_catalog_texts_state_what_the_specs_require():
     assert "protocol handler" in texts["toast"] and "settings.json" in texts["toast"]
     assert "sound hooks" in texts["chime"] and "hooks\\chimeScripts" in texts["chime"]
     assert "session-start hook" in texts["lineage"] and "which session started which" in texts["lineage"]
+    assert "skills\\handover" in texts["handover"] and "MCP server" in texts["handover"]
 
 
 @pytest.mark.parametrize("installed, ticked, install, reinstall, remove", [
@@ -871,9 +883,9 @@ def test_summary_line_updates_with_each_key():
     lines = _select(["chime", "toast"], ["Spacebar", "DownArrow", "DownArrow", "Spacebar", "Escape"])
     summaries = [line for line in lines if line.startswith("Will install")]
 
-    start = "Will install: none  Will reinstall: chime, toast  Will remove: none  Unchanged: 5"
-    added = "Will install: shortcut  Will reinstall: chime, toast  Will remove: none  Unchanged: 4"
-    removed = "Will install: shortcut  Will reinstall: toast  Will remove: chime  Unchanged: 4"
+    start = "Will install: none  Will reinstall: chime, toast  Will remove: none  Unchanged: 6"
+    added = "Will install: shortcut  Will reinstall: chime, toast  Will remove: none  Unchanged: 5"
+    removed = "Will install: shortcut  Will reinstall: toast  Will remove: chime  Unchanged: 5"
     assert summaries == [start, added, added, added, removed]
 
 

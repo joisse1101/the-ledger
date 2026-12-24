@@ -13,9 +13,9 @@ Satisfies: mcp-server (every requirement in this change's delta), follow-ups (A 
 
 Satisfies: handover-command (every requirement), installer.
 
-- [ ] 2.1 Write `hooks/ledgerSkills/handover/SKILL.md` as design D1 and D2 say, with the replies of `followups-command-default-desktop.dc.html`. Verify with a test in `api/tests/` that reads the file: the marker line, `disable-model-invocation: true`, `${CLAUDE_SESSION_ID}`, `$ARGUMENTS` and the tool's name.
-- [ ] 2.2 Add the extra to `hooks/Install-ClaudeHooks.ps1`, `hooks/Uninstall-ClaudeHooks.ps1` and `Install-Ledger.ps1` (checklist text, switch, detection), and to the release package if it lists files. Verify with the project's existing installer tests extended for this extra, run against a temp profile folder: install, reinstall, remove, and a `handover` skill of the user's own that stays.
-- [ ] 2.3 Docs task: modified `wiki/contributing/services/Hooks.md` and modified `wiki/contributing/Setup-And-Run.md`. Verify with `python scripts/check_docs.py`.
+- [x] 2.1 Write `hooks/ledgerSkills/handover/SKILL.md` as design D1 and D2 say, with the replies of `followups-command-default-desktop.dc.html`. Verify with a test in `api/tests/` that reads the file: the marker line, `disable-model-invocation: true`, `${CLAUDE_SESSION_ID}`, `$ARGUMENTS` and the tool's name.
+- [x] 2.2 Add the extra to `hooks/Install-ClaudeHooks.ps1`, `hooks/Uninstall-ClaudeHooks.ps1` and `Install-Ledger.ps1` (checklist text, switch, detection), and to the release package if it lists files. Verify with the project's existing installer tests extended for this extra, run against a temp profile folder: install, reinstall, remove, and a `handover` skill of the user's own that stays.
+- [x] 2.3 Docs task: modified `wiki/contributing/services/Hooks.md` and modified `wiki/contributing/Setup-And-Run.md`. Verify with `python scripts/check_docs.py`.
 
 ## 3. The page
 

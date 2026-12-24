@@ -57,7 +57,7 @@ DUMMY_FILES = [
     "Stop-Ledger.ps1",
     ".env.example",
 ]
-NO_EXTRAS = ("-Shortcut", "no", "-ChimeHooks", "no", "-ToastHooks", "no", "-RelayHook", "no", "-BackupTask", "no")
+NO_EXTRAS = ("-Shortcut", "no", "-ChimeHooks", "no", "-ToastHooks", "no", "-RelayHook", "no", "-HandoverCommand", "no", "-BackupTask", "no")
 
 STUBS = """
 $log = '{log}'
@@ -654,3 +654,13 @@ def test_an_install_warns_when_a_checkout_backend_holds_a_stable_port_and_still_
 
 def test_an_install_says_nothing_when_no_checkout_backend_holds_a_stable_port(box, packages):
     assert "started from a checkout" not in box.install(packages("1.0.0")).stdout
+
+
+def test_the_package_holds_the_handover_command_and_installs_it_from_the_current_version(box, packages):
+    skill = box.home / ".claude" / "skills" / "handover" / "SKILL.md"
+
+    box.run("-Release", str(packages("1.0.0")), "-Shortcut", "no", "-Autostart", "no", "-ChimeHooks", "no", "-ToastHooks", "no",
+            "-RelayHook", "no", "-LineageHook", "no", "-HandoverCommand", "yes", "-BackupTask", "no")
+
+    packaged = box.app / "current" / "hooks" / "ledgerSkills" / "handover" / "SKILL.md"
+    assert skill.read_bytes() == packaged.read_bytes()
