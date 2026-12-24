@@ -204,12 +204,12 @@ def test_the_request_has_no_tag_because_a_message_flag_stores_none(world):
     assert _flag(0, tag="issue").status_code == 422
 
 
-def test_a_github_issue_is_created_first_then_saves_a_fix_later_with_its_link(world):
+def test_a_github_issue_is_created_after_the_flag_and_its_link_kept(world):
     cli, target, _ = world
     resp = _issue_flag(target.id, title=" Parser fails ", body="Body", note="n")
     assert resp.status_code == 201
     body = resp.json()
-    assert cli.calls == [(target.path, "Parser fails", "Body")]
+    assert cli.calls == [(target.path, "Parser fails", "Body")] and body["github"] == {"url": URL}
     follow_up = body["follow_up"]
     assert (follow_up["kind"], follow_up["status"], follow_up["title"], follow_up["issue_url"], follow_up["note"]) == (
         "fix-later", "waiting", "Parser fails", URL, "n")
@@ -217,33 +217,69 @@ def test_a_github_issue_is_created_first_then_saves_a_fix_later_with_its_link(wo
     assert follow_up["flags"][0]["message_index"] == 1
 
 
-def test_a_failed_cli_is_a_conflict_and_saves_nothing(world):
+def test_the_flag_is_saved_before_the_cli_is_called(world, monkeypatch):
+    _, target, _ = world
+    seen = []
+
+    class Watching:
+        def create_issue(self, *args):
+            seen.append((len(flags.list_flags(SID)), len(store.list_follow_ups())))
+            return URL
+
+    monkeypatch.setattr(issue_service, "cli", Watching())
+    assert _issue_flag(target.id).status_code == 201
+    assert seen == [(1, 1)]
+
+
+def test_a_refused_github_issue_keeps_the_flag_without_a_link_and_can_be_retried(world):
     cli, target, _ = world
     cli.url = None
-    resp = _issue_flag(target.id)
-    assert resp.status_code == 409 and "GitHub CLI" in resp.json()["detail"]
-    assert _rows() == ([], [])
-    cli.url = URL  # the same request can be sent again
-    assert _issue_flag(target.id).status_code == 201
+    resp = _issue_flag(target.id, note="kept")
+    assert resp.status_code == 201
+    body = resp.json()
+    assert "GitHub CLI" in body["github"]["error"] and body["follow_up"]["issue_url"] == ""
+    assert body["flag"]["follow_up_id"] == body["follow_up"]["id"] and body["follow_up"]["note"] == "kept"
+    url = f"/api/follow-ups/{body['follow_up']['id']}/github-issue"
+    again = {"target_id": target.id, "title": "T"}
+    refused = _client().post(url, json=again)
+    assert refused.status_code == 409 and "GitHub CLI" in refused.json()["detail"]
+    cli.url = URL
+    assert _client().post(url, json=again).json()["follow_up"]["issue_url"] == URL
+    assert _client().post(url, json=again).status_code == 409
+    assert len(store.list_follow_ups()) == 1
 
 
-def test_a_github_issue_refuses_a_blank_title_an_unknown_target_and_a_flagged_message_before_the_cli(world):
+@pytest.mark.parametrize("target_id, title", [("nope", "T"), (None, " ")])
+def test_an_unknown_target_or_a_blank_title_still_saves_the_flag_and_says_why(world, target_id, title):
     cli, target, _ = world
-    assert _issue_flag(target.id, title=" ").status_code == 422
-    assert _issue_flag("nope").status_code == 404
-    assert _flag(1).status_code == 201
+    resp = _issue_flag(target_id or target.id, title=title)
+    assert resp.status_code == 201 and resp.json()["github"]["error"]
+    assert cli.calls == [] and len(flags.list_flags(SID)) == 1
+
+
+def test_a_flagged_message_is_refused_before_the_cli(world):
+    cli, target, _ = world
+    assert _flag(1).json()["github"] is None
     assert _issue_flag(target.id).status_code == 409
     assert cli.calls == [] and len(store.list_follow_ups()) == 1
 
 
-def test_a_save_that_fails_after_the_repo_issue_was_created_is_a_conflict_not_an_error(world, monkeypatch):
+def test_a_link_that_cannot_be_saved_keeps_the_flag_and_names_the_issue(world, monkeypatch):
     _, target, _ = world
 
-    def refuse(*args):
-        raise sqlite3.IntegrityError("duplicate")
+    def locked(*args, **kwargs):
+        raise sqlite3.OperationalError("locked")
 
-    monkeypatch.setattr(flags, "create_flag", refuse)
-    assert _issue_flag(target.id).status_code == 409
+    monkeypatch.setattr(store, "update_follow_up", locked)
+    resp = _issue_flag(target.id)
+    assert resp.status_code == 201 and URL in resp.json()["github"]["error"]
+    assert len(flags.list_flags(SID)) == 1 and len(store.list_follow_ups()) == 1
+
+
+def test_a_note_of_twenty_thousand_characters_is_kept_and_one_more_is_refused(world):
+    assert _flag(1, note="x" * 20_001).status_code == 422
+    assert flags.list_flags(SID) == []
+    assert _flag(1, note="x" * 20_000).json()["follow_up"]["note"] == "x" * 20_000
 
 
 # --- resolving a stored flag ----------------------------------------------------------------------

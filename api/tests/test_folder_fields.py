@@ -119,7 +119,8 @@ def test_a_handover_resume_prompt_points_at_the_memory_folder_the_handover_was_s
     listed = follow_up_service.get_follow_up(follow_up_id)
 
     saved_in = paths.sanitize_project_path(str(tmp_path / "elsewhere"))
-    assert f"{saved_in}/memory/handover-mock.md" in listed["handover"]["resume_prompt"]
+    # The session started elsewhere than where the file was saved, so the name alone would not find it.
+    assert str(paths.projects_dir() / saved_in / "memory" / "handover-mock.md") in listed["handover"]["resume_prompt"]
 
 
 def test_started_in_folder_of_an_empty_cwd_is_empty(tmp_path):

@@ -7,6 +7,7 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException, Query, Request
 
 from app.core.security import is_local
+from app.schemas.follow_ups import NoteFlagBody
 from app.schemas.session_log import NoteBody, NoteUpdateBody, SnoozeBody
 from app.services import note_service as service
 
@@ -52,6 +53,12 @@ def delete_note(note_id: int, request: Request) -> dict:
     _local_only(request)
     service.undo(note_id)
     return {"deleted": note_id}
+
+
+@router.post("/api/notes/{note_id}/flag", status_code=201)
+def post_note_flag(note_id: int, body: NoteFlagBody, request: Request) -> dict:
+    _local_only(request)
+    return service.flag_note(note_id, body.kind, body.note)
 
 
 @router.post("/api/notes/{note_id}/done")

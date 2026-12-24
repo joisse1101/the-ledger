@@ -4,12 +4,25 @@ from __future__ import annotations
 
 from typing import Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.schemas.common import SESSION_ID_PATTERN
 
 # The kinds the user can flag with. A handover's follow-up comes only from a handover.
 FlagKind = Literal["fix-later", "bookmark"]
+
+# The longest note a flag or a handover takes.
+NOTE_MAX = 20_000
+
+
+class GithubIssueBody(BaseModel):
+    """The GitHub issue to create, in the repo of `target_id`."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    target_id: str = Field(max_length=100)
+    title: str = Field(max_length=300)
+    body: str = Field(default="", max_length=20000)
 
 
 class FlagSessionBody(BaseModel):
@@ -19,8 +32,34 @@ class FlagSessionBody(BaseModel):
 
     session_id: str = Field(pattern=SESSION_ID_PATTERN)
     kind: FlagKind
-    note: str = Field(default="", max_length=2000)
+    note: str = Field(default="", max_length=NOTE_MAX)
     title: str = Field(default="", max_length=300)
+    github_issue: Optional[GithubIssueBody] = None
+
+
+class NoteFlagBody(BaseModel):
+    """Flag a note."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: FlagKind
+    note: str = Field(default="", max_length=NOTE_MAX)
+
+
+class HandoverPoint(BaseModel):
+    """Where the work stopped: a message, a checkpoint or the Started row, exactly one."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    message_index: Optional[int] = Field(default=None, ge=0)
+    checkpoint_id: Optional[int] = Field(default=None, ge=1)
+    started: Optional[Literal[True]] = None
+
+    @model_validator(mode="after")
+    def _one_point(self) -> "HandoverPoint":
+        if sum(value is not None for value in (self.message_index, self.checkpoint_id, self.started)) != 1:
+            raise ValueError("name exactly one point")
+        return self
 
 
 class LinkBody(BaseModel):
@@ -37,17 +76,9 @@ class ActionBody(BaseModel):
     action_id: str = Field(min_length=1, max_length=64)
 
 
-class GithubIssueBody(BaseModel):
-    """The GitHub issue to create, in the repo of `target_id`."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    target_id: str = Field(max_length=100)
-    title: str = Field(max_length=300)
-    body: str = Field(default="", max_length=20000)
-
-
 class DraftBody(BaseModel):
     note: str = Field(max_length=20000)
     session_id: Optional[str] = Field(default=None, pattern=SESSION_ID_PATTERN)
     message_index: Optional[int] = Field(default=None, ge=0)
+    checkpoint_id: Optional[int] = Field(default=None, ge=1)
+    started: bool = False

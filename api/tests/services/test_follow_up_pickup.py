@@ -11,7 +11,10 @@ from app.core import headless
 from app.domain.live_snapshot import LiveSnapshot
 from app.repositories import session_log_store as store
 from app.repositories.db import paths, scanner, snapshot
-from app.services import follow_up_service as service, session_log_service
+from app.services import (
+    checkpoint_flag_service, continue_service, follow_up_service as service, message_flag_service, note_service,
+    session_log_service,
+)
 from app.services.errors import Conflict
 from test_api_data import _add_session
 
@@ -369,3 +372,40 @@ def test_the_follow_up_number_in_a_prompt_survives_the_scanners_normaliser():
            "Read the handover, then continue where it stops (Ledger follow-up FU-153)."
 
     assert "Ledger follow-up FU-153" in scanner._normalize_snippet(text)
+
+
+# --- the prompts Continue gives are picked up, read through the real scanner ----------------------------------
+
+_LONG_NOTE = "a very long note about the parser " * 600  # 20,000 characters and more
+_LONG_TITLE = "An exceedingly long title of a follow-up " * 7
+
+
+def _continued(kind, world):
+    """A follow-up of `kind` with the longest note and title it can carry."""
+    if kind == "handover":
+        return _hand_over()
+    if kind in ("fix-later", "bookmark"):
+        return service.flag_session("mock-a", kind, _LONG_NOTE, _LONG_TITLE)["follow_up"]["id"]
+    if kind.endswith("message"):
+        flagged = message_flag_service.flag_message("mock-a", 0, kind.split("-on-")[0], _LONG_NOTE)
+    elif kind.endswith("checkpoint"):
+        row = store.add_checkpoint("mock-a", _later(0), _LONG_NOTE, "ledger", "ok", None, "")
+        flagged = checkpoint_flag_service.flag_row("mock-a", row["id"], False, kind.split("-on-")[0], _LONG_NOTE)
+    else:
+        note = note_service.create_note("thought", _LONG_NOTE, None)
+        flagged = note_service.flag_note(note["id"], "bookmark")
+    return flagged["follow_up"]["id"]
+
+
+@pytest.mark.parametrize("kind", [
+    "handover", "fix-later", "fix-later-on-message", "bookmark", "bookmark-on-message", "bookmark-on-checkpoint",
+    "bookmark-on-note",
+])
+def test_a_session_started_with_the_prompt_is_picked_up(world, kind):
+    follow_up_id = _continued(kind, world)
+    prompt = continue_service.prompt_for(follow_up_id)["prompt"]
+
+    world.session("mock-new", prompt, _later(1), cwd="/h/beta")
+
+    assert service.reconcile(force=True) == 1
+    assert _pickups(follow_up_id) == [("prompt", "mock-new")]

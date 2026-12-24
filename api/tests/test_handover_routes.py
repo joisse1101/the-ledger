@@ -195,3 +195,80 @@ def test_write_handover_reaches_the_real_command_line_with_model_sonnet(world, m
     claude_run_service.wait(SID)
     assert len(calls) == 1
     assert calls[0][calls[0].index("--model") + 1] == "sonnet"
+
+
+def _post(route, body, client=None):
+    return (client or _client()).post(f"/api/sessions/{SID}/handover/{route}", json=body)
+
+
+def test_the_estimate_takes_an_empty_body_or_a_note_and_a_point(world):
+    plain = _client().post(f"/api/sessions/{SID}/handover/estimate")
+    with_both = _post("estimate", {"note": "n" * 400, "point": {"message_index": 0}})
+
+    assert plain.status_code == 200 and with_both.status_code == 200
+    assert with_both.json()["input_tokens"] > plain.json()["input_tokens"] + 100
+
+
+@pytest.mark.parametrize("point", [{}, {"message_index": 0, "started": True}, {"started": False}, {"other": 1}])
+def test_a_point_is_exactly_one_thing(world, point):
+    for route in ("estimate", "write"):
+        assert _post(route, {"confirmed": True, "point": point}).status_code == 422
+
+
+def test_a_write_from_a_point_flags_it_and_the_same_point_is_then_409_before_anything_runs(world):
+    body = {"confirmed": True, "note": " finish it ", "point": {"message_index": 0}}
+    assert _post("write", body).status_code == 202
+    claude_run_service.wait_all()
+
+    result = claude_run_service.get(SID)["result"]
+
+    follow_up = _client().get(f"/api/follow-ups/{result['follow_up']['id']}").json()["follow_up"]
+    assert follow_up["note"] == "finish it" and follow_up["flags"][0]["message_index"] == 0
+    claude_run_service.reset()
+    for route in ("estimate", "write"):
+        assert _post(route, body).status_code == 409
+        assert _post(route, {"confirmed": True, "point": {"message_index": 99}}).status_code == 404
+    assert claude_run_service.get(SID) is None
+
+
+def _run_of(session_id=SID, client=None):
+    return (client or _client()).get(f"/api/sessions/{session_id}/handover/run")
+
+
+def test_the_run_route_shows_a_running_handover_and_then_its_result(world, monkeypatch):
+    fake, _ = world
+    gate = threading.Event()
+    monkeypatch.setattr(fake, "ask", lambda prompt, model="haiku": gate.wait(5) and ANSWER)
+    assert _run_of().json() == {"run": None}
+    _write()
+
+    running = _run_of().json()["run"]
+    gate.set()
+    claude_run_service.wait_all()
+    done = _run_of().json()["run"]
+
+    assert (running["action"], running["state"]) == ("handover", "running") and "result" not in running
+    assert done["state"] == "done" and done["result"]["follow_up"]["status"] == "waiting"
+    assert _run_of(client=_remote_client()).json()["run"] == done
+
+
+def test_the_run_route_gives_the_reason_of_a_failed_run(world):
+    fake, _ = world
+    fake.error = ClaudeRunFailed("Sign in to Claude Code first.")
+    _write()
+    claude_run_service.wait_all()
+
+    run = _run_of().json()["run"]
+
+    assert (run["state"], run["error"]) == ("failed", "Sign in to Claude Code first.")
+
+
+def test_the_run_route_answers_null_without_a_known_handover_run_and_404_for_an_unknown_session(world):
+    _write()
+    claude_run_service.wait_all()
+    claude_run_service.reset()  # what a restart leaves
+    assert _run_of().json() == {"run": None}
+    claude_run_service.start(SID, "summarise", "haiku", lambda: {})
+    claude_run_service.wait_all()
+    assert _run_of().json() == {"run": None}
+    assert _run_of("mock-nope").status_code == 404

@@ -1,18 +1,35 @@
-"""Where a handover's file lives and the prompt that points a new session at it.
+"""The files a new session reads and the prompts that point it at them: a handover's, and the note file of a
+continued follow-up.
 
-Shared by the handover writer and the log reads, so neither imports the other. Nothing here calls Claude.
+Shared by the handover writer, the log reads and Continue, so none imports another. Nothing here calls Claude.
 """
 
 from __future__ import annotations
 
+import logging
+import os
 import re
+import uuid
+from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
+from app.core.log_context import log_event
+from app.domain import follow_up_trace
 from app.repositories.db import paths
+
+logger = logging.getLogger(__name__)
 
 MEMORY_INDEX = "MEMORY.md"
 NO_FILE_REASON = "No handover file was saved"
+
+# The scanner stores only the start of a session's first prompt (600 characters), and a pickup needs the
+# follow-up's number, which ends the prompt. A prompt stays within this, and quotes are cut to fit.
+PROMPT_CHARS = 560
+# The lengths tried for a quoted text, longest first.
+_QUOTE_CHARS = (200, 100, 40)
+_SESSION_TITLE_CHARS = 60
 
 
 def memory_dir(cwd: str) -> Path:
@@ -31,24 +48,141 @@ def file_name(title: str, session_id: str, earlier: int) -> str:
     return f"handover-{slug(title)}-{session_id[:8]}{suffix}.md"
 
 
-def display_path(cwd: str, pointer: str) -> str:
-    """The handover file's path with the home folder written as `~`, so a pasted prompt names no user."""
-    path = memory_dir(cwd) / pointer
-    try:
-        return "~/" + path.relative_to(Path.home()).as_posix()
-    except ValueError:
-        return path.as_posix()
+def find_in_memory(name: str) -> Optional[Path]:
+    """The memory file called `name` in whichever project holds it, for a session whose folder is no longer
+    known. None when there is none, or `name` is not a plain file name."""
+    root = paths.projects_dir()
+    if not name or Path(name).name != name or not root.is_dir():
+        return None
+    return next((p for p in (d / "memory" / name for d in sorted(root.iterdir())) if p.is_file()), None)
 
 
-def resume_prompt(cwd: str, handover: dict) -> tuple[Optional[str], str]:
-    """`(text, reason)`: the three-line prompt that resumes from `handover`, or `(None, reason)` when the
-    handover has no saved file. It names the follow-up when the handover has one and never carries the handover
-    text."""
+def file_reference(path: Path, folder: str) -> str:
+    """How a prompt names the file: by name alone for a session started in `folder` when that folder exists and
+    its project memory holds the file, else by the full path."""
+    if folder and Path(folder).is_dir() and memory_dir(folder) == path.parent:
+        return path.name
+    return str(path)
+
+
+def _marker(follow_up_id: int) -> str:
+    """What a pickup is found by."""
+    return f"(Ledger follow-up FU-{follow_up_id})"
+
+
+def handover_prompt(reference: str, follow_up_id: Optional[int]) -> str:
+    closing = "Read that note first."
+    if follow_up_id:
+        closing = f"{closing} {_marker(follow_up_id)}"
+    return f"Continue the work in {reference}.\n{closing}"
+
+
+def resume_prompt(cwd: str, handover: dict, folder: str) -> tuple[Optional[str], str]:
+    """`(text, reason)`: the prompt that continues from `handover`, or `(None, reason)` when the handover has no
+    saved file. The file is in the project memory of `cwd`; the new session starts in `folder`. It names the
+    follow-up when the handover has one and never carries the handover text."""
     pointer = handover.get("pointer") or ""
     if not pointer:
         return None, NO_FILE_REASON
-    closing = "Read the handover, then continue where it stops."
-    if handover.get("follow_up_id"):
-        closing = f"{closing[:-1]} (Ledger follow-up FU-{handover['follow_up_id']})."
-    lines = ["Resume the work from the handover in my project memory:", display_path(cwd, pointer), closing]
-    return "\n".join(lines), ""
+    reference = file_reference(memory_dir(cwd) / pointer, folder)
+    return handover_prompt(reference, handover.get("follow_up_id")), ""
+
+
+# ---- Continuing a Fix later or a Bookmark ----
+
+
+@dataclass(frozen=True)
+class Continued:
+    """What the prompt of a Fix later or a Bookmark says."""
+
+    follow_up_id: int
+    kind: str
+    title: str
+    note: str = ""
+    issue_url: str = ""
+    point: str = ""  # "message" or "checkpoint"; "" for a follow-up flagged on a session or a note
+    flagged_text: str = ""
+    session_title: str = ""
+    flagged_at: Optional[str] = None  # when the flagged point happened
+
+
+def local_time(value: Optional[str], form: str) -> str:
+    """An ISO time in this PC's local time as `form`; "" when there is none."""
+    if not value:
+        return ""
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00")).astimezone().strftime(form)
+    except ValueError:
+        return ""
+
+
+def _quote(text: str, limit: int) -> str:
+    """The first line of `text` that is not blank, cut to `limit` characters."""
+    first = next((line.strip() for line in text.splitlines() if line.strip()), "")
+    return first if len(first) <= limit else first[: limit - 1].rstrip() + "…"
+
+
+def _issue_sentence(issue_url: str) -> str:
+    if not issue_url:
+        return ""
+    number = re.search(r"/(\d+)/?$", issue_url)
+    return f" GitHub issue #{number.group(1)}." if number else f" GitHub issue {issue_url}."
+
+
+def _inline(facts: Continued, limit: int) -> str:
+    """The note and the flagged text themselves, for when no file holds them."""
+    parts = []
+    if facts.note:
+        parts.append(f"Note: {_quote(facts.note, limit)}")
+    # A bookmarked point is quoted by the first line already.
+    quoted_already = facts.kind == follow_up_trace.BOOKMARK and facts.point
+    if facts.flagged_text and not quoted_already:
+        parts.append(f'Flagged text: "{_quote(facts.flagged_text, limit)}".')
+    return " ".join(parts)
+
+
+def _render(facts: Continued, reference: str, limit: int) -> str:
+    read = f"Read {reference} first." if reference else _inline(facts, limit)
+    closing = " ".join(part for part in (read, _marker(facts.follow_up_id)) if part)
+    if facts.kind == follow_up_trace.FIX_LATER:
+        what = _quote(facts.note or facts.title, limit).rstrip(".")
+        return f"Fix: {what}.{_issue_sentence(facts.issue_url)}\n{closing}"
+    if facts.point:
+        noun = "message" if facts.point == "message" else "checkpoint"
+        where = _quote(facts.session_title, _SESSION_TITLE_CHARS)
+        at = local_time(facts.flagged_at, "%H:%M")
+        source = f"from {where}, {at}." if at else f"from {where}."
+        return f'Look at the bookmarked {noun} "{_quote(facts.flagged_text, limit)}"\n{source} {closing}'
+    return f"Look at {_quote(facts.title, limit)}\n{closing}"
+
+
+def continue_prompt(facts: Continued, reference: str) -> str:
+    """The two-line prompt of a Fix later or a Bookmark. `reference` names the note file; "" when none could be
+    saved, and the note and flagged text then stand in its place. Quotes are cut until the prompt fits."""
+    for limit in _QUOTE_CHARS:
+        prompt = _render(facts, reference, limit)
+        if len(prompt) <= PROMPT_CHARS:
+            break
+    return prompt
+
+
+def write_note_file(cwd: str, follow_up_id: int, title: str, body: str) -> Optional[Path]:
+    """Save a follow-up's note file in the project memory of `cwd`, without listing it in the memory index. A
+    later save of the same follow-up replaces the file under its first name. The file is swapped in whole, so a
+    cut-short write leaves no half file. None when the folder cannot be written."""
+    folder = memory_dir(cwd)
+    temp = folder / f".followup-{uuid.uuid4().hex}.tmp"
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        earlier = sorted(folder.glob(f"followup-*-fu{follow_up_id}.md"))
+        path = earlier[0] if earlier else folder / f"followup-{slug(title)}-fu{follow_up_id}.md"
+        try:
+            temp.write_text(body, encoding="utf-8")
+            os.replace(temp, path)
+        finally:
+            temp.unlink(missing_ok=True)
+    except OSError as err:
+        log_event(logger, logging.WARNING, "follow_up.note_file_failed", "A follow-up note file could not be saved",
+                  follow_up=follow_up_id, error_type=type(err).__name__)
+        return None
+    return path

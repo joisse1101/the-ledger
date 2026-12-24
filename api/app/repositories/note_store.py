@@ -3,7 +3,8 @@ with a reminder. Plain SQL, dicts out.
 
 Rules (known session, reminder day) live in the service; the CHECKs here are the backstop. A note has no foreign
 key to its session, so it outlives it. `follow_up_id` is the follow-up of an issue the note was tagged to before
-the upgrade; a flag on a note is a `note_flags` row, read back as `flag_follow_up_id`.
+the upgrade; a flag on a note is a `note_flags` row, read back as `flag_follow_up_id` and as `flag_follow_up`
+(`{id, kind, status, title}`, or None).
 """
 
 from __future__ import annotations
@@ -26,14 +27,24 @@ class NewNote:
 
 
 _SELECT = (
-    "SELECT notes.*, note_flags.follow_up_id AS flag_follow_up_id"
-    " FROM notes LEFT JOIN note_flags ON note_flags.note_id = notes.id"
+    "SELECT notes.*, note_flags.follow_up_id AS flag_follow_up_id, f.kind AS flag_kind, f.status AS flag_status,"
+    " f.title AS flag_title FROM notes LEFT JOIN note_flags ON note_flags.note_id = notes.id"
+    " LEFT JOIN follow_ups f ON f.id = note_flags.follow_up_id"
 )
+
+
+def _note(row: sqlite3.Row) -> dict[str, Any]:
+    note = dict(row)
+    kind, status, title = note.pop("flag_kind"), note.pop("flag_status"), note.pop("flag_title")
+    note["flag_follow_up"] = None if note["flag_follow_up_id"] is None else {
+        "id": note["flag_follow_up_id"], "kind": kind, "status": status, "title": title,
+    }
+    return note
 
 
 def _get(conn: sqlite3.Connection, note_id: int) -> Optional[dict[str, Any]]:
     row = conn.execute(f"{_SELECT} WHERE notes.id = ?", (note_id,)).fetchone()
-    return dict(row) if row is not None else None
+    return _note(row) if row is not None else None
 
 
 def create_note(
@@ -49,12 +60,32 @@ def create_note(
             (note.kind, note.text, note.session_id, note.next_action, note.remind_at, created_at, created_at),
         ).lastrowid
         if follow_up is not None:
-            event = log_store.NewEvent("flagged", "you", note.session_id, session_title)
-            saved = log_store.insert_follow_up(conn, follow_up, event, created_at, action_id)
-            conn.execute(
-                "INSERT INTO note_flags (note_id, follow_up_id, created_at) VALUES (?, ?, ?)",
-                (note_id, saved["id"], created_at),
-            )
+            _insert_flag(conn, note_id, note.session_id, follow_up, created_at, session_title, action_id)
+        return _get(conn, note_id)
+
+
+def _insert_flag(
+    conn: sqlite3.Connection, note_id: int, session_id: Optional[str], follow_up: log_store.NewFollowUp,
+    created_at: str, session_title: str, action_id: Optional[str],
+) -> None:
+    event = log_store.NewEvent("flagged", "you", session_id, session_title)
+    saved = log_store.insert_follow_up(conn, follow_up, event, created_at, action_id)
+    conn.execute(
+        "INSERT INTO note_flags (note_id, follow_up_id, created_at) VALUES (?, ?, ?)",
+        (note_id, saved["id"], created_at),
+    )
+
+
+def flag_note(
+    note_id: int, follow_up: log_store.NewFollowUp, created_at: str, session_title: str = ""
+) -> Optional[dict[str, Any]]:
+    """Flag a note that exists: its follow-up, the `flagged` event and the note flag, all or nothing. A second
+    flag raises `sqlite3.IntegrityError`. None when there is no note."""
+    with connection.connect_history() as conn:
+        note = _get(conn, note_id)
+        if note is None:
+            return None
+        _insert_flag(conn, note_id, note["session_id"], follow_up, created_at, session_title, None)
         return _get(conn, note_id)
 
 
@@ -75,7 +106,7 @@ def list_notes(session_id: Optional[str] = None, follow_up_id: Optional[int] = N
     where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
     with connection.connect_history() as conn:
         rows = conn.execute(f"{_SELECT}{where} ORDER BY notes.created_at ASC, notes.id ASC", params).fetchall()
-    return [dict(row) for row in rows]
+    return [_note(row) for row in rows]
 
 
 def list_by_follow_ups(follow_up_ids: list[int]) -> dict[int, list[dict[str, Any]]]:
@@ -93,7 +124,7 @@ def list_by_follow_ups(follow_up_ids: list[int]) -> dict[int, list[dict[str, Any
     for row in rows:
         for follow_up_id in {row["follow_up_id"], row["flag_follow_up_id"]}:
             if follow_up_id in follow_up_ids:
-                notes.setdefault(follow_up_id, []).append(dict(row))
+                notes.setdefault(follow_up_id, []).append(_note(row))
     return notes
 
 
@@ -104,7 +135,7 @@ def list_due(now: str) -> list[dict[str, Any]]:
             f"{_SELECT} WHERE notes.remind_at <= ? AND notes.done_at IS NULL ORDER BY notes.remind_at ASC, notes.id ASC",
             (now,)
         ).fetchall()
-    return [dict(row) for row in rows]
+    return [_note(row) for row in rows]
 
 
 def mark_done(note_id: int, done_at: str) -> Optional[dict[str, Any]]:

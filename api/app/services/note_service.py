@@ -11,8 +11,9 @@ from datetime import date, datetime, time, timedelta, timezone
 from typing import Any, Optional
 
 from app.core.log_context import log_event
-from app.repositories import note_store as notes
-from app.services import session_log_service
+from app.domain import follow_up_trace
+from app.repositories import note_store as notes, session_log_store as store
+from app.services import follow_up_service, session_log_service
 from app.services.errors import Conflict, InvalidInput, NotFound
 
 logger = logging.getLogger(__name__)
@@ -87,6 +88,30 @@ def update_note(note_id: int, changes: dict[str, Any], now: Optional[datetime] =
         return notes.update_note(note_id, columns, now.isoformat())
     except sqlite3.IntegrityError as err:
         raise InvalidInput("The note could not be saved") from err
+
+
+def flag_note(note_id: int, kind: str, note: str = "", now: Optional[datetime] = None) -> dict[str, Any]:
+    """Flag a note as Fix later or Bookmark, once. The note stays as it is; the follow-up holds the typed note,
+    else the note's text. Returns `{"note", "follow_up"}`."""
+    if kind not in follow_up_service.FLAG_KINDS:
+        raise InvalidInput(f"kind must be one of {', '.join(follow_up_service.FLAG_KINDS)}")
+    row = _require_note(note_id)
+    if row["flag_follow_up_id"] is not None:
+        raise Conflict("This note is already flagged")
+    typed = note.strip()
+    session_id = row["session_id"]
+    session_title, project = follow_up_service.session_facts_for_flag(session_id) if session_id else ("", "")
+    new_follow_up = store.NewFollowUp(
+        kind, follow_up_trace.title_from(typed, row["text"]), note=typed or row["text"], project=project
+    )
+    try:
+        saved = notes.flag_note(note_id, new_follow_up, (now or _now()).isoformat(), session_title)
+    except sqlite3.IntegrityError as err:
+        raise Conflict("This note is already flagged") from err
+    if saved is None:
+        raise NotFound(f"Unknown note {note_id}")
+    log_event(logger, logging.INFO, "note.flagged", "A note was flagged", note=note_id, kind=kind)
+    return {"note": saved, "follow_up": follow_up_service.get_follow_up(saved["flag_follow_up_id"])}
 
 
 def _require_note(note_id: int) -> dict[str, Any]:

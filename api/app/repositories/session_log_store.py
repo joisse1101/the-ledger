@@ -195,6 +195,8 @@ def handover_failures(session_ids: list[str]) -> dict[str, dict[str, Any]]:
 
 # Given the follow-up row and its events that are not undone (oldest first), the status to store.
 StatusOf = Callable[[dict[str, Any], list[dict[str, Any]]], str]
+# Given the open transaction and the follow-up's id, save what belongs with it (a flag).
+Attach = Callable[[sqlite3.Connection, int], object]
 
 
 @dataclass(frozen=True)
@@ -270,12 +272,16 @@ def create_follow_up(
 
 
 def create_handover_follow_up(
-    follow_up: NewFollowUp, handover_id: int, event: NewEvent, created_at: str, action_id: Optional[str] = None
+    follow_up: NewFollowUp, handover_id: int, event: NewEvent, created_at: str, action_id: Optional[str] = None,
+    attach: Optional[Attach] = None,
 ) -> dict[str, Any]:
-    """The follow-up a handover makes, its first event and the handover's link to it, in one transaction."""
+    """The follow-up a handover makes, its first event, the handover's link to it and what `attach` saves, in one
+    transaction."""
     with connection.connect_history() as conn:
         row = insert_follow_up(conn, follow_up, event, created_at, action_id)
         conn.execute("UPDATE handovers SET follow_up_id = ? WHERE id = ?", (row["id"], handover_id))
+        if attach is not None:
+            attach(conn, row["id"])
         return row
 
 
@@ -348,14 +354,22 @@ def _restate(conn: sqlite3.Connection, follow_up_id: int, updated_at: str, statu
 
 def add_event(
     follow_up_id: int, action_id: str, event: NewEvent, created_at: str, status_of: StatusOf,
-    handover_id: Optional[int] = None,
+    handover_id: Optional[int] = None, title: Optional[str] = None, note: Optional[str] = None,
+    attach: Optional[Attach] = None,
 ) -> dict[str, Any]:
-    """Append an event, link a handover to the follow-up when `handover_id` is given, and store the status the
-    events now give, in one transaction. Returns the follow-up row."""
+    """Append an event and store the status the events now give. When given, also link the handover `handover_id`
+    to the follow-up, set its `title` and `note` and save what `attach` saves. All in one transaction. Returns the
+    follow-up row."""
     with connection.connect_history() as conn:
         _insert_event(conn, follow_up_id, action_id, event, created_at)
         if handover_id is not None:
             conn.execute("UPDATE handovers SET follow_up_id = ? WHERE id = ?", (follow_up_id, handover_id))
+        conn.execute(
+            "UPDATE follow_ups SET title = COALESCE(?, title), note = COALESCE(?, note) WHERE id = ?",
+            (title, note, follow_up_id),
+        )
+        if attach is not None:
+            attach(conn, follow_up_id)
         return _restate(conn, follow_up_id, created_at, status_of)
 
 

@@ -7,7 +7,7 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.schemas.follow_ups import FlagKind, GithubIssueBody
+from app.schemas.follow_ups import NOTE_MAX, FlagKind, GithubIssueBody, HandoverPoint
 
 
 class CheckpointBody(BaseModel):
@@ -30,26 +30,27 @@ class MessageFlagBody(BaseModel):
 
     index: int = Field(ge=0)
     kind: FlagKind
-    note: str = Field(default="", max_length=2000)
+    note: str = Field(default="", max_length=NOTE_MAX)
     github_issue: Optional[GithubIssueBody] = None
 
 
 class CheckpointFlagBody(BaseModel):
     """Flag one row of the checkpoint history: a checkpoint by id, or the Started row. The server reads the
-    row's text itself. A note over 140 characters is refused as invalid."""
+    row's text itself."""
 
     model_config = ConfigDict(extra="forbid")
 
     checkpoint_id: Optional[int] = Field(default=None, ge=1)
     started: bool = False
     kind: FlagKind
-    note: str = Field(default="", max_length=140)
+    note: str = Field(default="", max_length=NOTE_MAX)
+    github_issue: Optional[GithubIssueBody] = None
 
 
 class CheckpointFlagNoteBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    note: str = Field(max_length=140)
+    note: str = Field(max_length=NOTE_MAX)
 
 
 class NoteBody(BaseModel):
@@ -97,6 +98,17 @@ class ConfirmedBody(BaseModel):
     """A Claude run starts only when the body says the user confirmed it: anything else is refused as invalid."""
 
     confirmed: Literal[True]
+
+
+class HandoverEstimateBody(BaseModel):
+    """What the user says about where the work stopped; both are optional."""
+
+    note: str = Field(default="", max_length=NOTE_MAX)
+    point: Optional[HandoverPoint] = None
+
+
+class HandoverWriteBody(ConfirmedBody, HandoverEstimateBody):
+    pass
 
 
 class SummariseMissingBody(ReportRangeBody):

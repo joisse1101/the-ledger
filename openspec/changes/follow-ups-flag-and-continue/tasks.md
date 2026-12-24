@@ -4,17 +4,17 @@
 
 Satisfies: session-flags (every requirement in this change's delta), follow-ups (A handover can name where the work stopped).
 
-- [ ] 1.1 Let a session and a note be flagged, drop the 140-character limit, and refuse a handover of a note, in the flag and note services and the `/api/follow-ups` routes. Verify with `api/tests/test_follow_up_routes.py` and `test_checkpoint_flag_routes.py`: two flags on one session, a long note, a note flagged twice, an unknown session, and 403 from another device.
-- [ ] 1.2 Save the follow-up before calling GitHub, as design D2 says. Verify with `api/tests/test_issue_actions.py` and a fake GitHub CLI: created, refused, retried, and a second issue refused.
-- [ ] 1.3 Take a note and a point in the handover estimate and run, as design D3 says. Verify with `api/tests/services/test_handover_service.py` and a fake `claude`: the prompt holds the point and the note, the estimate counts them, and a failed run leaves no flag.
+- [x] 1.1 Let a session and a note be flagged, drop the 140-character limit, and refuse a handover of a note, in the flag and note services and the `/api/follow-ups` routes. Verify with `api/tests/test_follow_up_routes.py` and `test_checkpoint_flag_routes.py`: two flags on one session, a long note, a note flagged twice, an unknown session, and 403 from another device.
+- [x] 1.2 Save the follow-up before calling GitHub, as design D2 says. Verify with `api/tests/test_issue_actions.py` and a fake GitHub CLI: created, refused, retried, and a second issue refused.
+- [x] 1.3 Take a note and a point in the handover estimate and run, as design D3 says. Verify with `api/tests/services/test_handover_service.py` and a fake `claude`: the prompt holds the point and the note, the estimate counts them, and a failed run leaves no flag.
 
 ## 2. Backend: Continue
 
 Satisfies: follow-ups (a prompt to continue it, Continuing writes a note file).
 
-- [ ] 2.1 Add the follow-up note file and the prompts to `api/app/services/handover_files.py`, and `POST /api/follow-ups/{id}/prompt`. Verify with a new `api/tests/services/test_follow_up_prompt.py` in a temp home: each kind, an edited note, a folder that is gone, a memory folder that cannot be written, `MEMORY.md` unchanged, and 403 from another device.
-- [ ] 2.2 Check that a session started with each new prompt is picked up. Verify with one case per kind in `api/tests/services/test_follow_up_pickup.py`.
-- [ ] 2.3 Docs task: modified `wiki/contributing/backend/API-Routes.md` and modified `wiki/contributing/backend/Live-Sessions-And-Prompts.md`. Verify with `python scripts/check_docs.py`.
+- [x] 2.1 Add the follow-up note file and the prompts to `api/app/services/handover_files.py`, and `POST /api/follow-ups/{id}/prompt`. Verify with a new `api/tests/services/test_follow_up_prompt.py` in a temp home: each kind, an edited note, a folder that is gone, a memory folder that cannot be written, `MEMORY.md` unchanged, and 403 from another device.
+- [x] 2.2 Check that a session started with each new prompt is picked up. Verify with one case per kind in `api/tests/services/test_follow_up_pickup.py`.
+- [x] 2.3 Docs task: modified `wiki/contributing/backend/API-Routes.md` and modified `wiki/contributing/backend/Live-Sessions-And-Prompts.md`. Verify with `python scripts/check_docs.py`.
 
 ## 3. Flag dialog
 

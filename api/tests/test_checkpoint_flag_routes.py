@@ -76,11 +76,16 @@ def test_a_second_flag_on_a_checkpoint_is_a_conflict(world):
     assert [f["note"] for f in store.list_follow_ups()] == [""]
 
 
-def test_a_note_of_141_characters_is_refused_and_nothing_is_saved(world):
+def test_a_note_of_500_characters_is_saved_whole(world):
     cp = _checkpoint()
-    assert _flag(cp["id"], note="x" * 141).status_code == 422
-    assert flags.list_flags(SID) == []
-    assert _flag(cp["id"], note="x" * 140).status_code == 201
+    resp = _flag(cp["id"], note="x" * 500)
+    assert resp.status_code == 201
+    assert resp.json()["follow_up"]["note"] == "x" * 500 and resp.json()["github"] is None
+
+
+def test_a_note_over_twenty_thousand_characters_is_refused_and_nothing_is_saved(world):
+    assert _flag(started=True, note="x" * 20_001).status_code == 422
+    assert flags.list_flags(SID) == [] and store.list_follow_ups() == []
 
 
 def test_a_flag_needs_exactly_one_row_a_known_checkpoint_and_a_summary(world):
@@ -119,7 +124,7 @@ def test_a_row_can_be_flagged_as_a_bookmark_and_an_unknown_kind_is_refused(world
         checkpoint_flag_service.flag_row(SID, cp["id"], False, "handover")
     assert flags.list_flags(SID) == [] and store.list_follow_ups() == []
 
-    flag = checkpoint_flag_service.flag_row(SID, cp["id"], False, kind="bookmark")
+    flag = checkpoint_flag_service.flag_row(SID, cp["id"], False, kind="bookmark")["flag"]
 
     assert (flag["follow_up_kind"], flag["follow_up_status"]) == ("bookmark", "waiting")
     assert flag["follow_up_title"] == "Fixed the parser. " * 4 + "Fixed th"
@@ -140,12 +145,13 @@ def test_the_checkpoints_route_is_unchanged_by_a_flag(world):
     assert _client().get(f"/api/sessions/{SID}/checkpoints").json() == before
 
 
-def test_editing_the_note_is_limited_to_140_characters(world):
+def test_editing_the_note_takes_a_long_one(world):
     flag = _flag(started=True, note="a").json()["flag"]
-    assert _client().patch(f"/api/checkpoint-flags/{flag['id']}", json={"note": "b"}).json()["flag"]["note"] == "b"
-    assert _client().patch(f"/api/checkpoint-flags/{flag['id']}", json={"note": "x" * 141}).status_code == 422
+    url = f"/api/checkpoint-flags/{flag['id']}"
+    assert _client().patch(url, json={"note": "x" * 500}).json()["flag"]["note"] == "x" * 500
+    assert _client().patch(url, json={"note": "x" * 20_001}).status_code == 422
     assert _client().patch("/api/checkpoint-flags/999", json={"note": "b"}).status_code == 404
-    assert store.get_follow_up(flag["follow_up_id"])["note"] == "b"
+    assert store.get_follow_up(flag["follow_up_id"])["note"] == "x" * 500
 
 
 def test_every_checkpoint_flag_write_refuses_a_remote_device_and_stores_nothing(world):

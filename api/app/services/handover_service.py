@@ -20,7 +20,7 @@ from app.core.log_context import log_event
 from app.domain.session_status import claude_call_block_reason
 from app.infra.claude_cli import ClaudeCli, ClaudeRunFailed
 from app.repositories import claude_transcripts, session_log_store as store
-from app.services import checkpoint_service, follow_up_service, handover_files, session_log_service
+from app.services import checkpoint_service, follow_up_service, handover_files, handover_point, session_log_service
 from app.services.errors import Conflict, EstimateFailed, NotFound
 
 logger = logging.getLogger(__name__)
@@ -49,10 +49,20 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def _prompt(title: str, checkpoint: str, text: str) -> str:
+def _stopped_at(note: str, point: Optional[handover_point.ResolvedPoint]) -> str:
+    """What the user said about where the work stopped, as the prompt holds it; "" when they said nothing."""
+    parts = []
+    if point is not None:
+        parts.append(f"The user says the work stopped at this point:\n{point.text}")
+    if note:
+        parts.append(f"The user's note:\n{note}")
+    return "".join(f"{part}\n\n" for part in parts)
+
+
+def _prompt(title: str, checkpoint: str, text: str, stopped: str) -> str:
     kept = text[-MAX_PROMPT_CHARS:]
     before = f"Latest progress checkpoint:\n{checkpoint}\n\n" if checkpoint else ""
-    return f"{_INSTRUCTIONS}\n\nSession title: {title}\n\n{before}Transcript:\n{kept}\n"
+    return f"{_INSTRUCTIONS}\n\n{stopped}Session title: {title}\n\n{before}Transcript:\n{kept}\n"
 
 
 def memory_dir(cwd: str) -> Path:
@@ -92,7 +102,9 @@ def _transcript_of(session_id: str):
     return transcript
 
 
-def _build(session_id: str, strict: bool = False):
+def _build(
+    session_id: str, strict: bool = False, note: str = "", point: Optional[handover_point.ResolvedPoint] = None
+):
     """The one prompt builder, shared by `plan` and the run: `(transcript, prompt)`. The prompt is None when
     the session has no text to write a handover from."""
     transcript = _transcript_of(session_id)
@@ -101,15 +113,20 @@ def _build(session_id: str, strict: bool = False):
         return transcript, None
     checkpoints = store.list_checkpoints(session_id)
     summary = next((c["summary"] for c in checkpoints if c["state"] == "ok"), "")
-    return transcript, _prompt(transcript.title, summary, text)
+    return transcript, _prompt(transcript.title, summary, text, _stopped_at(note, point))
 
 
-def plan(session_id: str) -> dict[str, Any]:
-    """What a handover run would send, worked out from the exact prompt it would use and without calling
-    Claude: `{model, input_tokens, reply_cap_tokens, nothing_new}`. EstimateFailed when the transcript
-    cannot be read."""
+def _resolve(session_id: str, point: Optional[handover_point.Point]) -> Optional[handover_point.ResolvedPoint]:
+    return None if point is None else handover_point.resolve(session_id, point)
+
+
+def plan(session_id: str, note: str = "", point: Optional[handover_point.Point] = None) -> dict[str, Any]:
+    """What a handover run would send, worked out from the exact prompt it would use (`note` and `point`
+    included) and without calling Claude: `{model, input_tokens, reply_cap_tokens, nothing_new}`. NotFound or
+    Conflict for a point that is unknown or already flagged; EstimateFailed when the transcript cannot be read."""
+    resolved = _resolve(session_id, point)
     try:
-        _, prompt = _build(session_id, strict=True)
+        _, prompt = _build(session_id, strict=True, note=note.strip(), point=resolved)
     except OSError as err:
         raise EstimateFailed("The transcript could not be read.") from err
     return {
@@ -120,10 +137,12 @@ def plan(session_id: str) -> dict[str, Any]:
     }
 
 
-def _write(session_id: str) -> Optional[dict[str, Any]]:
+def _write(
+    session_id: str, note: str = "", point: Optional[handover_point.ResolvedPoint] = None
+) -> Optional[dict[str, Any]]:
     """Write one session's handover, or record the failure. None when there is nothing to write from.
     The project folder comes from the transcript, so an Ended session works. The caller holds `_lock`."""
-    transcript, prompt = _build(session_id)
+    transcript, prompt = _build(session_id, note=note, point=point)
     if prompt is None:
         return None
     # Counted before the run, so a message sent while Claude writes still counts as carrying on.
@@ -150,25 +169,34 @@ def _live_item(session_id: str) -> Optional[dict[str, Any]]:
     return next((i for i in deps.live.get() if i["session_id"] == session_id), None)
 
 
-def after_handover_saved(session_id: str, handover: dict[str, Any]) -> Optional[dict[str, Any]]:
+def after_handover_saved(
+    session_id: str, handover: dict[str, Any], note: str = "",
+    add_point: Optional[follow_up_service.AddPoint] = None,
+) -> Optional[dict[str, Any]]:
     """The one hook that runs once after a handover is saved: it makes (or updates) the handover's follow-up,
     with no Claude call, and returns `{id, title, status}`, or `{"error": ...}` when it could not be made. It
     never raises, so a failed follow-up never undoes the handover."""
-    return follow_up_service.create_for_handover(session_id, handover)
+    return follow_up_service.create_for_handover(session_id, handover, note, add_point)
 
 
-def run(session_id: str) -> dict[str, Any]:
+def run(session_id: str, note: str = "", point: Optional[handover_point.Point] = None) -> dict[str, Any]:
     """Write the handover (the work of a confirmed run). Allowed for Your turn, Ended and Handed over
     sessions (the status helper decides); a Handed over one gets a new latest handover. A failed run saves
-    nothing, keeps its reason in `handover_failures` and raises Conflict with it. Returns
+    nothing, keeps its reason in `handover_failures` and raises Conflict with it. `note` and `point` (where the
+    work stopped) go into the prompt, and on a saved handover onto its follow-up, the point as a flag. Returns
     `{handover, follow_up}`; `follow_up` is what `after_handover_saved` gave."""
     _transcript_of(session_id)
     reason = claude_call_block_reason(session_log_service.status_of(session_id))
     if reason:
         raise Conflict(reason)
+    note = note.strip()
     with _lock:
-        saved = _write(session_id)
+        resolved = _resolve(session_id, point)
+        saved = _write(session_id, note, resolved)
     if saved is None:
         failure = store.handover_failures([session_id]).get(session_id)
         raise Conflict(failure["error"] if failure else "Nothing to write a handover from")
-    return {"handover": saved, "follow_up": after_handover_saved(session_id, saved)}
+    extra: dict[str, Any] = {} if not note and resolved is None else {
+        "note": note, "add_point": None if resolved is None else resolved.attach,
+    }
+    return {"handover": saved, "follow_up": after_handover_saved(session_id, saved, **extra)}

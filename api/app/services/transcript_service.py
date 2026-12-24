@@ -29,7 +29,10 @@ class TranscriptPage:
     status_counts: dict[str, int] = field(default_factory=dict)
 
 
-def _statuses(session_ids: Sequence[str], cwds: Optional[dict[str, str]] = None) -> dict[str, dict[str, Any]]:
+def _statuses(
+    session_ids: Sequence[str], folders: Optional[dict[str, tuple[str, str]]] = None
+) -> dict[str, dict[str, Any]]:
+    """Each row's status and handover. `folders` is `(cwd, start folder)` per session id."""
     live = {item["session_id"]: item for item in deps.live.get()}
     handovers = session_log_store.latest_handovers(list(session_ids))
     handover_follow_ups = session_log_store.handover_follow_ups_of(list(session_ids))
@@ -40,7 +43,10 @@ def _statuses(session_ids: Sequence[str], cwds: Optional[dict[str, str]] = None)
         out[session_id] = {
             "status": status, "status_label": label, "quiet_minutes": quiet,
             # The row's handover (its file, follow-up and resume prompt) for the handed-over row actions.
-            "handover": session_log_service.handover_view(handover, (cwds or {}).get(session_id, "")) if handover else None,
+            "handover": (
+                session_log_service.handover_view(handover, *(folders or {}).get(session_id, ("", "")))
+                if handover else None
+            ),
             "handover_follow_up": handover_follow_ups.get(session_id),
         }
     return out
@@ -75,7 +81,7 @@ def list_transcripts(
     except ValueError as err:
         raise InvalidInput(str(err)) from err
     ids = [t.session_id for t in candidates]
-    statuses = _statuses(ids, {t.session_id: t.cwd for t in candidates})
+    statuses = _statuses(ids, {t.session_id: (t.cwd, t.folder or t.cwd) for t in candidates})
     if flagged_only:
         flags = session_log_store.open_flag_counts(ids)
         candidates = [t for t in candidates if flags.get(t.session_id, 0) > 0]

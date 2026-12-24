@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Optional
+from typing import Any, Optional
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
@@ -10,10 +10,13 @@ from starlette.concurrency import run_in_threadpool
 
 from app.core.security import is_local
 from app.schemas.common import SessionId
-from app.schemas.session_log import CheckpointBody, ConfirmedBody, SummariseMissingBody, HandoverBody, ReportRangeBody
+from app.schemas.session_log import (
+    CheckpointBody, ConfirmedBody, HandoverBody, HandoverEstimateBody, HandoverWriteBody, ReportRangeBody,
+    SummariseMissingBody,
+)
 from app.services.errors import EstimateFailed
 from app.services import (
-    claude_actions_service, follow_up_service, outcome_service,
+    claude_actions_service, follow_up_service, handover_point, outcome_service,
     progress_report_service, report_summary_service,
     session_log_service as service,
 )
@@ -38,6 +41,20 @@ def _pc_only(request: Request) -> None:
 
 def _estimate_failed(err: EstimateFailed) -> JSONResponse:
     return JSONResponse({"error": "estimate_failed", "message": str(err)}, status_code=500)
+
+
+def _handover_options(body: Optional[HandoverEstimateBody]) -> dict[str, Any]:
+    """The note and point of a handover request, only those that were given."""
+    if body is None:
+        return {}
+    options: dict[str, Any] = {}
+    if body.note.strip():
+        options["note"] = body.note.strip()
+    if body.point is not None:
+        options["point"] = handover_point.Point(
+            body.point.message_index, body.point.checkpoint_id, bool(body.point.started)
+        )
+    return options
 
 
 @router.get("/api/timeline")
@@ -100,10 +117,14 @@ async def post_checkpoint_estimate(session_id: SessionId, request: Request):
 
 
 @router.post("/api/sessions/{session_id}/handover/estimate")
-async def post_handover_estimate(session_id: SessionId, request: Request):
+async def post_handover_estimate(
+    session_id: SessionId, request: Request, body: Optional[HandoverEstimateBody] = None
+):
     _pc_only(request)
     try:
-        return await run_in_threadpool(claude_actions_service.estimate, "handover", session_id)
+        return await run_in_threadpool(
+            claude_actions_service.estimate, "handover", session_id, **_handover_options(body)
+        )
     except EstimateFailed as err:
         return _estimate_failed(err)
 
@@ -131,6 +152,12 @@ def get_handover(session_id: SessionId, file: str = "") -> dict:
     return service.get_handover(session_id, file)
 
 
+@router.get("/api/sessions/{session_id}/handover/run")
+def get_handover_run(session_id: SessionId) -> dict:
+    """What a page polls to follow one handover run."""
+    return {"run": claude_actions_service.handover_run(session_id)}
+
+
 @router.post("/api/sessions/{session_id}/handover")
 def post_handover(session_id: SessionId, body: HandoverBody, request: Request) -> dict:
     _local_only(request)
@@ -146,9 +173,10 @@ def post_handover_follow_up(session_id: SessionId, request: Request) -> dict:
 
 
 @router.post("/api/sessions/{session_id}/handover/write", status_code=202)
-async def post_handover_write(session_id: SessionId, body: ConfirmedBody, request: Request) -> dict:
+async def post_handover_write(session_id: SessionId, body: HandoverWriteBody, request: Request) -> dict:
     _pc_only(request)
-    return {"run": await run_in_threadpool(claude_actions_service.start, "handover", session_id)}
+    run = await run_in_threadpool(claude_actions_service.start, "handover", session_id, **_handover_options(body))
+    return {"run": run}
 
 
 @router.post("/api/progress-report/summarise-missing", status_code=202)

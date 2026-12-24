@@ -111,6 +111,7 @@ def test_no_get_route_records_a_pickup(world):
             client = make_client()
             walked = list(_get_paths(["mock-a", "mock-b", "mock-c"], [continued, prompted]))
             assert f"/api/follow-ups/{continued}" in walked and "/api/timeline" in walked
+            assert "/api/sessions/mock-a/handover/run" in walked
             for path in walked:
                 assert client.get(path).status_code < 500, path
                 assert _stored() == before, path
