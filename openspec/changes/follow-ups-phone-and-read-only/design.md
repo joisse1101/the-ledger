@@ -26,6 +26,13 @@ They use the full-screen pattern of the session card on a phone, with the same c
 ### D4. Read only leaves out, or turns off
 An action the design draws as off is shown with its reason. A question that only the PC can answer (suggestion, banner, checklist) is not shown. Prompts are not requested there, because asking for one writes a file.
 
+### D5. Choices the design leaves open
+- On another device a row shows, turned off, the actions it would have on the PC. Reopen therefore shows only on what the user marked done, where the design draws it on every Done row.
+- Undo, Undo link and the flag button of a note do not show on another device. They are writes too.
+- On a narrow screen there is no session card. Session names are text, with one line that says where to open them, and Open session does not show, on the trail and in the checklist too.
+- The empty list of another device says where to flag, and offers no button that does nothing there.
+- Leaving Follow-ups on a phone is the bottom bar's Live tab. No design file draws another link.
+
 ## Risks / Trade-offs
 
 - [The handover note is read over the network] → it already can be, under the same sign-in. No new route is opened.

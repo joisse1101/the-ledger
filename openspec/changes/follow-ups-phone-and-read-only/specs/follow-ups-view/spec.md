@@ -29,11 +29,15 @@ On a narrow screen the Live page SHALL show a Follow-ups row with the number tha
 - **THEN** the row shows and says so
 
 ### Requirement: Follow-ups is read only on another device
-On a device other than the PC the Ledger runs on, the Follow-ups view SHALL say at the top that it is read only and where to act. Continue, `I continued this in…`, Mark done and Reopen SHALL be off with "Only on the PC the Ledger runs on." as text. Suggestions, the banner and the checklist SHALL NOT show there.
+On a device other than the PC the Ledger runs on, the Follow-ups view SHALL say at the top that it is read only and where to act. Continue, `I continued this in…`, Mark done and Reopen SHALL be off on the list with "Only on the PC the Ledger runs on." as text, and the trail SHALL show one line that says so in place of its actions. Suggestions, the banner and the checklist SHALL NOT show there.
 
 #### Scenario: Phone in Remote mode
 - **WHEN** a signed-in phone opens Follow-ups
 - **THEN** the list can be read and filtered, and each action is off with the reason
+
+#### Scenario: Trail on another device
+- **WHEN** that phone opens a trail
+- **THEN** it shows no action except Read handover, and says that only the PC can act on it
 
 #### Scenario: Request sent anyway
 - **WHEN** that phone sends a change directly
