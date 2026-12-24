@@ -7,25 +7,138 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Callable, Generator, Optional
 
-from app.repositories.db import paths
+from app.repositories.db import follow_up_upgrade, paths
 
 
 _BUSY_TIMEOUT_MS = 10_000
 
-# The one list of issue statuses: the service check and the database CHECK are both built from it.
-ISSUE_STATUSES = ("open", "handed-over", "resumed", "written", "closed")
-_ISSUE_STATUS_CHECK = f"CHECK (status IN ({', '.join(repr(status) for status in ISSUE_STATUSES)}))"
-_FLAGGED_ISSUES_COLUMNS = f"""(
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    kind TEXT NOT NULL,
-    title TEXT NOT NULL,
-    description TEXT NOT NULL DEFAULT '',
-    repo TEXT NOT NULL DEFAULT '',
-    status TEXT NOT NULL DEFAULT 'open' {_ISSUE_STATUS_CHECK},
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL,
-    issue_url TEXT NOT NULL DEFAULT ''
-)"""
+# The one list of each: the database CHECKs are built from them and the stores re-export them.
+FOLLOW_UP_KINDS = ("fix-later", "bookmark", "handover")
+FOLLOW_UP_STATUSES = ("waiting", "picked-up", "done")
+FOLLOW_UP_EVENT_KINDS = ("flagged", "handover_written", "picked_up", "linked", "dismissed", "done", "reopened")
+
+
+def _one_of(values: tuple[str, ...]) -> str:
+    return f"IN ({', '.join(repr(value) for value in values)})"
+
+
+# The session log, one statement each: the upgrade of an older store runs them inside its own transaction,
+# which `executescript` would commit.
+_LOG_SCHEMA = (
+    f"""CREATE TABLE IF NOT EXISTS follow_ups (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,   -- shown as FU-<id>; AUTOINCREMENT: a number is never reused
+        kind       TEXT NOT NULL CHECK (kind {_one_of(FOLLOW_UP_KINDS)}),
+        title      TEXT NOT NULL CHECK (length(trim(title)) > 0),
+        note       TEXT NOT NULL DEFAULT '',
+        project    TEXT NOT NULL DEFAULT '',            -- point in time: the project name when flagged
+        status     TEXT NOT NULL DEFAULT 'waiting' CHECK (status {_one_of(FOLLOW_UP_STATUSES)}),
+        issue_url  TEXT NOT NULL DEFAULT '',            -- the GitHub issue, when one was created
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    ) STRICT""",
+    f"""CREATE TABLE IF NOT EXISTS follow_up_events (
+        id            INTEGER PRIMARY KEY AUTOINCREMENT,
+        follow_up_id  INTEGER NOT NULL REFERENCES follow_ups (id) ON DELETE RESTRICT,
+        action_id     TEXT NOT NULL,                    -- one user action or one detection; Undo takes back a whole action
+        kind          TEXT NOT NULL CHECK (kind {_one_of(FOLLOW_UP_EVENT_KINDS)}),
+        how           TEXT NOT NULL CHECK (how IN ('ledger', 'session_id', 'prompt', 'hand', 'you')),
+        session_id    TEXT,                             -- no foreign key: the event outlives the session
+        session_title TEXT NOT NULL DEFAULT '',         -- point in time: reads after the session is deleted
+        pointer       TEXT NOT NULL DEFAULT '',         -- handover file name, point in time
+        message_count INTEGER,                          -- the handover session's messages at a reopen or an undo; null: unknown
+        undone_at     TEXT,                             -- set by Undo; an undone event no longer counts for the status
+        created_at    TEXT NOT NULL,
+        CHECK (kind IN ('flagged', 'done', 'reopened') OR session_id IS NOT NULL)
+    ) STRICT""",
+    "CREATE INDEX IF NOT EXISTS follow_up_events_by_follow_up ON follow_up_events (follow_up_id, id)",
+    "CREATE INDEX IF NOT EXISTS follow_up_events_by_session ON follow_up_events (session_id) WHERE session_id IS NOT NULL",
+    "CREATE INDEX IF NOT EXISTS follow_up_events_by_action ON follow_up_events (action_id)",
+    """CREATE TABLE IF NOT EXISTS checkpoints (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        session_id TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        summary TEXT NOT NULL DEFAULT '',
+        source TEXT NOT NULL DEFAULT 'ledger',
+        state TEXT NOT NULL DEFAULT 'ok',
+        through_line INTEGER,
+        error TEXT NOT NULL DEFAULT ''
+    )""",
+    "CREATE INDEX IF NOT EXISTS checkpoints_by_session ON checkpoints (session_id, created_at)",
+    """CREATE TABLE IF NOT EXISTS handovers (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        session_id TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        pointer TEXT NOT NULL DEFAULT '',
+        text TEXT NOT NULL,
+        -- null: the follow-up could not be made, or a later handover of the session replaced it before the upgrade
+        follow_up_id INTEGER REFERENCES follow_ups (id) ON DELETE RESTRICT,
+        message_count INTEGER                                               -- point in time; null: unknown
+    ) STRICT""",
+    "CREATE INDEX IF NOT EXISTS handovers_by_session ON handovers (session_id, created_at)",
+    "CREATE INDEX IF NOT EXISTS handovers_by_follow_up ON handovers (follow_up_id)",
+    """CREATE TABLE IF NOT EXISTS handover_failures (
+        session_id TEXT PRIMARY KEY,
+        created_at TEXT NOT NULL,
+        error TEXT NOT NULL DEFAULT ''
+    )""",
+    """CREATE TABLE IF NOT EXISTS message_flags (
+        id             INTEGER PRIMARY KEY AUTOINCREMENT,
+        session_id     TEXT    NOT NULL,   -- no foreign key: the flag must outlive its session's rows
+        entry_uuid     TEXT,               -- transcript entry uuid, the anchor; null when the entry has none
+        block_position INTEGER NOT NULL DEFAULT 0 CHECK (block_position >= 0),  -- which message of that entry
+        message_index  INTEGER NOT NULL CHECK (message_index >= 0),  -- a hint: position with tool activity included
+        role           TEXT    NOT NULL CHECK (role IN ('user', 'assistant')),
+        kind           TEXT    NOT NULL CHECK (kind IN ('text', 'tool_result')),
+        message_at     TEXT,               -- the message's own time; null when the entry has none
+        excerpt        TEXT    NOT NULL,   -- a point-in-time copy, capped, so evidence reads after deletion
+        note           TEXT    NOT NULL DEFAULT '',  -- only on flags of an older issue with several flags
+        follow_up_id   INTEGER NOT NULL REFERENCES follow_ups (id) ON DELETE RESTRICT,
+        created_at     TEXT    NOT NULL,
+        updated_at     TEXT    NOT NULL,
+        UNIQUE (session_id, message_index)
+    ) STRICT""",
+    "CREATE UNIQUE INDEX IF NOT EXISTS message_flags_by_anchor"
+    " ON message_flags (session_id, entry_uuid, block_position) WHERE entry_uuid IS NOT NULL",
+    "CREATE INDEX IF NOT EXISTS message_flags_by_follow_up ON message_flags (follow_up_id)",
+    """CREATE TABLE IF NOT EXISTS checkpoint_flags (
+        id            INTEGER PRIMARY KEY AUTOINCREMENT,
+        session_id    TEXT    NOT NULL,    -- no foreign key: the flag must outlive its session's rows
+        checkpoint_id INTEGER,             -- null for the Started row; no foreign key: purge_session deletes checkpoints
+        row_at        TEXT,                -- the row's time
+        excerpt       TEXT    NOT NULL,    -- point-in-time copy of the row text, capped
+        note          TEXT    NOT NULL DEFAULT '',  -- only on flags of an older issue with several flags
+        follow_up_id  INTEGER NOT NULL REFERENCES follow_ups (id) ON DELETE RESTRICT,
+        created_at    TEXT    NOT NULL,
+        updated_at    TEXT    NOT NULL
+    ) STRICT""",
+    "CREATE UNIQUE INDEX IF NOT EXISTS checkpoint_flags_by_checkpoint"
+    " ON checkpoint_flags (session_id, checkpoint_id) WHERE checkpoint_id IS NOT NULL",
+    "CREATE UNIQUE INDEX IF NOT EXISTS checkpoint_flags_by_start"
+    " ON checkpoint_flags (session_id) WHERE checkpoint_id IS NULL",
+    "CREATE INDEX IF NOT EXISTS checkpoint_flags_by_follow_up ON checkpoint_flags (follow_up_id)",
+    """CREATE TABLE IF NOT EXISTS notes (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        kind         TEXT    NOT NULL CHECK (kind IN ('log', 'thought')),
+        text         TEXT    NOT NULL CHECK (length(trim(text)) > 0),
+        session_id   TEXT,                  -- optional; no foreign key, a note outlives its session
+        follow_up_id INTEGER REFERENCES follow_ups (id) ON DELETE RESTRICT,  -- tagged to an issue before the upgrade
+        next_action  TEXT    NOT NULL DEFAULT '',
+        remind_at    TEXT,                  -- UTC time it becomes due; Snooze moves it; null: no reminder
+        done_at      TEXT,                  -- set by Done; null while the reminder is live
+        created_at   TEXT    NOT NULL,
+        updated_at   TEXT    NOT NULL
+    ) STRICT""",
+    "CREATE INDEX IF NOT EXISTS notes_by_session ON notes (session_id)",
+    "CREATE INDEX IF NOT EXISTS notes_by_follow_up ON notes (follow_up_id)",
+    "CREATE INDEX IF NOT EXISTS notes_by_remind ON notes (remind_at) WHERE done_at IS NULL",
+    """CREATE TABLE IF NOT EXISTS note_flags (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        note_id      INTEGER NOT NULL UNIQUE REFERENCES notes (id) ON DELETE CASCADE,
+        follow_up_id INTEGER NOT NULL REFERENCES follow_ups (id) ON DELETE RESTRICT,
+        created_at   TEXT NOT NULL
+    ) STRICT""",
+    "CREATE INDEX IF NOT EXISTS note_flags_by_follow_up ON note_flags (follow_up_id)",
+)
 
 
 def session_id_filter(session_ids: Optional[list[str]]) -> tuple[str, list[str]]:
@@ -99,183 +212,18 @@ def _ensure_durable_schema(conn: sqlite3.Connection) -> None:
 
 
 def ensure_log_schema(conn: sqlite3.Connection) -> None:
-    """The session log: checkpoints, handovers (and the last failed attempt per session), flagged issues, their session links, message flags, checkpoint flags, notes and the events of handover issues.
+    """The session log: checkpoints, handovers (and the last failed attempt per session), follow-ups and their
+    events, message flags, checkpoint flags, note flags and notes. An older store is upgraded first.
 
     Only `history.db` gets these (they must outlive the snapshot), so `ledger.db` never runs this.
     """
-    conn.execute(f"CREATE TABLE IF NOT EXISTS flagged_issues {_FLAGGED_ISSUES_COLUMNS}")
-    conn.executescript(
-        """
-        CREATE TABLE IF NOT EXISTS checkpoints (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            session_id TEXT NOT NULL,
-            created_at TEXT NOT NULL,
-            summary TEXT NOT NULL DEFAULT '',
-            source TEXT NOT NULL DEFAULT 'ledger',
-            state TEXT NOT NULL DEFAULT 'ok',
-            through_line INTEGER,
-            error TEXT NOT NULL DEFAULT ''
-        );
-        CREATE INDEX IF NOT EXISTS checkpoints_by_session ON checkpoints (session_id, created_at);
-        CREATE TABLE IF NOT EXISTS handovers (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            session_id TEXT NOT NULL,
-            created_at TEXT NOT NULL,
-            pointer TEXT NOT NULL DEFAULT '',
-            text TEXT NOT NULL
-        );
-        CREATE INDEX IF NOT EXISTS handovers_by_session ON handovers (session_id, created_at);
-        CREATE TABLE IF NOT EXISTS handover_failures (
-            session_id TEXT PRIMARY KEY,
-            created_at TEXT NOT NULL,
-            error TEXT NOT NULL DEFAULT ''
-        );
-        CREATE TABLE IF NOT EXISTS issue_sessions (
-            issue_id INTEGER NOT NULL,
-            session_id TEXT NOT NULL,
-            role TEXT NOT NULL,
-            linked_at TEXT NOT NULL,
-            PRIMARY KEY (issue_id, session_id)
-        );
-        CREATE INDEX IF NOT EXISTS issue_sessions_by_session ON issue_sessions (session_id);
-        CREATE TABLE IF NOT EXISTS message_flags (
-            id             INTEGER PRIMARY KEY AUTOINCREMENT,
-            session_id     TEXT    NOT NULL,   -- no foreign key: the flag must outlive its session's rows
-            entry_uuid     TEXT,               -- transcript entry uuid, the anchor; null when the entry has none
-            block_position INTEGER NOT NULL DEFAULT 0 CHECK (block_position >= 0),  -- which message of that entry
-            message_index  INTEGER NOT NULL CHECK (message_index >= 0),  -- a hint: position with tool activity included
-            role           TEXT    NOT NULL CHECK (role IN ('user', 'assistant')),
-            kind           TEXT    NOT NULL CHECK (kind IN ('text', 'tool_result')),
-            message_at     TEXT,               -- the message's own time; null when the entry has none
-            excerpt        TEXT    NOT NULL,   -- a point-in-time copy, capped, so evidence reads after deletion
-            note           TEXT    NOT NULL DEFAULT '',
-            evidence_note  TEXT    NOT NULL DEFAULT '',
-            issue_id       INTEGER REFERENCES flagged_issues (id) ON DELETE RESTRICT,  -- null: bookmarked only
-            created_at     TEXT    NOT NULL,
-            updated_at     TEXT    NOT NULL,
-            UNIQUE (session_id, message_index)
-        ) STRICT;
-        CREATE UNIQUE INDEX IF NOT EXISTS message_flags_by_anchor
-            ON message_flags (session_id, entry_uuid, block_position) WHERE entry_uuid IS NOT NULL;
-        CREATE INDEX IF NOT EXISTS message_flags_by_issue ON message_flags (issue_id);
-        CREATE TABLE IF NOT EXISTS checkpoint_flags (
-            id            INTEGER PRIMARY KEY AUTOINCREMENT,
-            session_id    TEXT    NOT NULL,    -- no foreign key: the flag must outlive its session's rows
-            checkpoint_id INTEGER,             -- null for the Started row; no foreign key: purge_session deletes checkpoints
-            row_at        TEXT,                -- the row's time
-            excerpt       TEXT    NOT NULL,    -- point-in-time copy of the row text, capped
-            note          TEXT    NOT NULL DEFAULT '' CHECK (length(note) <= 140),
-            evidence_note TEXT    NOT NULL DEFAULT '',
-            issue_id      INTEGER REFERENCES flagged_issues (id) ON DELETE RESTRICT,
-            created_at    TEXT    NOT NULL,
-            updated_at    TEXT    NOT NULL
-        ) STRICT;
-        CREATE UNIQUE INDEX IF NOT EXISTS checkpoint_flags_by_checkpoint
-            ON checkpoint_flags (session_id, checkpoint_id) WHERE checkpoint_id IS NOT NULL;
-        CREATE UNIQUE INDEX IF NOT EXISTS checkpoint_flags_by_start
-            ON checkpoint_flags (session_id) WHERE checkpoint_id IS NULL;
-        CREATE INDEX IF NOT EXISTS checkpoint_flags_by_issue ON checkpoint_flags (issue_id);
-        CREATE TABLE IF NOT EXISTS notes (
-            id          INTEGER PRIMARY KEY AUTOINCREMENT,
-            kind        TEXT    NOT NULL CHECK (kind IN ('log', 'issue', 'thought')),
-            text        TEXT    NOT NULL CHECK (length(trim(text)) > 0),
-            session_id  TEXT,                  -- optional; no foreign key, a note outlives its session
-            issue_id    INTEGER REFERENCES flagged_issues (id) ON DELETE RESTRICT,  -- the tagged issue; for kind 'issue', the issue it made
-            next_action TEXT    NOT NULL DEFAULT '',
-            remind_at   TEXT,                  -- UTC time it becomes due; Snooze moves it; null: no reminder
-            done_at     TEXT,                  -- set by Done; null while the reminder is live
-            created_at  TEXT    NOT NULL,
-            updated_at  TEXT    NOT NULL
-        ) STRICT;
-        CREATE INDEX IF NOT EXISTS notes_by_session ON notes (session_id);
-        CREATE INDEX IF NOT EXISTS notes_by_issue ON notes (issue_id);
-        CREATE INDEX IF NOT EXISTS notes_by_remind ON notes (remind_at) WHERE done_at IS NULL;
-        -- What happened to a handover issue (and the resolve/reopen of any issue). Immutable rows; only Remove link
-        -- deletes one. Also the source of the Handover evidence items.
-        CREATE TABLE IF NOT EXISTS issue_events (
-            id            INTEGER PRIMARY KEY AUTOINCREMENT,
-            issue_id      INTEGER NOT NULL REFERENCES flagged_issues (id) ON DELETE RESTRICT,
-            kind          TEXT    NOT NULL CHECK (kind IN ('handover_written', 'resumed', 'linked', 'resolved', 'reopened')),
-            how           TEXT    NOT NULL CHECK (how IN ('ledger', 'session_id', 'prompt', 'hand', 'you')),
-            session_id    TEXT,                          -- no foreign key: the event must outlive the session
-            session_title TEXT    NOT NULL DEFAULT '',   -- point in time: reads after the session is deleted
-            pointer       TEXT    NOT NULL DEFAULT '',   -- handover file name, point in time (handovers rows are purged)
-            created_at    TEXT    NOT NULL,              -- UTC isoformat, like the other log tables
-            CHECK ((kind IN ('resolved', 'reopened')) = (session_id IS NULL))
-        ) STRICT;
-        CREATE INDEX IF NOT EXISTS issue_events_by_issue ON issue_events (issue_id, id);
-        CREATE INDEX IF NOT EXISTS issue_events_by_session ON issue_events (session_id) WHERE session_id IS NOT NULL;
-        """
-    )
-    # Columns added to `handovers` after it shipped: the issue a handover created or joined (null: none yet, or
-    # the issue failed, or the handover predates issues) and the session's message count when it was written (a
-    # point-in-time fact, null on older rows). A second run changes nothing.
-    for ddl in (
-        "ALTER TABLE handovers ADD COLUMN issue_id INTEGER REFERENCES flagged_issues (id) ON DELETE RESTRICT",
-        "ALTER TABLE handovers ADD COLUMN message_count INTEGER",
-    ):
-        try:
-            conn.execute(ddl)
-        except sqlite3.OperationalError as err:
-            if "duplicate column name" not in str(err):
-                raise  # a locked database or a missing table is a real failure
-    conn.execute("CREATE INDEX IF NOT EXISTS handovers_by_issue ON handovers (issue_id)")
-    conn.execute("DROP TABLE IF EXISTS issue_portal_starts")  # left by the removed "Start a session" action
-    _add_issue_status_check(conn)
+    follow_up_upgrade.upgrade_if_older(conn, _create_log_tables)
+    _create_log_tables(conn)
 
 
-def _lacks_status_check(conn: sqlite3.Connection) -> bool:
-    row = conn.execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'flagged_issues'").fetchone()
-    return _ISSUE_STATUS_CHECK not in row[0]
-
-
-def _add_issue_status_check(conn: sqlite3.Connection) -> None:
-    """Give an older store's `flagged_issues` the status CHECK. All or nothing; a second run changes nothing."""
-    if not _lacks_status_check(conn):
-        return
-    # SQLite ignores the foreign key setting inside a transaction, so it is changed only outside one.
-    conn.commit()
-    conn.execute("PRAGMA foreign_keys = OFF")
-    try:
-        conn.execute("BEGIN IMMEDIATE")
-        if _lacks_status_check(conn):  # another connection may have upgraded while this one waited
-            _rebuild_flagged_issues(conn)
-        conn.commit()
-    finally:
-        conn.rollback()  # does nothing after the commit
-        conn.execute("PRAGMA foreign_keys = ON")
-
-
-def _rebuild_flagged_issues(conn: sqlite3.Connection) -> None:
-    """SQLite cannot add a constraint to a table, so copy it into a new one. A status outside the list
-    (`started`, from the removed "Start a session" action) becomes `open`. The caller holds the transaction,
-    so this runs statement by statement: `executescript` would commit it."""
-    sequence = conn.execute("SELECT seq FROM sqlite_sequence WHERE name = 'flagged_issues'").fetchone()
-    conn.execute(f"CREATE TABLE flagged_issues_new {_FLAGGED_ISSUES_COLUMNS}")
-    marks = ",".join("?" * len(ISSUE_STATUSES))
-    conn.execute(
-        "INSERT INTO flagged_issues_new"
-        " (id, kind, title, description, repo, status, created_at, updated_at, issue_url)"
-        " SELECT id, kind, title, description, repo,"
-        f" CASE WHEN status IN ({marks}) THEN status ELSE 'open' END,"
-        " created_at, updated_at, issue_url FROM flagged_issues",
-        ISSUE_STATUSES,
-    )
-    conn.execute("DROP TABLE flagged_issues")
-    conn.execute("ALTER TABLE flagged_issues_new RENAME TO flagged_issues")
-    if sequence is not None:
-        # A deleted issue's number must stay used. Delete and insert, because no row exists when nothing was copied.
-        highest = conn.execute("SELECT COALESCE(MAX(id), 0) FROM flagged_issues").fetchone()[0]
-        conn.execute("DELETE FROM sqlite_sequence WHERE name = 'flagged_issues'")
-        conn.execute(
-            "INSERT INTO sqlite_sequence (name, seq) VALUES ('flagged_issues', ?)", (max(sequence[0], highest),)
-        )
-    broken = [row for row in conn.execute("PRAGMA foreign_key_check") if row["parent"] == "flagged_issues"]
-    if broken:
-        raise sqlite3.IntegrityError(
-            f"cannot add the issue status check: {len(broken)} row(s) refer to a missing issue,"
-            f" first in table {broken[0]['table']}"
-        )
+def _create_log_tables(conn: sqlite3.Connection) -> None:
+    for statement in _LOG_SCHEMA:
+        conn.execute(statement)
 
 
 def ensure_history_schema(conn: sqlite3.Connection) -> None:

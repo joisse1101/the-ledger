@@ -108,6 +108,17 @@ A new module `api/app/repositories/db/follow_up_upgrade.py` holds the older tabl
 
 A store with no `flagged_issues` table is new or already upgraded, so a second start does nothing.
 
+Settled while building, after the data-model review:
+
+- The copy is saved while the upgrade holds the write lock, so two starts at once cannot both save one. It is never overwritten: a later upgrade of a restored store saves its copy under the next free name (`-2`, `-3`). A copy that is identical to the newest one is discarded, because an upgrade that keeps failing would otherwise fill the disk.
+- The highest number is carried over right after step 3, because the follow-ups of steps 6 and 7 would otherwise take the number of a deleted issue.
+- The upgrade has its own small replay, because repositories may not import the domain layer. A test checks that it agrees with `follow_up_trace.py`.
+- It runs only when there is no `follow_ups` table, so an older app version that made empty issue tables beside the new ones does not start it again. A store with older `handovers` and no `flagged_issues` is not handled, because the git history shows that both tables shipped in the same commit.
+- An issue's only flag gives its note to the follow-up. Several flags keep their own notes.
+- Links and events of an issue that no longer exists are dropped, counted in the log and kept in the copy.
+- An older handover that a later one replaced keeps a null `follow_up_id`. Only a session's latest handover offers the retry, so null is never read as a failure there.
+- The "Resume: " in front of a handover issue's title is removed, because the kind says it.
+
 ### D7. Routes
 
 | Route | Does |

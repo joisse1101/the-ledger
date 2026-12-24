@@ -54,34 +54,68 @@ This merge is the only thing that changed for callers. `claude_transcripts.py`, 
 
 ## The session log
 
-`history.db` also holds the Timeline's tables, made by `connection.ensure_log_schema()`. Only `connect_history()` runs it, so `ledger.db` never has them. They are created with `IF NOT EXISTS`, so an older `history.db` is upgraded in place, and nothing wipes them. Requirements are in `openspec/specs/session-log/spec.md`.
+`history.db` also holds the Timeline's tables and the follow-ups, made by `connection.ensure_log_schema()`. Only `connect_history()` runs it, so `ledger.db` never has them. Nothing wipes them. Requirements are in `openspec/specs/session-log/spec.md`, and a [follow-up](../../Glossary.md#follow-up) is defined in the Glossary.
 
-- `checkpoints` holds one summary per row: `session_id`, `created_at`, `summary`, `source` (`ledger` or `session`), `state` (`ok` or `failed`), `through_line` (where the summariser stopped, or NULL) and `error`.
-- `handovers` holds `session_id`, `created_at`, `pointer` (where the handover was saved), `text`, `issue_id` (the resume issue the handover made or joined, a real foreign key to `flagged_issues` with `ON DELETE RESTRICT`, null when the issue could not be created) and `message_count` (the transcript's message count when it was written, the baseline for noticing a resume in the same session). The newest row of a session is its handover. A handover is open while it has no issue or its issue is not resolved; `latest_handover` returns that as `open`.
-- `issue_events` holds a handover issue's trace, one immutable row per event: `issue_id` (a real foreign key with `ON DELETE RESTRICT`), `kind` (`handover_written`, `resumed`, `linked`, `resolved` or `reopened`), `how` (`ledger`, `session_id`, `prompt`, `hand` or `you`), `session_id` (no foreign key, on purpose; a `CHECK` makes it null for `resolved` and `reopened` and set for the others), `session_title` and `pointer` (copied when the event was written, so the trace still reads after the session is deleted) and `created_at` (UTC). The table is `STRICT`, with the indexes `issue_events_by_issue` and a partial `issue_events_by_session`. `purge_session()` keeps these rows. A handover issue's status is the replay of its events (`api/app/domain/issue_trace.py`, `status_after`), stored in `flagged_issues.status` in the same transaction as each event. Handover issues use no `issue_sessions` rows, so they never count as flags.
-- `handover_failures` holds one row per session whose last handover attempt failed: `session_id`, `created_at` and `error`. A newer failure replaces it and a good handover deletes it.
-- `flagged_issues` holds `kind` (`issue` or `bookmark`), `title`, `description`, `repo`, `status` (`open`, `handed-over`, `resumed`, `written`, `closed`; a `CHECK` refuses any other value, see [The status check](#the-status-check)), the two timestamps and `issue_url`. An open `bookmark` row with no `issue_url` is only a flag kept from a session card: `list_issues` leaves it out, but it stays linked to its session and counts in the card's flag count.
-- `issue_sessions` links an issue to a session, keyed by `(issue_id, session_id)`, with a `role` of `found` or `working`. A repeated link keeps the first.
-- `message_flags` holds one flag per message, as evidence that outlives the session: `session_id` (no foreign key, on purpose), the anchor `entry_uuid` plus `block_position` (which message of that transcript entry), `message_index` (a hint: the position with tool activity counted), `role`, `kind` (`text` or `tool_result`), `message_at`, a capped `excerpt` (400 characters, copied when the flag was made, so it still reads after the transcript is gone), `note`, `evidence_note`, a nullable `issue_id` and the two timestamps. `issue_id` is a real foreign key to `flagged_issues` with `ON DELETE RESTRICT`: a flag with no issue is a bookmark. The table is `STRICT`, a message can carry one flag (unique on the anchor and on `(session_id, message_index)`), and its SQL is in `api/app/repositories/message_flag_store.py`. `create_issue_with_flag()` inserts an issue, its `found` link and the flag in one transaction.
-- `checkpoint_flags` holds one flag per row of a session's checkpoint history, as evidence that outlives the session: `session_id` and `checkpoint_id` (neither is a foreign key, on purpose: `purge_session()` deletes checkpoints), `row_at` (a null `checkpoint_id` is the Started row; the API's `row_kind` is computed from it), a capped `excerpt` (280 characters, copied when the flag was made), `note` (a `CHECK` keeps it at 140 characters or fewer), `evidence_note`, a nullable `issue_id` (a real foreign key with `ON DELETE RESTRICT`) and the two timestamps. The table is `STRICT`; partial unique indexes allow one flag per checkpoint and one Started flag (`checkpoint_id IS NULL`) per session. Its SQL is in `api/app/repositories/checkpoint_flag_store.py`; `raise_issue()` inserts an open issue, its `found` link and the tag on the flag in one transaction.
-- `notes` holds the notes the user wrote by hand: `kind` (`log`, `issue` or `thought`), `text` (a `CHECK` refuses a blank one), an optional `session_id` (no foreign key, so a note outlives its session), a nullable `issue_id` (a real foreign key with `ON DELETE RESTRICT`: the issue a note is tagged to, or, for an Issue note, the issue it made), `next_action`, `remind_at` (the UTC time a reminder is due; Snooze moves it, null means no reminder), `done_at` (set by Done) and the two timestamps. The table is `STRICT`; the partial index `notes_by_remind` covers `remind_at` where `done_at IS NULL`. Its SQL is in `api/app/repositories/note_store.py`; an Issue note inserts its open issue (and a `found` link when it has a session) and the note in one transaction, and undoing it removes that issue too when nothing else refers to it. `purge_session()` leaves notes alone.
+### Checkpoints and handovers
 
-The SQL is in `api/app/repositories/session_log_store.py`. Deleting a session purges its log rows: `purge_session()` deletes the session's `checkpoints`, `handovers`, `handover_failures` and `issue_sessions` rows (never its `issue_events`). The flagged issues themselves stay and are only unlinked. `message_flags`, `checkpoint_flags` and `notes` rows are never purged with their session, so a flag and its saved excerpt still show as evidence of its issue after the session is deleted. Deleting a whole project does not purge the log rows; the Timeline starts from transcript rows, so such rows never show. The Timeline read is described in [API routes](API-Routes.md#timeline-and-session-log).
+`checkpoints` holds one summary per row: `session_id`, `created_at`, `summary`, `source` (`ledger` or `session`), `state` (`ok` or `failed`), `through_line` (where the summariser stopped, or NULL) and `error`.
 
-Every connection to either database runs `PRAGMA foreign_keys = ON` (set in `_connect_to`, next to the WAL pragma), so a declared foreign key is enforced. `message_flags.issue_id` and `checkpoint_flags.issue_id` are the only ones so far, and a flag naming an unknown issue is refused with an integrity error.
+`handovers` holds `session_id`, `created_at`, `pointer` (where the handover was saved), `text`, `follow_up_id` (its follow-up, null when that could not be made, or when a later handover of the session replaced it before the upgrade) and `message_count` (the transcript's message count when it was written). The newest row of a session is its handover. A handover is open while it has no follow-up or its follow-up is Waiting; `latest_handover` returns that as `open`.
 
-### The status check
+`handover_failures` holds one row per session whose last handover attempt failed: `session_id`, `created_at` and `error`. A newer failure replaces it and a good handover deletes it.
 
-The statuses are listed once, `ISSUE_STATUSES` in `api/app/repositories/db/connection.py`. The service check and the `CHECK` on `flagged_issues.status` are both built from it.
+### Follow-ups and their events
 
-SQLite cannot add a constraint to a table, so an older `history.db` gets the check by a rebuild of `flagged_issues` at its first open. The rebuild runs only while the stored table definition lacks that exact check, so a change to the list rebuilds the table again. It works like this:
+`follow_ups` holds one row per thing to come back to: `kind` (`fix-later`, `bookmark` or `handover`), `title`, `note`, `project` (the project name when it was flagged), `status` (`waiting`, `picked-up` or `done`), `issue_url` and the two timestamps. A `CHECK` refuses any other kind or status. The number shown as `FU-<id>` is never reused.
 
-- It is one `BEGIN IMMEDIATE` transaction, with foreign keys off around it. A second connection that waited finds the check there and changes nothing.
-- Every row is copied with its number. A status outside the list (such as `started`, from a removed action) becomes `open`.
-- The table's `sqlite_sequence` value is kept, so a deleted issue's number is not used again.
-- A `PRAGMA foreign_key_check` then looks for rows that name a missing issue. Any such row rolls the whole rebuild back, leaving the data as it was, and every later open raises until it is fixed.
+`follow_up_events` holds what happened to each one: `action_id`, `kind` (`flagged`, `handover_written`, `picked_up`, `linked`, `dismissed`, `done` or `reopened`), `how` (`ledger`, `session_id`, `prompt`, `hand` or `you`), `session_id`, `session_title`, `pointer`, `message_count`, `undone_at` and `created_at`. A `CHECK` requires a session for every kind but `flagged`, `done` and `reopened`. `session_id` is not a foreign key, so an event outlives its session.
 
-The same open drops `issue_portal_starts`, a table that a removed action used.
+The status is a replay of the events that are not undone. The store is given the rule as a function and writes the result in the same transaction as each event. Undo never deletes a row: it sets `undone_at` on the events of one `action_id`, and undoing a link also marks a later `done`.
+
+### Flags and notes
+
+Every flag is saved with its follow-up and first event in one transaction, and the user's note goes on the follow-up.
+
+`message_flags` holds one flag per message: the anchor `entry_uuid` plus `block_position`, `message_index` (a hint: the position with tool activity counted), `role`, `kind` (`text` or `tool_result`), `message_at`, a capped `excerpt`, `follow_up_id` and `note`. A message can carry one flag.
+
+`checkpoint_flags` holds one flag per row of a session's checkpoint history: `checkpoint_id` (null for the Started row), `row_at`, a capped `excerpt`, `follow_up_id` and `note`. There is one flag per checkpoint and one Started flag per session.
+
+A flag's own `note` is filled only on flags of an older issue that had several of them.
+
+`notes` holds the notes the user wrote by hand: `kind` (`log` or `thought`), `text` (a blank one is refused), an optional `session_id`, `follow_up_id` (set only on a note that was tagged to an issue before the upgrade), `next_action`, `remind_at` (the UTC time a reminder is due; null means no reminder), `done_at` and the two timestamps.
+
+`note_flags` links a flagged note to its follow-up, one per note. Deleting a note removes the link, and also the follow-up while nothing else has happened to it.
+
+The excerpts, `session_title`, `pointer` and `project` are copies taken at one moment, so they still read after the session is deleted.
+
+### Purging
+
+`purge_session()` deletes a session's `checkpoints`, `handovers` and `handover_failures` rows. Follow-ups, events, flags and notes are never purged with their session. Deleting a whole project does not purge the log rows; the Timeline starts from transcript rows, so such rows never show. The Timeline read is described in [API routes](API-Routes.md#timeline-and-session-log).
+
+The follow-up SQL is in `api/app/repositories/session_log_store.py`, and each flag and note table has its own store beside it. Every connection runs `PRAGMA foreign_keys = ON` (set in `_connect_to`, next to the WAL pragma), so a declared foreign key is enforced.
+
+### The upgrade from issues
+
+A store made before follow-ups is upgraded at its first open, by `api/app/repositories/db/follow_up_upgrade.py`. It runs only while the store has a `flagged_issues` table and no `follow_ups` table, so a second start does nothing.
+
+Before anything changes, the store is copied to `history.db.before-follow-ups` beside it. A copy is never overwritten: a later upgrade of a restored store saves `history.db.before-follow-ups-2`, then `-3`. No new copy is kept when the newest one is already identical. If the copy fails, the upgrade stops and every open raises.
+
+The upgrade is one transaction, so it completes or leaves the older data as it was. Its result is this:
+
+- Each issue becomes a follow-up with the same number.
+- An issue with a handover becomes a Handover, a bookmark stays a Bookmark, and any other becomes a Fix later.
+- A Handover's title has no "Resume: " in front.
+- Links and events of an issue that no longer exists are dropped, and the log says how many.
+- A resolved issue is Done, and a status the older app did not know is Waiting.
+- A flag with no issue becomes a Waiting Bookmark.
+- The latest handover of a session with no issue becomes a Waiting Handover.
+- An Issue note becomes a flagged Thought.
+
+A row that names a missing issue rolls the whole upgrade back, and every later open raises until it is fixed.
+
+### Going back to an older version
+
+An older version cannot read the upgraded store. To go back, stop the Ledger, put the copy from the last upgrade (the highest number) in place of `history.db` (and remove any `history.db-wal` and `history.db-shm` files), then start the older version. Everything saved after the upgrade is lost.
 
 ## Correcting placement rows
 

@@ -24,6 +24,28 @@ A per-session switch that answers `allow` to pending decisions automatically. It
 
 Claude Code's compaction, which summarizes a long conversation to free context space. The dashboard grades each live session by time since its latest activity, the newest request that reached Claude (a tool result sent back counts): `ok`, `should` (after 45 minutes) or `needs` (after 55 minutes).
 
+## Follow-ups
+
+### Follow-up
+
+One thing you flagged to come back to, shown with a number such as `FU-12`. A flag on a session, message, checkpoint or note makes one, and so does a handover. See [History store](contributing/backend/History-Store.md#follow-ups-and-their-events).
+
+### Follow-up kind
+
+What a follow-up is. It is one of three.
+
+- Fix later: something that needs work.
+- Bookmark: something to look at again.
+- Handover: saved work that another session can continue.
+
+### Follow-up status
+
+Where a follow-up stands. It is one of three.
+
+- Waiting: nothing has taken it up.
+- Picked up: a session is working on a Fix later.
+- Done: it is finished, or a handover was continued.
+
 ## Access
 
 ### Remote mode

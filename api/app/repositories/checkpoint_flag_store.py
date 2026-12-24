@@ -1,5 +1,5 @@
 """Checkpoint flags in `history.db`: a mark on one row of a session's checkpoint history (the Started row,
-a checkpoint or a note the session wrote), optionally evidence for an issue.
+a checkpoint or a note the session wrote). Each flag has one follow-up.
 
 Plain SQL, dicts out. Rules (known rows, excerpt caps, note length) live in the service; the CHECKs and
 unique indexes here are the backstop. A flag has no foreign key to its session or checkpoint, so it
@@ -12,6 +12,7 @@ import sqlite3
 from dataclasses import dataclass
 from typing import Any, Optional
 
+from app.repositories import session_log_store as log_store
 from app.repositories.db import connection
 
 
@@ -21,7 +22,6 @@ class NewCheckpointFlag:
     checkpoint_id: Optional[int]  # None for the Started row
     row_at: Optional[str]
     excerpt: str
-    note: str = ""
 
 
 def row_kind(flag: dict[str, Any]) -> str:
@@ -34,16 +34,23 @@ def _get(conn: sqlite3.Connection, flag_id: int) -> Optional[dict[str, Any]]:
     return dict(row) if row is not None else None
 
 
-def create_flag(flag: NewCheckpointFlag, created_at: str) -> dict[str, Any]:
-    """Save a flag. A second flag on a row, or a note over 140 characters, raises `sqlite3.IntegrityError`."""
+def create_flag(
+    flag: NewCheckpointFlag, follow_up: log_store.NewFollowUp, created_at: str, session_title: str = "",
+    action_id: Optional[str] = None,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Save a flag with its follow-up and `flagged` event, all or nothing. The user's note goes on the follow-up.
+
+    Returns `(follow_up, flag)`. A second flag on a row raises `sqlite3.IntegrityError`.
+    """
+    event = log_store.NewEvent("flagged", "you", flag.session_id, session_title)
     with connection.connect_history() as conn:
+        saved = log_store.insert_follow_up(conn, follow_up, event, created_at, action_id)
         cursor = conn.execute(
-            "INSERT INTO checkpoint_flags (session_id, checkpoint_id, row_at, excerpt, note,"
+            "INSERT INTO checkpoint_flags (session_id, checkpoint_id, row_at, excerpt, follow_up_id,"
             " created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (flag.session_id, flag.checkpoint_id, flag.row_at, flag.excerpt, flag.note,
-             created_at, created_at),
+            (flag.session_id, flag.checkpoint_id, flag.row_at, flag.excerpt, saved["id"], created_at, created_at),
         )
-        return _get(conn, cursor.lastrowid)
+        return saved, _get(conn, cursor.lastrowid)
 
 
 def get_flag(flag_id: int) -> Optional[dict[str, Any]]:
@@ -75,76 +82,40 @@ def list_flags(session_id: str) -> list[dict[str, Any]]:
     return [dict(row) for row in rows]
 
 
-def list_by_issues(issue_ids: list[int]) -> dict[int, list[dict[str, Any]]]:
-    """The flags that are evidence for each issue id, oldest tagged first."""
-    if not issue_ids:
+def list_by_follow_ups(follow_up_ids: list[int]) -> dict[int, list[dict[str, Any]]]:
+    """The flags of each follow-up id, oldest flagged first."""
+    if not follow_up_ids:
         return {}
-    marks = ",".join("?" * len(issue_ids))
+    marks = ",".join("?" * len(follow_up_ids))
     with connection.connect_history() as conn:
         rows = conn.execute(
-            f"SELECT * FROM checkpoint_flags WHERE issue_id IN ({marks}) ORDER BY updated_at ASC, id ASC", issue_ids
+            f"SELECT * FROM checkpoint_flags WHERE follow_up_id IN ({marks}) ORDER BY created_at ASC, id ASC",
+            follow_up_ids,
         ).fetchall()
-    evidence: dict[int, list[dict[str, Any]]] = {}
+    flags: dict[int, list[dict[str, Any]]] = {}
     for row in rows:
-        evidence.setdefault(row["issue_id"], []).append(dict(row))
-    return evidence
-
-
-def delete_flag(flag_id: int) -> bool:
-    """Remove a flag, and with it its evidence. False when there was none."""
-    with connection.connect_history() as conn:
-        return conn.execute("DELETE FROM checkpoint_flags WHERE id = ?", (flag_id,)).rowcount > 0
+        flags.setdefault(row["follow_up_id"], []).append(dict(row))
+    return flags
 
 
 def set_note(flag_id: int, note: str, updated_at: str) -> Optional[dict[str, Any]]:
-    with connection.connect_history() as conn:
-        conn.execute("UPDATE checkpoint_flags SET note = ?, updated_at = ? WHERE id = ?", (note, updated_at, flag_id))
-        return _get(conn, flag_id)
-
-
-def set_issue(flag_id: int, issue_id: int, evidence_note: str, updated_at: str) -> Optional[dict[str, Any]]:
-    """Tag a flag to an issue (or change its issue). An unknown issue id raises `sqlite3.IntegrityError`."""
-    with connection.connect_history() as conn:
-        conn.execute(
-            "UPDATE checkpoint_flags SET issue_id = ?, evidence_note = ?, updated_at = ? WHERE id = ?",
-            (issue_id, evidence_note, updated_at, flag_id),
-        )
-        return _get(conn, flag_id)
-
-
-def clear_issue(flag_id: int, updated_at: str) -> Optional[dict[str, Any]]:
-    """Untag a flag; its evidence note goes with the link."""
-    with connection.connect_history() as conn:
-        conn.execute(
-            "UPDATE checkpoint_flags SET issue_id = NULL, evidence_note = '', updated_at = ? WHERE id = ?",
-            (updated_at, flag_id),
-        )
-        return _get(conn, flag_id)
-
-
-def raise_issue(flag_id: int, title: str, description: str, created_at: str) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Open a new issue from a flag: the issue, its `found` session link and the flag pointing at it, all or nothing.
-
-    The flag's evidence note starts as its own note. Returns `(issue, flag)`, or raises `LookupError` when the
-    flag does not exist (nothing is saved).
-    """
+    """Change the note of a flag. It lives on the follow-up, except on a flag of an older issue that shares its
+    follow-up with other flags: there it is the flag's own. None when there is no flag."""
     with connection.connect_history() as conn:
         flag = _get(conn, flag_id)
         if flag is None:
-            raise LookupError(flag_id)
-        cursor = conn.execute(
-            "INSERT INTO flagged_issues (kind, title, description, repo, status, created_at, updated_at, issue_url)"
-            " VALUES ('issue', ?, ?, '', 'open', ?, ?, '')",
-            (title, description, created_at, created_at),
-        )
-        issue_id = cursor.lastrowid
-        conn.execute(
-            "INSERT OR IGNORE INTO issue_sessions (issue_id, session_id, role, linked_at) VALUES (?, ?, 'found', ?)",
-            (issue_id, flag["session_id"], created_at),
-        )
-        conn.execute(
-            "UPDATE checkpoint_flags SET issue_id = ?, evidence_note = note, updated_at = ? WHERE id = ?",
-            (issue_id, created_at, flag_id),
-        )
-        issue_row = dict(conn.execute("SELECT * FROM flagged_issues WHERE id = ?", (issue_id,)).fetchone())
-        return issue_row, _get(conn, flag_id)
+            return None
+        flags_of_follow_up = conn.execute(
+            "SELECT (SELECT COUNT(*) FROM checkpoint_flags WHERE follow_up_id = ?)"
+            " + (SELECT COUNT(*) FROM message_flags WHERE follow_up_id = ?)",
+            (flag["follow_up_id"], flag["follow_up_id"]),
+        ).fetchone()[0]
+        if flags_of_follow_up > 1:
+            conn.execute("UPDATE checkpoint_flags SET note = ? WHERE id = ?", (note, flag_id))
+        else:
+            conn.execute(
+                "UPDATE follow_ups SET note = ?, updated_at = ? WHERE id = ?",
+                (note, updated_at, flag["follow_up_id"]),
+            )
+        conn.execute("UPDATE checkpoint_flags SET updated_at = ? WHERE id = ?", (updated_at, flag_id))
+        return _get(conn, flag_id)
