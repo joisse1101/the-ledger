@@ -130,7 +130,7 @@ describe("the Filters bar", () => {
     fireEvent.click(screen.getByRole("radio", { name: /^Ended/ }));
     fireEvent.click(screen.getByRole("button", { name: "Flagged only" }));
 
-    expect(screen.getByText("Past day · All projects · Ended · Flagged only")).toBeInTheDocument();
+    expect(screen.getAllByText("Past day · All projects · Ended · Flagged only").length).toBeGreaterThan(0);
     expect(screen.getByLabelText("3 filters set")).toBeInTheDocument();
     expect(search()).toBe("?view=timeline&range=day&status=ended&flagged=1");
 

@@ -7,11 +7,10 @@ import {
 } from "../../api/queries";
 import type { Checkpoint, CheckpointFlag, TimelineCard as Card } from "../../api/types";
 import type { FlagSessionInfo, FlagSource } from "../../lib/flagDialog";
-import { FOLLOW_UP_STATUS_LABELS } from "../../lib/followUps";
 import { clock, clockWithDay } from "../../lib/timeline";
 import { HintTip } from "../HintTip";
 import { Toast } from "../Toast";
-import { FlagPanel } from "./FlagPanel";
+import { FlagPanel, ViewInFollowUpsButton } from "./FlagPanel";
 import { FollowUpKindBadge, FollowUpStatusBadge } from "./FollowUpRow";
 import { NoteCard } from "./NoteCard";
 import noteStyles from "./NoteCard.module.css";
@@ -140,8 +139,6 @@ export interface CheckpointHistoryProps {
   now: Date;
   /** A local request may flag and mark done; a remote device only sees what is flagged. */
   canFlag?: boolean;
-  /** Opens one follow-up's trail. Left out, the follow-up is named but not linked. */
-  onShowIssue?: (followUpId: number) => void;
   /** Opens the flag dialog for a row. Left out, no row has a flag button. */
   onFlag?: (source: FlagSource) => void;
   /** The card's session as the flag dialog names it. */
@@ -152,7 +149,7 @@ export interface CheckpointHistoryProps {
 
 /** A session's checkpoint history, with a flag on every row that opens the flag dialog; on a flagged row, its
  *  note, its follow-up and Edit note, and a filled flag that opens the panel with Mark done. */
-export function CheckpointHistory({ card, now, canFlag = false, onShowIssue, onFlag, session, focusRow = null }: CheckpointHistoryProps) {
+export function CheckpointHistory({ card, now, canFlag = false, onFlag, session, focusRow = null }: CheckpointHistoryProps) {
   const sessionId = card.session_id;
   const query = useCheckpoints(sessionId, true);
   const sessionNotes = useNotes({ sessionId }).data ?? [];
@@ -345,15 +342,7 @@ export function CheckpointHistory({ card, now, canFlag = false, onShowIssue, onF
                   <div className="lg-flagactions">
                     <FollowUpKindBadge kind={flag.follow_up_kind} />
                     <FollowUpStatusBadge status={flag.follow_up_status} />
-                    {onShowIssue && (
-                      <HintTip text={`Opens the list, where this item is under ${FOLLOW_UP_STATUS_LABELS[flag.follow_up_status]}.`}>
-                        {(tipId) => (
-                          <button type="button" className="button" aria-describedby={tipId} onClick={() => onShowIssue(flag.follow_up_id)}>
-                            View in Follow-ups
-                          </button>
-                        )}
-                      </HintTip>
-                    )}
+                    <ViewInFollowUpsButton followUpId={flag.follow_up_id} status={flag.follow_up_status} />
                     {canFlag && editing !== row.key && (
                       <>
                         <HintTip text="Opens the note for editing. Next, change it and save.">
@@ -366,9 +355,6 @@ export function CheckpointHistory({ card, now, canFlag = false, onShowIssue, onF
                       </>
                     )}
                   </div>
-                )}
-                {canFlag && flag && panel === row.key && (
-                  <FlagPanel label="Follow-up of this flag" followUpId={flag.follow_up_id} status={flag.follow_up_status} />
                 )}
                 {canFlag && flag && editing === row.key && (
                   <NoteBox
@@ -411,7 +397,7 @@ export function CheckpointHistory({ card, now, canFlag = false, onShowIssue, onF
               )}
               {canFlag && flag && (
                 <span className="lg-flagcell">
-                  <HintTip text="Shows the follow-up this flag made. Next, view it or mark it done." align="end">
+                  <HintTip text="Shows the follow-up this flag made. Next, view it or mark it done." align="end" hidden={panel === row.key}>
                     {(tipId) => (
                       <button
                         type="button"
@@ -427,6 +413,12 @@ export function CheckpointHistory({ card, now, canFlag = false, onShowIssue, onF
                     )}
                   </HintTip>
                 </span>
+              )}
+              {/* After the flag button, so Tab goes from the button into the panel. */}
+              {canFlag && flag && panel === row.key && (
+                <div className="lg-cp-panel">
+                  <FlagPanel label="Follow-up of this flag" followUpId={flag.follow_up_id} status={flag.follow_up_status} />
+                </div>
               )}
               {!canFlag && flag && (
                 <span className="icon-button lg-flagbtn is-on" role="img" aria-label={`Flagged checkpoint at ${time}`}>

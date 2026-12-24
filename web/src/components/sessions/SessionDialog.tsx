@@ -530,15 +530,15 @@ export function SessionDialog({ sessionId, onClose, onOpenSession, focusMessage 
             <h2 className="session-dialog-title">{heading}</h2>
             {/* The list has no Session ID column; the card always shows it. */}
             {sessionId && heading !== sessionId && <code className="session-dialog-id">{sessionId}</code>}
+            {data?.status && (
+              <div className="session-dialog-tags">
+                <StatusBadge session={{ status: data.status, status_label: data.status_label ?? "", quiet_minutes: data.quiet_minutes }} />
+                <FlagTag count={data.flag_count} />
+              </div>
+            )}
           </div>
-          {data?.status && (
-            <div className="session-dialog-tags">
-              <StatusBadge session={{ status: data.status, status_label: data.status_label ?? "", quiet_minutes: data.quiet_minutes }} />
-              <FlagTag count={data.flag_count} />
-            </div>
-          )}
           {shown && <CardHeaderActions data={shown} isLocal={isLocal} onOpen={openCardDialog} />}
-          <button type="button" className="icon-button" aria-label="Close" onClick={() => dialogRef.current?.close()}>
+          <button type="button" className="icon-button session-dialog-close" aria-label="Close" onClick={() => dialogRef.current?.close()}>
             <CloseIcon />
           </button>
         </header>

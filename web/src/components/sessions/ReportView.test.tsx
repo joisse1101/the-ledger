@@ -151,6 +151,20 @@ describe("the progress report (Group by Project)", () => {
     expect(screen.getByTestId("search").textContent).not.toContain("range=day");
   });
 
+  it("clears the copied preview when the filters change", async () => {
+    const fetchMock = stubApi(REPORT);
+    renderReport();
+    await screen.findByRole("region", { name: "alpha" });
+    fireEvent.click(await screen.findByRole("button", { name: "Copy as text" }));
+    await screen.findByRole("status", { name: "Copied text preview" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Try Past month" }));
+
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url.includes("range=month"))).toBe(true));
+    expect(await screen.findByRole("button", { name: "Copy as text" })).toBeInTheDocument();
+    expect(screen.queryByRole("status", { name: "Copied text preview" })).toBeNull();
+  });
+
   it("disables Copy as text and says why when nothing was completed", async () => {
     stubApi({ ...REPORT, completed_count: 0, projects: [REPORT.projects[1]] });
     renderReport();

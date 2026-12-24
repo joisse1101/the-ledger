@@ -400,6 +400,16 @@ describe("SessionDialog Copy resume command", () => {
   });
 });
 
+describe("SessionDialog header", () => {
+  it("shows the badges under the title, in the title's column", () => {
+    open(false, "Mock title", { status: "ended", status_label: "Ended", flag_count: 1 });
+
+    const column = screen.getByRole("heading", { name: "Mock title", hidden: true }).parentElement as HTMLElement;
+    expect(within(column).getByText("Ended")).toBeInTheDocument();
+    expect(within(column).getByText("1 flagged")).toBeInTheDocument();
+  });
+});
+
 describe("SessionDialog Escape", () => {
   it("ignores Escape while a dialog opened from the card is up, and honours it otherwise", () => {
     open(false);

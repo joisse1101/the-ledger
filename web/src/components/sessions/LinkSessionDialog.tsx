@@ -7,7 +7,7 @@ import styles from "./LinkSessionDialog.module.css";
 
 export const NOT_FOUND_MESSAGE = "Session not found. It may have ended or been deleted. Pick another one.";
 
-/** Link a live session: pick the live session that carries this follow-up now. When the server says
+/** "I continued this in…": pick the live session that carries this follow-up now. When the server says
  *  the session is gone, the dialog says so and Try again goes back to the list. */
 export function LinkSessionDialog({
   followUp,
@@ -47,7 +47,7 @@ export function LinkSessionDialog({
     return (
       <ConfirmDialog
         open
-        title="Link a live session"
+        title="Where did you continue this?"
         confirmLabel="Try again"
         confirmTone="primary"
         onConfirm={() => {
@@ -64,8 +64,8 @@ export function LinkSessionDialog({
   return (
     <ConfirmDialog
       open
-      title="Link a live session"
-      confirmLabel="Link session"
+      title="Where did you continue this?"
+      confirmLabel="Link this session"
       confirmTone="primary"
       confirmDisabled={picked === ""}
       pending={link.isPending}
@@ -73,7 +73,7 @@ export function LinkSessionDialog({
       onConfirm={submit}
       onCancel={onClose}
     >
-      <p>Pick the session that carries this work now.</p>
+      <p>Use this when the Ledger did not link the session by itself.</p>
       {sessions.length === 0 ? (
         <p className={styles.none}>No session is live right now.</p>
       ) : (

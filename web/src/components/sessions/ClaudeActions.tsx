@@ -4,8 +4,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useClaudeEstimate, useRefreshAfterClaudeRun, useStartClaudeRun } from "../../api/queries";
 import type { ClaudeRun, TimelineCard as Card } from "../../api/types";
-import { DID_NOT_ANSWER, claudeFailureReason } from "../../lib/claudeFailure";
-import { clock } from "../../lib/timeline";
+import { clock, lastSummary } from "../../lib/timeline";
 import { HintTip } from "../HintTip";
 import { CLAUDE_ACTION_TEXT, ClaudeRunDialog, claudeModelName, formatTokens } from "./ClaudeRunDialog";
 
@@ -23,7 +22,7 @@ function handoverDoneLine(run: ClaudeRun): string {
   return "Handover written.";
 }
 
-/** The card's own sentence for a finished or running run. A failed handover has its own alert. */
+/** The card's own sentence for a finished or running run. A failed run has its own alert. */
 function runLine(run: ClaudeRun): string {
   const model = claudeModelName(run.model, CLAUDE_ACTION_TEXT[run.action].model);
   if (run.state === "running") {
@@ -31,31 +30,14 @@ function runLine(run: ClaudeRun): string {
       ? `Writing the handover with ${model}. You can leave this page.`
       : `Summarising with ${model}. You can leave this page.`;
   }
-  if (run.state === "done") {
-    if (run.action === "handover") return handoverDoneLine(run);
-    const when = run.result?.checkpoint?.created_at ?? run.finished_at;
-    const sent = run.input_tokens ? ` About ${formatTokens(run.input_tokens)} tokens sent.` : "";
-    return `Summary added to the card: checkpoint ${when ? clock(when) : "--:--"}, written by ${model}.${sent}`;
-  }
-  const reason = claudeFailureReason(run.error);
-  return `The summary could not be written: ${reason}${reason === DID_NOT_ANSWER ? " Try again." : ""}`;
+  if (run.action === "handover") return handoverDoneLine(run);
+  const when = run.result?.checkpoint?.created_at ?? run.finished_at;
+  const sent = run.input_tokens ? ` About ${formatTokens(run.input_tokens)} tokens sent.` : "";
+  return `Summary added to the card: checkpoint ${when ? clock(when) : "--:--"}, written by ${model}.${sent}`;
 }
 
-/** The Running, Done and Failed lines of the card's run, and the line that there was nothing to summarise. */
-export function ClaudeRunNotes({
-  card,
-  nothingNew,
-  canRetry,
-  isLocal,
-  onRetry,
-}: {
-  card: Card;
-  nothingNew?: string;
-  /** Summarise may be started again now. */
-  canRetry: boolean;
-  isLocal: boolean;
-  onRetry: () => void;
-}) {
+/** The Running and Done lines of the card's run, and the line that there was nothing to summarise. */
+export function ClaudeRunNotes({ card, nothingNew }: { card: Card; nothingNew?: string }) {
   const refreshAfterRun = useRefreshAfterClaudeRun();
   const [dismissed, setDismissed] = useState<string | null>(null);
   const run = card.claude?.run ?? null;
@@ -68,23 +50,13 @@ export function ClaudeRunNotes({
     lastKey.current = runKey;
   }, [runKey, run, card.session_id, refreshAfterRun]);
 
-  const handoverFailed = run?.action === "handover" && run.state === "failed";
-  const showRun = run !== null && !handoverFailed && !(run.state !== "running" && dismissed === runKey);
+  const showRun = run !== null && run.state !== "failed" && !(run.state !== "running" && dismissed === runKey);
   return (
     <div className="lg-claude-notes">
       {nothingNew && <p className="lg-claude-note">{nothingNew}</p>}
       {showRun && (
-        <div className={run.state === "failed" ? "lg-claude-run is-failed" : "lg-claude-run"} role="status">
+        <div className="lg-claude-run" role="status">
           <p>{runLine(run)}</p>
-          {run.state === "failed" && isLocal && (
-            <HintTip text={RETRY_TIP}>
-              {(tipId) => (
-                <button type="button" className="button" aria-describedby={tipId} disabled={!canRetry} onClick={onRetry}>
-                  Retry
-                </button>
-              )}
-            </HintTip>
-          )}
           {run.state === "done" && run.action === "summarise" && (
             <HintTip text="Closes this. Nothing else changes.">
               {(tipId) => (
@@ -124,7 +96,8 @@ export function SummariseDialog({
   const nothingNew = estimate.data?.nothing_new === true;
   useEffect(() => {
     if (!nothingNew) return;
-    const at = card.latest_checkpoint?.state === "ok" ? clock(card.latest_checkpoint.created_at) : "";
+    const summary = lastSummary(card);
+    const at = summary ? clock(summary.created_at) : "";
     onNothingNew(`Nothing new was said since the last summary${at ? ` at ${at}` : ""}, so there is nothing to summarise.`);
     onClose();
   }, [nothingNew]);

@@ -51,6 +51,7 @@ export function ActionButton({
           type="button"
           className={primary ? "button button-primary" : "button"}
           disabled={action.off !== undefined}
+          data-action={action.id}
           aria-describedby={action.off !== undefined && reasonId ? `${reasonId} ${tipId}` : tipId}
           onClick={onPress}
         >
@@ -124,7 +125,12 @@ export function CardResumeRow({
         {next && <ActionButton action={next} primary reasonId={reasonId} onPress={() => onOpen("continue")} />}
         {link && <ActionButton action={link} reasonId={reasonId} onPress={() => onOpen("link")} />}
         {read.button}
-        {data.recap && canResume && <CopyResumeButton resume={resume} />}
+        {data.recap && canResume && (
+          <div className="resume-copy">
+            <CopyResumeButton resume={resume} />
+            <ResumeStatusLine resume={resume} />
+          </div>
+        )}
       </div>
       {reasons.length > 0 && (
         <p id={reasonId} className="detail-caption">
@@ -133,7 +139,6 @@ export function CardResumeRow({
       )}
       {next && next.off === undefined && <p className="detail-caption">Next: press Continue and choose where to carry on.</p>}
       {data.recap && !canResume && <p className="detail-caption">{WORKING_CARD_NOTE}</p>}
-      {data.recap && canResume && <ResumeStatusLine resume={resume} />}
       {/* With no clipboard there is nothing else to read the command from. */}
       {resume.failed && (
         <pre className="resume-command" aria-label="Command that Copy resume command copies">

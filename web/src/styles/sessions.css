@@ -733,10 +733,10 @@
   position: sticky;
   top: 0;
   z-index: 1;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: start;
+  gap: 0.5rem 0.75rem;
   padding: 0.625rem calc(var(--gutter) + env(safe-area-inset-right)) 0.625rem
     calc(var(--gutter) + env(safe-area-inset-left));
   background: var(--bg-surface);
@@ -746,7 +746,13 @@
 .session-dialog-heading {
   display: flex;
   flex-direction: column;
+  gap: 0.25rem;
   min-width: 0;
+}
+
+.session-dialog-close {
+  grid-column: 3;
+  grid-row: 1;
 }
 
 .session-dialog-id {
@@ -760,9 +766,7 @@
   margin: 0;
   font-size: 1.05rem;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .session-dialog-body {
@@ -780,9 +784,18 @@
   min-width: 13.5rem; /* "Copied" and the label take the same room, so neighbours do not shift */
 }
 
+/* The button with its status line, or the reason it is off, directly under it. */
+.resume-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
 .resume-status {
   margin: 0;
-  height: 1.25rem;
+  width: 0;
+  min-width: 100%;
+  min-height: 1.25rem;
   line-height: 1.25rem;
   font-size: var(--font-xs);
   font-weight: 600;
@@ -806,6 +819,20 @@
   align-items: center;
   justify-content: flex-end;
   gap: 0.5rem;
+}
+
+/* The reason of an off button wraps under the buttons instead of widening their column. */
+.session-dialog-actions .session-dialog-reason {
+  width: 0;
+  min-width: 100%;
+}
+
+/* A phone has no room beside the title: the buttons take the row under it. */
+@media (--narrow) {
+  .session-dialog-actions {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+  }
 }
 
 .session-dialog-reason {
@@ -1792,6 +1819,13 @@
   border-top: 1px solid var(--border-subtle);
 }
 
+/* Why the button before it is off. */
+.lg-actions .session-dialog-reason {
+  flex-basis: auto;
+  align-self: center;
+  text-align: left;
+}
+
 .lg-actions > :has(> .lg-quiet) {
   margin-left: auto;
 }
@@ -1942,10 +1976,6 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
-}
-
-.lg-claude-run.is-failed p {
-  color: var(--danger-text);
 }
 
 .lg-flagtag {
@@ -2370,6 +2400,10 @@
   margin-top: 0;
 }
 
+.lg-cp-panel {
+  grid-column: 2 / -1;
+}
+
 .icon-button.lg-flagbtn {
   grid-column: 3;
   grid-row: 1;
@@ -2471,7 +2505,6 @@ span.icon-button.lg-flagbtn {
   flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
-  margin-inline-start: auto;
 }
 
 .resume-actions {

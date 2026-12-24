@@ -1,7 +1,7 @@
 // The pure parts of the Timeline view: which band a card belongs to, the summary tiles, and the
 // small time words the cards use. Kept out of the components so they can be tested on their own.
 
-import type { LiveStatus, Note, TimelineCard, TimelineResponse } from "../api/types";
+import type { CardCheckpoint, LiveStatus, Note, TimelineCard, TimelineResponse } from "../api/types";
 
 export const LAST_VISIT_KEY = "ledger.timeline.lastVisit";
 /** The first summary is due this long after a session starts (the default of the hourly setting). */
@@ -197,6 +197,12 @@ export function firstSummaryDue(card: TimelineCard): Date | null {
 }
 
 /** The meta line under a card's title: when it started and how long it ran or has run. */
+/** The newest summary that worked, or null when there is none. */
+export function lastSummary(card: TimelineCard): CardCheckpoint | null {
+  if (card.last_summary) return card.last_summary;
+  return card.latest_checkpoint?.state === "ok" ? card.latest_checkpoint : null;
+}
+
 export function metaText(card: TimelineCard, now: Date): string {
   const started = stamp(card.started_at);
   const updated = stamp(card.updated_at);

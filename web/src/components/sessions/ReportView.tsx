@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type {
   ProgressReport,
   ReportCompletedItem,
@@ -238,6 +238,13 @@ export function ReportView({
   const [preview, setPreview] = useState<string | null>(null);
   const [copyFailed, setCopyFailed] = useState(false);
   const report = query.data;
+  // A preview belongs to the filters it was copied with.
+  const filtersKey = JSON.stringify(params);
+  useEffect(() => {
+    setPreview(null);
+    setCopyFailed(false);
+  }, [filtersKey]);
+  const copied = report && report.completed_count > 0 ? preview : null;
   const missing = useSummariseMissingNotes(report, params);
   const missingIds = useMemo(
     () => new Set(report?.missing_notes?.session_ids ?? []),
@@ -290,7 +297,7 @@ export function ReportView({
                 <rect x="9" y="9" width="11" height="11" rx="2" />
                 <path d="M5 15V6a2 2 0 0 1 2-2h9" />
               </svg>
-              {preview !== null ? "Copied" : "Copy as text"}
+              {copied !== null ? "Copied" : "Copy as text"}
             </button>
 )}
 </HintTip>
@@ -323,7 +330,7 @@ export function ReportView({
       {query.isPending && (
         <p className="lg-empty">Loading the progress report…</p>
       )}
-      {preview !== null && report && (
+      {copied !== null && report && (
         <section
           className="tl-toast"
           role="status"
@@ -353,7 +360,7 @@ export function ReportView({
 )}
 </HintTip>
           </div>
-          <pre className="tl-pre">{preview}</pre>
+          <pre className="tl-pre">{copied}</pre>
         </section>
       )}
       {report && report.projects.length === 0 && (

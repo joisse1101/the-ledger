@@ -232,3 +232,73 @@ describe("Checkpoint history button", () => {
   });
 });
 
+
+const summaryOf = (id: number, summary: string, state: "ok" | "failed", error = "") => ({ id, created_at: "2026-12-15T02:00:00", summary, state, source: "ledger" as const, error });
+const CLAUDE: CardClaude = { summarise: { enabled: true, reason: "" }, write_handover: { enabled: true, reason: "", again: false }, run: null };
+
+describe("a card whose summary failed", () => {
+  it("keeps the last good summary under Result, with the chip and the alert", async () => {
+    await show({ claude: CLAUDE, latest_checkpoint: summaryOf(2, "", "failed", "Claude did not answer."), last_summary: summaryOf(1, "Mock good summary", "ok") });
+
+    expect(screen.getByText("Mock good summary")).toBeInTheDocument();
+    expect(screen.queryByText("Finished without a summary.")).toBeNull();
+    expect(screen.getByText("Summary failed")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("Couldn’t write the summary");
+  });
+
+  it("uses the same chip and alert right after a failed run", async () => {
+    const run = { action: "summarise" as const, state: "failed" as const, model: "haiku", error: "Claude did not answer.", finished_at: "2026-12-15T03:00:00" };
+    await show({ claude: { ...CLAUDE, run }, latest_checkpoint: summaryOf(1, "Mock good summary", "ok") });
+
+    expect(screen.getByText("Summary failed")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("Couldn’t write the summary");
+    expect(screen.queryByText(/The summary could not be written/)).toBeNull();
+  });
+
+  it("leaves Continue the only primary button of a handed over card", async () => {
+    await show({ status: "handed-over", handover: HANDOVER, claude: CLAUDE, latest_checkpoint: summaryOf(2, "", "failed", "Claude did not answer.") });
+
+    expect(screen.getByRole("button", { name: "Retry" })).not.toHaveClass("button-primary");
+    expect(screen.getByRole("button", { name: "Continue" })).toHaveClass("button-primary");
+  });
+});
+
+describe("what the menu of a card opens", () => {
+  const menuButton = () => screen.getByRole("button", { name: "More actions for Mock session" });
+
+  it("shows the handover note with the focus on it, closed by Hide or Escape", async () => {
+    await show({ status: "handed-over", handover: HANDOVER });
+
+    openMenu();
+    fireEvent.click(item("Read handover"));
+    const note = screen.getByRole("region", { name: "Handover" });
+    expect(note).toHaveFocus();
+    fireEvent.keyDown(note, { key: "Escape" });
+    expect(screen.queryByRole("region", { name: "Handover" })).toBeNull();
+    expect(menuButton()).toHaveFocus();
+    // Its tooltip stays shut, so it does not open over the card.
+    expect(menuButton()).toHaveAttribute("data-quiet-tip");
+
+    openMenu();
+    fireEvent.click(item("Read handover"));
+    fireEvent.click(screen.getByRole("button", { name: "Hide" }));
+    expect(screen.queryByRole("region", { name: "Handover" })).toBeNull();
+    expect(menuButton()).toHaveFocus();
+  });
+
+  it("puts the focus in the note field, which Escape closes while it is empty", async () => {
+    await show({});
+
+    openMenu();
+    fireEvent.click(item("Add note"));
+    const field = screen.getByRole("textbox", { name: "Note on Mock session" });
+    expect(field).toHaveFocus();
+    fireEvent.change(field, { target: { value: "Mock" } });
+    fireEvent.keyDown(field, { key: "Escape" });
+    expect(field).toBeInTheDocument();
+    fireEvent.change(field, { target: { value: "" } });
+    fireEvent.keyDown(field, { key: "Escape" });
+    expect(screen.queryByRole("textbox", { name: "Note on Mock session" })).toBeNull();
+    expect(menuButton()).toHaveFocus();
+  });
+});

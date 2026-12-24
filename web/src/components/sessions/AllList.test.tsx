@@ -488,7 +488,7 @@ describe("a row's menu", () => {
 
   it.each([
     ["Continue", "Continue: Retries"],
-    ["I continued this in…", "Link a live session"],
+    ["I continued this in…", "Where did you continue this?"],
   ])("opens a dialog from %s that gives the … button the focus back", async (label, title) => {
     stubApi([withStatus("handed-1", "handed-over", { handover })]);
     renderList();

@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useMeta, useOutcome } from "../../api/queries";
 import type { TimelineCard as Card } from "../../api/types";
 import { claudeFailureReason } from "../../lib/claudeFailure";
@@ -6,9 +6,9 @@ import { handoverContinue, type ContinueSource } from "../../lib/continueDialog"
 import type { FlagPrefill, FlagSessionInfo, FlagSource } from "../../lib/flagDialog";
 import { handoverRetry } from "../../lib/handoverRetry";
 import { sessionActions, type SessionAction, type SessionActionId } from "../../lib/sessionActions";
-import { clock, dateWithClock, metaText } from "../../lib/timeline";
+import { clock, dateWithClock, lastSummary, metaText } from "../../lib/timeline";
 import { ActionsMenu } from "../ActionsMenu";
-import { HintTip } from "../HintTip";
+import { focusWithoutTip, HintTip } from "../HintTip";
 import { CheckpointHistory } from "./CheckpointHistory";
 import { ClaudeRunNotes, RETRY_TIP } from "./ClaudeActions";
 import { useCopyResume } from "./CopyResumeCommand";
@@ -61,8 +61,8 @@ function OutcomeLine({ sessionId }: { sessionId: string }) {
 
 /** What the "Now" row says: the latest summary, or why there is none yet. */
 function NowRow({ card }: { card: Card }) {
-  const latest = card.latest_checkpoint;
-  if (latest?.state === "ok") {
+  const latest = lastSummary(card);
+  if (latest) {
     return (
       <>
         {latest.summary}
@@ -88,7 +88,7 @@ function FailedAlert({
   at: string | undefined;
   error: string | undefined;
   /** Left out on a device that only reads. */
-  retry?: { label: string; tip: string; off: boolean; onPress: () => void };
+  retry?: { label: string; tip: string; off: boolean; primary: boolean; onPress: () => void };
 }) {
   return (
     <div className="lg-alert" role="alert">
@@ -105,7 +105,7 @@ function FailedAlert({
         <div className="lg-alert-actions">
           <HintTip text={retry.tip}>
             {(tipId) => (
-              <button type="button" className="button button-primary" aria-describedby={tipId} disabled={retry.off} onClick={retry.onPress}>
+              <button type="button" className={retry.primary ? "button button-primary" : "button"} aria-describedby={tipId} disabled={retry.off} onClick={retry.onPress}>
                 {retry.label}
               </button>
             )}
@@ -144,8 +144,6 @@ export interface TimelineCardProps {
   nothingNew?: string;
   /** A local request may flag checkpoint rows; a remote device only sees the flags. */
   canFlagRows?: boolean;
-  /** Opens one follow-up's trail. */
-  onShowIssue?: (issueId: number) => void;
   /** Opens the checkpoint history at this row (a checkpoint id, or "started"). */
   focusCheckpoint?: string | null;
 }
@@ -172,14 +170,16 @@ export function TimelineCard({
   onSummarise,
   nothingNew,
   canFlagRows = false,
-  onShowIssue,
   focusCheckpoint = null,
 }: TimelineCardProps) {
   const [showCheckpoints, setShowCheckpoints] = useState(focusCheckpoint !== null);
   const isLocal = useMeta().data?.is_local === true;
-  const note = useSessionNote({ id: card.session_id, title: card.title });
+  const cardRef = useRef<HTMLElement>(null);
+  // The note field and the handover note are opened from the menu, so they give the focus back to its button.
+  const focusMenuButton = () => focusWithoutTip(cardRef.current?.querySelector<HTMLElement>('[aria-haspopup="menu"]'));
+  const note = useSessionNote({ id: card.session_id, title: card.title }, focusMenuButton);
   const resume = useCopyResume({ sessionId: card.session_id, folder: card.folder, folderExists: card.folder_exists });
-  const read = useReadHandover(card.session_id, card.handover);
+  const read = useReadHandover(card.session_id, card.handover, false, focusMenuButton);
   const reasonId = useId();
 
   const actions = sessionActions(
@@ -198,7 +198,6 @@ export function TimelineCard({
   const handOver = main("hand-over");
   const open = main("open") as SessionAction;
   const flag = main("flag");
-  const reasons = [...new Set([next?.off, handOver?.off].filter(Boolean))];
   const canSummarise = isLocal && card.claude?.summarise.enabled === true && card.claude.run?.state !== "running";
 
   const followUp = handoverContinue(card.handover, card.project);
@@ -211,11 +210,13 @@ export function TimelineCard({
   }).map((item) => (item.id === "read-handover" && read.open ? { ...item, label: "Hide handover" } : item));
 
   const run = card.claude?.run ?? null;
-  // A failure the run line already reports is not shown twice.
-  const summaryFailed =
-    card.latest_checkpoint?.state === "failed" && !(run?.action === "summarise" && run.state === "failed")
+  // A run that just failed is shown like a failed attempt, also before the card has that attempt.
+  const failedSummary =
+    card.latest_checkpoint?.state === "failed"
       ? card.latest_checkpoint
-      : null;
+      : run?.action === "summarise" && run.state === "failed"
+        ? { created_at: run.finished_at, error: run.error }
+        : null;
   const failedRun = run?.action === "handover" && run.state === "failed" ? run : null;
   const handoverFailed = card.handover_failure || failedRun;
   const retryHandover = () => {
@@ -227,13 +228,13 @@ export function TimelineCard({
   const links = card.follow_up;
 
   return (
-    <article className={card.status === "needs-you" ? "lg-card is-needs" : "lg-card"} aria-label={card.title}>
+    <article ref={cardRef} data-session={card.session_id} className={card.status === "needs-you" ? "lg-card is-needs" : "lg-card"} aria-label={card.title}>
       <header className="lg-head">
         <div className="lg-title-row">
           <h3 className="lg-title">{card.title}</h3>
           <StatusBadge session={card} />
           <FlagTag count={card.flag_count} />
-          {summaryFailed && <FailedChip label="Summary failed" />}
+          {failedSummary && <FailedChip label="Summary failed" />}
           {handoverFailed && <FailedChip label="Handover failed" />}
         </div>
       </header>
@@ -269,12 +270,23 @@ export function TimelineCard({
           </span>
         </p>
       )}
-      {summaryFailed && (
+      {failedSummary && (
         <FailedAlert
           title="Couldn’t write the summary"
-          at={summaryFailed.created_at}
-          error={summaryFailed.error}
-          retry={isLocal ? { label: "Retry", tip: RETRY_TIP, off: !canSummarise, onPress: summarise } : undefined}
+          at={failedSummary.created_at}
+          error={failedSummary.error}
+          retry={
+            isLocal
+              ? {
+                  label: "Retry",
+                  tip: RETRY_TIP,
+                  off: !canSummarise,
+                  // Continue is the one primary button of a handed over card.
+                  primary: card.status !== "handed-over",
+                  onPress: summarise,
+                }
+              : undefined
+          }
         />
       )}
       {handoverFailed && (
@@ -288,6 +300,7 @@ export function TimelineCard({
                   label: "Try again",
                   tip: "Opens the flag dialog with Hand over chosen, and your note. Nothing runs until you confirm.",
                   off: handOver?.off !== undefined,
+                  primary: true,
                   onPress: retryHandover,
                 }
               : undefined
@@ -303,13 +316,17 @@ export function TimelineCard({
           canFlag={canFlagRows}
           onFlag={onFlag}
           session={cardSession(card)}
-          onShowIssue={onShowIssue}
           focusRow={focusCheckpoint}
         />
       )}
       <div className="lg-actions">
         {next && onContinue && (
           <ActionButton action={next} primary reasonId={reasonId} onPress={() => followUp && onContinue(followUp)} />
+        )}
+        {next?.off && (
+          <p id={reasonId} className="session-dialog-reason">
+            {next.off}
+          </p>
         )}
         {handOver && onFlag && (
           <ActionButton
@@ -319,6 +336,11 @@ export function TimelineCard({
               onFlag({ type: "session", sessionId: card.session_id, session: cardSession(card) }, { initialChoice: "handover" })
             }
           />
+        )}
+        {handOver?.off && (
+          <p id={reasonId} className="session-dialog-reason">
+            {handOver.off}
+          </p>
         )}
         <ActionButton action={open} onPress={() => onOpenSession(card.session_id)} />
         {flag && onFlag && (
@@ -358,14 +380,9 @@ export function TimelineCard({
           </HintTip>
         )}
       </div>
-      {reasons.length > 0 && (
-        <p id={reasonId} className="session-dialog-reason">
-          {reasons.join(" ")}
-        </p>
-      )}
       {!card.folder_exists && <p className="session-dialog-reason">{FOLDER_GONE_LINE}</p>}
       {note.field}
-      <ClaudeRunNotes card={card} nothingNew={nothingNew} canRetry={canSummarise} isLocal={isLocal} onRetry={summarise} />
+      <ClaudeRunNotes card={card} nothingNew={nothingNew} />
     </article>
   );
 }

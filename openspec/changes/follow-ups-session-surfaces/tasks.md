@@ -26,6 +26,6 @@ Satisfies: web-dashboard (Cards offer Summarise on request, Rows and cards keep 
 
 ## 4. Integration checks
 
-- [ ] 4.1 Hand the test task to the `test-runner` agent with the files this change touched, each suite in full: `cd api; pytest` (default temp folder), `cd api; pytest ../scripts/tests`, `cd web; npm test`, `cd web; npm run build`. Verify every command it reports has exit code 0.
-- [ ] 4.2 Run the app on mock data under `.scratch/` and dispatch the `ui-reviewer` agent at 1440 px against `Sessions`, `SessionDetail`, `SessionsTimeline`, `SessionsReport`, `TimelineCard`, `TimelineStates` and `CheckpointFlag` (`.dc.html`). Verify each reported difference is fixed or recorded in design.md.
-- [ ] 4.3 Dispatch the `ui-reviewer` agent at 1440 px against `AddNote`, `SessionStatuses`, `States`, `Main`, `FlowBrowse`, `FlowTimeline`, `FlowMessageFlag` and `FlowClaudeOnRequest` (`.dc.html`). Verify each reported difference is fixed or recorded in design.md.
+- [x] 4.1 Hand the test task to the `test-runner` agent with the files this change touched, each suite in full: `cd api; pytest` (default temp folder), `cd api; pytest ../scripts/tests`, `cd web; npm test`, `cd web; npm run build`. Verify every command it reports has exit code 0.
+- [x] 4.2 Run the app on mock data under `.scratch/` and dispatch the `ui-reviewer` agent at 1440 px against `Sessions`, `SessionDetail`, `SessionsTimeline`, `SessionsReport`, `TimelineCard`, `TimelineStates` and `CheckpointFlag` (`.dc.html`). Verify each reported difference is fixed or recorded in design.md.
+- [x] 4.3 Dispatch the `ui-reviewer` agent at 1440 px against `AddNote`, `SessionStatuses`, `States`, `Main`, `FlowBrowse`, `FlowTimeline`, `FlowMessageFlag` and `FlowClaudeOnRequest` (`.dc.html`). Verify each reported difference is fixed or recorded in design.md.

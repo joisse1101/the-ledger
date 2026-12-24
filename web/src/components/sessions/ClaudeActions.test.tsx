@@ -205,7 +205,8 @@ describe("the run lines on the card", () => {
     const fetchMock = show({
       claude: claude({ run: run({ action: "summarise", model: "haiku", state: "failed", error: "Claude did not answer in time. Retry later." }) }),
     });
-    expect(await screen.findByText("The summary could not be written: Claude did not answer. Try again.")).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t write the summary");
+    expect(screen.getByRole("alert")).toHaveTextContent("Claude did not answer.");
     const retry = await screen.findByRole("button", { name: "Retry" });
     await waitFor(() => expect(retry).toBeEnabled());
     fireEvent.click(retry);
@@ -216,7 +217,7 @@ describe("the run lines on the card", () => {
   it("keeps the specific reason when Claude Code was not found", async () => {
     const reason = "Claude Code was not found. Install it and sign in, then Retry.";
     show({ claude: claude({ run: run({ action: "summarise", model: "haiku", state: "failed", error: reason }) }) });
-    expect(await screen.findByText(`The summary could not be written: ${reason}`)).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent(reason);
   });
 
   it("shows a failed handover as one alert, not as a run line", async () => {

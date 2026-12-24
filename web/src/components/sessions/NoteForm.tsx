@@ -262,7 +262,7 @@ export function NoteForm({ initial, editing, sessionTitle, onClose }: NoteFormPr
                 </button>
               )}
             </HintTip>
-            <HintTip text="Saves your note. It then shows in the Timeline." align="end">
+            <HintTip text="Saves your note. It then shows in the Timeline; flag it if it needs action." align="end">
               {(tipId) => (
                 <button type="submit" className="button button-primary" aria-describedby={tipId}>
                   {create.isPending || update.isPending ? "Saving…" : "Save note"}

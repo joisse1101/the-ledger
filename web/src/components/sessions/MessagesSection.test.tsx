@@ -195,7 +195,11 @@ describe("the message flag button", () => {
         JSON.stringify({ action_id: "a9" }),
       ),
     );
-    expect(await within(panel).findByRole("button", { name: "Mark done" })).toBeInTheDocument();
+    // Undo is gone, so the focus goes to Mark done, where Escape still closes only the panel.
+    await waitFor(() => expect(within(panel).getByRole("button", { name: "Mark done" })).toHaveFocus());
+    fireEvent.keyDown(document.activeElement as Element, { key: "Escape" });
+    expect(screen.queryByRole("group", { name: "Flag on this message" })).toBeNull();
+    expect(button).toHaveFocus();
     expect(calls.some((call) => call.method === "DELETE")).toBe(false);
   });
 

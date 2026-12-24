@@ -1,7 +1,7 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createQueryClient } from "../../api/queryClient";
 import type { CheckpointFlag, TimelineCard as Card } from "../../api/types";
@@ -82,7 +82,7 @@ function stubWorld(over: Partial<World> = {}): World {
 }
 
 /** The history with the dialog its flag buttons open, as the Timeline holds it. */
-function History(props: { canFlag?: boolean; focusRow?: string | null; onShowIssue?: (id: number) => void }) {
+function History(props: { canFlag?: boolean; focusRow?: string | null; }) {
   const [flagging, setFlagging] = useState<FlagSource | null>(null);
   return (
     <>
@@ -92,7 +92,6 @@ function History(props: { canFlag?: boolean; focusRow?: string | null; onShowIss
         now={new Date(2026, 11, 15, 8, 30)}
         canFlag={props.canFlag ?? true}
         onFlag={setFlagging}
-        onShowIssue={props.onShowIssue}
         focusRow={props.focusRow}
       />
       {flagging && <FlagDialog source={flagging} onClose={() => setFlagging(null)} />}
@@ -100,10 +99,15 @@ function History(props: { canFlag?: boolean; focusRow?: string | null; onShowIss
   );
 }
 
+function Search() {
+  return <span data-testid="search">{useLocation().search}</span>;
+}
+
 function renderHistory(props: Parameters<typeof History>[0] = {}) {
   render(
     <QueryClientProvider client={createQueryClient()}>
       <MemoryRouter>
+        <Search />
         <History {...props} />
       </MemoryRouter>
     </QueryClientProvider>,
@@ -171,8 +175,7 @@ describe("flagging a checkpoint row", () => {
 describe("flagged rows", () => {
   it("shows Flagged with the time, the note, its kind and status, the actions and the header count", async () => {
     stubWorld({ flags: [flagOf(11, 3, { note: "Same port error" }), flagOf(12, 2, { flagged_at: at(8, 11), follow_up_kind: "bookmark" })] });
-    const showIssue = vi.fn();
-    renderHistory({ onShowIssue: showIssue });
+    renderHistory();
     expect(await screen.findByText(/· 2 flagged$/)).toBeInTheDocument();
     expect(screen.getByText("Same port error")).toBeInTheDocument();
     expect(screen.getByText("Fix later")).toBeInTheDocument();
@@ -182,8 +185,20 @@ describe("flagged rows", () => {
     expect(screen.getAllByRole("button", { name: /Show its follow-up$/ })).toHaveLength(2);
     expect(screen.getAllByRole("button", { name: "Edit note" })).toHaveLength(2);
     expect(screen.getAllByText(/^Flagged \d\d:\d\d$/)).toHaveLength(2);
-    fireEvent.click(screen.getAllByRole("button", { name: "View in Follow-ups" })[0]);
-    expect(showIssue).toHaveBeenCalledWith(112);
+  });
+
+  it("opens the list at the follow-up's status from the row's View in Follow-ups, as its panel does", async () => {
+    stubWorld({ flags: [flagOf(11, 3, { follow_up_status: "done" })] });
+    renderHistory({ canFlag: true });
+    fireEvent.click(await screen.findByRole("button", { name: /Show its follow-up$/ }));
+    const [onRow, inPanel] = screen.getAllByRole("button", { name: "View in Follow-ups" });
+
+    fireEvent.click(onRow);
+    const fromRow = screen.getByTestId("search").textContent;
+    fireEvent.click(inPanel);
+
+    expect(fromRow).toBe("?view=followups&status=done");
+    expect(screen.getByTestId("search").textContent).toBe(fromRow);
   });
 
   it("Flagged only shows Showing 2 of 3 and Show all brings the rest back", async () => {
@@ -307,7 +322,7 @@ describe("the drawn flagged rows", () => {
 
   it("describes each control with the design's words", async () => {
     stubWorld({ flags: [flagOf(11, 3, { follow_up_status: "picked-up" })] });
-    renderHistory({ onShowIssue: () => {} });
+    renderHistory();
     const described = (name: string, words: string) => expect(screen.getByRole("button", { name })).toHaveAccessibleDescription(words);
     await screen.findByRole("button", { name: "Edit note" });
     described("View in Follow-ups", "Opens the list, where this item is under Picked up.");

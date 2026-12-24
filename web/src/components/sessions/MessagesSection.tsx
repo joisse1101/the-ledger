@@ -86,7 +86,7 @@ function MessageItem({ message, canChange, focused, onFlag, onShowIssue }: Messa
         <span>{clock(message.time)}</span>
         {canChange && (
           <span className={styles.tip}>
-            <HintTip text={flag ? FLAGGED_TIP : FLAG_TIP} align="end">
+            <HintTip text={flag ? FLAGGED_TIP : FLAG_TIP} align="end" hidden={open}>
               {(tipId) => (
                 <button
                   ref={flagRef}

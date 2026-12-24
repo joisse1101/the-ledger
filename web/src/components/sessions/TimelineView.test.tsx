@@ -78,9 +78,9 @@ function Search() {
   return <output data-testid="search">{useLocation().search}</output>;
 }
 
-function renderTimeline(url = "/sessions?view=timeline") {
+function renderTimeline(url = "/sessions?view=timeline", client = createQueryClient()) {
   return render(
-    <QueryClientProvider client={createQueryClient()}>
+    <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[url]}>
         <SessionsPage />
         <Search />
@@ -148,6 +148,14 @@ describe("the Timeline view", () => {
     expect(await screen.findByText("No sessions in the Timeline yet")).toBeInTheDocument();
   });
 
+  it("names the filters when they leave no session in any status", async () => {
+    stubApi([]);
+    renderTimeline("/sessions?view=timeline&status=completed&flagged=1");
+
+    expect(await screen.findByText("No ended sessions are flagged")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Clear filters" })).toBeInTheDocument();
+  });
+
   it("names the filters when nothing matches and Clear filters resets them", async () => {
     stubApi([], { ended: 2 });
     renderTimeline("/sessions?view=timeline&status=completed&flagged=1");
@@ -156,6 +164,29 @@ describe("the Timeline view", () => {
     expect(screen.getAllByText("Past week · All projects · Ended · Flagged only").length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
     await waitFor(() => expect(screen.getByTestId("search").textContent).toBe("?view=timeline"));
+  });
+
+  it.each([
+    ["ended", "Hand over…"],
+    ["handed-over", "Continue"],
+  ] as const)("focuses %s's main action when the dialog of a moved card closes", async (status, action) => {
+    const cards = [card({})];
+    stubApi(cards, { working: 1 });
+    const client = createQueryClient();
+    renderTimeline("/sessions?view=timeline", client);
+    const opener = await screen.findByRole("button", { name: "Hand over…" });
+    opener.focus();
+    fireEvent.click(opener);
+    const dialog = screen.getByRole("dialog", { name: "Flag this session", hidden: true });
+
+    // The session finishes while the dialog is open, so its card is drawn anew in an earlier band.
+    const handover = { created_at: iso(14, 9, 0), pointer: "", follow_up: { id: 9, title: "A", status: "waiting" as const }, follow_up_error: "", resume_prompt: "Resume", resume_prompt_reason: "" };
+    cards[0] = card({ status, status_label: status, updated_at: iso(14, 9, 0), handover: status === "handed-over" ? handover : null });
+    await client.invalidateQueries();
+    await screen.findByRole("region", { name: "Yesterday" });
+    fireEvent(dialog, new Event("cancel", { cancelable: true }));
+
+    await waitFor(() => expect(screen.getByRole("button", { name: action })).toHaveFocus());
   });
 
   it("asks the API with the shared filters", async () => {

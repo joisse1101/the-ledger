@@ -1,4 +1,4 @@
-import { useId, useState, type ReactElement } from "react";
+import { useEffect, useId, useRef, useState, type ReactElement } from "react";
 import { useCreateNote, useMeta, useUndoNote } from "../../api/queries";
 import type { Note, NoteKind } from "../../api/types";
 import { EMPTY_QUICK_MESSAGE, NOTE_KINDS, NOTE_KIND_LABELS } from "../../lib/notes";
@@ -22,7 +22,16 @@ interface Saved {
 
 /** One line to keep a note (AddNote board, frames A1, A2 and G). Enter saves a Thought, or a note of the
  *  type chosen while typing, and a line confirms it with Add details and Undo. */
-export function QuickNote({ session, label }: { session?: NoteSession; label: string }) {
+export function QuickNote({
+  session,
+  label,
+  onDismiss,
+}: {
+  session?: NoteSession;
+  label: string;
+  /** Given where the field was opened from a menu: it takes the focus, and Escape while it is empty closes it. */
+  onDismiss?: () => void;
+}) {
   const inputId = useId();
   const [text, setText] = useState("");
   const [kind, setKind] = useState<NoteKind>("thought");
@@ -32,6 +41,11 @@ export function QuickNote({ session, label }: { session?: NoteSession; label: st
   const [form, setForm] = useState<{ values: NoteFormValues; editing?: Note } | null>(null);
   const create = useCreateNote();
   const undo = useUndoNote();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const takesFocus = onDismiss !== undefined;
+  useEffect(() => {
+    if (takesFocus) inputRef.current?.focus();
+  }, [takesFocus]);
 
   function save() {
     const trimmed = text.trim();
@@ -71,6 +85,7 @@ export function QuickNote({ session, label }: { session?: NoteSession; label: st
         }}
       >
         <input
+          ref={inputRef}
           id={inputId}
           type="text"
           className={empty ? `field ${styles.input} ${styles.invalid}` : `field ${styles.input}`}
@@ -81,6 +96,12 @@ export function QuickNote({ session, label }: { session?: NoteSession; label: st
           onChange={(event) => {
             setText(event.target.value);
             setEmpty(false);
+          }}
+          onKeyDown={(event) => {
+            if (event.key !== "Escape" || !onDismiss || text !== "") return;
+            event.preventDefault();
+            event.stopPropagation();
+            onDismiss();
           }}
         />
         {text !== "" && (
@@ -144,7 +165,11 @@ export function TimelineNoteBar() {
 
 /** The Add note button of a card or the session card, and the quick field it opens under the actions. Both
  *  are null on a remote device. */
-export function useSessionNote(session: NoteSession): { button: ReactElement | null; field: ReactElement | null; toggle: () => void } {
+export function useSessionNote(
+  session: NoteSession,
+  /** Given where the field is opened from a menu; puts the focus back once the field is closed with Escape. */
+  returnFocus?: () => void,
+): { button: ReactElement | null; field: ReactElement | null; toggle: () => void } {
   const isLocal = useMeta().data?.is_local === true;
   const [open, setOpen] = useState(false);
   const toggle = () => setOpen((value) => !value);
@@ -156,6 +181,18 @@ export function useSessionNote(session: NoteSession): { button: ReactElement | n
         Add note
       </button>
     ),
-    field: open ? <QuickNote session={session} label={`Note on ${session.title}`} /> : null,
+    field: open ? (
+      <QuickNote
+        session={session}
+        label={`Note on ${session.title}`}
+        onDismiss={
+          returnFocus &&
+          (() => {
+            setOpen(false);
+            returnFocus();
+          })
+        }
+      />
+    ) : null,
   };
 }

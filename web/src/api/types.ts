@@ -725,6 +725,8 @@ export interface TimelineCard {
   status_label: string;
   quiet_minutes: number | null;
   latest_checkpoint: CardCheckpoint | null;
+  /** The newest summary that worked; `latest_checkpoint` is the newest attempt, failed or not. */
+  last_summary?: CardCheckpoint | null;
   checkpoint_count: number;
   flag_count: number;
   handover: HandoverView | null;
