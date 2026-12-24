@@ -288,6 +288,28 @@ def _context_tokens(entry: dict[str, Any]) -> Optional[int]:
     return total or None
 
 
+def _is_message(entry: dict[str, Any]) -> bool:
+    return entry.get("type") in ("user", "assistant") and not entry.get("isMeta")
+
+
+def count_messages(path: Path) -> Optional[int]:
+    """The messages in one transcript file now, counted as the snapshot counts them; None when the file cannot
+    be read."""
+    count = 0
+    try:
+        with path.open("r", encoding="utf-8") as f:
+            for line in f:
+                try:
+                    entry = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if _is_message(entry):
+                    count += 1
+    except (OSError, UnicodeDecodeError):
+        return None
+    return count
+
+
 def _scan_transcript_file(
     path: Path,
     project_by_folder: dict[str, str],
@@ -342,7 +364,7 @@ def _scan_transcript_file(
                 git_branch = entry.get("gitBranch", git_branch)
                 session_id = entry.get("sessionId", session_id)
 
-                if entry.get("type") in ("user", "assistant") and not entry.get("isMeta"):
+                if _is_message(entry):
                     message_count += 1
 
                 if entry.get("type") == "ai-title":

@@ -255,7 +255,7 @@ def test_lifespan_starts_no_task_that_reaches_claude(isolated_db, monkeypatch):
         started_client.get("/api/meta")
 
     assert asked == []
-    assert started == ["app.refresh.refresh_loop"]
+    assert started == ["app.refresh.refresh_loop", "app.services.follow_up_service.pickup_loop"]
 
 
 # ------------------------------------------------ logging

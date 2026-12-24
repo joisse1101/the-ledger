@@ -2,12 +2,14 @@
 Reopen, Undo, and reading them.
 
 Everything that writes here is for this PC: the routes check locality, and the only automatic writer is
-`reconcile`, which the live snapshot's refresh calls. Reading a follow-up or its trace never records anything.
+`reconcile`, which `pickup_loop` calls while the backend runs. Reading a follow-up or its trace never records
+anything.
 Nothing in this module calls Claude.
 """
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 import sqlite3
@@ -38,6 +40,8 @@ FLAG_KINDS = (trace_rules.FIX_LATER, trace_rules.BOOKMARK)
 SAME_SESSION_SLACK = timedelta(seconds=60)
 # Transcripts are scanned for a new session at most this often; live sessions are checked on every call.
 TRANSCRIPT_SCAN_SECONDS = 30
+# How often the background loop looks for a pickup.
+PICKUP_INTERVAL_SECONDS = 5
 
 _last_scan = 0.0
 
@@ -131,7 +135,9 @@ def create_for_handover(session_id: str, handover: dict[str, Any]) -> dict[str, 
 def save_handover(session_id: str, text: str, pointer: str = "") -> dict[str, Any]:
     """Save a given handover text and make its follow-up, as every handover does. Returns `{handover, follow_up}`;
     `follow_up` is what `create_for_handover` gave. The Claude run saves through its own path and hook."""
-    handover = session_log_service.save_handover(session_id, text, pointer)
+    transcript = _transcript(session_id)
+    count = claude_transcripts.current_message_count(transcript) if transcript is not None else None
+    handover = session_log_service.save_handover(session_id, text, pointer, message_count=count)
     return {"handover": handover, "follow_up": create_for_handover(session_id, handover)}
 
 
@@ -203,7 +209,7 @@ def _handover_message_count(follow_up_id: int) -> Optional[int]:
     if handover is None:
         return None
     transcript = _transcript(handover["session_id"])
-    return transcript.message_count if transcript is not None else None
+    return claude_transcripts.current_message_count(transcript) if transcript is not None else None
 
 
 def reopen(follow_up_id: int) -> dict[str, Any]:
@@ -501,3 +507,26 @@ def reconcile(live_items: Optional[list[dict[str, Any]]] = None, *, force: bool 
             )
             recorded += 1
     return recorded
+
+
+def find_pickups() -> int:
+    """One pass of the background loop. Returns how many pickups were recorded; with nothing Waiting it reads
+    no live session and records nothing."""
+    if not store.list_follow_ups(status=trace_rules.WAITING):
+        return 0
+    return reconcile(deps.live.get())
+
+
+async def pickup_loop(interval: Optional[float] = None) -> None:
+    """Run `find_pickups` every `interval` seconds (`PICKUP_INTERVAL_SECONDS` when None), in a worker thread,
+    until cancelled. It is the only automatic writer of follow-ups, so no read records a pickup."""
+    while True:
+        await asyncio.sleep(PICKUP_INTERVAL_SECONDS if interval is None else interval)
+        try:
+            await asyncio.to_thread(find_pickups)
+        except Exception as err:
+            # A bad pass must not end the loop; the next tick tries again.
+            log_event(
+                logger, logging.ERROR, "follow_up.pickup_failed", "Looking for follow-up pickups failed",
+                error_type=type(err).__name__, exc_info=True,
+            )

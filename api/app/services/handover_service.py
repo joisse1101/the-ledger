@@ -126,6 +126,8 @@ def _write(session_id: str) -> Optional[dict[str, Any]]:
     transcript, prompt = _build(session_id)
     if prompt is None:
         return None
+    # Counted before the run, so a message sent while Claude writes still counts as carrying on.
+    message_count = claude_transcripts.current_message_count(transcript)
     try:
         answer = cli.ask(prompt, model=MODEL)
     except ClaudeRunFailed as err:
@@ -137,7 +139,7 @@ def _write(session_id: str) -> Optional[dict[str, Any]]:
     earlier = store.count_handovers(session_id)
     pointer = _save_to_memory(cwd, session_id, transcript.title, answer[:MAX_HANDOVER_CHARS], when, earlier)
     saved = session_log_service.save_handover(
-        session_id, answer[:MAX_HANDOVER_CHARS], pointer, message_count=transcript.message_count
+        session_id, answer[:MAX_HANDOVER_CHARS], pointer, message_count=message_count
     )
     store.clear_handover_failure(session_id)
     log_event(logger, logging.INFO, "handover.written", "A handover was written", saved_to_memory=bool(pointer))

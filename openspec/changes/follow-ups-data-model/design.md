@@ -90,6 +90,10 @@ Alternative: delete the event, as Remove link does today. Rejected, because the 
 1. **Prompt, every kind:** the first prompt holds `Ledger follow-up FU-<n>`, `Ledger issue #<n>` or the handover's file name; the session started after the last `handover_written` or `flagged` event; it is not a headless run; and no undone or earlier event of this follow-up already names it as found by prompt.
 2. **Same session, handovers only:** the session's message count is above the baseline. The baseline is the newest of the handover's stored `message_count`, the count on the last `reopened` event, and the count stored by an undo. When it is unknown, today's time rule applies (updated more than 60 seconds after that event).
 
+`reconcile` runs in a background loop of the backend, started and stopped with the app, every few seconds and only while something is Waiting. It is not a listener of the live snapshot: that snapshot is refreshed by reads, also by reads from another device, so a listener lets a read record a pickup. The walkthrough of task 5.2 found this. The loop also finds a pickup when no page is open. It never starts a Claude run.
+
+Every saved handover stores the message count of its session, whichever route saved it, so the time rule is only for older rows and unreadable transcripts.
+
 "Runs a turn now" no longer counts by itself, because a turn that is ending would close its own handover. A new prompt raises the message count within one refresh, so nothing is lost.
 
 ### D6. The upgrade

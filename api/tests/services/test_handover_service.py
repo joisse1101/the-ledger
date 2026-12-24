@@ -305,3 +305,16 @@ def test_the_session_card_summary_names_the_follow_up_and_who_picked_it_up(world
     assert summary["handover_trace"]["written_at"] and summary["handover_trace"]["picked_up_at"]
     card = {c["session_id"]: c for c in session_log_service.get_timeline(months=["2024-01"])["cards"]}["mock-b"]
     assert card["handover_follow_up"]["role"] == "carrier"
+
+
+def test_a_run_counts_messages_the_snapshot_has_not_scanned_yet(world, isolated_db):
+    _, use, add, _ = world
+    add("mock-a")
+    use(_session("mock-a"))
+    path = isolated_db / "projects" / paths.sanitize_project_path(CWD) / "mock-a.jsonl"
+    with path.open("a", encoding="utf-8") as f:
+        f.write('{"type": "user", "sessionId": "mock-a", "message": {"content": "more"}}\n')
+
+    handover_service.run("mock-a")
+
+    assert store.latest_handover("mock-a")["message_count"] == 2

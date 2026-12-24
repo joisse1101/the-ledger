@@ -34,6 +34,8 @@ The services raise the domain errors in `api/app/services/errors.py`. `api/app/r
 
 `lifespan` calls `snapshot.startup()` in a worker thread on start. It runs a 10-minute `refresh_loop()` for as long as the process is up. Both go through a process-wide `refresh.lock` (`api/app/refresh.py`). `POST /api/refresh` shares that lock. So a scan, which can take seconds on a big history, is never triggered twice at once.
 
+`lifespan` also runs the follow-ups' `pickup_loop()` and cancels both loops at shutdown (see [Live sessions and prompts](Live-Sessions-And-Prompts.md#handover-writer)).
+
 ### What it serves
 
 A dev copy serves `/api/*` only: no HTML, no static assets. The frontend is a separate process (`vite dev` or `vite preview`). See [Frontend API layer](../frontend/Api-Layer.md).
@@ -218,7 +220,7 @@ A follow-up is `{id, kind, title, note, project, status, issue_url, created_at, 
 | `POST /api/follow-ups/{id}/github-issue` | `{target_id, title, body}` | `{follow_up}` |
 | `POST /api/follow-ups/draft` | `{note, session_id, message_index}` | `{title, prompt, issue_body}` |
 
-Every POST here is a local request: 403 for another device even with a valid token. Reads never write. A pickup is also noticed with no request, by the live refresh (see [Live sessions and prompts](Live-Sessions-And-Prompts.md#handover-writer)).
+Every POST here is a local request: 403 for another device even with a valid token. Reads never write. A pickup is noticed with no request, by the backend's pickup loop (see [Live sessions and prompts](Live-Sessions-And-Prompts.md#handover-writer)).
 
 `draft` is made without a model from the note and the session's title, project, branch and first prompt (`api/app/domain/issue_draft.py`). `message_index` is optional: the message the note is about, which the prompt and body then name with its role, time and excerpt. It saves nothing. 422 for an empty note, 404 for an unknown session or a message that does not exist or is a tool call.
 

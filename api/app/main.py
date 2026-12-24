@@ -58,15 +58,16 @@ async def lifespan(app: FastAPI):
     await asyncio.to_thread(deps.remote.stop_leftovers)
 
     await asyncio.to_thread(refresh.startup_snapshot)
-    # A Waiting follow-up is picked up when the live snapshot shows its session carrying on (no Claude call).
-    deps.live.add_listener(follow_up_service.reconcile)
     task = asyncio.create_task(refresh.refresh_loop())
+    # A loop of its own, not part of a live refresh: reads refresh the live list and must record nothing.
+    pickups = asyncio.create_task(follow_up_service.pickup_loop())
     try:
         # The SDK's own app is not mounted, so nothing else would start its session manager.
         async with app.state.mcp.running():
             yield
     finally:
         task.cancel()
+        pickups.cancel()
 
 
 _ROUTERS = (meta, remote_mode, live, transcripts, sessions, session_log, follow_ups, message_flags, checkpoint_flags, notes, decisions, auto_approve, mcp_keys, files, projects, repo_targets, overview, settings, widget)

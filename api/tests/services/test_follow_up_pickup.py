@@ -36,6 +36,14 @@ def world(isolated_db, write_config, write_transcript, monkeypatch):
             snapshot.refresh()
 
         @staticmethod
+        def unscanned_message(session_id):
+            """A message the snapshot has not rescanned yet."""
+            path = isolated_db / "projects" / paths.sanitize_project_path(CWD) / f"{session_id}.jsonl"
+            line = {"type": "user", "timestamp": _later(1), "sessionId": session_id, "message": {"content": "more"}}
+            with path.open("a", encoding="utf-8") as f:
+                f.write(json.dumps(line) + "\n")
+
+        @staticmethod
         def append(session_id, *lines):
             path = isolated_db / "projects" / paths.sanitize_project_path(CWD) / f"{session_id}.jsonl"
             with path.open("a", encoding="utf-8") as f:
@@ -236,6 +244,34 @@ def test_a_reopened_handover_holds_until_a_new_message(world):
     assert _refresh() == [1] and _status(follow_up_id) == "done"
 
 
+def test_a_reopen_counts_messages_the_snapshot_has_not_scanned_yet(world):
+    follow_up_id = _hand_over()
+    world.message("mock-a")
+    _refresh()
+    world.unscanned_message("mock-a")
+
+    service.reopen(follow_up_id)
+    snapshot.refresh()
+
+    assert _refresh() == [0] and _status(follow_up_id) == "waiting"
+    world.message("mock-a", "and again")
+    assert _refresh() == [1] and _status(follow_up_id) == "done"
+
+
+def test_an_undo_counts_messages_the_snapshot_has_not_scanned_yet(world):
+    follow_up_id = _hand_over()
+    world.message("mock-a")
+    _refresh()
+    world.unscanned_message("mock-a")
+
+    _undo_pickup(follow_up_id)
+    snapshot.refresh()
+
+    assert _refresh() == [0] and _status(follow_up_id) == "waiting"
+    world.message("mock-a", "and again")
+    assert _refresh() == [1] and _status(follow_up_id) == "done"
+
+
 def test_messages_sent_while_it_was_done_do_not_count_after_an_undo(world):
     follow_up_id = _hand_over()
     done = service.mark_done(follow_up_id)["action_id"]
@@ -268,17 +304,6 @@ def test_reading_records_nothing(world):
     session_log_service.get_timeline()
 
     assert [e["kind"] for e in store.list_events([follow_up_id])[follow_up_id]] == ["handover_written"]
-
-
-def test_the_live_snapshot_calls_the_listener_after_each_fresh_computation(isolated_db):
-    seen = []
-    snap = LiveSnapshot(load_sessions=lambda: [], live_context=lambda i, c: None, transcript_activity=lambda i, c: None, ttl=0)
-    snap.add_listener(seen.append)
-    snap.add_listener(seen.append)  # the same listener is not added twice
-
-    snap.get()
-
-    assert seen == [[]]
 
 
 def test_the_follow_up_number_in_a_prompt_survives_the_scanners_normaliser():
