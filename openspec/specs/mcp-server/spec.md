@@ -237,21 +237,6 @@ The server SHALL offer a read-only tool `get_progress_report` taking `time_range
 - **WHEN** the range is not one of the allowed values
 - **THEN** the tool reports an error
 
-### Requirement: get_issue_trace tool
-The server SHALL offer a read-only tool `get_issue_trace(issue_id)`, where the id is a follow-up's number. It SHALL return the follow-up (number, kind, title, status, project), the session that continues it, and its steps oldest first, each with its kind, time, how it was found, session id, session title and handover file name, plus the same facts as text. It SHALL return no handover text and SHALL change nothing. An unknown number SHALL be an error.
-
-#### Scenario: Resumed issue
-- **WHEN** a tool asks for a handover that a new session continued
-- **THEN** it gets the status Done, the new session's id and the handover and pickup steps
-
-#### Scenario: Unknown issue
-- **WHEN** no follow-up has that number
-- **THEN** the tool reports an error
-
-#### Scenario: Read only
-- **WHEN** the tool is called before the snapshot noticed a pickup
-- **THEN** it returns the stored steps and records nothing
-
 ### Requirement: No tool starts a Claude run
 The server SHALL offer no tool that estimates or starts a Claude run (summary, handover or report summaries). `get_progress_report` SHALL stay read-only and SHALL NOT call Claude.
 
@@ -265,3 +250,18 @@ An MCP key SHALL be accepted only at `/api/mcp`. Every other address of the app 
 #### Scenario: Key used on a dashboard route
 - **WHEN** a device sends a valid MCP key to `GET /api/transcripts`
 - **THEN** it is refused as unauthorized
+
+### Requirement: get_follow_up_trace tool
+The server SHALL offer a read-only tool `get_follow_up_trace(number)` that returns the follow-up (number, kind, title, status, project), the session that continues it, and its steps oldest first, each with its kind, time, how it was found, session id, session title and handover file name, plus the same facts as text. It SHALL return no handover text and SHALL change nothing.
+
+#### Scenario: Continued handover
+- **WHEN** a tool asks for a handover that a new session continued
+- **THEN** it gets the status Done, the new session's id and the handover and pickup steps
+
+#### Scenario: Unknown number
+- **WHEN** no follow-up has that number
+- **THEN** the tool reports an error
+
+#### Scenario: Read only
+- **WHEN** the tool is called before the Ledger noticed a pickup
+- **THEN** it returns the stored steps and records nothing

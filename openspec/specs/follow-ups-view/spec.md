@@ -1,0 +1,103 @@
+# follow-ups-view Specification
+
+## Purpose
+
+The Follow-ups view of Manage Sessions shows everything the user flagged to come back to, where each piece of work went, and what to do next.
+
+## Requirements
+
+### Requirement: The list filters by status and kind
+The Follow-ups view SHALL list follow-ups under a Status row (Waiting, Picked up, Done, each with its count) and a Kind row (All, Fix later, Bookmark, Handover). It SHALL open on Waiting and All. The counts SHALL follow the chosen kind. The choices SHALL be kept in the URL.
+
+#### Scenario: Opened
+- **WHEN** the user opens Follow-ups
+- **THEN** the Waiting follow-ups of every kind are listed, newest first
+
+#### Scenario: Kind chosen
+- **WHEN** the user chooses Handover
+- **THEN** only handovers are listed and the status counts count only handovers
+
+#### Scenario: Nothing matches
+- **WHEN** a kind has nothing under the chosen status and other follow-ups exist
+- **THEN** the view says "Nothing matches" and names what to change
+
+### Requirement: A row says what it is and where it came from
+Each row SHALL show the kind, status, number, age, title, project, note, and where it was flagged with a link to that session, message or checkpoint. A handover SHALL say when it was handed over. A row with a continuing session SHALL name it and say whether the Ledger or the user linked it.
+
+#### Scenario: Flagged message
+- **WHEN** a follow-up came from a message
+- **THEN** its row says "flagged in a message in" with the session's title, and the link opens the session at that message
+
+#### Scenario: Picked up by the Ledger
+- **WHEN** the Ledger found the pickup of a Fix later
+- **THEN** its row says "Continued in" with the session and "Linked by the Ledger"
+
+#### Scenario: Deleted session
+- **WHEN** the session it was flagged in was deleted
+- **THEN** the row keeps the session's title without a link and says the session is deleted
+
+### Requirement: A row offers the actions its status allows
+A row that is not Done SHALL offer Continue, `I continued this in…` and Mark done. A Done row SHALL offer Reopen. A Picked up or Done row with a linked session SHALL offer Undo link. After an action the list SHALL say what happened and offer Undo, and focus SHALL move to that message.
+
+#### Scenario: Mark done
+- **WHEN** the user presses Mark done on a Waiting row
+- **THEN** the row leaves Waiting, a line says it is under Done, and Undo puts it back
+
+#### Scenario: Undo link
+- **WHEN** the user presses Undo link on a Done handover
+- **THEN** it is Waiting again and names no session
+
+#### Scenario: Several flags on an older follow-up
+- **WHEN** a follow-up came from an issue with three flags
+- **THEN** its trail lists all three
+
+### Requirement: Buttons say what they do
+Every action in the Follow-ups view SHALL have a tooltip, shown on hover and keyboard focus, that says what the click does and what comes next. An action that is off SHALL show its reason as text beside it, not only in a tooltip.
+
+#### Scenario: Keyboard focus
+- **WHEN** Mark done gets keyboard focus
+- **THEN** a tooltip says it moves the follow-up to Done and can be undone
+
+#### Scenario: Off
+- **WHEN** Continue cannot be used
+- **THEN** the reason is readable next to the button
+
+### Requirement: The trail shows where a follow-up went
+Selecting a title SHALL open the follow-up's trail: where it was flagged or handed over, where it was continued, and when it was done, each with its time and who did it. A step that has not happened SHALL say so. The trail SHALL offer the same actions as the row, and its address SHALL open the same follow-up again.
+
+#### Scenario: Waiting handover
+- **WHEN** the trail of a Waiting handover opens
+- **THEN** it shows "Handed over in" with the session, "Not continued yet" and "Not done yet"
+
+#### Scenario: Done by a link
+- **WHEN** a handover was linked by the user
+- **THEN** the trail says "linked by you" and "Done" with "because it was picked up"
+
+#### Scenario: Unknown number
+- **WHEN** the address names a follow-up that does not exist
+- **THEN** the view says so and links to the list
+
+### Requirement: The trail shows the handover note
+The trail of a handover SHALL offer Read handover, which shows the note, when it was written and its file name, with a way back to the trail. When the note is gone it SHALL say so.
+
+#### Scenario: Read handover
+- **WHEN** the user presses Read handover
+- **THEN** the note shows with its time and file name, and nothing changes
+
+### Requirement: An empty list says how to make a follow-up
+When nothing is Waiting, the Waiting list SHALL say "No follow-ups waiting", explain that Flag on a session, message or checkpoint makes one, and offer Open Timeline.
+
+#### Scenario: No follow-ups
+- **WHEN** no follow-up is Waiting
+- **THEN** the empty message and Open Timeline are shown
+
+### Requirement: Failures are said in words
+When a change cannot be saved the view SHALL say "Couldn't save the change", why, and that the follow-up is unchanged. When the list cannot be loaded it SHALL say so and what to check.
+
+#### Scenario: Save fails
+- **WHEN** Mark done fails because the server did not answer
+- **THEN** the message is shown and the follow-up keeps its status
+
+#### Scenario: Load fails
+- **WHEN** the list cannot be loaded
+- **THEN** "Couldn't load your follow-ups." is shown with what to check
