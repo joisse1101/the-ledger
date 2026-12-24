@@ -880,13 +880,6 @@ The Timeline SHALL have a quick note field and an Add note button, and each card
 - **WHEN** a note's reminder day is today
 - **THEN** a Due today card shows at the top until the user presses Done or Snooze
 
-### Requirement: Link a live session
-Link a live session SHALL open a dialog listing the live sessions with their project and status, with Cancel and Link session. When the server answers that the session was not found the dialog SHALL say "Session not found. It may have ended or been deleted. Pick another one." with Cancel and Try again. A hand link SHALL show "Linked by hand" in the trace with a Remove link action.
-
-#### Scenario: Not found
-- **WHEN** the chosen session was deleted meanwhile
-- **THEN** the dialog shows the not-found message and Try again
-
 ### Requirement: The progress report can summarise missing notes
 The progress report SHALL offer one button, Summarise missing notes, for the finished sessions (Ended or Handed over) in its range that have no summary. Pressing it SHALL show one combined estimate ("Summarise N sessions with Claude Haiku? Sends about X tokens in total and replies with up to about Y."), at most 10 sessions per press with the 10 newest chosen and the rest said to remain, then Running k of N, then Done. A failed session SHALL be named, the sessions that worked SHALL stay saved, and Retry failed ones SHALL show a new combined estimate for just those. When none is missing the button SHALL be off with "Every finished session already has a summary."; on another device with "Only on the PC the Ledger runs on." A finished session without a summary SHALL show "No summary yet", and sessions still running SHALL never be summarised here.
 
