@@ -5,10 +5,11 @@ import { claudeFailureReason } from "../../lib/claudeFailure";
 import { FOLLOW_UP_KIND_LABELS, FOLLOW_UP_STATUS_LABELS } from "../../lib/followUps";
 import { clock, dateWithClock, metaText } from "../../lib/timeline";
 import { useClaudeActions } from "./ClaudeActions";
-import { CopyResumeButton, ResumeStatusLine, showsResumeCommand, useCopyResume } from "./CopyResumeCommand";
+import { showsResumeCommand } from "../../lib/sessionActions";
+import { CopyResumeButton, ResumeStatusLine, useCopyResume } from "./CopyResumeCommand";
 import { CheckpointHistory } from "./CheckpointHistory";
 import { useReadHandover } from "./HandoverText";
-import { HandoverIssueLine, ResumesChip } from "./HandoverIssueLine";
+import { HandoverIssueLine } from "./HandoverIssueLine";
 import { ContinueButton, handoverContinue } from "./ContinueButton";
 import type { ContinueSource } from "../../lib/continueDialog";
 import { StatusBadge } from "./StatusBadge";
@@ -136,7 +137,6 @@ export function TimelineCard({ card, now, onOpenSession, onFlag, onContinue, can
               {card.flag_count} flagged
             </span>
           )}
-          <ResumesChip followUp={card.handover_follow_up} />
           {summaryFailed && (
             <span className="lg-chip-bad">
               <svg {...SVG} width={14} height={14}>
@@ -241,15 +241,7 @@ export function TimelineCard({ card, now, onOpenSession, onFlag, onContinue, can
           )}
         </div>
       )}
-      {card.handover && (
-        <HandoverIssueLine
-          sessionId={card.session_id}
-          handover={card.handover}
-          followUp={card.handover_follow_up}
-          canAct={!claude.remote}
-          onShowIssue={onShowIssue}
-        />
-      )}
+      <HandoverIssueLine sessionId={card.session_id} handover={card.handover} links={card.follow_up} canAct={!claude.remote} />
       {read.text}
       {followUp && (
         <p className="lg-issue">

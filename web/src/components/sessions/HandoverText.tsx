@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import { HintTip } from "../HintTip";
 import { useHandover } from "../../api/queries";
 import { clock } from "../../lib/timeline";
 
@@ -35,12 +36,16 @@ export function useReadHandover(
   if (!handover) return { button: null, text: null };
   return {
     button: (
-      <button type="button" className="button lg-quiet" aria-expanded={open} onClick={() => setOpen((was) => !was)}>
-        <svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="m9 6 6 6-6 6" />
-        </svg>
-        {open ? "Hide handover" : "Read handover"}
-      </button>
+      <HintTip text="Opens the handover note. Nothing changes.">
+        {(tipId) => (
+          <button type="button" className="button lg-quiet" aria-expanded={open} aria-describedby={tipId} onClick={() => setOpen((was) => !was)}>
+            <svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="m9 6 6 6-6 6" />
+            </svg>
+            {open ? "Hide handover" : "Read handover"}
+          </button>
+        )}
+      </HintTip>
     ),
     text: open ? <HandoverText sessionId={sessionId} handover={handover} /> : null,
   };

@@ -1,5 +1,4 @@
 import { useMemo, useState } from "react";
-import { useSearchParams } from "react-router-dom";
 import type {
   ProgressReport,
   ReportCompletedItem,
@@ -8,13 +7,13 @@ import type {
 } from "../../api/types";
 import { useProgressReport, useTranscripts } from "../../api/queries";
 import type { SessionFiltersState } from "../../hooks/useSessionFilters";
-import { showFollowUpsSearch } from "../../lib/followUps";
 import {
   RANGE_LABELS,
   toApiParams,
   type RangeName,
 } from "../../lib/sessionFilters";
 import { CloseIcon } from "../icons";
+import { FollowUpLine } from "./FollowUpLine";
 import { SessionsFilterBar } from "./SessionsFilterBar";
 import { StatusBadge } from "./StatusBadge";
 import { useSummariseMissingNotes } from "./SummariseMissingNotes";
@@ -45,12 +44,10 @@ function CompletedLine({
   item,
   noSummary,
   onOpen,
-  onShowIssue,
 }: {
   item: ReportCompletedItem;
   noSummary: boolean;
   onOpen: (id: string) => void;
-  onShowIssue: (issueId: number) => void;
 }) {
   return (
     <li className="tl-line">
@@ -70,18 +67,7 @@ function CompletedLine({
           </span>
         )}
         {item.why && <span className="tl-note">Why: {item.why}</span>}
-        {item.status === "handed-over" && item.handover_follow_up && (
-          <span className="tl-note">
-            Open follow-up:{" "}
-            <button
-              type="button"
-              className="lg-link"
-              onClick={() => onShowIssue(item.handover_follow_up!.id)}
-            >
-              {item.handover_follow_up.title}
-            </button>
-          </span>
-        )}
+        <FollowUpLine links={item.follow_up} seeTrail />
         {noSummary && <span className="tl-note">No summary yet</span>}
       </span>
       <span className="lg-mono">{item.outcome_text}</span>
@@ -161,7 +147,6 @@ function Section({
   missingIds,
   onTryRange,
   onOpen,
-  onShowIssue,
 }: {
   section: ReportSection;
   report: ProgressReport;
@@ -170,7 +155,6 @@ function Section({
   missingIds: ReadonlySet<string>;
   onTryRange: (range: RangeName) => void;
   onOpen: (id: string) => void;
-  onShowIssue: (issueId: number) => void;
 }) {
   return (
     <section className="tl-sec" aria-label={section.name}>
@@ -197,7 +181,6 @@ function Section({
                 item={item}
                 noSummary={missingIds.has(item.session_id)}
                 onOpen={onOpen}
-                onShowIssue={onShowIssue}
               />
             ))}
           </ul>
@@ -250,14 +233,6 @@ export function ReportView({
   const nextRange = filters.months.length ? null : NEXT_RANGE[filters.range];
   const rangePhrase = filters.months.length ? "the chosen months" : `the ${RANGE_LABELS[filters.range].toLowerCase()}`;
 
-  // Open follow-up: leave the report for that follow-up's trail.
-  const [, setSearchParams] = useSearchParams();
-  const showIssue = (followUpId: number) =>
-    setSearchParams((prev) => {
-      const next = showFollowUpsSearch(prev, followUpId);
-      next.delete("group");
-      return next;
-    });
 
   function copy(text: string) {
     navigator.clipboard.writeText(text).then(
@@ -382,7 +357,6 @@ export function ReportView({
                 filterState.setFilters({ range, months: [] })
               }
               onOpen={onOpenSession}
-              onShowIssue={showIssue}
             />
           ))}
         </div>

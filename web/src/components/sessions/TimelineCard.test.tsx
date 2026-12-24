@@ -1,5 +1,6 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import { createQueryClient } from "../../api/queryClient";
 import type { LiveStatus, TimelineCard as Card } from "../../api/types";
@@ -123,8 +124,21 @@ describe("what a card says as the boards draw it", () => {
     expect(screen.getByText(/Fix later:/)).toHaveTextContent("Fix later: Focus ring · Picked up");
   });
 
-  it("words the chip of a session that carries a handover follow-up", () => {
-    show({ status: "working", handover_follow_up: { id: 3, title: "Flaky", status: "done", role: "carrier" } });
-    expect(screen.getByText("Resumes follow-up: Flaky")).toBeInTheDocument();
+  it("says whose handover a session continues", () => {
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <MemoryRouter>
+          <TimelineCard
+            card={card({
+              status: "working",
+              follow_up: { waiting: null, continued_in: null, continues: { id: 3, session_id: "mock-0", title: "Flaky", deleted: false } },
+            })}
+            now={new Date(2026, 11, 15, 8, 0)}
+            onOpenSession={vi.fn()}
+          />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(screen.getByRole("link", { name: "Flaky" })).toHaveAttribute("href", "/?view=followups&followup=3");
   });
 });

@@ -789,21 +789,31 @@
   color: var(--text-muted);
 }
 
-.resume-status-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  min-height: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
-.resume-block {
+/* The session card's actions under its header. */
+.resume-row {
   display: flex;
   flex-direction: column;
-  gap: 0.375rem;
-  align-items: flex-start;
+  gap: 0.5rem;
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.resume-row .detail-caption { margin: 0; }
+
+.session-dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+.session-dialog-reason {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--font-xs);
+  text-align: right;
 }
 
 .resume-command {
@@ -2501,14 +2511,6 @@ span.icon-button.lg-flagbtn {
   gap: 0.25rem;
 }
 
-.stcell .rs {
-  margin: 0;
-  min-height: 1.25rem;
-  font-size: var(--font-xs);
-  font-weight: 600;
-  color: var(--text-muted);
-}
-
 .list-table td .stcell {
   white-space: normal;
 }
@@ -2530,3 +2532,10 @@ span.icon-button.lg-flagbtn {
 .decision-card .detail-actions + .detail-caption {
   margin-top: 0.5rem;
 }
+
+/* The All list's menu column: the header is for screen readers, and the button's tooltip is not cut off. */
+.all-sessions .list-table th:last-child { color: transparent; }
+
+.all-sessions .list-table td:has([aria-haspopup="menu"]) { overflow: visible; }
+
+.all-sessions .stcell .lg-flagtag { min-height: 1.25rem; }

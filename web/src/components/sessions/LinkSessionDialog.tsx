@@ -14,7 +14,7 @@ export function LinkSessionDialog({
   onClose,
   onLinked,
 }: {
-  followUp: FollowUp;
+  followUp: Pick<FollowUp, "id">;
   onClose: () => void;
   /** The server's answer, once the session is linked. */
   onLinked?: (answer: FollowUpAction) => void;

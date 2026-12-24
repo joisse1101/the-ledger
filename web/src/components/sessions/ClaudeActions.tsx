@@ -7,12 +7,11 @@ import {
 } from "../../api/queries";
 import type { ClaudeAction, ClaudeRun, TimelineCard as Card } from "../../api/types";
 import { DID_NOT_ANSWER, claudeFailureReason } from "../../lib/claudeFailure";
+import { PC_ONLY_TEXT } from "../../lib/sessionActions";
 import { clock } from "../../lib/timeline";
 import { CLAUDE_ACTION_TEXT, ClaudeRunDialog, claudeModelName, formatTokens } from "./ClaudeRunDialog";
 
 export const HANDOVER_FOLLOW_UP_EXTRA = "It also creates a follow-up to track resuming.";
-
-export const PC_ONLY_TEXT = "Only on the PC the Ledger runs on.";
 
 const ACTION_LABEL: Record<ClaudeAction, string> = { summarise: "Summarise", handover: "Write handover" };
 

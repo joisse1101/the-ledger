@@ -1,17 +1,16 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import {
-  MESSAGES_PAGE_SIZE,
-  useMarkDone,
-  useSessionMessages,
-  useSessionOrigin,
-  useUndoFollowUp,
-} from "../../api/queries";
+import { MESSAGES_PAGE_SIZE, useSessionMessages, useSessionOrigin } from "../../api/queries";
 import type { MessageFlag, SessionMessage } from "../../api/types";
 import { FOLLOW_UP_KIND_LABELS, FOLLOW_UP_STATUS_LABELS } from "../../lib/followUps";
 import { clock } from "../../lib/timeline";
 import type { FlagSessionInfo } from "../../lib/flagDialog";
+import { HintTip } from "../HintTip";
 import { FlagDialog } from "./FlagDialog";
+import { FlagPanel } from "./FlagPanel";
 import styles from "./MessagesSection.module.css";
+
+const FLAG_TIP = "Opens the flag dialog. Next, choose Fix later, Bookmark or Hand over.";
+const FLAGGED_TIP = "Shows the follow-up this flag made. Next, view it or mark it done.";
 
 const ROLE_LABELS = { user: "Your prompt", assistant: "Assistant reply" } as const;
 /** "Bookmark · Waiting": the follow-up's kind and status. */
@@ -55,8 +54,7 @@ function MessageItem({ message, canChange, focused, onFlag, onShowIssue }: Messa
   const [open, setOpen] = useState(false);
   const panelId = useId();
   const itemRef = useRef<HTMLLIElement>(null);
-  const markDone = useMarkDone();
-  const undo = useUndoFollowUp();
+  const flagRef = useRef<HTMLButtonElement>(null);
   const flag = message.flag;
 
   useEffect(() => {
@@ -69,35 +67,43 @@ function MessageItem({ message, canChange, focused, onFlag, onShowIssue }: Messa
   const label = flagLabel(message);
 
   return (
-    <li ref={itemRef} id={`message-${message.index}`} className={classes} tabIndex={-1}>
+    <li
+      ref={itemRef}
+      id={`message-${message.index}`}
+      className={classes}
+      tabIndex={-1}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || !open) return;
+        // Closes the panel only, not the session card around it.
+        event.preventDefault();
+        event.stopPropagation();
+        setOpen(false);
+        flagRef.current?.focus();
+      }}
+    >
       <div className={styles.top}>
         <span className={styles.role}>{roleLabel(message)}</span>
         <span>{clock(message.time)}</span>
-        {!flag && canChange && (
-          <button
-            type="button"
-            className={`icon-button ${styles.flagButton}`}
-            aria-label={label}
-            aria-pressed="false"
-            title="Flag this message"
-            onClick={() => onFlag(message)}
-          >
-            <FlagIcon filled={false} />
-          </button>
-        )}
-        {flag && canChange && (
-          <button
-            type="button"
-            className={`icon-button ${styles.flagButton}`}
-            aria-label={label}
-            aria-pressed="true"
-            aria-expanded={open}
-            aria-controls={open ? panelId : undefined}
-            title="Flagged. Show the follow-up"
-            onClick={() => setOpen((value) => !value)}
-          >
-            <FlagIcon filled />
-          </button>
+        {canChange && (
+          <span className={styles.tip}>
+            <HintTip text={flag ? FLAGGED_TIP : FLAG_TIP} align="end">
+              {(tipId) => (
+                <button
+                  ref={flagRef}
+                  type="button"
+                  className={`icon-button ${styles.flagButton}`}
+                  aria-label={label}
+                  aria-describedby={tipId}
+                  aria-pressed={flag ? "true" : "false"}
+                  aria-expanded={flag ? open : undefined}
+                  aria-controls={flag && open ? panelId : undefined}
+                  onClick={() => (flag ? setOpen((value) => !value) : onFlag(message))}
+                >
+                  <FlagIcon filled={Boolean(flag)} />
+                </button>
+              )}
+            </HintTip>
+          </span>
         )}
         {flag && !canChange && (
           // A remote device sees the flag but cannot change it.
@@ -115,39 +121,7 @@ function MessageItem({ message, canChange, focused, onFlag, onShowIssue }: Messa
         </button>
       )}
       {flag && open && canChange && (
-        <div id={panelId} className={styles.pop} role="dialog" aria-label="Flag on this message">
-          <p>
-            <b>{flag.follow_up_title}</b>
-            <br />
-            <span className={styles.sub}>
-              {followUpWords(flag)} · flagged by you {clock(flag.flagged_at)}
-            </span>
-          </p>
-          <div className={styles.acts}>
-            <button type="button" className="button" onClick={() => onShowIssue(flag.follow_up_id)}>
-              View in Follow-ups
-            </button>
-            {flag.follow_up_status !== "done" && (
-              <button type="button" className="button" disabled={markDone.isPending} onClick={() => markDone.mutate(flag.follow_up_id)}>
-                {markDone.isPending ? "Marking done…" : "Mark done"}
-              </button>
-            )}
-            {flag.follow_up_status === "done" && markDone.data && (
-              <button
-                type="button"
-                className="button"
-                disabled={undo.isPending}
-                onClick={() =>
-                  undo.mutate({ id: flag.follow_up_id, actionId: markDone.data.action_id }, { onSuccess: () => markDone.reset() })
-                }
-              >
-                Undo
-              </button>
-            )}
-          </div>
-          {markDone.isError && <p className={styles.sub} role="alert">Couldn't mark it done. {markDone.error.message}</p>}
-          {undo.isError && <p className={styles.sub} role="alert">Couldn't undo it. {undo.error.message}</p>}
-        </div>
+        <FlagPanel id={panelId} label="Flag on this message" followUpId={flag.follow_up_id} status={flag.follow_up_status} />
       )}
     </li>
   );

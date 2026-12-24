@@ -1,9 +1,11 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createQueryClient } from "../../api/queryClient";
 import type { HandoverView, TimelineCard as Card } from "../../api/types";
-import { HandoverIssueLine, FOLLOW_UP_FAILED_TEXT } from "./HandoverIssueLine";
+import { FOLLOW_UP_FAILED_TEXT } from "./FollowUpLine";
+import { HandoverIssueLine } from "./HandoverIssueLine";
 import { TimelineCard } from "./TimelineCard";
 
 const PROMPT = "Resume the work from the handover in my project memory:\n~/x/h.md\nFollow-up: A (Ledger follow-up FU-9). Read the handover, then continue where it stops.";
@@ -21,14 +23,15 @@ function card(over: Partial<Card>): Card {
   };
 }
 
-function show(over: Partial<Card>, onShowIssue = vi.fn(), onContinue = vi.fn()) {
+function show(over: Partial<Card>, onContinue = vi.fn()) {
   vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ is_local: true }), { status: 200, headers: { "content-type": "application/json" } })));
   render(
     <QueryClientProvider client={createQueryClient()}>
-      <TimelineCard card={card(over)} now={new Date(2026, 11, 15, 8, 0)} onOpenSession={vi.fn()} onShowIssue={onShowIssue} onContinue={onContinue} />
+      <MemoryRouter>
+        <TimelineCard card={card(over)} now={new Date(2026, 11, 15, 8, 0)} onOpenSession={vi.fn()} onContinue={onContinue} />
+      </MemoryRouter>
     </QueryClientProvider>,
   );
-  return onShowIssue;
 }
 
 afterEach(() => vi.unstubAllGlobals());
@@ -42,7 +45,7 @@ describe("Continue on a handed-over card", () => {
 
   it("hands the handover's follow-up to the continue dialog", () => {
     const onContinue = vi.fn();
-    show({ handover: HANDOVER }, vi.fn(), onContinue);
+    show({ handover: HANDOVER }, onContinue);
 
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
 
@@ -60,18 +63,10 @@ describe("Continue on a handed-over card", () => {
 });
 
 describe("the card's handover follow-up lines", () => {
-  it("shows the follow-up and its status, and opens its trail", () => {
-    const onShowIssue = show({ handover: HANDOVER, handover_follow_up: { id: 9, title: "A", status: "done", role: "origin" } });
+  it("says a handed over session is Waiting in Follow-ups, with a link to its trail", () => {
+    show({ handover: HANDOVER, follow_up: { waiting: { id: 9, title: "A" }, continued_in: null, continues: null } });
 
-    expect(screen.getByText(/· Done/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "A" }));
-    expect(onShowIssue).toHaveBeenCalledWith(9);
-  });
-
-  it("shows the chip Resumes follow-up: <title> on a session that carries it", () => {
-    show({ status: "working", status_label: "Working", handover_follow_up: { id: 9, title: "A", status: "done", role: "carrier" } });
-
-    expect(screen.getByText("Resumes follow-up: A")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Waiting in Follow-ups" })).toHaveAttribute("href", "/?view=followups&followup=9");
   });
 
   it("says the follow-up failed, and Retry creating it posts to the follow-up route", async () => {
@@ -79,7 +74,7 @@ describe("the card's handover follow-up lines", () => {
     vi.stubGlobal("fetch", fetchMock);
     render(
       <QueryClientProvider client={createQueryClient()}>
-        <HandoverIssueLine sessionId="mock-1" handover={{ ...HANDOVER, follow_up: null, follow_up_error: "missing" }} followUp={null} canAct />
+        <HandoverIssueLine sessionId="mock-1" handover={{ ...HANDOVER, follow_up: null, follow_up_error: "missing" }} links={undefined} canAct />
       </QueryClientProvider>,
     );
 
@@ -95,7 +90,7 @@ describe("the card's handover follow-up lines", () => {
   it("offers no Retry to a device that is not the PC", () => {
     render(
       <QueryClientProvider client={createQueryClient()}>
-        <HandoverIssueLine sessionId="mock-1" handover={{ ...HANDOVER, follow_up: null, follow_up_error: "missing" }} followUp={null} canAct={false} />
+        <HandoverIssueLine sessionId="mock-1" handover={{ ...HANDOVER, follow_up: null, follow_up_error: "missing" }} links={undefined} canAct={false} />
       </QueryClientProvider>,
     );
 

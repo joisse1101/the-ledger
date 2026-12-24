@@ -12,26 +12,12 @@ export function handoverContinue(handover: HandoverView | null | undefined, proj
   return { id: followUp.id, title: followUp.title, status: followUp.status, kind: "handover", project };
 }
 
-/** Continue on a session card, or as an icon on a list row. */
-export function ContinueButton({ onPress, compact = false }: { onPress: () => void; compact?: boolean }) {
-  const press = (event: React.MouseEvent) => {
-    // A row opens its session when clicked; Continue must not.
-    event.stopPropagation();
-    onPress();
-  };
-  if (compact) {
-    return (
-      <button type="button" className="icon-button" aria-label="Continue" title={`Continue. ${TIP}`} onClick={press}>
-        <svg width={20} height={20} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M5 12h14M13 6l6 6-6 6" />
-        </svg>
-      </button>
-    );
-  }
+/** Continue on a Timeline card. */
+export function ContinueButton({ onPress }: { onPress: () => void }) {
   return (
     <HintTip text={TIP}>
       {(tipId) => (
-        <button type="button" className="button" aria-describedby={tipId} onClick={press}>
+        <button type="button" className="button" aria-describedby={tipId} onClick={onPress}>
           Continue
         </button>
       )}

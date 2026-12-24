@@ -15,7 +15,7 @@ import {
   useStartClaudeRun,
   useWriteIssue,
 } from "../../api/queries";
-import type { ClaudeRun, FlagKind, GithubResult, IssueWriteRequest } from "../../api/types";
+import type { ClaudeRun, FlagKind, GithubResult, HandoverPoint, IssueWriteRequest } from "../../api/types";
 import { claudeFailureReason } from "../../lib/claudeFailure";
 import {
   SAVED_TITLES,
@@ -81,6 +81,12 @@ export interface FlagDialogProps {
   source: FlagSource;
   /** The caller removes the dialog; focus goes back to the button that opened it. */
   onClose: () => void;
+  /** Chosen as the dialog opens, for Hand over… and a retry; ignored when the source does not offer it. */
+  initialChoice?: FlagChoice;
+  initialNote?: string;
+  /** Where a handover says the work stopped, when `source` is the whole session (a retry that no longer has
+   *  the message or checkpoint itself). */
+  initialPoint?: HandoverPoint | null;
 }
 
 /** The one dialog of Flag, for a session, a message, a checkpoint row or a note. Nothing is saved or run before
@@ -106,8 +112,11 @@ export function FlagDialog(props: FlagDialogProps) {
       : source.session;
 
   const [step, setStep] = useState<Step>({ name: "choose", error: null });
-  const [choice, setChoice] = useState<FlagChoice | null>(null);
-  const [note, setNote] = useState("");
+  const [choice, setChoice] = useState<FlagChoice | null>(() =>
+    options.some((option) => option.choice === props.initialChoice && !option.off) ? props.initialChoice! : null,
+  );
+  const [note, setNote] = useState(props.initialNote ?? "");
+  const [sentPoint] = useState(props.initialPoint ?? undefined);
   const [wantsIssue, setWantsIssue] = useState(false);
   const [typedTitle, setTypedTitle] = useState<string | null>(null);
   const [typedBody, setTypedBody] = useState<string | null>(null);
@@ -154,7 +163,7 @@ export function FlagDialog(props: FlagDialogProps) {
   const title = typedTitle ?? draft.data?.title ?? "";
   const body = typedBody ?? draft.data?.issue_body ?? "";
 
-  const point = handoverPoint(source);
+  const point = handoverPoint(source) ?? sentPoint;
   const extras = { note: note.trim() || undefined, point };
 
   /** A draft per note: the title and body the user has typed over are never replaced. */
@@ -225,6 +234,7 @@ export function FlagDialog(props: FlagDialogProps) {
     return (
       <FlagForm
         source={source}
+        point={source.type === "session" ? sentPoint : undefined}
         session={session}
         error={error}
         saving={saving}

@@ -334,9 +334,10 @@ export function useWaitingFollowUpCount() {
   });
 }
 
-// A follow-up shows in the Follow-ups view, on Timeline and session cards, and on the flags it came from.
+// A follow-up shows in the Follow-ups view, on the All list, the Timeline, session cards and the report, and on
+// the flags it came from.
 function refreshFollowUps(client: ReturnType<typeof useQueryClient>) {
-  for (const key of [keys.followUps, keys.timeline, ["session"], ["session-messages"], ["checkpoint-flags"]]) {
+  for (const key of [keys.followUps, keys.transcripts, keys.timeline, ["session"], ["session-messages"], ["checkpoint-flags"], ["progress-report"]]) {
     void client.invalidateQueries({ queryKey: key });
   }
 }
@@ -1067,6 +1068,9 @@ export function useRefreshAfterClaudeRun() {
   return (sessionId: string) => {
     void client.invalidateQueries({ queryKey: ["checkpoints", sessionId] });
     void client.invalidateQueries({ queryKey: ["handover", sessionId] });
+    // A handover written from the list or the session card shows there too.
+    void client.invalidateQueries({ queryKey: keys.transcripts });
+    void client.invalidateQueries({ queryKey: keys.session(sessionId) });
     void client.invalidateQueries({ queryKey: ["timeline"] });
     void client.invalidateQueries({ queryKey: keys.live });
     refreshFollowUps(client);

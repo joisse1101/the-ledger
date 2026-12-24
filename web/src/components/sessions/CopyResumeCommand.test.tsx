@@ -1,11 +1,28 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { COPIED_MS, CopyResumeCommand, resumeCommandText, showsResumeCommand } from "./CopyResumeCommand";
+import {
+  COPIED_MS,
+  CopyResumeButton,
+  ResumeStatusLine,
+  resumeCommandText,
+  useCopyResume,
+  type ResumeTarget,
+} from "./CopyResumeCommand";
 
 const FOLDER = "C:\\Users\\jdoe\\Repos\\the-ledger";
 const target = { sessionId: "mock-session-1", folder: FOLDER, folderExists: true };
 
 let writeText: ReturnType<typeof vi.fn>;
+
+function CopyResumeCommand({ target }: { target: ResumeTarget }) {
+  const resume = useCopyResume(target);
+  return (
+    <>
+      <CopyResumeButton resume={resume} />
+      <ResumeStatusLine resume={resume} />
+    </>
+  );
+}
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -90,38 +107,5 @@ describe("CopyResumeCommand", () => {
 
     expect(screen.queryByRole("button", { name: "Copied" })).toBeNull();
     expect(screen.getByRole("status")).toHaveTextContent("Could not copy the command");
-  });
-
-  it("does not open the row behind it when pressed", async () => {
-    const onRow = vi.fn();
-    render(
-      <div onClick={onRow}>
-        <CopyResumeCommand target={target} compact />
-      </div>,
-    );
-
-    await press();
-
-    expect(onRow).not.toHaveBeenCalled();
-  });
-});
-
-describe("showsResumeCommand", () => {
-  it.each(["needs-you", "your-turn", "handed-over", "ended"] as const)("shows it for %s", (status) => {
-    expect(showsResumeCommand({ status })).toBe(true);
-  });
-
-  it("shows it for a session whose status could not be read and that is not running", () => {
-    expect(showsResumeCommand({ status: null, live: false })).toBe(true);
-    expect(showsResumeCommand({ status: null, live: true })).toBe(false);
-  });
-
-  it.each(["working", "working-in-background"] as const)("hides it for %s", (status) => {
-    expect(showsResumeCommand({ status })).toBe(false);
-  });
-
-  it("falls back to the live flag when there is no status", () => {
-    expect(showsResumeCommand({ live: true })).toBe(false);
-    expect(showsResumeCommand({ live: false })).toBe(true);
   });
 });

@@ -93,10 +93,10 @@ describe("the progress report (Group by Project)", () => {
     expect(url).toContain("include_ongoing=true");
   });
 
-  it("says what Finished means, and marks a handed over line with its badge and Open follow-up chip", async () => {
+  it("says what Finished means, and marks a handed over line with its badge and where it is waiting", async () => {
     const handed = {
       ...REPORT.projects[0].completed[0], session_id: "mock-9", title: "Flaky test", status: "handed-over" as const,
-      handover_follow_up: { id: 7, title: "Flaky follow-up", status: "waiting" as const, role: "origin" as const },
+      follow_up: { waiting: { id: 7, title: "Flaky follow-up" }, continued_in: null, continues: null },
     };
     stubApi({ ...REPORT, projects: [{ ...REPORT.projects[0], completed: [REPORT.projects[0].completed[0], handed] }, REPORT.projects[1]] });
     renderReport();
@@ -104,8 +104,10 @@ describe("the progress report (Group by Project)", () => {
     const alpha = await screen.findByRole("region", { name: "alpha" });
     expect(screen.getByText("Finished means Ended or Handed over. Sessions still running are listed separately.")).toBeInTheDocument();
     expect(within(alpha).getAllByText("Handed over")).toHaveLength(1);
-    fireEvent.click(within(alpha).getByRole("button", { name: "Flaky follow-up" }));
-    expect(screen.getByTestId("search").textContent).toContain("view=followups&followup=7");
+    expect(within(alpha).getByText("Waiting in Follow-ups")).toBeInTheDocument();
+    fireEvent.click(within(alpha).getByRole("link", { name: "See the trail" }));
+    expect(screen.getByTestId("search").textContent).toContain("view=followups");
+    expect(screen.getByTestId("search").textContent).toContain("followup=7");
   });
 
   it("copies the server's Markdown unchanged and shows it as a preview", async () => {

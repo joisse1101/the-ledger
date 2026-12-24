@@ -1,6 +1,6 @@
 # Frontend: shared components
 
-This page explains the components and helpers shared across pages: the responsive list, `ButtonSelector`, `ConfirmDialog` and the formatting functions. Read it before changing them.
+This page explains the components and helpers shared across pages: the responsive list, `ButtonSelector`, `ConfirmDialog`, the session actions menu and follow-up lines, and the formatting functions. Read it before changing them.
 
 > Requirements live in `openspec/specs/responsive-layout/spec.md`. This page describes how the code meets them, not what it must do.
 
@@ -68,6 +68,33 @@ While `pending`, both buttons are disabled and Esc and backdrop clicks are ignor
 The buttons are ordered Cancel, then the action, and the `<dialog>` carries `aria-modal="true"`. When `error` is set and the action is not `pending`, the action button reads "Retry" instead of `confirmLabel` and calls `onConfirm` again.
 
 `test-setup.ts` stubs `showModal` and `close` where jsdom lacks them. Tests therefore cannot check native behavior such as focus trapping, and that is verified by hand.
+
+## Session actions, menus and follow-up words
+
+These are shared by the All sessions list, the session card and the Timeline card, so one session has the same words and actions wherever it shows.
+
+### `ActionsMenu`
+
+Files: `web/src/components/ActionsMenu.tsx` and its `.module.css`.
+
+`ActionsMenu` is a "…" button that opens a menu (the menu button pattern). It takes a `label`, which names the button and the menu, and `items`, each with a `label`, a `hint` that says what comes next, and optionally `off` (why it cannot be used), `keepOpen` and `onSelect`.
+
+Arrow keys, Home and End move between items, Enter chooses, and Escape, Tab or a press outside close it. Only one menu is open at a time. The panel is fixed to the window and opens to the side with more room, scrolling inside itself, so a table cell or card that hides overflow cannot cut it off. An off item keeps the focus and has `aria-disabled`, so its reason can be read with the keyboard. The focus goes back to the button before an item's action runs, so a dialog opened from a menu returns it there.
+
+### Which actions a session has
+
+`sessionActions` in `web/src/lib/sessionActions.ts` is a pure function from a session (status, folder, handover, the server's Claude reasons, this PC or not) to its actions, their words and the reason each is off. It takes the surface: `"row"` puts everything in the menu, `"card"` splits the main buttons from the menu, and `"session"` is the session card's buttons. Another device gets only the reading actions, plus Summarise as off on a Timeline card. Change which actions a session has there, not in a component.
+
+`menuItems` in `web/src/components/sessions/sessionMenu.tsx` turns the menu actions into `ActionsMenu` items. Copy resume command keeps the menu open and reports there, and shows the command when the clipboard refuses it.
+
+### Small shared parts
+
+The parts below are in `web/src/components/sessions/`.
+
+- `FollowUpLine` draws "Waiting in Follow-ups", "Continued in" and "Continues" from the payload's `follow_up`, each linking to the follow-up's trail.
+- `FollowUpRetry`, in the same file, offers to create a handover's follow-up again.
+- `FlagTag` draws the "N flagged" tag.
+- `FlagPanel` is what a filled flag opens: the status, the continuing session, View in Follow-ups and Mark done with Undo.
 
 ## Formatting helpers
 

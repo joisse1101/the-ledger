@@ -10,6 +10,7 @@ import {
   type FlagSessionInfo,
   type FlagSource,
 } from "../../lib/flagDialog";
+import type { HandoverPoint } from "../../api/types";
 import { NOTE_KIND_LABELS } from "../../lib/notes";
 import { clock, clockWithDay } from "../../lib/timeline";
 import { NoticeIcon, WarningIcon } from "./dialogIcons";
@@ -38,6 +39,8 @@ function FlaggedQuote({ source }: { source: FlagSource }) {
 
 export interface FlagFormProps {
   source: FlagSource;
+  /** A point sent with the whole session's handover. */
+  point?: HandoverPoint;
   session: FlagSessionInfo | null;
   /** Why the last save failed. */
   error: string | null;
@@ -52,9 +55,9 @@ export interface FlagFormProps {
   children: ReactNode;
 }
 
-export function FlagForm({ source, session, error, saving, options, choice, onChoice, note, onNote, onNoteBlur, children }: FlagFormProps) {
+export function FlagForm({ source, point, session, error, saving, options, choice, onChoice, note, onNote, onNoteBlur, children }: FlagFormProps) {
   const id = useId();
-  const whole = wholeSessionLine(source);
+  const whole = wholeSessionLine(source, point);
   return (
     <div className={styles.form}>
       {session && (

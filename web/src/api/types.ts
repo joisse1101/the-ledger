@@ -251,8 +251,10 @@ export interface TranscriptItem {
   quiet_minutes?: number | null;
   /** The latest handover of the session, for its Continue button; null when it has none. */
   handover?: HandoverView | null;
-  /** The handover follow-up this session started or carries; null when it has none. */
-  handover_follow_up?: HandoverFollowUpRef | null;
+  /** Where the session's work went. */
+  follow_up?: SessionFollowUp;
+  /** Flags on the session, for its "N flagged" tag. */
+  flag_count?: number;
 }
 
 export interface FilterOptions {
@@ -441,23 +443,14 @@ export interface SessionResponse {
   total_with_children: number | null;
   /** The session's latest handover, for Continue; null when it has none. */
   handover?: HandoverView | null;
-  /** The handover follow-up the session wrote or carries; null when it has none. */
-  handover_follow_up?: HandoverFollowUpRef | null;
-  /** Its one-line history: when the handover was written and which session picked it up. */
-  handover_trace?: HandoverTrace | null;
+  /** Where the session's work went. */
+  follow_up?: SessionFollowUp;
   /** The session's typed status, for the card's header badge. Absent when it could not be read. */
   status?: LiveStatus | null;
   status_label?: string;
   quiet_minutes?: number | null;
   /** Flags on the session (messages, checkpoints, and follow-ups on the session that are not Done), for the header tag. */
   flag_count?: number;
-}
-
-/** What the session card says of a handover follow-up's history. */
-export interface HandoverTrace {
-  written_at: string | null;
-  picked_up_in: { session_id: string; title: string } | null;
-  picked_up_at: string | null;
 }
 
 /** `GET /api/sessions/{id}/helpers`: what expanding a row shows. */
@@ -696,6 +689,8 @@ export interface ClaudeRun {
   finished_at?: string;
   /** About how many tokens the run sent, worked out when it started. */
   input_tokens?: number;
+  /** A handover's note and point as they were sent, so it can be tried again as it was. */
+  request?: { note: string; point: HandoverPoint | null };
   /** What a finished run produced: `{checkpoint}` for a summary, `{handover, follow_up}` for a handover. */
   result?: { checkpoint?: { created_at?: string }; handover?: { created_at?: string }; follow_up?: HandoverFollowUpResult | null };
 }
@@ -735,8 +730,8 @@ export interface TimelineCard {
   /** The newest follow-up flagged in the session; null when it has none. */
   latest_follow_up?: (FollowUpRef & { kind: FollowUpKind }) | null;
   handover: HandoverView | null;
-  /** The handover follow-up this session wrote (`origin`) or carries (`carrier`); null when it has none. */
-  handover_follow_up?: HandoverFollowUpRef | null;
+  /** Where the session's work went. */
+  follow_up?: SessionFollowUp;
   /** The failed handover attempt of a Your turn session, until the session changes or a retry works. */
   handover_failure: { created_at: string; error: string } | null;
   /** The folder the session was started in; empty when it cannot be determined. */
@@ -774,8 +769,9 @@ export interface ReportCompletedItem {
   /** The time as the server wrote it into the Markdown, for example "Mon 14 Dec, 12:43". */
   when: string;
   status?: LiveStatus | null;
-  /** The handover follow-up of a Handed over session, for the "Open follow-up" chip. */
-  handover_follow_up?: HandoverFollowUpRef | null;
+  /** Where the session's work went. */
+  follow_up?: SessionFollowUp;
+  flag_count?: number;
   outcome: PullRequestOutcome | null;
   outcome_text: string;
 }
@@ -789,6 +785,9 @@ export interface ReportOngoingItem {
   status_label: string;
   quiet_minutes: number | null;
   note: string;
+  /** Where the session's work went. */
+  follow_up?: SessionFollowUp;
+  flag_count?: number;
 }
 
 export interface ReportSection {
@@ -868,9 +867,21 @@ export interface FollowUpRef {
   status: FollowUpStatus;
 }
 
-/** The handover follow-up of a session and the part the session plays in it. */
-export interface HandoverFollowUpRef extends FollowUpRef {
-  role: "origin" | "carrier";
+/** The other session of a handover: the one that continued it, or the one it continues. `id` is the
+ *  follow-up's number. */
+export interface LinkedSession {
+  id: number;
+  session_id: string;
+  title: string;
+  deleted: boolean;
+}
+
+/** The `follow_up` of a session: its own Waiting handover, who continued its latest one, and whose handover
+ *  it continues. Each is null when it does not hold. */
+export interface SessionFollowUp {
+  waiting: { id: number; title: string } | null;
+  continued_in: LinkedSession | null;
+  continues: LinkedSession | null;
 }
 
 /** What a finished Write handover run says of its follow-up: the follow-up, or only an error. */

@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useMeta, useTranscripts } from "../../api/queries";
 import type { SortDirection, SortField, TranscriptItem } from "../../api/types";
 import { useDebouncedValue } from "../../hooks/useDebouncedValue";
@@ -9,10 +9,18 @@ import { ResponsiveList } from "../list/ResponsiveList";
 import type { ListColumn } from "../list/types";
 import type { SessionFiltersState } from "../../hooks/useSessionFilters";
 import { toApiParams } from "../../lib/sessionFilters";
-import { CopyResumeCommand, showsResumeCommand } from "./CopyResumeCommand";
-import { ContinueButton, handoverContinue } from "./ContinueButton";
+import { sessionActions, showsResumeCommand } from "../../lib/sessionActions";
+import { ActionsMenu } from "../ActionsMenu";
+import { handoverContinue } from "./ContinueButton";
 import { ContinueDialog } from "./ContinueDialog";
+import { useCopyResume } from "./CopyResumeCommand";
+import { FlagDialog } from "./FlagDialog";
+import { FlagTag } from "./FlagTag";
+import { FollowUpLine } from "./FollowUpLine";
+import { LinkSessionDialog } from "./LinkSessionDialog";
+import { menuItems } from "./sessionMenu";
 import type { ContinueSource } from "../../lib/continueDialog";
+import type { FlagSource } from "../../lib/flagDialog";
 import { FilterMultiselect } from "./FilterMultiselect";
 import { SessionsFilterBar } from "./SessionsFilterBar";
 import { StatusBadge } from "./StatusBadge";
@@ -20,12 +28,12 @@ import { ExpandToggle, ExpanderSpacer, HelperRows, hasHelpers, helperCountSummar
 
 const columns: ListColumn<TranscriptItem>[] = [
   { key: "project", header: "Project", priority: "high", weight: 7, sortKey: "project", render: (t) => formatText(t.project) },
-  { key: "title", header: "Title", priority: "high", weight: 20, sortKey: "title", render: (t) => formatText(t.title) },
+  { key: "title", header: "Title", priority: "high", weight: 20.5, sortKey: "title", render: (t) => formatText(t.title) },
   {
     key: "updated_at",
     header: "Updated",
     priority: "high",
-    weight: 9.5,
+    weight: 11,
     sortKey: "updated_at",
     render: (t) => formatDateTime(t.updated_at),
   },
@@ -69,7 +77,7 @@ const columns: ListColumn<TranscriptItem>[] = [
     key: "model",
     header: "Model",
     priority: "high",
-    weight: 8.5,
+    weight: 6,
     cardPriority: "secondary",
     sortKey: "model",
     render: (t) => formatText(t.model),
@@ -78,7 +86,7 @@ const columns: ListColumn<TranscriptItem>[] = [
     key: "git_branch",
     header: "Branch",
     priority: "low",
-    weight: 8,
+    weight: 6,
     cardPriority: "secondary",
     sortKey: "git_branch",
     render: (t) => formatText(t.git_branch),
@@ -87,97 +95,105 @@ const columns: ListColumn<TranscriptItem>[] = [
     key: "worktree",
     header: "Worktree",
     priority: "low",
-    weight: 8,
+    weight: 6,
     cardPriority: "secondary",
     sortKey: "worktree",
     render: (t) => formatText(t.worktree),
   },
 ];
 
-/** What each row's resume status line says right now ("Resume command copied. ..."), told by the Actions
- *  cell and printed in the Status cell, as the Sessions board draws it. */
-const ResumeMessages = createContext<Record<string, string>>({});
-
-const WORKING_NOTE = "No resume command while this session is working.";
-
-/** The row's typed status as a badge, Ended included, with what it means for resuming: "In your terminal"
- *  and no command while it works, "Folder no longer exists", or the copied line. A session with no readable
- *  status shows none. */
+/** The row's status, its flag count and what it means for going on: where the work went, "In your terminal"
+ *  while it works and "Folder no longer exists". */
 function StatusCell({ item }: { item: TranscriptItem }) {
-  const messages = useContext(ResumeMessages);
-  if (!item.status) return null;
-  const working = !showsResumeCommand(item);
-  const note = working ? WORKING_NOTE : messages[item.session_id] ?? "";
   return (
     <span className="stcell">
-      <StatusBadge session={{ status: item.status, status_label: item.status_label ?? "", quiet_minutes: item.quiet_minutes }} />
-      {working && <span className="sub">In your terminal</span>}
-      {/* Spoken once, by the Actions cell's own status line. */}
-      <span className="rs" aria-hidden="true">
-        {note}
-      </span>
+      <Status item={item} />
+      <FlagTag count={item.flag_count} />
+      <FollowUpLine links={item.follow_up} />
+      {!showsResumeCommand(item) && <span className="sub">In your terminal</span>}
+      {!item.folder_exists && <span className="sub">Folder no longer exists</span>}
     </span>
   );
+}
+
+/** A session with no readable status has no badge. */
+function Status({ item }: { item: TranscriptItem }) {
+  if (!item.status) return null;
+  return <StatusBadge session={{ status: item.status, status_label: item.status_label ?? "", quiet_minutes: item.quiet_minutes }} />;
 }
 
 const liveColumn: ListColumn<TranscriptItem> = {
   key: "live",
   header: "Status",
   priority: "high",
-  weight: 19,
+  weight: 18,
   cardPriority: "hidden",
   render: (t) => <StatusCell item={t} />,
 };
 
+const ESTIMATE_NOTE =
+  "* Estimated cost. Subagent costs are always estimates and are already inside their session's cost; child sessions are added in its total.";
+
 const sortableColumns = columns.filter((column) => column.sortKey);
 
-function RowContinue({ session, onContinue }: { session: TranscriptItem; onContinue: (followUp: ContinueSource) => void }) {
-  const followUp = session.status === "handed-over" ? handoverContinue(session.handover, session.project) : null;
-  return followUp && <ContinueButton compact onPress={() => onContinue(followUp)} />;
+/** What a row's menu opens. Held by the list, not the row: a row redrawn by a poll keeps its dialog. */
+type RowDialog =
+  | { kind: "continue"; followUp: ContinueSource }
+  | { kind: "link"; followUpId: number }
+  | { kind: "flag"; source: FlagSource; handOver: boolean };
+
+interface RowHandlers {
+  onSelect: (session: TranscriptItem) => void;
+  onReadHandover?: (session: TranscriptItem) => void;
+  onDialog: (dialog: RowDialog) => void;
 }
 
-/** The Actions column: Copy resume command, except on a session that is working, and on a handed-over one
- *  Continue and the Read handover link (it opens the card with the handover showing). */
-function actionsColumnFor(
-  onMessage: (sessionId: string, message: string) => void,
-  onReadHandover?: (session: TranscriptItem) => void,
-  onContinue?: (followUp: ContinueSource) => void,
-): ListColumn<TranscriptItem> {
+/** The "…" menu of one row. */
+function RowActions({ session, isLocal, onSelect, onReadHandover, onDialog }: { session: TranscriptItem; isLocal: boolean } & RowHandlers) {
+  const resume = useCopyResume({ sessionId: session.session_id, folder: session.folder, folderExists: session.folder_exists });
+  const { menu } = sessionActions(
+    {
+      status: session.status,
+      live: session.live,
+      folder: session.folder,
+      folderExists: session.folder_exists,
+      handover: session.handover,
+      isLocal,
+    },
+    "row",
+  );
+  const followUp = handoverContinue(session.handover, session.project);
+  const flagSource: FlagSource = {
+    type: "session",
+    sessionId: session.session_id,
+    session: {
+      title: session.title,
+      project: session.project,
+      branch: session.git_branch,
+      status: session.status,
+      status_label: session.status_label,
+    },
+  };
+  const items = menuItems(menu, resume, {
+    continue: () => followUp && onDialog({ kind: "continue", followUp }),
+    link: () => followUp && onDialog({ kind: "link", followUpId: followUp.id }),
+    "read-handover": () => (onReadHandover ?? onSelect)(session),
+    "hand-over": () => onDialog({ kind: "flag", source: flagSource, handOver: true }),
+    open: () => onSelect(session),
+    flag: () => onDialog({ kind: "flag", source: flagSource, handOver: false }),
+  });
+  return <ActionsMenu label={`More actions for ${session.title}`} items={items} />;
+}
+
+function actionsColumnFor(isLocal: boolean, handlers: RowHandlers): ListColumn<TranscriptItem> {
   return {
     key: "actions",
     header: "Actions",
     priority: "high",
-    weight: 9,
+    weight: 8,
     cardPriority: "hidden",
-    render: (t) => (
-      <>
-        {showsResumeCommand(t) && (
-          <CopyResumeCommand
-            target={{ sessionId: t.session_id, folder: t.folder, folderExists: t.folder_exists }}
-            compact
-            onMessage={(message) => onMessage(t.session_id, message)}
-          />
-        )}
-        {onContinue && <RowContinue session={t} onContinue={onContinue} />}
-        {t.status === "handed-over" && t.handover && onReadHandover && (
-          <button
-            type="button"
-            className="icon-button"
-            aria-label="Read handover"
-            title="Read handover"
-            onClick={(event) => {
-              event.stopPropagation();
-              onReadHandover(t);
-            }}
-          >
-            <svg width={20} height={20} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M6 3h9l4 4v14H6z" />
-              <path d="M14 3v5h5M9 13h7M9 17h7" />
-            </svg>
-          </button>
-        )}
-      </>
-    ),
+    align: "end",
+    render: (t) => <RowActions session={t} isLocal={isLocal} {...handlers} />,
   };
 }
 
@@ -220,19 +236,13 @@ export function AllList({ onSelect, onReadHandover, filterState }: AllListProps)
 
   const transcripts = useTranscripts(query);
 
-  const [resumeMessages, setResumeMessages] = useState<Record<string, string>>({});
-  const setResumeMessage = useCallback(
-    (sessionId: string, message: string) =>
-      setResumeMessages((was) => (was[sessionId] === message ? was : { ...was, [sessionId]: message })),
-    [],
-  );
-  // Continue writes the note file, so it is the PC's own: another device gets no button.
+  // Flagging, linking and Continue write on the PC only: another device's menu has the reading items.
   const isLocal = useMeta().data?.is_local === true;
-  // Held by the list, not the row: a row redrawn by a poll keeps its dialog.
-  const [continuing, setContinuing] = useState<ContinueSource | null>(null);
+  const [dialog, setDialog] = useState<RowDialog | null>(null);
+  const closeDialog = useCallback(() => setDialog(null), []);
   const tableColumns = useMemo(
-    () => [...columns, liveColumn, actionsColumnFor(setResumeMessage, onReadHandover, isLocal ? setContinuing : undefined)],
-    [setResumeMessage, onReadHandover, isLocal],
+    () => [...columns, liveColumn, actionsColumnFor(isLocal, { onSelect, onReadHandover, onDialog: setDialog })],
+    [isLocal, onSelect, onReadHandover],
   );
 
   const extraSummary = [
@@ -268,8 +278,7 @@ export function AllList({ onSelect, onReadHandover, filterState }: AllListProps)
   };
 
   return (
-    <ResumeMessages.Provider value={resumeMessages}>
-    <section aria-label="All sessions">
+    <section aria-label="All sessions" className="all-sessions">
       <SessionsFilterBar
         view={filterState.view}
         filters={filters}
@@ -350,7 +359,13 @@ export function AllList({ onSelect, onReadHandover, filterState }: AllListProps)
         ariaLabel="All sessions"
         sort={{ field: sortField, dir: sortDir, onChange: handleSortChange }}
         rowClassName={(t) => [t.live ? "row-live" : "", openIds.has(t.session_id) ? "row-open" : ""].filter(Boolean).join(" ") || undefined}
-        rowBadge={(t) => <StatusCell item={t} />}
+        // A card is one button, so it shows nothing that is a link.
+        rowBadge={(t) => (
+          <>
+            <Status item={t} />
+            <FlagTag count={t.flag_count} />
+          </>
+        )}
         selectColumn="title"
         expandedIds={openIds}
         rowLeading={(t) =>
@@ -373,15 +388,11 @@ export function AllList({ onSelect, onReadHandover, filterState }: AllListProps)
         )}
       />
 
-      {hasEstimatedCost && <p className="detail-caption">
-          * Estimated cost. Subagent costs are always estimates and are already inside their session's cost; child
-          sessions are added in its total.
-        </p>}
-
       {rows.length > 0 && (
         <div className="sessions-load-more">
           <span className="muted">
             Showing {rows.length} of {total}. Child sessions are listed under the session that started them.
+            {hasEstimatedCost && ` ${ESTIMATE_NOTE}`}
           </span>
           {transcripts.hasNextPage && (
             <button
@@ -395,8 +406,11 @@ export function AllList({ onSelect, onReadHandover, filterState }: AllListProps)
           )}
         </div>
       )}
-      {continuing && <ContinueDialog followUp={continuing} onClose={() => setContinuing(null)} />}
+      {dialog?.kind === "continue" && <ContinueDialog followUp={dialog.followUp} onClose={closeDialog} />}
+      {dialog?.kind === "link" && <LinkSessionDialog followUp={{ id: dialog.followUpId }} onClose={closeDialog} />}
+      {dialog?.kind === "flag" && (
+        <FlagDialog source={dialog.source} initialChoice={dialog.handOver ? "handover" : undefined} onClose={closeDialog} />
+      )}
     </section>
-    </ResumeMessages.Provider>
   );
 }
