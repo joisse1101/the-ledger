@@ -57,7 +57,7 @@ export function SessionsPage() {
     });
   }, [setSearchParams]);
 
-  // Show issue and Show in Issues: leave the card for the follow-up's trail, or the list when none is named.
+  // Show issue and View in Follow-ups: leave the card for the follow-up's trail, or the list when none is named.
   const showFollowUps = useCallback(
     (followUpId?: number) => setSearchParams((prev) => showFollowUpsSearch(prev, followUpId)),
     [setSearchParams],

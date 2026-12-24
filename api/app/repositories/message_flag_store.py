@@ -42,13 +42,17 @@ def create_flag(
     event = log_store.NewEvent("flagged", "you", flag.session_id, session_title)
     with connection.connect_history() as conn:
         saved = log_store.insert_follow_up(conn, follow_up, event, created_at, action_id)
-        cursor = conn.execute(
-            "INSERT INTO message_flags (session_id, entry_uuid, block_position, message_index, role, kind,"
-            " message_at, excerpt, follow_up_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (flag.session_id, flag.entry_uuid, flag.block_position, flag.message_index, flag.role, flag.kind,
-             flag.message_at, flag.excerpt, saved["id"], created_at, created_at),
-        )
-        return saved, _get(conn, cursor.lastrowid)
+        return saved, _get(conn, insert_flag(conn, flag, saved["id"], created_at))
+
+
+def insert_flag(conn: sqlite3.Connection, flag: NewMessageFlag, follow_up_id: int, created_at: str) -> int:
+    """The flag row of a follow-up, inside the caller's transaction; returns its id."""
+    return conn.execute(
+        "INSERT INTO message_flags (session_id, entry_uuid, block_position, message_index, role, kind,"
+        " message_at, excerpt, follow_up_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (flag.session_id, flag.entry_uuid, flag.block_position, flag.message_index, flag.role, flag.kind,
+         flag.message_at, flag.excerpt, follow_up_id, created_at, created_at),
+    ).lastrowid
 
 
 def get_flag(flag_id: int) -> Optional[dict[str, Any]]:

@@ -1,5 +1,5 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { createQueryClient } from "../../api/queryClient";
 import type { LiveStatus, TimelineCard as Card } from "../../api/types";
@@ -36,6 +36,23 @@ function show(over: Partial<Card>) {
     </QueryClientProvider>,
   );
 }
+
+describe("the Flag button of a card", () => {
+  it("hands the session, as the card shows it, to the flag dialog", () => {
+    const onFlag = vi.fn();
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <TimelineCard card={card({ status: "your-turn", status_label: "Your turn" })} now={new Date(2026, 11, 15, 8, 0)} onOpenSession={vi.fn()} onFlag={onFlag} />
+      </QueryClientProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Flag" }));
+    expect(onFlag).toHaveBeenCalledWith({
+      type: "session",
+      sessionId: "mock-1",
+      session: { title: "Mock session", project: "alpha", branch: "main", status: "your-turn", status_label: "Your turn" },
+    });
+  });
+});
 
 describe("Checkpoint history button", () => {
   it("is shown for a session with a start time and no checkpoints, so its Started row can be flagged", () => {
@@ -88,10 +105,10 @@ describe("what a card says as the boards draw it", () => {
     expect(screen.getByText("No resume command while this session is working.")).toBeInTheDocument();
   });
 
-  it("puts Read handover right after Copy resume prompt and words the handover line", () => {
+  it("puts Read handover right after Copy resume command and words the handover line", () => {
     show({ status: "handed-over", handover });
     const names = screen.getAllByRole("button").map((b) => b.textContent);
-    expect(names.indexOf("Read handover")).toBe(names.indexOf("Copy resume prompt") + 1);
+    expect(names.indexOf("Read handover")).toBe(names.indexOf("Copy resume command") + 1);
     expect(screen.getByText(/Handover written Tue 15 Dec 03:12/)).toBeInTheDocument();
     expect(screen.getByText("Result")).toBeInTheDocument();
   });

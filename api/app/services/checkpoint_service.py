@@ -113,6 +113,23 @@ def _summarise(session_id: str, path) -> Optional[dict[str, Any]]:
     )
 
 
+def read_row(session_id: str, checkpoint_id: Optional[int]) -> tuple[Optional[str], str]:
+    """`(time, full text)` of one row of the checkpoint history: a checkpoint, or the Started row when
+    `checkpoint_id` is None. NotFound for an unknown row; InvalidInput for a checkpoint with no summary."""
+    if checkpoint_id is None:
+        transcript = next(iter(claude_transcripts.load_transcripts([session_id])), None)
+        if transcript is None:
+            raise NotFound(f"Unknown session {session_id}")
+        started = transcript.started_at.isoformat() if transcript.started_at else None
+        return started, transcript.first_prompt
+    checkpoint = store.get_checkpoint(session_id, checkpoint_id)
+    if checkpoint is None:
+        raise NotFound(f"Unknown checkpoint {checkpoint_id}")
+    if checkpoint["state"] != "ok" or not checkpoint["summary"]:
+        raise InvalidInput("Only a checkpoint with a summary can be flagged")
+    return checkpoint["created_at"], checkpoint["summary"]
+
+
 def _path_of(session_id: str):
     transcript = next(iter(claude_transcripts.load_transcripts([session_id])), None)
     if transcript is None:

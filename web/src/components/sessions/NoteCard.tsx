@@ -1,6 +1,11 @@
+import { useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import type { Note } from "../../api/types";
+import { FOLLOW_UP_KIND_LABELS, FOLLOW_UP_STATUS_LABELS, showFollowUpsSearch } from "../../lib/followUps";
 import { NOTE_KIND_LABELS, dayWords, isoDay } from "../../lib/notes";
 import { clockWithDay } from "../../lib/timeline";
+import { HintTip } from "../HintTip";
+import { FlagDialog } from "./FlagDialog";
 import styles from "./NoteCard.module.css";
 
 const ICON = { width: 16, height: 16, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true } as const;
@@ -19,6 +24,8 @@ export interface NoteCardProps {
   due?: boolean;
   /** The word before the session on its line: "Session" by default, "From" among a follow-up's steps. */
   sessionPrefix?: string;
+  /** This PC: a note that is not flagged yet has a Flag button. */
+  canFlag?: boolean;
   /** Extra buttons in the foot, such as Done, Snooze and Edit. */
   actions?: React.ReactNode;
 }
@@ -28,9 +35,20 @@ export function remindDay(note: Note): string | null {
   return note.remind_at ? dayWords(isoDay(new Date(note.remind_at))) : null;
 }
 
+/** "Flagged: Fix later · Waiting", leading to the follow-up's trail. */
+function NoteFollowUp({ followUp }: { followUp: NonNullable<Note["flag_follow_up"]> }) {
+  const [params] = useSearchParams();
+  return (
+    <Link className={styles.flagged} title={followUp.title} to={{ search: showFollowUpsSearch(params, followUp.id).toString() }}>
+      Flagged: {FOLLOW_UP_KIND_LABELS[followUp.kind]} · {FOLLOW_UP_STATUS_LABELS[followUp.status]}
+    </Link>
+  );
+}
+
 /** A note the user wrote, drawn so it is never taken for a checkpoint: a dashed border, a pen icon and the
  *  words "Note by you" with its type (AddNote board, frame D). The next action sits on a tinted bar with an arrow. */
-export function NoteCard({ note, now, sessionTitle, followUpTitle, isTarget = false, due = false, sessionPrefix = "Session", actions }: NoteCardProps) {
+export function NoteCard({ note, now, sessionTitle, followUpTitle, isTarget = false, due = false, sessionPrefix = "Session", canFlag = false, actions }: NoteCardProps) {
+  const [flagging, setFlagging] = useState(false);
   const remind = remindDay(note);
   const classes = [styles.card, due ? styles.due : "", isTarget ? styles.target : ""].filter(Boolean).join(" ");
   return (
@@ -92,8 +110,32 @@ export function NoteCard({ note, now, sessionTitle, followUpTitle, isTarget = fa
               Remind {remind}
             </span>
           ))}
+        {note.flag_follow_up && <NoteFollowUp followUp={note.flag_follow_up} />}
         {actions}
+        {canFlag && !note.flag_follow_up && (
+          <HintTip text="Opens the flag dialog for this note. Next, choose Fix later or Bookmark.">
+            {(tipId) => (
+              <button type="button" className={`button ${styles.action} ${styles.plain}`} aria-describedby={tipId} onClick={() => setFlagging(true)}>
+                Flag
+              </button>
+            )}
+          </HintTip>
+        )}
       </div>
+      {flagging && (
+        <FlagDialog
+          source={{
+            type: "note",
+            noteId: note.id,
+            noteKind: note.kind,
+            text: note.text,
+            createdAt: note.created_at,
+            sessionId: note.session_id,
+            sessionTitle,
+          }}
+          onClose={() => setFlagging(false)}
+        />
+      )}
     </article>
   );
 }

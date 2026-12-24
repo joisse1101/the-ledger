@@ -63,6 +63,9 @@ function stubApi(api: Api) {
       if (input === "/api/live") {
         return respond({ sessions: [{ session_id: "mock-c", title: "Live one", project: "alpha", status_label: "Working", pids: [1] }] });
       }
+      if (input.endsWith("/prompt")) {
+        return respond({ prompt: "Continue", reason: "", file: "h.md", folder: "C:\\work\\alpha", folder_exists: true, same_session: null });
+      }
       if (method === "POST") {
         if (api.saveFails) throw new TypeError("offline");
         const [, id, action] = /follow-ups\/(\d+)\/(\w+)$/.exec(input) ?? [];
@@ -302,31 +305,19 @@ describe("a row", () => {
     const item = await row();
     const done = await within(item).findByRole("button", { name: "Mark done" });
     expect(done).toHaveAccessibleDescription("Moves this to Done now. You can undo it.");
-    expect(button(item, "Continue")).toHaveAccessibleDescription(/Copies the title and number/);
+    expect(button(item, "Continue")).toHaveAccessibleDescription(/Opens the continue dialog for this follow-up/);
     expect(button(item, "I continued this in…")).toHaveAccessibleDescription(/Opens the session list/);
   });
 
-  it("says beside Continue why it is off", async () => {
-    const handover = { ...HANDOVER, resume_prompt: null, resume_prompt_reason: "No handover file was saved" };
-    stubApi({ followUps: [followUp({ kind: "handover", handover })] });
-    renderView();
-
-    const item = await row();
-    expect(await within(item).findByRole("button", { name: "Continue" })).toBeDisabled();
-    expect(within(item).getByText("No handover file was saved")).toBeInTheDocument();
-  });
-
-  it("copies on Continue and says so", async () => {
-    const writeText = vi.fn(async () => {});
-    vi.stubGlobal("navigator", { clipboard: { writeText } });
+  it("opens the continue dialog on Continue, asking for the prompt once", async () => {
     const calls = stubApi({ followUps: [followUp({ kind: "handover", handover: HANDOVER })] });
     renderView();
 
-    fireEvent.click(await within(await row()).findByRole("button", { name: "Continue" }));
+    const item = await row();
+    fireEvent.click(await within(item).findByRole("button", { name: "Continue" }));
 
-    expect(await screen.findByText("Resume prompt copied. Paste it into Claude Code.")).toBeInTheDocument();
-    expect(writeText).toHaveBeenCalledWith("Read the handover");
-    expect(posts(calls)).toEqual([]);
+    expect(await screen.findByRole("dialog", { name: "Continue: Focus ring missing" })).toBeInTheDocument();
+    await waitFor(() => expect(posts(calls)).toEqual(["/api/follow-ups/1/prompt"]));
   });
 
   it("gives a remote device the rows and no actions", async () => {
@@ -437,5 +428,35 @@ describe("an action", () => {
       "Couldn't save the change: the Ledger did not answer. It is unchanged. Try again.",
     );
     expect(within(await row()).getByText("Waiting")).toBeInTheDocument();
+  });
+});
+
+describe("a note that is the title", () => {
+  it("is shown once in the list", async () => {
+    stubApi({ followUps: [followUp({ title: "Focus ring missing", note: "Focus ring missing" })] });
+    renderView();
+    const row = await screen.findByRole("listitem", { name: "Focus ring missing" });
+    expect(within(row).getAllByText("Focus ring missing")).toHaveLength(1);
+  });
+
+  it("is shown once on the trail", async () => {
+    stubApi({ followUps: [followUp({ title: "Focus ring missing", note: "Focus ring missing" })] });
+    renderView("/sessions?view=followups&followup=1");
+    const card = await screen.findByRole("article", { name: "Focus ring missing" });
+    expect(within(card).getAllByText("Focus ring missing")).toHaveLength(1);
+  });
+});
+
+describe("arriving from the flag dialog", () => {
+  it("gives the new follow-up's row the focus once it has loaded", async () => {
+    stubApi({ followUps: [followUp()] });
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <MemoryRouter initialEntries={[{ pathname: "/sessions", search: "?view=followups", state: { focusFollowUp: 1 } }]}>
+          <FollowUpsView />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(screen.getByRole("listitem", { name: "Focus ring missing" })).toHaveFocus());
   });
 });

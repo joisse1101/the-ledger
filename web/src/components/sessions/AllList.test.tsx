@@ -407,19 +407,20 @@ describe("the All list's Actions column", () => {
     expect(within(rowOf("title-live-1")).queryByRole("button", { name: "Copy resume command" })).toBeNull();
   });
 
-  it("shows Copy resume prompt on a handed-over row with a handover and on no other row", async () => {
-    const handover = { created_at: "2026-12-15T03:12:00Z", pointer: "h.md", resume_prompt: "Resume the work", resume_prompt_reason: "" };
+  it("shows Continue on a handed-over row with an open handover follow-up and on no other row", async () => {
+    const handover = { created_at: "2026-12-15T03:12:00Z", pointer: "h.md", follow_up: { id: 9, title: "Retries", status: "waiting" as const } };
     stubApi([
       withStatus("handed-1", "handed-over", { handover }),
       withStatus("ended-1", "ended"),
-      withStatus("handed-2", "handed-over", { handover: { ...handover, resume_prompt: null, resume_prompt_reason: "No handover file was saved" } }),
+      withStatus("handed-2", "handed-over", { handover: { ...handover, follow_up: { id: 8, title: "Old", status: "done" } } }),
     ]);
     renderList();
 
     await screen.findAllByRole("row");
-    expect(within(rowOf("title-handed-1")).getByRole("button", { name: "Copy resume prompt" })).toBeEnabled();
-    expect(within(rowOf("title-handed-2")).getByRole("button", { name: "Copy resume prompt" })).toBeDisabled();
-    expect(within(rowOf("title-ended-1")).queryByRole("button", { name: "Copy resume prompt" })).toBeNull();
+    expect(within(rowOf("title-ended-1")).queryByRole("button", { name: "Continue" })).toBeNull();
+    expect(within(rowOf("title-handed-2")).queryByRole("button", { name: "Continue" })).toBeNull();
+    fireEvent.click(await within(rowOf("title-handed-1")).findByRole("button", { name: "Continue" }));
+    expect(screen.getByRole("dialog", { name: "Continue: Retries", hidden: true })).toBeInTheDocument();
   });
 
   it("prints what a row means for resuming: In your terminal and no command while working, Folder gone, copied", async () => {

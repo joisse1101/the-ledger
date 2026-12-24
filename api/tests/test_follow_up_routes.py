@@ -233,6 +233,7 @@ _WRITES = {
     ("POST", "/api/follow-ups"): {"session_id": "mock-b", "kind": "bookmark"},
     ("POST", "/api/follow-ups/draft"): {"note": "x"},
     ("POST", "/api/follow-ups/{follow_up_id}/link"): {"session_id": "mock-b"},
+    ("POST", "/api/follow-ups/{follow_up_id}/prompt"): None,
     ("POST", "/api/follow-ups/{follow_up_id}/done"): None,
     ("POST", "/api/follow-ups/{follow_up_id}/reopen"): None,
     ("POST", "/api/follow-ups/{follow_up_id}/undo"): {"action_id": "x"},
@@ -249,6 +250,7 @@ _WRITES = {
     ("PATCH", "/api/notes/{note_id}"): {"text": "hack"},
     ("DELETE", "/api/notes/{note_id}"): None,
     ("POST", "/api/notes/{note_id}/done"): None,
+    ("POST", "/api/notes/{note_id}/flag"): {"kind": "bookmark"},
     ("POST", "/api/notes/{note_id}/snooze"): {"until": "hour"},
 }
 

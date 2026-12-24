@@ -85,6 +85,48 @@ function WarningIcon() {
   );
 }
 
+export interface ClaudeEstimateTextProps {
+  /** A failed estimate has nothing to show here: the dialog says so as its error. */
+  phase: ClaudeRunPhase;
+  modelName: string;
+  inputTokens?: number;
+  replyCapTokens?: number;
+  inputKind: string;
+  extra?: ReactNode;
+}
+
+/** What a confirmation says about the estimate: counting, then the tokens, the model and the plan warning. */
+export function ClaudeEstimateText({ phase, modelName, inputTokens, replyCapTokens, inputKind, extra }: ClaudeEstimateTextProps) {
+  return (
+    <>
+      {phase === "estimating" && (
+        <>
+          <p className={styles.counting}>Working out the estimate…</p>
+          <p className={styles.counting}>Counting the tokens to send. Nothing has been sent to Claude.</p>
+        </>
+      )}
+      {phase === "confirm" && (
+        <>
+          <p className={styles.sends}>
+            Sends about <b>{formatTokens(inputTokens ?? 0)}</b> tokens {inputKind} and replies with up to about{" "}
+            <b>{formatTokens(replyCapTokens ?? 0)}</b>. Model: {modelName}.
+          </p>
+          <p className={styles.plan}>
+            <WarningIcon />
+            <span>
+              This counts against your Claude plan.
+              {extra ? <> {extra}</> : null}
+            </span>
+          </p>
+          <p className={styles.about}>
+            About means characters divided by 4, worked out from the same prompt without calling Claude.
+          </p>
+        </>
+      )}
+    </>
+  );
+}
+
 /** The confirmation every Claude run waits for: the plan-usage warning, the model, about how many tokens
  *  go in and the reply cap (tokens, never dollars). While the estimate is worked out the confirm button is
  *  off; when it could not be worked out the dialog says nothing was sent and offers Retry. Cancel runs
@@ -118,30 +160,14 @@ export function ClaudeRunDialog({
       onConfirm={failed ? onRetryEstimate : onConfirm}
       onCancel={onCancel}
     >
-      {phase === "estimating" && (
-        <>
-          <p className={styles.counting}>Working out the estimate…</p>
-          <p className={styles.counting}>Counting the tokens to send. Nothing has been sent to Claude.</p>
-        </>
-      )}
-      {phase === "confirm" && (
-        <>
-          <p className={styles.sends}>
-            Sends about <b>{formatTokens(inputTokens ?? 0)}</b> tokens {inputKind} and replies with up to about{" "}
-            <b>{formatTokens(replyCapTokens ?? 0)}</b>. Model: {modelName}.
-          </p>
-          <p className={styles.plan}>
-            <WarningIcon />
-            <span>
-              This counts against your Claude plan.
-              {extra ? <> {extra}</> : null}
-            </span>
-          </p>
-          <p className={styles.about}>
-            About means characters divided by 4, worked out from the same prompt without calling Claude.
-          </p>
-        </>
-      )}
+      <ClaudeEstimateText
+        phase={phase}
+        modelName={modelName}
+        inputTokens={inputTokens}
+        replyCapTokens={replyCapTokens}
+        inputKind={inputKind}
+        extra={extra}
+      />
     </ConfirmDialog>
   );
 }

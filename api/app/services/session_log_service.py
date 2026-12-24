@@ -88,7 +88,7 @@ def get_timeline(
             failures.get(t.session_id),
             ok_times.get(t.session_id),
             follow_ups.get(t.session_id),
-            handover_view(handovers[t.session_id], t.cwd) if t.session_id in handovers else None,
+            handover_view(handovers[t.session_id], t.cwd, t.folder or t.cwd) if t.session_id in handovers else None,
             handover_follow_ups.get(t.session_id),
         )
         for t in transcripts
@@ -142,11 +142,11 @@ def _follow_up_of(handover: dict[str, Any]) -> Optional[dict[str, Any]]:
     return {"id": handover["follow_up_id"], "title": handover["follow_up_title"], "status": handover["follow_up_status"]}
 
 
-def handover_view(handover: dict[str, Any], cwd: str) -> dict[str, Any]:
+def handover_view(handover: dict[str, Any], cwd: str, folder: str) -> dict[str, Any]:
     """What a card shows of a handover: when it was written, its file, its follow-up (or why there is none, so
     the card can offer a retry), and its resume prompt or the reason there is none. A Done follow-up offers no
     prompt."""
-    prompt, reason = handover_files.resume_prompt(cwd, handover)
+    prompt, reason = handover_files.resume_prompt(cwd, handover, folder)
     done = handover.get("follow_up_status") == follow_up_trace.DONE_STATUS
     follow_up = _follow_up_of(handover)
     return {
@@ -160,6 +160,12 @@ def handover_view(handover: dict[str, Any], cwd: str) -> dict[str, Any]:
 def cwd_of(session_id: str) -> str:
     transcript = next(iter(claude_transcripts.load_transcripts([session_id])), None)
     return (transcript.cwd if transcript is not None else "") or deps.live.cwd_for(session_id) or ""
+
+
+def start_folder_of(session_id: str) -> str:
+    """The folder a session was started in, else the one it last worked in; "" when neither is known."""
+    transcript = next(iter(claude_transcripts.load_transcripts([session_id])), None)
+    return (transcript.folder if transcript is not None else "") or cwd_of(session_id)
 
 
 def _handover_trace_of(follow_up_id: int) -> Optional[dict[str, Any]]:
@@ -191,7 +197,9 @@ def handover_summary(session_id: str) -> dict[str, Any]:
     status, label, quiet = timeline.session_status(live, handover)
     follow_up = store.handover_follow_ups_of([session_id]).get(session_id)
     return {
-        "handover": handover_view(handover, cwd_of(session_id)) if handover else None,
+        "handover": (
+            handover_view(handover, cwd_of(session_id), start_folder_of(session_id)) if handover else None
+        ),
         "handover_follow_up": follow_up,
         "handover_trace": _handover_trace_of(follow_up["id"]) if follow_up else None,
         "status": status, "status_label": label, "quiet_minutes": quiet,
@@ -205,4 +213,4 @@ def get_handover(session_id: str, pointer: str = "") -> dict[str, Any]:
     handover = store.handover_by_pointer(session_id, pointer) if pointer else store.latest_handover(session_id)
     if handover is None:
         raise NotFound(f"Session {session_id} has no handover")
-    return {**handover, **handover_view(handover, cwd_of(session_id))}
+    return {**handover, **handover_view(handover, cwd_of(session_id), start_folder_of(session_id))}

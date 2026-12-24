@@ -17,12 +17,13 @@ vi.mock("./TokensChart", () => ({
 }));
 
 let response: SessionResponse;
+let isLocal = false;
 const messagesSpy = vi.hoisted(() => vi.fn());
 
 vi.mock("../../api/queries", () => ({
   LIVE_POLL_MS: 2000,
   useSession: () => ({ data: response, isPending: false, isError: false, refetch: () => {} }),
-  useMeta: () => ({ data: { is_local: false } }),
+  useMeta: () => ({ data: { is_local: isLocal } }),
   MESSAGES_PAGE_SIZE: 100,
   useSessionMessages: (...args: unknown[]) => {
     messagesSpy(...args);
@@ -403,21 +404,22 @@ describe("SessionDialog Escape", () => {
 describe("SessionDialog handover lines", () => {
   const handover = { created_at: "2026-12-15T03:12:00Z", pointer: "h.md", follow_up: { id: 9, title: "Fix rounding", status: "waiting" as const }, follow_up_error: "", resume_prompt: "Resume the work", resume_prompt_reason: "" };
 
-  it("shows Copy resume prompt and the follow-up line when the session has a handover", () => {
+  it("shows the follow-up line when the session has a handover", () => {
     open(false, "Fix rounding", {
       recap: recapOf({}), handover, handover_follow_up: { id: 9, title: "Fix rounding", status: "waiting", role: "origin" },
     });
 
-    expect(screen.getByRole("button", { name: "Copy resume prompt" })).toBeEnabled();
+    // This mock is another device, which cannot continue: the prompt writes a file.
+    expect(screen.queryByRole("button", { name: "Continue" })).toBeNull();
     expect(screen.getByText(/Handover follow-up:/)).toBeInTheDocument();
   });
 
-  it("shows the chip Resumes follow-up: <title> on a carrier and no Copy resume prompt without a handover", () => {
+  it("shows the chip Resumes follow-up: <title> on a carrier and no Continue without a handover", () => {
     open(false, "Fix rounding", {
       recap: recapOf({}), handover: null, handover_follow_up: { id: 9, title: "Other", status: "done", role: "carrier" },
     });
 
-    expect(screen.queryByRole("button", { name: "Copy resume prompt" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Continue" })).toBeNull();
     expect(screen.getByText("Resumes follow-up: Other")).toBeInTheDocument();
   });
 });
@@ -431,12 +433,10 @@ describe("the card header and the resume area, as the SessionDetail board draws 
     expect(screen.getByText("3 flagged")).toBeInTheDocument();
   });
 
-  it("captions the two clipboard lines and puts Read handover beside Copy resume prompt", () => {
+  it("captions the two clipboard lines and puts Read handover in the handover actions", () => {
     open(false, "Fix rounding", { recap: recapOf({}), handover });
     expect(screen.getByText("Two lines go on the clipboard: cd first, then claude --resume.")).toBeInTheDocument();
-    const prompt = screen.getByRole("button", { name: "Copy resume prompt" });
-    const read = screen.getByRole("button", { name: "Read handover" });
-    expect(prompt.closest(".resume-actions")).toBe(read.closest(".resume-actions"));
+    expect(screen.getByRole("button", { name: "Read handover" }).closest(".resume-actions")).not.toBeNull();
   });
 
   it("says there is no resume command while the session is working", () => {
@@ -452,5 +452,19 @@ describe("the card header and the resume area, as the SessionDetail board draws 
       handover_trace: { written_at: "2026-12-15T03:12:00", picked_up_in: { session_id: "s2", title: "Day two" }, picked_up_at: "2026-12-15T08:20:00" },
     });
     expect(screen.getByText(/Done, continued in Day two\. Trace: handover written Tue 15 Dec 03:12, picked up 08:20\./)).toBeInTheDocument();
+  });
+});
+
+describe("SessionDialog keys", () => {
+  it("gives the card's parts keys of their own on this PC", () => {
+    const errors = vi.spyOn(console, "error");
+    isLocal = true;
+    try {
+      open(false, "My session", { live: true });
+    } finally {
+      isLocal = false;
+    }
+    expect(errors.mock.calls.filter((call) => String(call[0]).includes("same key"))).toEqual([]);
+    errors.mockRestore();
   });
 });

@@ -1,5 +1,6 @@
 """Drafting and writing a GitHub issue, over HTTP with a fake `gh`."""
 
+import sqlite3
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -7,7 +8,7 @@ import pytest
 from app import deps
 from app.domain.live_snapshot import LiveSnapshot
 from app.domain.repo_targets import RepoTarget
-from app.repositories import session_log_store as store
+from app.repositories import checkpoint_flag_store, note_store, session_log_store as store
 from app.repositories.claude_sessions import ClaudeSession
 from app.repositories.db import snapshot
 from app.services import follow_up_service, issue_service, repo_target_service
@@ -121,3 +122,144 @@ def test_the_start_session_route_is_gone(world):
     resp = _client().post(f"/api/follow-ups/{follow_up['id']}/start-session", json={"target_id": world[2].id, "prompt": "x"})
 
     assert resp.status_code in (404, 405)
+
+
+# --- an issue asked for with a flag ------------------------------------------------------------------
+
+def _flag_with_issue(path, target_id, kind="fix-later", **extra):
+    body = {"kind": kind, "github_issue": {"target_id": target_id, "title": "Focus ring", "body": "B"}, **extra}
+    return _client().post(path, json=body)
+
+
+_SOURCES = [
+    ("/api/follow-ups", {"session_id": SID}),
+    (f"/api/sessions/{SID}/message-flags", {"index": 0}),
+    (f"/api/sessions/{SID}/checkpoint-flags", {"started": True}),
+]
+
+
+@pytest.mark.parametrize("path, extra", _SOURCES)
+def test_each_source_saves_the_follow_up_and_answers_the_created_issue(world, path, extra):
+    gh, folder, target = world
+
+    resp = _flag_with_issue(path, target.id, **extra)
+
+    assert resp.status_code == 201 and resp.json()["github"] == {"url": URL}
+    assert resp.json()["follow_up"]["issue_url"] == URL and resp.json()["follow_up"]["title"] == "Focus ring"
+    assert gh.calls == [(str(folder), "Focus ring", "B")]
+
+
+@pytest.mark.parametrize("path, extra", _SOURCES)
+def test_each_source_keeps_the_follow_up_when_github_refuses_and_a_retry_links_it(world, path, extra):
+    gh, _, target = world
+    gh.url = None
+
+    resp = _flag_with_issue(path, target.id, **extra)
+
+    follow_up = resp.json()["follow_up"]
+    assert resp.status_code == 201 and "GitHub CLI" in resp.json()["github"]["error"]
+    assert follow_up["issue_url"] == "" and len(store.list_follow_ups()) == 1
+    gh.url = URL
+    url = f"/api/follow-ups/{follow_up['id']}/github-issue"
+    assert _client().post(url, json={"target_id": target.id, "title": "T"}).json()["follow_up"]["issue_url"] == URL
+    assert _client().post(url, json={"target_id": target.id, "title": "T"}).status_code == 409
+    assert len(gh.calls) == 2
+
+
+@pytest.mark.parametrize("path, extra", _SOURCES)
+def test_each_source_refuses_a_bookmark_with_an_issue_before_saving(world, path, extra):
+    gh, _, target = world
+
+    resp = _flag_with_issue(path, target.id, kind="bookmark", **extra)
+
+    assert resp.status_code == 422 and gh.calls == [] and store.list_follow_ups() == []
+
+
+def test_two_flags_on_one_session_make_two_follow_ups(world):
+    client = _client()
+    for kind in ("fix-later", "bookmark"):
+        assert client.post("/api/follow-ups", json={"session_id": SID, "kind": kind}).status_code == 201
+    assert [f["kind"] for f in store.list_follow_ups(session_id=SID)] == ["bookmark", "fix-later"]
+
+
+def test_a_session_takes_a_long_note(world):
+    resp = _client().post("/api/follow-ups", json={"session_id": SID, "kind": "bookmark", "note": "x" * 20_000})
+    assert resp.status_code == 201 and resp.json()["follow_up"]["note"] == "x" * 20_000
+    assert resp.json()["github"] is None
+
+
+# --- flagging a note ---------------------------------------------------------------------------------
+
+def _note(text="Retry the upload\nIt drops at 90 percent", session_id=SID):
+    body = {"text": text, **({"session_id": session_id} if session_id else {})}
+    return _client().post("/api/notes", json=body).json()["note"]
+
+
+def test_a_flagged_note_gets_a_waiting_follow_up_with_its_text_and_stays_as_it_was(world):
+    note = _note()
+    assert note["flag_follow_up"] is None
+
+    resp = _client().post(f"/api/notes/{note['id']}/flag", json={"kind": "fix-later"})
+
+    assert resp.status_code == 201
+    follow_up = resp.json()["follow_up"]
+    assert (follow_up["kind"], follow_up["status"], follow_up["title"], follow_up["note"], follow_up["project"]) == (
+        "fix-later", "waiting", "Retry the upload", note["text"], "alpha")
+    row = _client().get("/api/notes").json()["notes"][0]
+    assert row["text"] == note["text"] and row["updated_at"] == note["updated_at"]
+    assert row["flag_follow_up"] == {
+        "id": follow_up["id"], "kind": "fix-later", "status": "waiting", "title": "Retry the upload"}
+    assert follow_up["notes"][0]["flag_follow_up"]["id"] == follow_up["id"]
+
+
+def test_a_typed_note_titles_the_follow_up_of_a_note_without_a_session(world):
+    note = _note(session_id=None)
+
+    follow_up = _client().post(
+        f"/api/notes/{note['id']}/flag", json={"kind": "bookmark", "note": " Look again\nlater "}
+    ).json()["follow_up"]
+
+    assert (follow_up["title"], follow_up["note"], follow_up["flagged_in"]) == ("Look again", "Look again\nlater", None)
+
+
+def test_a_note_is_flagged_once_and_never_as_a_handover(world):
+    note = _note()
+    url = f"/api/notes/{note['id']}/flag"
+    assert _client().post(url, json={"kind": "handover"}).status_code == 422
+    assert store.list_follow_ups() == []
+    assert _client().post(url, json={"kind": "bookmark"}).status_code == 201
+    assert _client().post(url, json={"kind": "fix-later"}).status_code == 409
+    assert len(store.list_follow_ups()) == 1
+    assert _client().post("/api/notes/999/flag", json={"kind": "bookmark"}).status_code == 404
+    assert _remote_client().post(url, json={"kind": "bookmark"}).status_code == 403
+
+
+def test_a_note_flagged_between_the_check_and_the_write_is_a_conflict_with_no_second_follow_up(world):
+    note = _note()
+    new = store.NewFollowUp("bookmark", "x")
+    note_store.flag_note(note["id"], new, "2024-01-01T10:00:00+00:00")
+    with pytest.raises(sqlite3.IntegrityError):
+        note_store.flag_note(note["id"], new, "2024-01-01T10:00:00+00:00")
+    assert len(store.list_follow_ups()) == 1
+
+
+# --- drafting from a point ---------------------------------------------------------------------------
+
+def _draft(**body):
+    return _client().post("/api/follow-ups/draft", json={"note": "", **body})
+
+
+def test_an_empty_note_is_drafted_from_the_session_title_or_the_flagged_text(world):
+    checkpoint = store.add_checkpoint(SID, "2024-01-01T10:00:00+00:00", "Cache the tokens.", "ledger", "ok", None, "")
+
+    assert _draft(session_id=SID).json()["title"] == "build the parser"
+    assert _draft(session_id=SID, message_index=0).json()["title"] == "build the parser"
+    assert _draft(session_id=SID, started=True).json()["title"] == "build the parser"
+    assert _draft(session_id=SID, checkpoint_id=checkpoint["id"]).json()["title"] == "Cache the tokens"
+
+
+def test_draft_refuses_an_unknown_point_two_points_and_a_point_without_a_session(world):
+    assert _draft(session_id=SID, checkpoint_id=999).status_code == 404
+    assert _draft(session_id=SID, checkpoint_id=1, started=True).status_code == 422
+    assert _draft(note="x", started=True).status_code == 422
+    assert checkpoint_flag_store.list_flags(SID) == []

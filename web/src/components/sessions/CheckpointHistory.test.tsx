@@ -1,9 +1,13 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { useState } from "react";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createQueryClient } from "../../api/queryClient";
 import type { CheckpointFlag, TimelineCard as Card } from "../../api/types";
+import type { FlagSource } from "../../lib/flagDialog";
 import { CheckpointHistory } from "./CheckpointHistory";
+import { FlagDialog } from "./FlagDialog";
 
 const at = (hour: number, minute: number) => new Date(2026, 11, 15, hour, minute).toISOString();
 
@@ -23,6 +27,7 @@ function flagOf(id: number, checkpoint_id: number | null, over: Partial<Checkpoi
 interface World {
   flags: CheckpointFlag[];
   failFlag: boolean;
+  failEdit?: boolean;
   /** Extra, older checkpoints, to make the history long enough to fold. */
   earlier: number;
   notes: unknown[];
@@ -54,10 +59,11 @@ function stubWorld(over: Partial<World> = {}): World {
         if (world.failFlag) return json({ detail: "no" }, 500);
         const flag = flagOf(10 + world.flags.length, body.checkpoint_id ?? null, { note: body.note, follow_up_kind: body.kind });
         world.flags.push(flag);
-        return json({ flag }, 201);
+        return json({ flag, follow_up: { id: flag.follow_up_id, title: "t" }, github: null }, 201);
       }
       const edited = /^\/api\/checkpoint-flags\/(\d+)$/.exec(input);
       if (edited && method === "PATCH") {
+        if (world.failEdit) return json({ detail: "no" }, 500);
         const flag = world.flags.find((f) => f.id === Number(edited[1])) as CheckpointFlag;
         flag.note = body.note;
         return json({ flag });
@@ -74,10 +80,31 @@ function stubWorld(over: Partial<World> = {}): World {
   return world;
 }
 
-function renderHistory(props: { canFlag?: boolean; focusRow?: string | null; onShowIssue?: (id: number) => void } = {}) {
+/** The history with the dialog its flag buttons open, as the Timeline holds it. */
+function History(props: { canFlag?: boolean; focusRow?: string | null; onShowIssue?: (id: number) => void }) {
+  const [flagging, setFlagging] = useState<FlagSource | null>(null);
+  return (
+    <>
+      <CheckpointHistory
+        card={CARD}
+        session={{ title: CARD.title, project: CARD.project, status: "ended" }}
+        now={new Date(2026, 11, 15, 8, 30)}
+        canFlag={props.canFlag ?? true}
+        onFlag={setFlagging}
+        onShowIssue={props.onShowIssue}
+        focusRow={props.focusRow}
+      />
+      {flagging && <FlagDialog source={flagging} onClose={() => setFlagging(null)} />}
+    </>
+  );
+}
+
+function renderHistory(props: Parameters<typeof History>[0] = {}) {
   render(
     <QueryClientProvider client={createQueryClient()}>
-      <CheckpointHistory card={CARD} now={new Date(2026, 11, 15, 8, 30)} canFlag={props.canFlag ?? true} onShowIssue={props.onShowIssue} focusRow={props.focusRow} />
+      <MemoryRouter>
+        <History {...props} />
+      </MemoryRouter>
     </QueryClientProvider>,
   );
 }
@@ -95,107 +122,47 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-async function openNoteBox(time = "07:50") {
-  fireEvent.click(await screen.findByRole("button", { name: `Flag the checkpoint at ${time}` }));
-  return screen.findByLabelText("What do you see here? (optional)");
+async function openDialog(time = "07:50") {
+  fireEvent.click(await screen.findByRole("button", { name: `Flag checkpoint ${time}` }));
+  return screen.findByRole("dialog", { name: "Flag this checkpoint" });
 }
 
 describe("flagging a checkpoint row", () => {
-  it("puts a 44 px flag button with the tooltip on every row, Started included", async () => {
+  it("puts a flag button with the tooltip on every row, Started included", async () => {
     stubWorld();
     renderHistory();
-    const buttons = await screen.findAllByRole("button", { name: /^Flag the checkpoint at/ });
+    const buttons = await screen.findAllByRole("button", { name: /^Flag checkpoint/ });
     expect(buttons).toHaveLength(3);
-    expect(buttons[0]).toHaveAttribute("title", "Flag this checkpoint");
+    expect(buttons[0]).toHaveAccessibleDescription("Opens the flag dialog. Next, choose Fix later, Bookmark or Hand over.");
+  });
+
+  it("opens the flag dialog naming the row and its time", async () => {
+    stubWorld();
+    renderHistory();
+    const dialog = await openDialog();
+    expect(dialog).toHaveTextContent("2 web tests fail in the composer");
+    expect(dialog).toHaveTextContent("Checkpoint · 07:50");
+  });
+
+  it("shows the row as flagged once saved, with a long note whole", async () => {
+    const world = stubWorld();
+    renderHistory();
+    await openDialog();
+    fireEvent.click(screen.getByRole("radio", { name: /Fix later/ }));
+    fireEvent.change(screen.getByLabelText("Note (optional)"), { target: { value: "x".repeat(500) } });
+    fireEvent.click(screen.getByRole("button", { name: "Save for later" }));
+    await screen.findByRole("heading", { name: "Saved for later" });
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(await screen.findByRole("img", { name: "Flagged checkpoint at 07:50" })).toBeInTheDocument();
+    expect(screen.getByText("x".repeat(500))).toBeInTheDocument();
+    expect(world.calls.find((c) => c.method === "POST")?.body).toEqual({ checkpoint_id: 3, kind: "fix-later", note: "x".repeat(500) });
   });
 
   it("gives a remote device the flagged state and no controls", async () => {
     stubWorld({ flags: [flagOf(11, 3, { note: "Same port error" })] });
     renderHistory({ canFlag: false });
     expect(await screen.findByText("Same port error")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Flag the checkpoint|Mark done|Edit note/ })).toBeNull();
-  });
-
-  it("puts the cursor in the note box when it opens", async () => {
-    stubWorld();
-    renderHistory();
-    const box = await openNoteBox();
-    expect(box).toHaveFocus();
-  });
-
-  it("flags with an empty note and counts 0 of 140", async () => {
-    const world = stubWorld();
-    renderHistory();
-    await openNoteBox();
-    expect(screen.getByText(/0 of 140 used\./)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Flag checkpoint" }));
-    expect(await screen.findByText("Flagged 07:50.")).toBeInTheDocument();
-    const post = world.calls.find((c) => c.method === "POST");
-    expect(post?.body).toEqual({ checkpoint_id: 3, kind: "bookmark", note: "" });
-  });
-
-  it("counts 38 of 140 for a short note and saves it", async () => {
-    const world = stubWorld();
-    renderHistory();
-    const box = await openNoteBox();
-    fireEvent.change(box, { target: { value: "x".repeat(38) } });
-    expect(screen.getByText(/38 of 140 used\./)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Flag checkpoint" }));
-    expect(await screen.findByText("Flagged 07:50. It is saved with your note.")).toBeInTheDocument();
-    expect(world.calls.find((c) => c.method === "POST")?.body).toMatchObject({ note: "x".repeat(38) });
-  });
-
-  it("shows the over-limit message, a red field and a disabled button at 152 of 140", async () => {
-    const world = stubWorld();
-    renderHistory();
-    const box = await openNoteBox();
-    fireEvent.change(box, { target: { value: "y".repeat(152) } });
-    expect(screen.getByText("152 of 140 used. Shorten it by 12 characters to save.")).toBeInTheDocument();
-    expect(box).toHaveAttribute("aria-invalid", "true");
-    expect(screen.getByRole("button", { name: "Flag checkpoint" })).toBeDisabled();
-    expect(world.calls.some((c) => c.method === "POST")).toBe(false);
-  });
-
-  it("flags the Started row with started: true", async () => {
-    const world = stubWorld();
-    renderHistory();
-    fireEvent.click(await screen.findByRole("button", { name: "Flag the checkpoint at 04:00" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Flag checkpoint" }));
-    await screen.findByText("Flagged 04:00.");
-    expect(world.calls.find((c) => c.method === "POST")?.body).toEqual({ started: true, kind: "bookmark", note: "" });
-  });
-
-  it("flags as a Bookmark unless Fix later is chosen", async () => {
-    const world = stubWorld();
-    renderHistory();
-    await openNoteBox();
-    expect(screen.getByRole("radio", { name: "Bookmark" })).toBeChecked();
-    fireEvent.click(screen.getByRole("button", { name: "Flag checkpoint" }));
-    expect(await screen.findByText("Flagged 07:50.")).toBeInTheDocument();
-    expect(world.calls.find((c) => c.method === "POST")?.body).toEqual({ checkpoint_id: 3, kind: "bookmark", note: "" });
-  });
-
-  it("sends Fix later when chosen", async () => {
-    const world = stubWorld();
-    renderHistory();
-    await openNoteBox();
-    fireEvent.click(screen.getByRole("radio", { name: "Fix later" }));
-    fireEvent.click(screen.getByRole("button", { name: "Flag checkpoint" }));
-    await waitFor(() => expect(world.calls.find((c) => c.method === "POST")?.body).toMatchObject({ kind: "fix-later" }));
-  });
-
-  it("says nothing changed when the save fails, keeps the note, and Retry sends it again", async () => {
-    const world = stubWorld({ failFlag: true });
-    renderHistory();
-    const box = await openNoteBox();
-    fireEvent.change(box, { target: { value: "Same port error" } });
-    fireEvent.click(screen.getByRole("button", { name: "Flag checkpoint" }));
-    expect(await screen.findByText("Couldn’t save the flag on 07:50. Nothing changed. Try again.")).toBeInTheDocument();
-    expect((screen.getByLabelText("What do you see here? (optional)") as HTMLTextAreaElement).value).toBe("Same port error");
-    world.failFlag = false;
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-    expect(await screen.findByText("Flagged 07:50. It is saved with your note.")).toBeInTheDocument();
-    expect(world.calls.filter((c) => c.method === "POST")).toHaveLength(2);
+    expect(screen.queryByRole("button", { name: /Flag checkpoint|Mark done|Edit note/ })).toBeNull();
   });
 });
 
@@ -204,22 +171,22 @@ describe("flagged rows", () => {
     stubWorld({ flags: [flagOf(11, 3, { note: "Same port error" }), flagOf(12, 2, { flagged_at: at(8, 11), follow_up_kind: "bookmark" })] });
     const showIssue = vi.fn();
     renderHistory({ onShowIssue: showIssue });
-    expect(await screen.findByText(/2 flagged checkpoints/)).toBeInTheDocument();
+    expect(await screen.findByText(/· 2 flagged$/)).toBeInTheDocument();
     expect(screen.getByText("Same port error")).toBeInTheDocument();
-    expect(screen.getByText("Fix later", { selector: "p" })).toBeInTheDocument();
-    expect(screen.getByText("Bookmark", { selector: "p" })).toBeInTheDocument();
+    expect(screen.getByText("Fix later")).toBeInTheDocument();
+    expect(screen.getByText("Bookmark")).toBeInTheDocument();
     expect(screen.getAllByText("Waiting")).toHaveLength(2);
     expect(screen.getAllByRole("button", { name: "Mark done" })).toHaveLength(2);
     expect(screen.getAllByRole("button", { name: "Edit note" })).toHaveLength(2);
-    expect(screen.getAllByText("Flagged", { selector: "b" })).toHaveLength(2);
-    fireEvent.click(screen.getAllByRole("button", { name: "Show in Issues" })[0]);
+    expect(screen.getAllByText(/^Flagged \d\d:\d\d$/)).toHaveLength(2);
+    fireEvent.click(screen.getAllByRole("button", { name: "View in Follow-ups" })[0]);
     expect(showIssue).toHaveBeenCalledWith(112);
   });
 
   it("Flagged only shows Showing 2 of 3 and Show all brings the rest back", async () => {
     stubWorld({ flags: [flagOf(11, 3), flagOf(12, 2)] });
     renderHistory();
-    await screen.findByText(/2 flagged checkpoints/);
+    await screen.findByText(/· 2 flagged$/);
     expect(screen.getByText("Rebuild the composer", { exact: false })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Flagged only" }));
     expect(screen.getByRole("status")).toHaveTextContent("Showing 2 of 3.");
@@ -232,9 +199,21 @@ describe("flagged rows", () => {
     const world = stubWorld({ flags: [flagOf(11, 3, { note: "old" })] });
     renderHistory();
     fireEvent.click(await screen.findByRole("button", { name: "Edit note" }));
-    fireEvent.change(screen.getByLabelText("What do you see here? (optional)"), { target: { value: "new" } });
+    fireEvent.change(screen.getByLabelText("Note on 07:50"), { target: { value: "new" } });
     fireEvent.click(screen.getByRole("button", { name: "Save note" }));
     await waitFor(() => expect(world.calls.find((c) => c.method === "PATCH")?.body).toEqual({ note: "new" }));
+  });
+});
+
+describe("a history with flagged rows", () => {
+  it("opens at the first flagged row, unfolding the earlier ones", async () => {
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    stubWorld({ earlier: 6, flags: [flagOf(11, null)] });
+    renderHistory();
+    expect(await screen.findByRole("img", { name: "Flagged checkpoint at 04:00" })).toBeInTheDocument();
+    expect(screen.queryByText(/earlier entries hidden here/)).toBeNull();
+    await waitFor(() => expect(scroll).toHaveBeenCalled());
   });
 });
 
@@ -292,5 +271,51 @@ describe("a long history", () => {
     renderHistory({ focusRow: "started" });
     expect(await screen.findByText("Rebuild the composer", { exact: false })).toBeInTheDocument();
     expect(screen.queryByText(/earlier entries hidden here/)).toBeNull();
+  });
+});
+
+describe("the drawn flagged rows", () => {
+  it("draws the kind as a pill with its icon, a pencil in the note box and the toggle as one", async () => {
+    stubWorld({ flags: [flagOf(11, 3, { note: "Same port error" })] });
+    renderHistory();
+    const kind = await screen.findByText("Fix later");
+    expect(kind.className).toMatch(/kind/);
+    expect(kind.querySelector("svg")).not.toBeNull();
+    expect(screen.getByText("Same port error").closest("p")!.querySelector("path")).toHaveAttribute("d", "M4 20h4L19 9l-4-4L4 16zM13 7l4 4");
+    const toggle = screen.getByRole("button", { name: "Flagged only" });
+    expect(toggle).toHaveClass("lg-toggle");
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("describes each control with the design's words", async () => {
+    stubWorld({ flags: [flagOf(11, 3, { follow_up_status: "picked-up" })] });
+    renderHistory({ onShowIssue: () => {} });
+    const described = (name: string, words: string) => expect(screen.getByRole("button", { name })).toHaveAccessibleDescription(words);
+    await screen.findByRole("button", { name: "Edit note" });
+    described("View in Follow-ups", "Opens the list, where this item is under Picked up.");
+    described("Edit note", "Opens the note for editing. Next, change it and save.");
+    fireEvent.click(screen.getByRole("button", { name: "Edit note" }));
+    described("Cancel", "Closes this without changing anything.");
+    described("Save note", "Saves your note on this follow-up.");
+    fireEvent.click(screen.getByRole("button", { name: "Flagged only" }));
+    described("Show all", "Shows every checkpoint again.");
+  });
+
+  it("puts the focus on Edit note after a save", async () => {
+    stubWorld({ flags: [flagOf(11, 3, { note: "old" })] });
+    renderHistory();
+    fireEvent.click(await screen.findByRole("button", { name: "Edit note" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save note" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Edit note" })).toHaveFocus());
+  });
+
+  it("puts the focus on the message when the save fails", async () => {
+    stubWorld({ flags: [flagOf(11, 3, { note: "old" })], failEdit: true });
+    renderHistory();
+    fireEvent.click(await screen.findByRole("button", { name: "Edit note" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save note" }));
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveFocus());
   });
 });

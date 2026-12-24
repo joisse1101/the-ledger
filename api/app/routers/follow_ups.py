@@ -1,4 +1,5 @@
-"""Follow-ups: list and read them, flag a session, link, Mark done, Reopen, Undo, Restore and write a GitHub issue.
+"""Follow-ups: list and read them, flag a session, continue, link, Mark done, Reopen, Undo, Restore
+and write a GitHub issue.
 
 Writes are for this PC only; reads follow the normal access rules and record nothing."""
 
@@ -12,7 +13,7 @@ from starlette.concurrency import run_in_threadpool
 from app.core.security import is_local
 from app.schemas.common import SESSION_ID_PATTERN
 from app.schemas.follow_ups import ActionBody, DraftBody, FlagSessionBody, GithubIssueBody, LinkBody
-from app.services import follow_up_service as service, issue_service
+from app.services import continue_service, follow_up_service as service, issue_service
 
 router = APIRouter()
 
@@ -35,13 +36,17 @@ async def get_follow_ups(
 @router.post("/api/follow-ups", status_code=201)
 def post_follow_up(body: FlagSessionBody, request: Request) -> dict:
     _local_only(request)
-    return service.flag_session(body.session_id, body.kind, body.note, body.title)
+    github_issue = body.github_issue.model_dump() if body.github_issue is not None else None
+    return issue_service.flag_session(body.session_id, body.kind, body.note, body.title, github_issue)
 
 
 @router.post("/api/follow-ups/draft")
 def post_follow_up_draft(body: DraftBody, request: Request) -> dict:
     _local_only(request)
-    return issue_service.draft(body.note, body.session_id, message_index=body.message_index)
+    return issue_service.draft(
+        body.note, body.session_id, message_index=body.message_index, checkpoint_id=body.checkpoint_id,
+        started=body.started,
+    )
 
 
 @router.get("/api/follow-ups/{follow_up_id}")
@@ -52,6 +57,13 @@ async def get_follow_up(follow_up_id: int) -> dict:
 @router.get("/api/follow-ups/{follow_up_id}/trace")
 async def get_follow_up_trace(follow_up_id: int) -> dict:
     return await run_in_threadpool(service.trace, follow_up_id)
+
+
+@router.post("/api/follow-ups/{follow_up_id}/prompt")
+def post_follow_up_prompt(follow_up_id: int, request: Request) -> dict:
+    """The prompt to continue a follow-up. A POST because it writes the note file."""
+    _local_only(request)
+    return continue_service.prompt_for(follow_up_id)
 
 
 @router.post("/api/follow-ups/{follow_up_id}/link")

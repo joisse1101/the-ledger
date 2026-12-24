@@ -820,21 +820,6 @@ The Result row of an Ended Timeline card SHALL show the session branch's pull re
 - **WHEN** the branch has a merged pull request
 - **THEN** the Result row names it
 
-### Requirement: Flag an issue from a Timeline card
-The flag button on a Timeline card SHALL open a dialog with a Tag (Issue found or Bookmark), a note, the session point it links to and a Next step of Start a new session, Write an issue or Just bookmark. The primary button SHALL be disabled until a step is chosen and then read Start session, Create issue or Save bookmark. Cancel SHALL keep no flag.
-
-#### Scenario: Nothing chosen
-- **WHEN** the dialog opens
-- **THEN** the primary button is disabled and says to choose a next step
-
-#### Scenario: Start a new session
-- **WHEN** the user chooses Start a new session, picks a repo and worktree and presses Start session
-- **THEN** the flag is saved, a session starts with the shown prompt as its first message, and the dialog says it started
-
-#### Scenario: Write an issue
-- **WHEN** the user chooses Write an issue and presses Create issue
-- **THEN** the flag is saved, an issue is created in the chosen repo with the shown title and body, and the dialog names the issue
-
 ### Requirement: One Status filter row beside the Filters bar
 The All sessions, Timeline and Progress report views SHALL show one Status row, always visible beside the Filters bar (not inside its panel), with the options All, Ongoing, Handed over and Ended, each with the number of sessions it holds. The counts SHALL follow the other filters and ignore the Status choice. The choice SHALL be kept in the URL and shared by the three views. The Live list and the widget SHALL have no Status row.
 
@@ -913,36 +898,6 @@ The session detail card SHALL have a Messages section listing the session's mess
 - **WHEN** the user presses a filled flag and then Mark done
 - **THEN** the follow-up is Done and the flag stays filled
 
-### Requirement: Flag a message dialog
-The flag on a message SHALL open the Flag an issue dialog with the message's role, time, session and excerpt shown, "What did you notice?" and "Points to" fields, and a Next step of Copy a prompt, Write an issue or Just bookmark. The primary button SHALL be disabled until a step is chosen and then read Copy prompt, Create issue or Save bookmark. Nothing SHALL be saved before the primary button. When creating the issue fails, the dialog SHALL stay open with what was typed and say "Couldn't create the issue. The message is not flagged and nothing was saved."
-
-#### Scenario: Bookmark
-- **WHEN** the user chooses Just bookmark and presses Save bookmark
-- **THEN** the dialog closes, the message shows a filled flag and a Waiting bookmark exists
-
-#### Scenario: Create fails
-- **WHEN** Create issue fails
-- **THEN** the dialog stays open with the note and title kept and the message stays unflagged
-
-#### Scenario: Cancel
-- **WHEN** the user presses Cancel
-- **THEN** no flag is kept
-
-### Requirement: Checkpoint history flags
-Every row of a card's checkpoint history SHALL have a flag button at its right end. Pressing it SHALL open a box under the row to choose Fix later or Bookmark, with an optional note of 140 characters, a count that turns into a message past the limit and a disabled Flag checkpoint button. A flagged row SHALL show a filled flag, "Flagged" with the time, the note, its follow-up's kind and status, Edit note and Mark done. A Flagged only toggle SHALL keep only flagged rows and say how many are shown. A card with flagged checkpoints SHALL show a tag "N flagged".
-
-#### Scenario: Flag with no note
-- **WHEN** the user presses the flag, leaves the note empty and saves
-- **THEN** the row shows as flagged with no note
-
-#### Scenario: Unflag evidence
-- **WHEN** the user presses Mark done on a flagged row
-- **THEN** its follow-up is Done and the row stays flagged
-
-#### Scenario: Flagged only
-- **WHEN** Flagged only is on and 2 of 9 rows are flagged
-- **THEN** two rows show and the header says "Showing 2 of 9"
-
 ### Requirement: Add a note
 The Timeline SHALL have a quick note field and an Add note button, and each card and the session card SHALL have an Add note button. Enter in the quick field SHALL save a Thought, or a note of the chosen type, and a line SHALL confirm it with Add details and Undo. The full form SHALL have Type (Log or Thought), text, optional session, next action and remind-me (Tomorrow, Next Monday or a date). Saving an empty text or a past reminder day SHALL show a message under the field and save nothing, keeping the other fields. A saved note SHALL show a toast saying what was saved and Show in Timeline. A note SHALL show as a dashed card marked "Note by you" with its type and time, with its next action on a tinted bar under its text, and an Edit button on this PC. Notes SHALL sit inside the Timeline bands (Now, Since you left and the day bands), mixed with the session cards in time order, newest first; a note tied to a session in Now goes in Now, any other note newer than the last visit goes in Since you left, and the rest go in the band of their day. Notes SHALL be hidden while a Status filter or Flagged only is on. Reminders due today SHALL show once, as a Due today card at the top of the Timeline with Done, Snooze 1 hour and Snooze to tomorrow.
 
@@ -971,17 +926,6 @@ Link a live session SHALL open a dialog listing the live sessions with their pro
 #### Scenario: Not found
 - **WHEN** the chosen session was deleted meanwhile
 - **THEN** the dialog shows the not-found message and Try again
-
-### Requirement: Copy resume prompt
-Wherever a handover exists (the Timeline card, the session card, a handed-over row of the All sessions list and the handover issue) a Copy resume prompt button SHALL copy the handover's resume prompt, and the button SHALL show Copied with a check icon and an inline status "Resume prompt copied. Paste it into Claude Code." and no toast. It SHALL be absent where no handover exists and disabled with its reason where it cannot work.
-
-#### Scenario: Copied
-- **WHEN** the user presses Copy resume prompt
-- **THEN** the prompt is on the clipboard and the status line reads "Resume prompt copied. Paste it into Claude Code."
-
-#### Scenario: No handover
-- **WHEN** a session has no handover
-- **THEN** no Copy resume prompt is shown
 
 ### Requirement: Handover issue lines on cards and in the confirmation
 A handed-over card SHALL show its issue line (the issue title, its status and where it was resumed) and, after a handover is written, "Handover written. Issue created: <title>". When the issue failed the card SHALL say "Handover written. The issue could not be created. The handover still stands." with Read handover and Retry creating the issue. The Write handover confirmation SHALL carry the line "It also creates an issue to track resuming." A session that carries an issue SHALL show the chip "Resumes: <issue title>".
@@ -1083,3 +1027,18 @@ The app SHALL NOT offer a Terminals page, a device pairing page, a Terminals nav
 #### Scenario: Navigation
 - **WHEN** the navigation is drawn on any device and width
 - **THEN** it has no Terminals item
+
+### Requirement: Checkpoint rows can be flagged and filtered
+Every row of a card's checkpoint history SHALL have a flag button that opens the flag dialog. A flagged row SHALL show a filled flag, "Flagged" with the time, its note, its follow-up's kind and status, and Edit note. A Flagged only toggle SHALL keep only flagged rows and say how many are shown. A card with flagged checkpoints SHALL open its history at the first flagged row.
+
+#### Scenario: Flag a row
+- **WHEN** the user presses the flag of a checkpoint
+- **THEN** the flag dialog opens and names that checkpoint and its time
+
+#### Scenario: Flagged only
+- **WHEN** Flagged only is on and 2 of 9 rows are flagged
+- **THEN** two rows show and the header says "Showing 2 of 9."
+
+#### Scenario: Edit note
+- **WHEN** the user changes the note of a flagged row and saves
+- **THEN** the row and its follow-up show the new note

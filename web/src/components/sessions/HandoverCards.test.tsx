@@ -1,9 +1,8 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createQueryClient } from "../../api/queryClient";
 import type { HandoverView, TimelineCard as Card } from "../../api/types";
-import { CopyResumePrompt } from "./CopyResumePrompt";
 import { HandoverIssueLine, FOLLOW_UP_FAILED_TEXT } from "./HandoverIssueLine";
 import { TimelineCard } from "./TimelineCard";
 
@@ -22,58 +21,41 @@ function card(over: Partial<Card>): Card {
   };
 }
 
-function show(over: Partial<Card>, onShowIssue = vi.fn()) {
+function show(over: Partial<Card>, onShowIssue = vi.fn(), onContinue = vi.fn()) {
   vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ is_local: true }), { status: 200, headers: { "content-type": "application/json" } })));
   render(
     <QueryClientProvider client={createQueryClient()}>
-      <TimelineCard card={card(over)} now={new Date(2026, 11, 15, 8, 0)} onOpenSession={vi.fn()} onShowIssue={onShowIssue} />
+      <TimelineCard card={card(over)} now={new Date(2026, 11, 15, 8, 0)} onOpenSession={vi.fn()} onShowIssue={onShowIssue} onContinue={onContinue} />
     </QueryClientProvider>,
   );
   return onShowIssue;
 }
 
-let writeText: ReturnType<typeof vi.fn>;
-beforeEach(() => {
-  writeText = vi.fn(async () => undefined);
-  Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
-});
 afterEach(() => vi.unstubAllGlobals());
 
-describe("Copy resume prompt", () => {
+describe("Continue on a handed-over card", () => {
   it("is absent on a card with no handover", () => {
     show({ handover: null });
 
-    expect(screen.queryByRole("button", { name: "Copy resume prompt" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Continue" })).toBeNull();
   });
 
-  it("copies the server's prompt and reads Copied with the inline status", async () => {
-    show({ handover: HANDOVER, handover_follow_up: { id: 9, title: "A", status: "waiting", role: "origin" } });
+  it("hands the handover's follow-up to the continue dialog", () => {
+    const onContinue = vi.fn();
+    show({ handover: HANDOVER }, vi.fn(), onContinue);
 
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Copy resume prompt" }));
-    });
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
 
-    expect(writeText).toHaveBeenCalledWith(PROMPT);
-    expect(screen.getByRole("button", { name: "Copied" })).toBeInTheDocument();
-    expect(screen.getByText("Resume prompt copied. Paste it into Claude Code.")).toBeInTheDocument();
+    expect(onContinue).toHaveBeenCalledWith({ id: 9, title: "A", status: "waiting", kind: "handover", project: "alpha" });
   });
 
-  it("is disabled with the reason when there is no file", () => {
-    render(<CopyResumePrompt handover={{ resume_prompt: null, resume_prompt_reason: "No handover file was saved" }} />);
+  it.each<[string, HandoverView]>([
+    ["is Done", { ...HANDOVER, follow_up: { id: 9, title: "A", status: "done" } }],
+    ["could not be made", { ...HANDOVER, follow_up: null }],
+  ])("is absent when the follow-up %s", (_, handover) => {
+    show({ handover });
 
-    expect(screen.getByRole("button", { name: "Copy resume prompt" })).toBeDisabled();
-    expect(screen.getByText("No handover file was saved")).toBeInTheDocument();
-  });
-
-  it("says when the copy fails", async () => {
-    writeText.mockRejectedValue(new Error("no clipboard"));
-    render(<CopyResumePrompt handover={HANDOVER} />);
-
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Copy resume prompt" }));
-    });
-
-    expect(screen.getByText(/Could not copy the prompt/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Continue" })).toBeNull();
   });
 });
 

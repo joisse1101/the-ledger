@@ -7,7 +7,6 @@ import {
   actionsFor,
   ageText,
   continuationOf,
-  continueCopy,
   countByStatus,
   followUpSearch,
   hintText,
@@ -209,32 +208,6 @@ describe("what can be undone", () => {
   it("offers the link of the continuing session", () => {
     expect(undoableLink(followUp({ current_session: CONTINUING, steps: [step(), LINKED] }))?.action_id).toBe("a2");
     expect(undoableLink(followUp({ steps: [step(), LINKED] }))).toBeNull();
-  });
-});
-
-describe("continueCopy", () => {
-  const handover = {
-    created_at: at(15, 3), pointer: "h.md", resume_prompt: "Read the handover", session_id: "mock-a",
-    session_deleted: false, session_status: null, session_status_label: null, folder: "", folder_exists: true,
-  };
-
-  it("copies the title and number as the Ledger reads them, for a follow-up that is not a handover", () => {
-    expect(continueCopy(followUp({ id: 12 }))).toMatchObject({ text: "Focus ring (Ledger follow-up FU-12)" });
-    expect(continueCopy(followUp({ id: 12, kind: "bookmark", note: "Compare the error." }))).toMatchObject({
-      text: "Focus ring (Ledger follow-up FU-12)\nCompare the error.",
-    });
-  });
-
-  it("copies the handover's resume prompt", () => {
-    expect(continueCopy(followUp({ kind: "handover", handover }))).toMatchObject({ text: "Read the handover" });
-  });
-
-  it("is off with a reason for a deleted session or a missing prompt", () => {
-    expect(continueCopy(followUp({ kind: "handover", handover: { ...handover, session_deleted: true } }))).toEqual({
-      reason: "Session deleted. There is nothing to resume.",
-    });
-    const noFile = { ...handover, resume_prompt: null, resume_prompt_reason: "No handover file was saved" };
-    expect(continueCopy(followUp({ kind: "handover", handover: noFile }))).toEqual({ reason: "No handover file was saved" });
   });
 });
 

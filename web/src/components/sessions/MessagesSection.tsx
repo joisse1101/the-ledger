@@ -9,7 +9,8 @@ import {
 import type { MessageFlag, SessionMessage } from "../../api/types";
 import { FOLLOW_UP_KIND_LABELS, FOLLOW_UP_STATUS_LABELS } from "../../lib/followUps";
 import { clock } from "../../lib/timeline";
-import { FlagIssueDialog } from "./FlagIssueDialog";
+import type { FlagSessionInfo } from "../../lib/flagDialog";
+import { FlagDialog } from "./FlagDialog";
 import styles from "./MessagesSection.module.css";
 
 const ROLE_LABELS = { user: "Your prompt", assistant: "Assistant reply" } as const;
@@ -124,7 +125,7 @@ function MessageItem({ message, canChange, focused, onFlag, onShowIssue }: Messa
           </p>
           <div className={styles.acts}>
             <button type="button" className="button" onClick={() => onShowIssue(flag.follow_up_id)}>
-              Show in Issues
+              View in Follow-ups
             </button>
             {flag.follow_up_status !== "done" && (
               <button type="button" className="button" disabled={markDone.isPending} onClick={() => markDone.mutate(flag.follow_up_id)}>
@@ -155,18 +156,19 @@ function MessageItem({ message, canChange, focused, onFlag, onShowIssue }: Messa
 export interface MessagesSectionProps {
   sessionId: string;
   sessionTitle: string;
+  /** The session's status, for the flag dialog. */
+  session?: Pick<FlagSessionInfo, "status" | "status_label">;
   /** The message a deep link asks for (`?message=<index>`); its page loads first and it is scrolled to. */
   focusIndex: number | null;
   /** False on a remote device: flags show, but nothing can be changed. */
   canChange: boolean;
   /** Opens one follow-up's trail. */
   onShowIssue: (followUpId: number) => void;
-  onShowIssues: () => void;
 }
 
 /** The session card's Messages section: every text and tool-result message in order, a page at a time,
  *  each with its flag. */
-export function MessagesSection({ sessionId, sessionTitle, focusIndex, canChange, onShowIssue, onShowIssues }: MessagesSectionProps) {
+export function MessagesSection({ sessionId, sessionTitle, session, focusIndex, canChange, onShowIssue }: MessagesSectionProps) {
   // The page a deep link needs is fixed when the section opens, so Load more only ever goes forward.
   const startOffset = useMemo(() => startOffsetFor(focusIndex), [focusIndex]);
   const query = useSessionMessages(sessionId, startOffset);
@@ -215,13 +217,17 @@ export function MessagesSection({ sessionId, sessionTitle, focusIndex, canChange
         </button>
       )}
       {flagging && (
-        <FlagIssueDialog
-          message={{ sessionId, sessionTitle, message: flagging, origin }}
-          onClose={() => setFlagging(null)}
-          onShowIssues={() => {
-            setFlagging(null);
-            onShowIssues();
+        <FlagDialog
+          source={{
+            type: "message",
+            sessionId,
+            session: { ...session, title: sessionTitle, project: origin?.project, branch: origin?.branch },
+            index: flagging.index,
+            role: roleLabel(flagging),
+            time: flagging.time,
+            text: flagging.text,
           }}
+          onClose={() => setFlagging(null)}
         />
       )}
     </div>

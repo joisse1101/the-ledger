@@ -165,7 +165,7 @@ export function FollowUpTrail({ followUp, canAct, back }: FollowUpTrailProps) {
         ) : (
           <>
             {messages}
-            {followUp.note && <p className={styles.line}>{followUp.note}</p>}
+            {followUp.note && followUp.note.trim() !== followUp.title.trim() && <p className={styles.line}>{followUp.note}</p>}
             {followUp.issue_url && (
               <p className={styles.meta}>
                 <a href={followUp.issue_url} target="_blank" rel="noreferrer">
@@ -180,7 +180,7 @@ export function FollowUpTrail({ followUp, canAct, back }: FollowUpTrailProps) {
               ))}
             </ol>
             {followUp.notes.map((note) => (
-              <NoteCard key={note.id} note={note} now={now} sessionTitle={titleOf(followUp, note)} sessionPrefix="From" />
+              <NoteCard key={note.id} note={note} now={now} sessionTitle={titleOf(followUp, note)} sessionPrefix="From" canFlag={canAct} />
             ))}
             {deleted && <p className={styles.meta}>The handover note was deleted with its session. There is nothing to read.</p>}
           </>

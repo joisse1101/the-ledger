@@ -5,19 +5,15 @@ transcript by the server, never taken from the request."""
 
 from __future__ import annotations
 
-import logging
 import sqlite3
 from datetime import datetime, timezone
 from typing import Any, Optional
 
-from app.core.log_context import log_event
 from app.domain import follow_up_trace
 from app.domain.transcript_messages import AnchoredMessage, excerpt_of
 from app.repositories import message_flag_store as flags, session_log_store as store
 from app.services import follow_up_service, issue_service, message_service
 from app.services.errors import Conflict, InvalidInput, NotFound
-
-logger = logging.getLogger(__name__)
 
 DEFAULT_PAGE = 100
 MAX_PAGE = 200
@@ -94,7 +90,7 @@ def list_messages(session_id: str, offset: int, limit: int) -> dict[str, Any]:
     }
 
 
-def _flaggable(session_id: str, index: int) -> AnchoredMessage:
+def flaggable(session_id: str, index: int) -> AnchoredMessage:
     found = message_service.find_anchored(session_id, index)
     if found is None:
         raise NotFound(f"Unknown message {index}")
@@ -103,13 +99,13 @@ def _flaggable(session_id: str, index: int) -> AnchoredMessage:
     return found
 
 
-def _already_flagged(session_id: str, found: AnchoredMessage) -> bool:
+def already_flagged(session_id: str, found: AnchoredMessage) -> bool:
     if found.message.uuid is not None and flags.get_by_anchor(session_id, found.message.uuid, found.block_position):
         return True
     return flags.get_by_index(session_id, found.index) is not None
 
 
-def _new_flag(session_id: str, found: AnchoredMessage) -> flags.NewMessageFlag:
+def new_flag_of(session_id: str, found: AnchoredMessage) -> flags.NewMessageFlag:
     return flags.NewMessageFlag(
         session_id=session_id, entry_uuid=found.message.uuid, block_position=found.block_position,
         message_index=found.index, role=found.message.role, kind=found.message.kind,
@@ -121,34 +117,26 @@ def flag_message(
     session_id: str, index: int, kind: str, note: str = "", github_issue: Optional[dict[str, str]] = None,
 ) -> dict[str, Any]:
     """Flag message `index` of the session as Fix later or Bookmark. With `github_issue` (`target_id`, `title`,
-    `body`; a Fix later only) the GitHub issue is created first, and the flag and its follow-up are saved with
-    its link only when that worked.
+    `body`; a Fix later only) the GitHub issue is asked for once the flag and its follow-up are saved.
 
-    Returns `{"flag", "follow_up"}`."""
+    Returns `{"flag", "follow_up", "github"}`."""
     if kind not in follow_up_service.FLAG_KINDS:
         raise InvalidInput(f"kind must be one of {', '.join(follow_up_service.FLAG_KINDS)}")
-    if github_issue is not None and kind != follow_up_trace.FIX_LATER:
-        raise InvalidInput("Only a Fix later can have a GitHub issue")
-    found = _flaggable(session_id, index)
-    if _already_flagged(session_id, found):
+    issue_service.require_issue_allowed(kind, github_issue)
+    found = flaggable(session_id, index)
+    if already_flagged(session_id, found):
         raise Conflict("This message is already flagged")
-    new_flag = _new_flag(session_id, found)
+    new_flag = new_flag_of(session_id, found)
     note = note.strip()
     session_title, project = follow_up_service.session_facts_for_flag(session_id)
-    url = ""
-    follow_up_title = follow_up_trace.title_from(note, new_flag.excerpt, session_title)
-    if github_issue is not None:
-        url, _ = issue_service.create_in_repo(github_issue["target_id"], github_issue["title"], github_issue["body"])
-        follow_up_title = github_issue["title"].strip()
-    new_follow_up = store.NewFollowUp(kind, follow_up_title, note=note, project=project, issue_url=url)
+    title = issue_service.title_of(github_issue) or follow_up_trace.title_from(note, new_flag.excerpt, session_title)
+    new_follow_up = store.NewFollowUp(kind, title, note=note, project=project)
     try:
         follow_up, saved = flags.create_flag(new_flag, new_follow_up, _stamp(), session_title)
     except sqlite3.IntegrityError as err:
-        if not url:
-            raise Conflict("This message is already flagged") from err
-        log_event(logger, logging.WARNING, "message_flag.save_failed", "The GitHub issue was created but not saved")
-        raise Conflict("The GitHub issue was created but could not be saved. This message may already be flagged.") from err
-    if url:
-        log_event(logger, logging.INFO, "message_flag.issue_written", "A message was flagged and written as an issue",
-                  follow_up=follow_up["id"], flag=saved["id"])
-    return {"flag": _view_all([saved])[0], "follow_up": follow_up_service.get_follow_up(follow_up["id"])}
+        raise Conflict("This message is already flagged") from err
+    github = issue_service.ask_github(follow_up["id"], github_issue)
+    return {
+        "flag": _view_all([saved])[0], "follow_up": follow_up_service.get_follow_up(follow_up["id"]),
+        "github": github,
+    }

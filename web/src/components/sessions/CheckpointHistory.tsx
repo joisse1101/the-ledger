@@ -4,25 +4,25 @@ import {
   useCheckpoints,
   useNotes,
   useEditCheckpointNote,
-  useFlagCheckpoint,
   useMarkDone,
   useUndoFollowUp,
 } from "../../api/queries";
-import type { Checkpoint, CheckpointFlag, FlagKind, TimelineCard as Card } from "../../api/types";
-import { FOLLOW_UP_KIND_LABELS } from "../../lib/followUps";
+import type { Checkpoint, CheckpointFlag, TimelineCard as Card } from "../../api/types";
+import type { FlagSessionInfo, FlagSource } from "../../lib/flagDialog";
+import { FOLLOW_UP_STATUS_LABELS } from "../../lib/followUps";
 import { clock, clockWithDay } from "../../lib/timeline";
+import { HintTip } from "../HintTip";
 import { Toast, type ToastAction } from "../Toast";
-import { FollowUpStatusBadge } from "./FollowUpRow";
+import { FollowUpKindBadge, FollowUpStatusBadge } from "./FollowUpRow";
 import { NoteCard } from "./NoteCard";
 import noteStyles from "./NoteCard.module.css";
 
-export const NOTE_MAX = 140;
 const STARTED_KEY = "start";
 /** A long history shows only its newest rows until the reader asks for the rest (CheckpointFlag board, frame A). */
 export const COLLAPSED_ROWS = 4;
 
 const FLAG_PATH = "M5 21V4m0 0h11l-2 4 2 4H5";
-const FLAG_KINDS: FlagKind[] = ["fix-later", "bookmark"];
+const PENCIL_PATH = "M4 20h4L19 9l-4-4L4 16zM13 7l4 4";
 
 function FlagIcon({ filled }: { filled: boolean }) {
   return (
@@ -42,6 +42,14 @@ function FlagIcon({ filled }: { filled: boolean }) {
   );
 }
 
+function PencilIcon() {
+  return (
+    <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d={PENCIL_PATH} />
+    </svg>
+  );
+}
+
 function kindText(checkpoint: Checkpoint): string {
   if (checkpoint.state === "failed") return "Summary failed";
   return checkpoint.source === "session" ? "Note from the session" : "Checkpoint · by the Ledger";
@@ -53,6 +61,8 @@ interface HistoryRow {
   checkpointId: number | null;
   time: string | null;
   kind: string;
+  /** The row's kind as the flag dialog names it. */
+  label: string;
   text: string;
   /** A failed summary has nothing to flag. */
   flaggable: boolean;
@@ -62,37 +72,27 @@ function rowTime(row: HistoryRow): string {
   return row.time ? clock(row.time) : "the start";
 }
 
-function characters(text: string): number {
-  return Array.from(text.trim()).length;
-}
-
 interface NoteBoxProps {
   label: string;
-  submitLabel: string;
   initial: string;
-  /** Offers the choice of Fix later or Bookmark, Bookmark chosen at first. */
-  chooseKind?: boolean;
   /** Saves the note. A rejection leaves the box open with the note kept. */
-  onSubmit: (note: string, kind: FlagKind) => Promise<void>;
+  onSubmit: (note: string) => Promise<void>;
   onCancel: () => void;
 }
 
-/** The short note under a row (board frames C and K): optional, one line, at most 140 characters. */
-function NoteBox({ label, submitLabel, initial, chooseKind = false, onSubmit, onCancel }: NoteBoxProps) {
+/** Edit note under a flagged row (CheckpointFlag board, frame B). */
+function NoteBox({ label, initial, onSubmit, onCancel }: NoteBoxProps) {
   const id = useId();
   const [note, setNote] = useState(initial);
-  const [kind, setKind] = useState<FlagKind>("bookmark");
   const [busy, setBusy] = useState(false);
   const fieldRef = useRef<HTMLTextAreaElement>(null);
   // The box opens because the user asked for it, so the cursor goes straight into it.
   useEffect(() => fieldRef.current?.focus(), []);
-  const used = characters(note);
-  const over = used - NOTE_MAX;
 
   async function submit() {
     setBusy(true);
     try {
-      await onSubmit(note.trim(), kind);
+      await onSubmit(note.trim());
     } finally {
       setBusy(false);
     }
@@ -100,17 +100,6 @@ function NoteBox({ label, submitLabel, initial, chooseKind = false, onSubmit, on
 
   return (
     <div className="lg-notebox">
-      {chooseKind && (
-        <fieldset className="lg-kinds">
-          <legend>Flag as</legend>
-          {FLAG_KINDS.map((value) => (
-            <label key={value}>
-              <input type="radio" name={`${id}-kind`} checked={kind === value} disabled={busy} onChange={() => setKind(value)} />
-              {FOLLOW_UP_KIND_LABELS[value]}
-            </label>
-          ))}
-        </fieldset>
-      )}
       <label htmlFor={id}>{label}</label>
       <textarea
         id={id}
@@ -119,22 +108,23 @@ function NoteBox({ label, submitLabel, initial, chooseKind = false, onSubmit, on
         rows={2}
         value={note}
         disabled={busy}
-        aria-invalid={over > 0}
-        aria-describedby={`${id}-count`}
         onChange={(event) => setNote(event.target.value)}
       />
-      <p id={`${id}-count`} className={over > 0 ? "lg-count is-over" : "lg-count"}>
-        {over > 0
-          ? `${used} of ${NOTE_MAX} used. Shorten it by ${over} ${over === 1 ? "character" : "characters"} to save.`
-          : `One line, up to ${NOTE_MAX} characters. ${used} of ${NOTE_MAX} used.`}
-      </p>
       <div className="lg-notebox-actions">
-        <button type="button" className="button" disabled={busy} onClick={onCancel}>
-          Cancel
-        </button>
-        <button type="button" className="button button-primary" disabled={busy || over > 0} onClick={() => void submit()}>
-          {submitLabel}
-        </button>
+        <HintTip text="Closes this without changing anything.">
+          {(tipId) => (
+            <button type="button" className="button" disabled={busy} aria-describedby={tipId} onClick={onCancel}>
+              Cancel
+            </button>
+          )}
+        </HintTip>
+        <HintTip text="Saves your note on this follow-up.">
+          {(tipId) => (
+            <button type="button" className="button button-primary" disabled={busy} aria-describedby={tipId} onClick={() => void submit()}>
+              Save note
+            </button>
+          )}
+        </HintTip>
       </div>
     </div>
   );
@@ -158,28 +148,36 @@ export interface CheckpointHistoryProps {
   canFlag?: boolean;
   /** Opens one follow-up's trail. Left out, the follow-up is named but not linked. */
   onShowIssue?: (followUpId: number) => void;
+  /** Opens the flag dialog for a row. Left out, no row has a flag button. */
+  onFlag?: (source: FlagSource) => void;
+  /** The card's session as the flag dialog names it. */
+  session?: FlagSessionInfo;
   /** Opens the history at this row: a checkpoint id, or "started". */
   focusRow?: string | null;
 }
 
-/** A session's checkpoint history, with a flag on every row: flag as Fix later or Bookmark with a short note,
- *  edit the note, and Mark done with Undo. */
-export function CheckpointHistory({ card, now, canFlag = false, onShowIssue, focusRow = null }: CheckpointHistoryProps) {
+/** A session's checkpoint history, with a flag on every row that opens the flag dialog; on a flagged row, its
+ *  note, its follow-up, Edit note and Mark done with Undo. */
+export function CheckpointHistory({ card, now, canFlag = false, onShowIssue, onFlag, session, focusRow = null }: CheckpointHistoryProps) {
   const sessionId = card.session_id;
   const query = useCheckpoints(sessionId, true);
   const sessionNotes = useNotes({ sessionId }).data ?? [];
   const flagsQuery = useCheckpointFlags(sessionId, true);
-  const flagRow = useFlagCheckpoint();
   const editNote = useEditCheckpointNote();
   const markDone = useMarkDone();
   const undo = useUndoFollowUp();
   const [flaggedOnly, setFlaggedOnly] = useState(false);
   const [showEarlier, setShowEarlier] = useState(false);
-  const [composer, setComposer] = useState<{ key: string; mode: "flag" | "edit" } | null>(null);
+  // The key of the row whose note is being edited.
+  const [editing, setEditing] = useState<string | null>(null);
   const [failure, setFailure] = useState<Failure | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
+  // Where a saved or failed note puts the focus: the box or its buttons are gone or were disabled.
+  const [focusOn, setFocusOn] = useState<{ rowKey: string; part: "edit" | "failure" } | null>(null);
   const listRef = useRef<HTMLOListElement>(null);
   const scrolled = useRef<string | null>(null);
+  // The first flagged row as the history opened, so a row flagged later does not move the view.
+  const anchor = useRef<string | null | undefined>(undefined);
 
   const flags = flagsQuery.data ?? [];
   const checkpoints = query.data;
@@ -191,13 +189,27 @@ export function CheckpointHistory({ card, now, canFlag = false, onShowIssue, foc
     }
   }
 
+  if (anchor.current === undefined && checkpoints && flagsQuery.data) {
+    // The oldest flagged row in the order drawn: Started first, then the checkpoints from old to new.
+    const flagged = [null, ...[...checkpoints].reverse().map((cp) => cp.id)].find((id) => flags.some((f) => f.checkpoint_id === id));
+    anchor.current = flagged === undefined ? null : flagged === null ? STARTED_KEY : String(flagged);
+  }
+  const focusKey = focusRow === "started" ? STARTED_KEY : focusRow;
+  const openAt = focusKey ?? anchor.current ?? null;
+
+  useEffect(() => {
+    if (!focusOn) return;
+    listRef.current?.querySelector<HTMLElement>(`[data-row="${focusOn.rowKey}"] [data-focus="${focusOn.part}"]`)?.focus();
+    setFocusOn(null);
+  }, [focusOn]);
+
   // Opened from a follow-up's evidence: bring that row into view once.
   useEffect(() => {
-    if (focusRow && checkpoints && scrolled.current !== focusRow) {
-      scrolled.current = focusRow;
-      scrollToRow(focusRow === "started" ? STARTED_KEY : focusRow);
+    if (openAt && checkpoints && scrolled.current !== openAt) {
+      scrolled.current = openAt;
+      scrollToRow(openAt);
     }
-  }, [focusRow, checkpoints]);
+  }, [openAt, checkpoints]);
 
   if (query.isPending) return <p className="lg-hint">Loading checkpoints…</p>;
   if (query.isError) return <p className="lg-hint">The checkpoints could not be loaded.</p>;
@@ -205,7 +217,7 @@ export function CheckpointHistory({ card, now, canFlag = false, onShowIssue, foc
   const ordered = [...query.data].reverse();
   const latestId = ordered.length ? ordered[ordered.length - 1].id : null;
   const allRows: HistoryRow[] = [
-    { key: STARTED_KEY, checkpointId: null, time: card.started_at, kind: "Started", text: card.why, flaggable: true },
+    { key: STARTED_KEY, checkpointId: null, time: card.started_at, kind: "Started", label: "Started", text: card.why, flaggable: true },
     ...ordered.map((cp) => ({
       key: String(cp.id),
       checkpointId: cp.id,
@@ -214,48 +226,35 @@ export function CheckpointHistory({ card, now, canFlag = false, onShowIssue, foc
         cp.id === latestId && cp.state === "ok"
           ? `Latest ${kindText(cp).replace(/^./, (c) => c.toLowerCase())}`
           : kindText(cp),
+      label: cp.source === "session" ? "Note from the session" : "Checkpoint",
       text: cp.state === "failed" ? cp.error || "The summary could not be written." : cp.summary,
       flaggable: cp.state === "ok",
     })),
   ];
   const flagOf = (row: HistoryRow) => flags.find((flag) => flag.checkpoint_id === row.checkpointId) ?? null;
   const flaggedRows = allRows.filter((row) => flagOf(row) !== null);
-  const focusKey = focusRow === "started" ? STARTED_KEY : focusRow;
-  // The row a follow-up's evidence points at is never left behind the fold.
+  // The row a follow-up's evidence points at, else the first flagged one, is never left behind the fold.
   const collapsedFrom = Math.max(0, allRows.length - COLLAPSED_ROWS);
-  const focusIndex = focusKey ? allRows.findIndex((row) => row.key === focusKey) : -1;
+  const focusIndex = openAt ? allRows.findIndex((row) => row.key === openAt) : -1;
   const hiddenCount = flaggedOnly || showEarlier || (focusIndex >= 0 && focusIndex < collapsedFrom) ? 0 : collapsedFrom;
   const shown = flaggedOnly ? flaggedRows : allRows.slice(hiddenCount);
 
   const notify = (message: string, actions: ToastAction[] = []) => setToast({ message, actions });
 
-  async function submitFlag(row: HistoryRow, note: string, kind: FlagKind): Promise<void> {
-    setFailure(null);
-    const target = row.checkpointId === null ? { started: true } : { checkpoint_id: row.checkpointId };
-    try {
-      await flagRow.mutateAsync({ sessionId, ...target, kind, note });
-      setComposer(null);
-      notify(note ? `Flagged ${rowTime(row)}. It is saved with your note.` : `Flagged ${rowTime(row)}.`);
-    } catch {
-      setFailure({
-        rowKey: row.key,
-        message: `Couldn’t save the flag on ${rowTime(row)}. Nothing changed. Try again.`,
-        retry: () => void submitFlag(row, note, kind),
-      });
-    }
-  }
-
   async function submitNote(flag: CheckpointFlag, row: HistoryRow, note: string): Promise<void> {
     setFailure(null);
     try {
       await editNote.mutateAsync({ flagId: flag.id, note });
-      setComposer(null);
+      setEditing(null);
+      setFocusOn({ rowKey: row.key, part: "edit" });
+      notify("Note saved.");
     } catch {
       setFailure({
         rowKey: row.key,
         message: `Couldn’t save the note on ${rowTime(row)}. Nothing changed. Try again.`,
         retry: () => void submitNote(flag, row, note),
       });
+      setFocusOn({ rowKey: row.key, part: "failure" });
     }
   }
 
@@ -292,7 +291,7 @@ export function CheckpointHistory({ card, now, canFlag = false, onShowIssue, foc
       position === 0 ? "is-first" : "",
       position === shown.length - 1 ? "is-last" : "",
       flagOf(row) ? "is-flagged" : "",
-      focusRow && (focusRow === "started" ? STARTED_KEY : focusRow) === row.key ? "is-target" : "",
+      focusKey === row.key ? "is-target" : "",
     ]
       .filter(Boolean)
       .join(" "),
@@ -303,10 +302,9 @@ export function CheckpointHistory({ card, now, canFlag = false, onShowIssue, foc
       <div className="lg-cps-head">
         <h4>
           Checkpoint history · {allRows.length} {allRows.length === 1 ? "entry" : "entries"}
-          {flaggedRows.length > 0 &&
-            ` · ${flaggedRows.length} flagged ${flaggedRows.length === 1 ? "checkpoint" : "checkpoints"}`}
+          {flaggedRows.length > 0 && ` · ${flaggedRows.length} flagged`}
         </h4>
-        <button type="button" className="button lg-quiet" aria-pressed={flaggedOnly} onClick={() => setFlaggedOnly((on) => !on)}>
+        <button type="button" className="button lg-toggle" aria-pressed={flaggedOnly} onClick={() => setFlaggedOnly((on) => !on)}>
           <FlagIcon filled={flaggedOnly} />
           Flagged only
         </button>
@@ -314,9 +312,13 @@ export function CheckpointHistory({ card, now, canFlag = false, onShowIssue, foc
       {flaggedOnly && (
         <p className="lg-hint" role="status">
           Showing {flaggedRows.length} of {allRows.length}.{" "}
-          <button type="button" className="lg-link" onClick={() => setFlaggedOnly(false)}>
-            Show all
-          </button>
+          <HintTip text="Shows every checkpoint again.">
+            {(tipId) => (
+              <button type="button" className="lg-link" aria-describedby={tipId} onClick={() => setFlaggedOnly(false)}>
+                Show all
+              </button>
+            )}
+          </HintTip>
         </p>
       )}
       {flaggedOnly && flaggedRows.length === 0 && <p className="lg-hint">No checkpoint is flagged yet.</p>}
@@ -338,87 +340,100 @@ export function CheckpointHistory({ card, now, canFlag = false, onShowIssue, foc
               <time className="lg-t" dateTime={row.time ?? undefined}>
                 {row.time ? clockWithDay(new Date(row.time), now) : "--"}
               </time>
-              <span>
-                {row.text} <span className="lg-by">· {row.kind}</span>
-              </span>
-              {canFlag && row.flaggable && !flag && (
-                <button
-                  type="button"
-                  className="icon-button lg-flagbtn"
-                  title="Flag this checkpoint"
-                  aria-label={`Flag the checkpoint at ${time}`}
-                  onClick={() => setComposer({ key: row.key, mode: "flag" })}
-                >
-                  <FlagIcon filled={false} />
-                </button>
+              <div className="lg-cp-body">
+                <span className="lg-cp-kind">
+                  {row.kind}
+                  {flag && (
+                    <span className="lg-flagtag">
+                      <FlagIcon filled />
+                      Flagged {clock(flag.flagged_at)}
+                    </span>
+                  )}
+                </span>
+                <span className="lg-cp-sum">{row.text}</span>
+                {flag && flag.note && (
+                  <p className="lg-flagnote">
+                    <PencilIcon />
+                    <span>{flag.note}</span>
+                  </p>
+                )}
+                {flag && (
+                  <div className="lg-flagactions">
+                    <FollowUpKindBadge kind={flag.follow_up_kind} />
+                    <FollowUpStatusBadge status={flag.follow_up_status} />
+                    {onShowIssue && (
+                      <HintTip text={`Opens the list, where this item is under ${FOLLOW_UP_STATUS_LABELS[flag.follow_up_status]}.`}>
+                        {(tipId) => (
+                          <button type="button" className="button" aria-describedby={tipId} onClick={() => onShowIssue(flag.follow_up_id)}>
+                            View in Follow-ups
+                          </button>
+                        )}
+                      </HintTip>
+                    )}
+                    {canFlag && editing !== row.key && (
+                      <>
+                        <HintTip text="Opens the note for editing. Next, change it and save.">
+                          {(tipId) => (
+                            <button type="button" className="lg-link" data-focus="edit" aria-describedby={tipId} onClick={() => setEditing(row.key)}>
+                              Edit note
+                            </button>
+                          )}
+                        </HintTip>
+                        {flag.follow_up_status !== "done" && (
+                          <button type="button" className="button lg-quiet" disabled={markDone.isPending} onClick={() => void close(flag, row)}>
+                            Mark done
+                          </button>
+                        )}
+                      </>
+                    )}
+                  </div>
+                )}
+                {canFlag && flag && editing === row.key && (
+                  <NoteBox
+                    label={`Note on ${time}`}
+                    initial={flag.note}
+                    onSubmit={(note) => submitNote(flag, row, note)}
+                    onCancel={() => {
+                      setEditing(null);
+                      setFailure(null);
+                    }}
+                  />
+                )}
+              </div>
+              {canFlag && onFlag && row.flaggable && !flag && (
+                <span className="lg-flagcell">
+                  <HintTip text="Opens the flag dialog. Next, choose Fix later, Bookmark or Hand over." align="end">
+                    {(tipId) => (
+                      <button
+                        type="button"
+                        className="icon-button lg-flagbtn"
+                        aria-label={`Flag checkpoint ${time}`}
+                        aria-describedby={tipId}
+                        onClick={() =>
+                          onFlag({
+                            type: "checkpoint",
+                            sessionId,
+                            session: session ?? { title: card.title },
+                            checkpointId: row.checkpointId,
+                            time: row.time,
+                            text: row.text,
+                            label: row.label,
+                          })
+                        }
+                      >
+                        <FlagIcon filled={false} />
+                      </button>
+                    )}
+                  </HintTip>
+                </span>
               )}
               {canFlag && flag && (
                 <span className="icon-button lg-flagbtn is-on" role="img" aria-label={`Flagged checkpoint at ${time}`}>
                   <FlagIcon filled />
                 </span>
               )}
-              {flag && (
-                <div className="lg-flagged-row">
-                  <p className="lg-flaglabel">
-                    <FlagIcon filled />
-                    <b>Flagged</b> {clock(flag.flagged_at)}
-                  </p>
-                  {flag.note && <p className="lg-flagnote">{flag.note}</p>}
-                  <p className="lg-flagfollowup">
-                    {FOLLOW_UP_KIND_LABELS[flag.follow_up_kind]} <FollowUpStatusBadge status={flag.follow_up_status} />
-                    {onShowIssue && (
-                      <>
-                        {" "}
-                        <button type="button" className="lg-link" onClick={() => onShowIssue(flag.follow_up_id)}>
-                          Show in Issues
-                        </button>
-                      </>
-                    )}
-                  </p>
-                  {canFlag && composer?.key !== row.key && (
-                    <div className="lg-flagactions">
-                      <button type="button" className="button lg-quiet" onClick={() => setComposer({ key: row.key, mode: "edit" })}>
-                        Edit note
-                      </button>
-                      {flag.follow_up_status !== "done" && (
-                        <button type="button" className="button lg-quiet" disabled={markDone.isPending} onClick={() => void close(flag, row)}>
-                          Mark done
-                        </button>
-                      )}
-                    </div>
-                  )}
-                </div>
-              )}
-              {canFlag && composer?.key === row.key && (
-                <div className="lg-flagged-row">
-                  {composer.mode === "flag" || flag === null ? (
-                    <NoteBox
-                      label="What do you see here? (optional)"
-                      submitLabel="Flag checkpoint"
-                      initial=""
-                      chooseKind
-                      onSubmit={(note, kind) => submitFlag(row, note, kind)}
-                      onCancel={() => {
-                        setComposer(null);
-                        setFailure(null);
-                      }}
-                    />
-                  ) : (
-                    <NoteBox
-                      label="What do you see here? (optional)"
-                      submitLabel="Save note"
-                      initial={flag.note}
-                      onSubmit={(note) => submitNote(flag, row, note)}
-                      onCancel={() => {
-                        setComposer(null);
-                        setFailure(null);
-                      }}
-                    />
-                  )}
-                </div>
-              )}
               {rowFailure && (
-                <div className="lg-flagged-row lg-flagfail" role="alert">
+                <div className="lg-flagged-row lg-flagfail" role="alert" tabIndex={-1} data-focus="failure">
                   <span>{rowFailure.message}</span>
                   <button type="button" className="button" onClick={rowFailure.retry}>
                     Retry

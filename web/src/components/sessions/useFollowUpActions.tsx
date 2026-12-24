@@ -7,6 +7,7 @@ import { useMarkDone, useReopenFollowUp, useRestoreFollowUp, useUndoFollowUp } f
 import type { FollowUp } from "../../api/types";
 import { actionMessage, undoableLink } from "../../lib/followUps";
 import { HintTip } from "../HintTip";
+import { ContinueDialog } from "./ContinueDialog";
 import type { FollowUpActionHandlers } from "./FollowUpRow";
 import { LinkSessionDialog } from "./LinkSessionDialog";
 import styles from "./FollowUpsView.module.css";
@@ -47,6 +48,8 @@ export function useFollowUpActions(resetKey: string, afterUndo: (followUp: Follo
   const [notice, setNotice] = useState<Notice | null>(null);
   const [failure, setFailure] = useState<Error | null>(null);
   const [linking, setLinking] = useState<FollowUp | null>(null);
+  // Held here, not on the row: a pickup moves the row out of the list while the dialog is open.
+  const [continuing, setContinuing] = useState<FollowUp | null>(null);
   const noticeRef = useRef<HTMLDivElement>(null);
 
   function clear() {
@@ -60,6 +63,7 @@ export function useFollowUpActions(resetKey: string, afterUndo: (followUp: Follo
   const say = (followUpId: number, text: string, takeBack: TakeBack | null) => setNotice({ followUpId, text, takeBack });
 
   const handlers: FollowUpActionHandlers = {
+    onContinue: setContinuing,
     onDone: (followUp) => {
       clear();
       markDone.mutate(followUp.id, {
@@ -148,14 +152,19 @@ export function useFollowUpActions(resetKey: string, afterUndo: (followUp: Follo
         )}
       </>
     ),
-    dialog: linking && (
-      <LinkSessionDialog
-        followUp={linking}
-        onClose={() => setLinking(null)}
-        onLinked={(answer) =>
-          say(linking.id, actionMessage("link", answer.follow_up), { how: "undo", actionId: answer.action_id })
-        }
-      />
+    dialog: (
+      <>
+        {continuing && <ContinueDialog followUp={continuing} onClose={() => setContinuing(null)} />}
+        {linking && (
+          <LinkSessionDialog
+            followUp={linking}
+            onClose={() => setLinking(null)}
+            onLinked={(answer) =>
+              say(linking.id, actionMessage("link", answer.follow_up), { how: "undo", actionId: answer.action_id })
+            }
+          />
+        )}
+      </>
     ),
   };
 }

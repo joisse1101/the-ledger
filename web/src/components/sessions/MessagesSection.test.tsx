@@ -1,6 +1,7 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { readFileSync } from "node:fs";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createQueryClient } from "../../api/queryClient";
 import type { MessageFlag, SessionMessage, SessionMessagesPage } from "../../api/types";
@@ -51,21 +52,21 @@ function stubApi(api: Api) {
 
 function renderSection(props: Partial<Parameters<typeof MessagesSection>[0]> = {}) {
   const onShowIssue = vi.fn();
-  const onShowIssues = vi.fn();
   render(
     <QueryClientProvider client={createQueryClient()}>
+      <MemoryRouter>
       <MessagesSection
         sessionId="mock-1"
         sessionTitle="Flaky widget startup test"
         focusIndex={null}
         canChange
         onShowIssue={onShowIssue}
-        onShowIssues={onShowIssues}
         {...props}
       />
+      </MemoryRouter>
     </QueryClientProvider>,
   );
-  return { onShowIssue, onShowIssues };
+  return { onShowIssue };
 }
 
 beforeEach(() => {
@@ -172,7 +173,7 @@ describe("the message flag button", () => {
     expect(button).toHaveAttribute("aria-expanded", "true");
     const panel = screen.getByRole("dialog", { name: "Flag on this message" });
     expect(within(panel).getByText("Fix later · Waiting · flagged by you 02:52")).toBeInTheDocument();
-    fireEvent.click(within(panel).getByRole("button", { name: "Show in Issues" }));
+    fireEvent.click(within(panel).getByRole("button", { name: "View in Follow-ups" }));
     expect(onShowIssue).toHaveBeenCalledWith(9);
 
     stubApi({ pages: { 0: page([message(2, { flag: flag({ follow_up_status: "done" }) })], 0, false) } });
@@ -199,7 +200,9 @@ describe("the message flag button", () => {
     expect(button).toHaveFocus();
     // A native button turns Enter into a click; the click is what opens the dialog.
     fireEvent.click(button);
-    expect(await screen.findByRole("dialog", { name: "Flag an issue" })).toBeInTheDocument();
+    const dialog = await screen.findByRole("dialog", { name: "Flag this message" });
+    expect(dialog).toHaveTextContent("Flaky widget startup test");
+    expect(dialog).toHaveTextContent("Hello there");
   });
 
   it("shows flags but gives a remote device no way to flag or change one", async () => {

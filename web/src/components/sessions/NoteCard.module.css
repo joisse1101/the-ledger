@@ -136,6 +136,10 @@
   text-decoration: underline;
 }
 
+.foot .plain {
+  text-decoration: none;
+}
+
 .foot .action:hover:not(:disabled) {
   background: transparent;
   color: var(--brand-text-hover);
@@ -144,6 +148,11 @@
 .foot .action:focus-visible {
   outline: 2px solid var(--border-focus);
   outline-offset: 2px;
+}
+
+.flagged {
+  font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
 .list {

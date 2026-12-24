@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useMemo, useState } from "react";
-import { useTranscripts } from "../../api/queries";
+import { useMeta, useTranscripts } from "../../api/queries";
 import type { SortDirection, SortField, TranscriptItem } from "../../api/types";
 import { useDebouncedValue } from "../../hooks/useDebouncedValue";
 import { useViewportClass } from "../../hooks/useViewportClass";
@@ -10,7 +10,9 @@ import type { ListColumn } from "../list/types";
 import type { SessionFiltersState } from "../../hooks/useSessionFilters";
 import { toApiParams } from "../../lib/sessionFilters";
 import { CopyResumeCommand, showsResumeCommand } from "./CopyResumeCommand";
-import { CopyResumePrompt } from "./CopyResumePrompt";
+import { ContinueButton, handoverContinue } from "./ContinueButton";
+import { ContinueDialog } from "./ContinueDialog";
+import type { ContinueSource } from "../../lib/continueDialog";
 import { FilterMultiselect } from "./FilterMultiselect";
 import { SessionsFilterBar } from "./SessionsFilterBar";
 import { StatusBadge } from "./StatusBadge";
@@ -129,11 +131,17 @@ const liveColumn: ListColumn<TranscriptItem> = {
 
 const sortableColumns = columns.filter((column) => column.sortKey);
 
+function RowContinue({ session, onContinue }: { session: TranscriptItem; onContinue: (followUp: ContinueSource) => void }) {
+  const followUp = session.status === "handed-over" ? handoverContinue(session.handover, session.project) : null;
+  return followUp && <ContinueButton compact onPress={() => onContinue(followUp)} />;
+}
+
 /** The Actions column: Copy resume command, except on a session that is working, and on a handed-over one
- *  Copy resume prompt and the Read handover link (it opens the card with the handover showing). */
+ *  Continue and the Read handover link (it opens the card with the handover showing). */
 function actionsColumnFor(
   onMessage: (sessionId: string, message: string) => void,
   onReadHandover?: (session: TranscriptItem) => void,
+  onContinue?: (followUp: ContinueSource) => void,
 ): ListColumn<TranscriptItem> {
   return {
     key: "actions",
@@ -150,13 +158,13 @@ function actionsColumnFor(
             onMessage={(message) => onMessage(t.session_id, message)}
           />
         )}
-        {t.status === "handed-over" && t.handover && <CopyResumePrompt handover={t.handover} compact />}
+        {onContinue && <RowContinue session={t} onContinue={onContinue} />}
         {t.status === "handed-over" && t.handover && onReadHandover && (
           <button
             type="button"
             className="icon-button"
             aria-label="Read handover"
-            title="Read handover (it has the resume prompt)"
+            title="Read handover"
             onClick={(event) => {
               event.stopPropagation();
               onReadHandover(t);
@@ -218,9 +226,13 @@ export function AllList({ onSelect, onReadHandover, filterState }: AllListProps)
       setResumeMessages((was) => (was[sessionId] === message ? was : { ...was, [sessionId]: message })),
     [],
   );
+  // Continue writes the note file, so it is the PC's own: another device gets no button.
+  const isLocal = useMeta().data?.is_local === true;
+  // Held by the list, not the row: a row redrawn by a poll keeps its dialog.
+  const [continuing, setContinuing] = useState<ContinueSource | null>(null);
   const tableColumns = useMemo(
-    () => [...columns, liveColumn, actionsColumnFor(setResumeMessage, onReadHandover)],
-    [setResumeMessage, onReadHandover],
+    () => [...columns, liveColumn, actionsColumnFor(setResumeMessage, onReadHandover, isLocal ? setContinuing : undefined)],
+    [setResumeMessage, onReadHandover, isLocal],
   );
 
   const extraSummary = [
@@ -383,6 +395,7 @@ export function AllList({ onSelect, onReadHandover, filterState }: AllListProps)
           )}
         </div>
       )}
+      {continuing && <ContinueDialog followUp={continuing} onClose={() => setContinuing(null)} />}
     </section>
     </ResumeMessages.Provider>
   );

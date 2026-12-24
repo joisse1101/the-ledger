@@ -10,10 +10,10 @@ import pytest
 from app import deps
 from app.domain.live_snapshot import LiveSnapshot
 from app.infra.claude_cli import ClaudeRunFailed
-from app.repositories import session_log_store as store
+from app.repositories import checkpoint_flag_store, message_flag_store, session_log_store as store
 from app.repositories.claude_sessions import ClaudeSession
 from app.repositories.db import paths, snapshot
-from app.services import handover_service
+from app.services import follow_up_service, handover_point, handover_service, message_flag_service
 from app.services.errors import Conflict, EstimateFailed, NotFound
 from test_api_data import _add_session
 
@@ -252,22 +252,30 @@ def test_a_failed_follow_up_keeps_the_handover_and_says_why(world, monkeypatch):
     assert session_log_service.status_of("mock-a") == "handed-over"  # a missing follow-up counts as Waiting
 
 
-def test_the_resume_prompt_names_the_file_with_the_home_as_tilde_and_the_follow_up(world, monkeypatch, tmp_path):
-    from app.services import handover_files, session_log_service
-    _, use, add, _ = world
+def test_the_resume_prompt_names_the_file_by_full_path_when_the_folder_is_gone(world):
+    from app.services import session_log_service
+    _, use, add, memory = world
     add("mock-a")
     use()
     handover_service.run("mock-a")
-    monkeypatch.setattr(handover_files.Path, "home", staticmethod(lambda: paths.projects_dir().parent.parent))
 
     view = session_log_service.get_handover("mock-a")
 
-    lines = view["resume_prompt"].splitlines()
-    assert lines[0] == "Resume the work from the handover in my project memory:"
-    assert lines[1].startswith("~/") and lines[1].endswith(view["pointer"]) and "alice" not in lines[1]
     number = view["follow_up"]["id"]
-    assert lines[2] == f"Read the handover, then continue where it stops (Ledger follow-up FU-{number})."
-    assert ANSWER.splitlines()[0] not in view["resume_prompt"]
+    assert view["resume_prompt"].splitlines() == [
+        f"Continue the work in {memory / view['pointer']}.",
+        f"Read that note first. (Ledger follow-up FU-{number})",
+    ]
+
+
+def test_the_resume_prompt_names_the_file_alone_when_the_folder_exists(isolated_db, tmp_path):
+    from app.services import handover_files
+    folder = tmp_path / "work"
+    folder.mkdir()
+
+    text, reason = handover_files.resume_prompt(str(folder), {"pointer": "h.md", "follow_up_id": 14}, str(folder))
+
+    assert text == "Continue the work in h.md.\nRead that note first. (Ledger follow-up FU-14)" and reason == ""
 
 
 def test_no_resume_prompt_without_a_saved_file_or_once_the_follow_up_is_done(world):
@@ -318,3 +326,135 @@ def test_a_run_counts_messages_the_snapshot_has_not_scanned_yet(world, isolated_
     handover_service.run("mock-a")
 
     assert store.latest_handover("mock-a")["message_count"] == 2
+
+
+# --- a note and a point --------------------------------------------------------------------------------
+
+def _talk(isolated_db, write_transcript, session_id="mock-a"):
+    lines = [
+        {"type": "user", "uuid": "mock-u1", "timestamp": "2024-01-01T10:00:00Z", "cwd": CWD,
+         "sessionId": session_id, "message": {"content": "build the parser"}},
+        {"type": "assistant", "uuid": "mock-a1", "timestamp": "2024-01-01T10:01:00Z", "cwd": CWD,
+         "sessionId": session_id, "message": {"content": [{"type": "text", "text": "the lexer is half done"}]}},
+    ]
+    write_transcript(isolated_db / "projects" / paths.sanitize_project_path(CWD) / f"{session_id}.jsonl", lines)
+    snapshot.refresh()
+
+
+def _flag_counts():
+    return len(message_flag_store.list_flags("mock-a")), len(checkpoint_flag_store.list_flags("mock-a"))
+
+
+def test_the_prompt_and_the_estimate_hold_the_note_and_the_point(world, isolated_db, write_transcript):
+    fake, use, _, _ = world
+    _talk(isolated_db, write_transcript)
+    use()
+    point = handover_point.Point(message_index=1)
+    plain = handover_service.plan("mock-a")["input_tokens"]
+
+    estimate = handover_service.plan("mock-a", "finish the lexer", point)
+    handover_service.run("mock-a", "finish the lexer", point)
+
+    prompt = fake.calls[0][0]
+    assert "stopped at this point:\nAssistant message: the lexer is half done" in prompt
+    assert "The user's note:\nfinish the lexer" in prompt
+    assert estimate["input_tokens"] == math.ceil(len(prompt) / 4) > plain
+
+
+@pytest.mark.parametrize("kind", ["message", "checkpoint", "started"])
+def test_a_handover_from_a_point_keeps_the_note_and_flags_the_point(world, isolated_db, write_transcript, kind):
+    _, use, _, _ = world
+    _talk(isolated_db, write_transcript)
+    use()
+    checkpoint = store.add_checkpoint("mock-a", "2024-01-01T10:00:00+00:00", "Lexer half done", "ledger", "ok", None, "")
+    point = {
+        "message": handover_point.Point(message_index=1),
+        "checkpoint": handover_point.Point(checkpoint_id=checkpoint["id"]),
+        "started": handover_point.Point(started=True),
+    }[kind]
+
+    result = handover_service.run("mock-a", "finish it", point)
+
+    follow_up = follow_up_service.get_follow_up(result["follow_up"]["id"])
+    assert (follow_up["kind"], follow_up["note"]) == ("handover", "finish it")
+    assert [f["type"] for f in follow_up["flags"]] == ["message" if kind == "message" else "checkpoint"]
+    assert sum(_flag_counts()) == 1
+    with pytest.raises(Conflict, match="already flagged"):
+        handover_service.plan("mock-a", "", point)
+    with pytest.raises(Conflict, match="already flagged"):
+        handover_service.run("mock-a", "", point)
+
+
+def test_a_still_waiting_handover_takes_the_new_note_and_point(world, isolated_db, write_transcript):
+    _, use, _, _ = world
+    _talk(isolated_db, write_transcript)
+    use()
+    first = handover_service.run("mock-a", "first note")["follow_up"]["id"]
+
+    second = handover_service.run("mock-a", "second note", handover_point.Point(message_index=1))["follow_up"]["id"]
+
+    follow_up = follow_up_service.get_follow_up(first)
+    assert second == first and follow_up["note"] == "second note" and len(follow_up["flags"]) == 1
+    handover_service.run("mock-a")  # no note this time: the last one stays
+    assert follow_up_service.get_follow_up(first)["note"] == "second note"
+
+
+def test_a_failed_run_leaves_no_flag_and_no_follow_up(world, isolated_db, write_transcript):
+    fake, use, _, _ = world
+    _talk(isolated_db, write_transcript)
+    use()
+    fake.error = ClaudeRunFailed("Claude did not answer in time. Retry later.")
+
+    with pytest.raises(Conflict):
+        handover_service.run("mock-a", "n", handover_point.Point(message_index=1))
+
+    assert _flag_counts() == (0, 0) and store.list_follow_ups() == []
+
+
+def test_a_follow_up_that_cannot_be_made_keeps_the_handover_and_leaves_no_flag(
+    world, isolated_db, write_transcript, monkeypatch
+):
+    _, use, _, _ = world
+    _talk(isolated_db, write_transcript)
+    use()
+
+    def locked(*args, **kwargs):
+        raise sqlite3.OperationalError("locked")
+
+    monkeypatch.setattr(message_flag_store, "insert_flag", locked)
+
+    result = handover_service.run("mock-a", "n", handover_point.Point(message_index=1))
+
+    assert result["follow_up"] == {"error": "The follow-up could not be created."}
+    assert store.latest_handover("mock-a")["text"] == ANSWER
+    assert _flag_counts() == (0, 0) and store.list_follow_ups() == []
+
+
+def test_a_point_flagged_while_claude_wrote_keeps_that_flag_and_still_makes_the_follow_up(
+    world, isolated_db, write_transcript
+):
+    fake, use, _, _ = world
+    _talk(isolated_db, write_transcript)
+    use()
+
+    def flag_meanwhile(prompt, model="haiku"):
+        message_flag_service.flag_message("mock-a", 1, "bookmark")
+        return ANSWER
+
+    fake.ask = flag_meanwhile
+
+    result = handover_service.run("mock-a", "n", handover_point.Point(message_index=1))
+
+    follow_up = follow_up_service.get_follow_up(result["follow_up"]["id"])
+    assert (follow_up["kind"], follow_up["note"], follow_up["flags"]) == ("handover", "n", [])
+    assert _flag_counts() == (1, 0)
+
+
+def test_an_unknown_point_is_not_found_and_nothing_runs(world, isolated_db, write_transcript):
+    fake, use, _, _ = world
+    _talk(isolated_db, write_transcript)
+    use()
+    for point in (handover_point.Point(message_index=50), handover_point.Point(checkpoint_id=50)):
+        with pytest.raises(NotFound):
+            handover_service.run("mock-a", "", point)
+    assert fake.calls == []

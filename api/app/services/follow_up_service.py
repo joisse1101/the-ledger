@@ -16,7 +16,7 @@ import sqlite3
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Iterable, Optional
+from typing import Any, Callable, Iterable, Optional
 
 from app import deps
 from app.core import headless
@@ -33,6 +33,8 @@ logger = logging.getLogger(__name__)
 
 SESSION_NOT_FOUND = "Session not found. It may have ended or been deleted."
 HANDOVER_FAILED = "The follow-up could not be created."
+# Saves the flag of the point a handover was made from: the open transaction, the follow-up's id and the time.
+AddPoint = Callable[[sqlite3.Connection, int, str], object]
 # The kinds a session can be flagged as by hand; a handover's follow-up comes only from a handover.
 FLAG_KINDS = (trace_rules.FIX_LATER, trace_rules.BOOKMARK)
 # A same-session pickup with no stored message count counts only when the transcript moved on this long after
@@ -101,7 +103,9 @@ def _waiting_handover_written_by(session_id: str) -> Optional[dict[str, Any]]:
     return None
 
 
-def _make_or_update(session_id: str, handover: dict[str, Any]) -> dict[str, Any]:
+def _make_or_update(
+    session_id: str, handover: dict[str, Any], note: str = "", add_point: Optional[AddPoint] = None
+) -> dict[str, Any]:
     if handover.get("follow_up_id"):
         return require(handover["follow_up_id"])
     title, project = session_facts_for_flag(session_id)
@@ -110,22 +114,32 @@ def _make_or_update(session_id: str, handover: dict[str, Any]) -> dict[str, Any]
     event = store.NewEvent(
         trace_rules.HANDOVER_WRITTEN, "ledger", session_id, title, pointer=handover["pointer"]
     )
+    attach = None if add_point is None else (lambda conn, follow_up_id: add_point(conn, follow_up_id, written_at))
     waiting = _waiting_handover_written_by(session_id)
     if waiting is None:
-        new = store.NewFollowUp(trace_rules.HANDOVER, title, project=project)
-        return store.create_handover_follow_up(new, handover["id"], event, written_at)
-    store.add_event(
-        waiting["id"], store.new_action_id(), event, written_at, _status_of, handover_id=handover["id"]
+        new = store.NewFollowUp(trace_rules.HANDOVER, title, note=note, project=project)
+        return store.create_handover_follow_up(new, handover["id"], event, written_at, attach=attach)
+    return store.add_event(
+        waiting["id"], store.new_action_id(), event, written_at, _status_of, handover_id=handover["id"],
+        title=title, note=note or None, attach=attach,
     )
-    return store.update_follow_up(waiting["id"], _stamp(), title=title)
 
 
-def create_for_handover(session_id: str, handover: dict[str, Any]) -> dict[str, Any]:
+def create_for_handover(
+    session_id: str, handover: dict[str, Any], note: str = "", add_point: Optional[AddPoint] = None
+) -> dict[str, Any]:
     """The hook after a handover is saved: makes the session's handover follow-up, or updates the Waiting one it
-    wrote before. Returns `{id, title, status}`, or `{"error": reason}`. Never raises, so a failed follow-up
-    never undoes the handover."""
+    wrote before, with the user's `note` and the flag of the point they named, all in one transaction. A point
+    that was flagged while the handover was written is left to that flag. Returns `{id, title, status}`, or
+    `{"error": reason}`. Never raises, so a failed follow-up never undoes the handover."""
     try:
-        return _brief(_make_or_update(session_id, handover))
+        try:
+            return _brief(_make_or_update(session_id, handover, note, add_point))
+        except sqlite3.IntegrityError:
+            if add_point is None:
+                raise
+            log_event(logger, logging.WARNING, "follow_up.point_not_flagged", "The point of a handover was not flagged")
+            return _brief(_make_or_update(session_id, handover, note))
     except (sqlite3.Error, ServiceError) as err:
         log_event(logger, logging.WARNING, "follow_up.handover_failed", "A handover follow-up could not be created",
                   error_type=type(err).__name__)
@@ -302,7 +316,9 @@ def _handover_of(follow_up: dict[str, Any], facts: dict[str, dict[str, Any]]) ->
         "session_status": (fact or {}).get("status"), "session_status_label": (fact or {}).get("status_label"),
         "folder": (fact or {}).get("folder", ""), "folder_exists": bool((fact or {}).get("folder_exists", False)),
         # The last cwd, not the start folder: the handover file was saved in that folder's project memory.
-        **session_log_service.handover_view(handover, session_log_service.cwd_of(session_id)),
+        **session_log_service.handover_view(
+            handover, session_log_service.cwd_of(session_id), session_log_service.start_folder_of(session_id)
+        ),
     }
 
 

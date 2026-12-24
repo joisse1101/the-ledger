@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
-import { LIVE_POLL_MS, useDeleteSession, useMeta, useSession } from "../../api/queries";
+import { LIVE_POLL_MS, useDeleteSession, useMeta, useSession, useSessionOrigin } from "../../api/queries";
 import type { Compaction, SessionDetail, SessionRecap, SessionResponse, SubagentNode, Turn } from "../../api/types";
 import { formatContext, formatCost, formatCount, formatDateTime, formatText, formatTime } from "../../lib/format";
 import { responseRows } from "../../lib/contextBreakdown";
@@ -9,11 +9,13 @@ import { CostFigure } from "../CostFigure";
 import { CloseIcon } from "../icons";
 import { ContextBreakdownPanel } from "./ContextBreakdownPanel";
 import { useSessionNote } from "./QuickNote";
-import { CopyResumePrompt } from "./CopyResumePrompt";
+import { ContinueButton, handoverContinue } from "./ContinueButton";
+import { ContinueDialog } from "./ContinueDialog";
 import { StatusBadge } from "./StatusBadge";
 import { useReadHandover } from "./HandoverText";
 import { HandoverIssueLine, ResumesChip } from "./HandoverIssueLine";
 import { CopyResumeButton, ResumeStatusLine, resumeCommandText, showsResumeCommand, useCopyResume } from "./CopyResumeCommand";
+import { FlagDialog } from "./FlagDialog";
 import { MessagesSection } from "./MessagesSection";
 import { TokensChart } from "./TokensChart";
 
@@ -425,7 +427,7 @@ function ResumeBlock({ sessionId, recap }: { sessionId: string; recap: SessionRe
 }
 
 /** The resume area of the card: Copy resume command (or why there is none while the session is working),
- *  Copy resume prompt and Read handover side by side, and the handover follow-up line with its trace. */
+ *  Continue and Read handover side by side, and the handover follow-up line with its trace. */
 function ResumeAndHandover({
   data,
   canAct,
@@ -439,6 +441,9 @@ function ResumeAndHandover({
 }) {
   const read = useReadHandover(data.session_id, data.handover, startOpen);
   const canResume = showsResumeCommand(data);
+  const [continuing, setContinuing] = useState(false);
+  const origin = useSessionOrigin(data.session_id);
+  const followUp = canAct ? handoverContinue(data.handover, origin?.project ?? "") : null;
   return (
     <>
       {data.recap && !canResume && (
@@ -449,7 +454,7 @@ function ResumeAndHandover({
         <div className="resume-block">
           {data.handover && (
             <div className="resume-actions">
-              <CopyResumePrompt handover={data.handover} />
+              {followUp && <ContinueButton onPress={() => setContinuing(true)} />}
               {read.button}
             </div>
           )}
@@ -465,6 +470,7 @@ function ResumeAndHandover({
           {read.text}
         </div>
       )}
+      {continuing && followUp && <ContinueDialog followUp={followUp} onClose={() => setContinuing(false)} />}
     </>
   );
 }
@@ -531,6 +537,44 @@ function DeleteControls({ sessionId, live, onDeleted }: { sessionId: string; liv
   );
 }
 
+/** What the flag dialog needs to know of the card's session. */
+function sessionState(data: SessionResponse) {
+  return { status: data.status, status_label: data.status_label };
+}
+
+/** The Flag button of the session card and its dialog. */
+function SessionFlag({ data }: { data: SessionResponse }) {
+  const [flagging, setFlagging] = useState(false);
+  const origin = useSessionOrigin(data.session_id);
+  return (
+    <>
+      <button
+        type="button"
+        className="button"
+        title="Opens the flag dialog. Next, choose Fix later, Bookmark or Hand over."
+        onClick={() => setFlagging(true)}
+      >
+        Flag
+      </button>
+      {flagging && (
+        <FlagDialog
+          source={{
+            type: "session",
+            sessionId: data.session_id,
+            session: {
+              ...sessionState(data),
+              title: data.recap?.title || data.session_id,
+              project: origin?.project,
+              branch: origin?.branch,
+            },
+          }}
+          onClose={() => setFlagging(false)}
+        />
+      )}
+    </>
+  );
+}
+
 /** The session detail view: a native `<dialog>` kept mounted so opening/closing never remounts
  *  it, which is what lets a Live poll update its content in place without disturbing scroll
  *  position. */
@@ -594,6 +638,7 @@ export function SessionDialog({ sessionId, onClose, onOpenSession, focusMessage 
               {(data.flag_count ?? 0) > 0 && <span className="lg-flagtag">{data.flag_count} flagged</span>}
             </div>
           )}
+          {data && data.session_id === sessionId && isLocal && <SessionFlag key={data.session_id} data={data} />}
           <button type="button" className="icon-button" aria-label="Close" onClick={() => dialogRef.current?.close()}>
             <CloseIcon />
           </button>
@@ -622,7 +667,7 @@ export function SessionDialog({ sessionId, onClose, onOpenSession, focusMessage 
                   <SessionNote sessionId={data.session_id} title={data.recap?.title || data.session_id} />
                   {data.recap && <Recap response={data} recap={data.recap} onOpenSession={onOpenSession} />}
                   {!data.readable && <p className="detail-notice">Couldn't read this session's transcript.</p>}
-                  {data.readable && data.detail && <Detail key={data.session_id} detail={data.detail} />}
+                  {data.readable && data.detail && <Detail key={`detail-${data.session_id}`} detail={data.detail} />}
                   {data.readable && (
                     <MessagesSection
                       key={`messages-${data.session_id}-${focusMessage ?? ""}`}
@@ -630,14 +675,14 @@ export function SessionDialog({ sessionId, onClose, onOpenSession, focusMessage 
                       sessionTitle={data.recap?.title || data.session_id}
                       focusIndex={focusMessage}
                       canChange={isLocal}
+                      session={sessionState(data)}
                       onShowIssue={(issueId) => onShowIssues?.(issueId)}
-                      onShowIssues={() => onShowIssues?.()}
                     />
                   )}
                   <Helpers key={`helpers-${data.session_id}`} response={data} onOpenSession={onOpenSession} />
                   {isLocal && (
                     <DeleteControls
-                      key={data.session_id}
+                      key={`delete-${data.session_id}`}
                       sessionId={data.session_id}
                       live={data.live}
                       onDeleted={() => dialogRef.current?.close()}

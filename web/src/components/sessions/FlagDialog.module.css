@@ -1,0 +1,155 @@
+.dialog {
+  width: min(36rem, calc(100vw - 2rem));
+}
+
+.dialog p {
+  margin: 0;
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.quote {
+  margin: 0;
+  padding: 0.625rem 0.875rem;
+  border-radius: var(--radius-md);
+  background: var(--bg-overlay);
+  font-size: var(--font-sm);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.quoted {
+  white-space: pre-wrap;
+}
+
+.muted {
+  color: var(--text-muted);
+}
+
+.choices {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.label,
+.choices legend {
+  padding: 0;
+  font-size: var(--font-sm);
+  font-weight: 600;
+}
+
+.choices legend {
+  margin-bottom: 0.5rem;
+}
+
+.opt {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  min-height: var(--tap);
+  padding: 0.625rem 0.875rem;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+
+.opt input {
+  flex: none;
+  margin: 0.25rem 0 0;
+  accent-color: var(--brand-accent);
+}
+
+.opt span {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  min-width: 0;
+}
+
+.opt small {
+  font-size: var(--font-xs);
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
+.on {
+  border-color: var(--brand-accent);
+  background: var(--brand-border-muted);
+}
+
+.on small {
+  color: var(--text-main);
+}
+
+.off {
+  cursor: not-allowed;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.field input,
+.field select,
+.field textarea {
+  box-sizing: border-box;
+  width: 100%;
+  font: inherit;
+  font-size: var(--font-sm);
+}
+
+.field textarea {
+  min-height: 4.5rem;
+  resize: vertical;
+  line-height: 1.5;
+}
+
+.alert,
+.next {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+.alert svg,
+.next svg {
+  flex: none;
+  margin-top: 0.2rem;
+}
+
+.alert svg {
+  color: var(--color-warning);
+}
+
+.alert {
+  padding: 0.625rem 0.75rem;
+  border: 1px solid var(--color-warning);
+  border-radius: var(--radius-md);
+  font-size: var(--font-sm);
+  line-height: 1.45;
+}
+
+.next {
+  padding: 0.625rem 0.75rem;
+  border-radius: var(--radius-md);
+  background: var(--brand-border-muted);
+  line-height: 1.45;
+}
+
+.hint {
+  font-size: var(--font-sm);
+  color: var(--text-muted);
+}
