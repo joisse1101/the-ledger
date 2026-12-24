@@ -847,30 +847,30 @@ The All sessions, Timeline and Progress report views SHALL show one Status row, 
 - **THEN** the list shows only Handed over sessions
 
 ### Requirement: Issue status chips
-The Issues view SHALL show a Status row of chips instead of the session Status row: All, Open, Handed over, Resumed, Filed as issue and Resolved, each with its count. All SHALL count every issue including resolved ones. The Resumed and Handed over chips SHALL list handover issues only. The chip choice SHALL replace the Open/All switch, and Open SHALL no longer hide issues by itself. Below the list a legend SHALL explain the five statuses. "In a session" SHALL not appear anywhere.
+The Issues view SHALL show a Status row of chips instead of the session Status row: All, Waiting, Picked up and Done, each with its count. All SHALL count every follow-up including those that are Done. Below the list a legend SHALL explain the three statuses.
 
 #### Scenario: Counts
-- **WHEN** the list holds 3 open, 1 handed over, 1 resumed, 2 filed and 4 resolved issues
-- **THEN** All shows 11 and each chip shows its own number
+- **WHEN** the list holds 3 Waiting, 1 Picked up and 4 Done follow-ups
+- **THEN** All shows 8 and each chip shows its own number
 
 #### Scenario: Legend
 - **WHEN** the user opens the Issues view
-- **THEN** the legend lists Open, Handed over, Resumed, Filed as issue and Resolved with the meanings of the design
+- **THEN** the legend lists Waiting, Picked up and Done with their meanings
 
 ### Requirement: Issues view lists flagged issues
-The Issues view SHALL list flagged issues under the shared Filters bar (Range and Project) and the issue status chips, with status, repo, where each was found and the sessions that carry it. Selecting one SHALL show a trace of where it was flagged and what happened since; for a handover issue the trace SHALL be the issue's events, with "Now in" while it is Resumed and "Last carrier" when it is Handed over again or Resolved. Mark resolved SHALL close an issue, and Reopen SHALL put a resolved issue back to its earlier status. The header's Issues count SHALL count issues that are not resolved. The view SHALL NOT filter issues by the status of the session they were found in.
+The Issues view SHALL list every follow-up under the shared Filters bar (Range and Project) and the status chips, with its kind, status, project, where it was flagged and the session that continues it. Selecting one SHALL show its steps. Mark done SHALL close it, Reopen SHALL set it back to Waiting, and a link SHALL offer Undo link. The header's count SHALL count follow-ups that are Waiting.
 
 #### Scenario: Nothing under a chip
-- **WHEN** no issue is Resumed and the Resumed chip is chosen
-- **THEN** the view says no issue has that status
+- **WHEN** no follow-up is Picked up and that chip is chosen
+- **THEN** the view says none has that status
 
 #### Scenario: Per-issue actions
-- **WHEN** an issue is not resolved
-- **THEN** its row offers Write an issue (only until it is filed) and Mark resolved
+- **WHEN** a follow-up is not Done
+- **THEN** its row offers Mark done, and Write an issue while a Fix later has no GitHub link
 
 #### Scenario: Reopen
-- **WHEN** the user presses Reopen on a resolved issue
-- **THEN** it returns to its earlier status and the trace shows Reopened
+- **WHEN** the user presses Reopen on a Done follow-up
+- **THEN** it is Waiting and its steps show Reopened
 
 ### Requirement: List rows say what they mean for resuming
 In the All sessions list, the Status cell of a row SHALL say what the status means for resuming: a Working or Working in background row SHALL read "In your terminal" and "No resume command while this session is working." and offer no Copy resume command; a row whose folder is gone SHALL read "Folder no longer exists"; a copied command SHALL read "Resume command copied. Paste it in a terminal." The text SHALL be visible, not only spoken. A Handed over row SHALL offer Copy resume prompt and a Read handover link that opens the session card with the handover showing. The list footer SHALL say "Showing N of M. Child sessions are listed under the session that started them." and, when a cost is estimated, that subagent costs are always estimates and already inside their session's cost.
@@ -917,7 +917,7 @@ A Timeline card SHALL show "Result" (the session's own summary) for an Ended or 
 - **THEN** Done is off and the line "Tick at least one month, then press Done." is shown
 
 ### Requirement: The session card lists messages with a flag on each
-The session detail card SHALL have a Messages section listing the session's messages in order, a page at a time, each with its role, time and text, and a header tag "N flagged messages" when any are flagged. Each message SHALL have one flag button named for its message. On a pointing device the flag SHALL show while the pointer is on the message or the keyboard focus is inside it; on a touch screen it SHALL always show. A flagged message SHALL show a filled flag that stays visible, with an Issue chip when an issue exists. Pressing a filled flag SHALL open a small panel with Show issue (when an issue exists) and Remove flag. A remote device SHALL see the flags but have no way to change them.
+The session detail card SHALL have a Messages section listing the session's messages in order, a page at a time, each with its role, time and text, and a header tag "N flagged messages" when any are flagged. Each message SHALL have one flag button named for its message. On a pointing device the flag SHALL show while the pointer is on the message or the keyboard focus is inside it; on a touch screen it SHALL always show. A flagged message SHALL show a filled flag that stays visible, with a chip of its kind and status. Pressing a filled flag SHALL open a small panel with the follow-up and Mark done. A remote device SHALL see the flags but have no way to change them.
 
 #### Scenario: Hover shows the flag
 - **WHEN** the pointer rests on an unflagged message
@@ -929,18 +929,18 @@ The session detail card SHALL have a Messages section listing the session's mess
 
 #### Scenario: Flagged with no issue
 - **WHEN** a message was flagged with Copy a prompt or Just bookmark
-- **THEN** it shows a filled flag and no Issue chip
+- **THEN** it shows a filled flag and the chip "Bookmark · Waiting"
 
 #### Scenario: Remove flag
-- **WHEN** the user presses a filled flag and then Remove flag
-- **THEN** the flag empties, the Issue chip goes and the issue stays
+- **WHEN** the user presses a filled flag and then Mark done
+- **THEN** the follow-up is Done and the flag stays filled
 
 ### Requirement: Flag a message dialog
-The flag on a message SHALL open the Flag an issue dialog with the message's role, time, session and excerpt shown as the evidence, the Tag, "What did you notice?" and "Points to" fields, and a Next step of Copy a prompt, Write an issue or Just bookmark. The primary button SHALL be disabled until a step is chosen and then read Copy prompt, Create issue or Save bookmark. A link "Tag to an existing issue instead" SHALL lead to an issue picker. Nothing SHALL be saved before the primary button. When creating the issue fails, the dialog SHALL stay open with what was typed and say "Couldn't create the issue. The message is not flagged and nothing was saved."
+The flag on a message SHALL open the Flag an issue dialog with the message's role, time, session and excerpt shown, "What did you notice?" and "Points to" fields, and a Next step of Copy a prompt, Write an issue or Just bookmark. The primary button SHALL be disabled until a step is chosen and then read Copy prompt, Create issue or Save bookmark. Nothing SHALL be saved before the primary button. When creating the issue fails, the dialog SHALL stay open with what was typed and say "Couldn't create the issue. The message is not flagged and nothing was saved."
 
 #### Scenario: Bookmark
 - **WHEN** the user chooses Just bookmark and presses Save bookmark
-- **THEN** the dialog closes, the message shows a filled flag and no issue exists
+- **THEN** the dialog closes, the message shows a filled flag and a Waiting bookmark exists
 
 #### Scenario: Create fails
 - **WHEN** Create issue fails
@@ -950,45 +950,38 @@ The flag on a message SHALL open the Flag an issue dialog with the message's rol
 - **WHEN** the user presses Cancel
 - **THEN** no flag is kept
 
-### Requirement: Tag to an issue picker
-The Tag to an issue picker SHALL list existing issues, including Resolved ones, each with its title, status, repo and evidence count, and SHALL narrow them as the user types. Add as evidence SHALL stay disabled until an issue is chosen and SHALL carry an evidence note that starts as the flag note. With no match, or with no issues at all, the picker SHALL say so and offer Raise a new issue.
-
-#### Scenario: Nothing chosen
-- **WHEN** the picker opens
-- **THEN** Add as evidence is disabled and says why
-
-#### Scenario: No match
-- **WHEN** the search matches no issue
-- **THEN** the picker names the search and offers Raise a new issue and Clear search
-
 ### Requirement: Checkpoint history flags
-Every row of a card's checkpoint history SHALL have a flag button at its right end. Pressing it SHALL open a box under the row for an optional note of 140 characters, with a count that turns into a message past the limit and a disabled Flag checkpoint button. A flagged row SHALL show a filled flag, "Flagged" with the time, the note, and Tag to an issue, Edit note and Remove flag. A Flagged only toggle SHALL keep only flagged rows and say how many are shown. Saving SHALL offer Tag to an issue in a toast for five seconds. Removing a flag SHALL offer Undo, and SHALL first ask for confirmation, with a red button, only when the checkpoint is evidence for an issue. A row attached to an issue SHALL read "Evidence for" with the issue, its status, Change issue and Remove from issue. A card with flagged checkpoints SHALL show a tag "N flagged".
+Every row of a card's checkpoint history SHALL have a flag button at its right end. Pressing it SHALL open a box under the row to choose Fix later or Bookmark, with an optional note of 140 characters, a count that turns into a message past the limit and a disabled Flag checkpoint button. A flagged row SHALL show a filled flag, "Flagged" with the time, the note, its follow-up's kind and status, Edit note and Mark done. A Flagged only toggle SHALL keep only flagged rows and say how many are shown. A card with flagged checkpoints SHALL show a tag "N flagged".
 
 #### Scenario: Flag with no note
 - **WHEN** the user presses the flag, leaves the note empty and saves
 - **THEN** the row shows as flagged with no note
 
 #### Scenario: Unflag evidence
-- **WHEN** the user removes the flag of a checkpoint that is evidence
-- **THEN** a confirmation names the issue and the evidence is removed only after the user confirms
+- **WHEN** the user presses Mark done on a flagged row
+- **THEN** its follow-up is Done and the row stays flagged
 
 #### Scenario: Flagged only
 - **WHEN** Flagged only is on and 2 of 9 rows are flagged
 - **THEN** two rows show and the header says "Showing 2 of 9"
 
 ### Requirement: Evidence in the Issues view
-An issue in the Issues view SHALL list its evidence, oldest first, each with the session, kind and time, who and when flagged it, the note, and Open checkpoint or Open message. Open message SHALL open the session card at that message and SHALL be disabled with the words "Session deleted" when the session is gone. An issue with none SHALL say so. Each issue row SHALL show its evidence count, for example "5 evidence items".
+A follow-up in the Issues view SHALL list the flags it came from, oldest first, each with the session, kind and time, the note, and Open checkpoint or Open message. Open message SHALL open the session card at that message and SHALL be disabled with the words "Session deleted" when the session is gone.
 
 #### Scenario: Open message
-- **WHEN** the user presses Open message on live evidence
+- **WHEN** the user presses Open message on a flag of a session that exists
 - **THEN** the session card opens with that message in view
 
 #### Scenario: Deleted session
-- **WHEN** the evidence belongs to a deleted session
+- **WHEN** the flag belongs to a deleted session
 - **THEN** its text shows and Open message is disabled
 
+#### Scenario: Older issue with several flags
+- **WHEN** the follow-up comes from an issue that had three flags
+- **THEN** all three are listed
+
 ### Requirement: Add a note
-The Timeline SHALL have a quick note field and an Add note button, and each card and the session card SHALL have an Add note button. Enter in the quick field SHALL save a Thought, or a note of the chosen type, and a line SHALL confirm it with Add details and Undo. The full form SHALL have Type, text, optional session, optional issue, next action and remind-me (Tomorrow, Next Monday or a date). Saving an empty text, a past reminder day or an Issue note without a repo SHALL show a message under the field and save nothing, keeping the other fields. A saved note SHALL show a toast saying what was saved and Show in Timeline. A note SHALL show as a dashed card marked "Note by you" with its type and time, with its next action on a tinted bar under its text, and an Edit button on this PC. Notes SHALL sit inside the Timeline bands (Now, Since you left and the day bands), mixed with the session cards in time order, newest first; a note tied to a session in Now goes in Now, any other note newer than the last visit goes in Since you left, and the rest go in the band of their day. Notes SHALL be hidden while a Status filter or Flagged only is on. Reminders due today SHALL show once, as a Due today card at the top of the Timeline with Done, Snooze 1 hour and Snooze to tomorrow.
+The Timeline SHALL have a quick note field and an Add note button, and each card and the session card SHALL have an Add note button. Enter in the quick field SHALL save a Thought, or a note of the chosen type, and a line SHALL confirm it with Add details and Undo. The full form SHALL have Type (Log or Thought), text, optional session, next action and remind-me (Tomorrow, Next Monday or a date). Saving an empty text or a past reminder day SHALL show a message under the field and save nothing, keeping the other fields. A saved note SHALL show a toast saying what was saved and Show in Timeline. A note SHALL show as a dashed card marked "Note by you" with its type and time, with its next action on a tinted bar under its text, and an Edit button on this PC. Notes SHALL sit inside the Timeline bands (Now, Since you left and the day bands), mixed with the session cards in time order, newest first; a note tied to a session in Now goes in Now, any other note newer than the last visit goes in Since you left, and the rest go in the band of their day. Notes SHALL be hidden while a Status filter or Flagged only is on. Reminders due today SHALL show once, as a Due today card at the top of the Timeline with Done, Snooze 1 hour and Snooze to tomorrow.
 
 #### Scenario: Quick note
 - **WHEN** the user types a line in the quick field and presses Enter
@@ -1010,15 +1003,19 @@ A Timeline card SHALL show a tag "N flagged", counting flagged checkpoints and m
 - **THEN** its card tag reads "2 flagged" and shows no issue line
 
 ### Requirement: A handover issue shows its states
-A handover issue's view SHALL show, as the HandoverIssue board draws them: not resumed yet (Copy resume prompt, Copy resume command, Open session card, Link a live session, Mark resolved); Resumed with the carrier live (its real status, not Handed over); Resumed with the carrier ended and the resolve hint (with Write handover again); Handed over again with two Handover items; a session deleted (links and both Copy actions disabled with the reason, text kept); Resolved with Reopen and no resume actions; Resumed in the same session (the same session id, Working); and a folder gone (Copy resume command disabled with "Folder no longer exists", Copy resume prompt still on).
+A handover's view SHALL show, by its state: Waiting (Copy resume prompt, Copy resume command, Open session card, Link a live session, Mark done); Done with the session that continues it and Undo link; Done by the user with Undo; a deleted session (links and both Copy actions disabled with the reason, text kept); and a folder gone (Copy resume command disabled with "Folder no longer exists", Copy resume prompt still on).
 
 #### Scenario: Same session
-- **WHEN** the carrier is the session that wrote the handover
-- **THEN** the Now in line names that session, shows Working while its turn runs, and "For tools" shows the same session id as the handover
+- **WHEN** the session that wrote the handover got a new message
+- **THEN** the view is Done and names that same session
 
 #### Scenario: Resolved
-- **WHEN** the issue is Resolved
-- **THEN** no resume action is shown and Reopen is
+- **WHEN** the handover is Done
+- **THEN** no resume action is shown, and Reopen is
+
+#### Scenario: Waiting
+- **WHEN** the handover is Waiting
+- **THEN** the resume actions are shown
 
 ### Requirement: Handover evidence reads the handover
 A Handover evidence item SHALL show its session, when it was written and its file name, and SHALL offer Read handover (not a link to the issue itself). On a deleted session it SHALL keep its text and Read handover SHALL be unavailable.
