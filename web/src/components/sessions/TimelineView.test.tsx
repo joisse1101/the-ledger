@@ -195,7 +195,7 @@ describe("a Timeline card", () => {
     renderTimeline();
     fireEvent.click(await screen.findByRole("button", { name: "Show checkpoints" }));
     await screen.findByText("Planned the index", { exact: false });
-    expect(await screen.findAllByRole("button", { name: /^Flag the checkpoint at/ })).toHaveLength(3);
+    expect(await screen.findAllByRole("button", { name: /^Flag checkpoint/ })).toHaveLength(3);
   });
 
   it("gives a remote device no flag button on the history rows", async () => {
@@ -203,7 +203,7 @@ describe("a Timeline card", () => {
     renderTimeline();
     fireEvent.click(await screen.findByRole("button", { name: "Show checkpoints" }));
     await screen.findByText("Planned the index", { exact: false });
-    expect(screen.queryByRole("button", { name: /^Flag the checkpoint at/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Flag checkpoint/ })).toBeNull();
   });
 
   it("shows the latest checkpoint and expands the history oldest first", async () => {
@@ -353,7 +353,7 @@ describe("a Timeline card", () => {
     stubApi([card({ flag_count: 2 })], { working: 1 });
     renderTimeline();
     await screen.findByRole("region", { name: "Now" });
-    expect(screen.getByRole("button", { name: "Flag an issue (2 already flagged)" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Flag (2 already flagged)" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Resume/ })).toBeNull();
   });
 });
@@ -492,5 +492,21 @@ describe("notes in the Timeline", () => {
     stubApi([card({ session_id: "a" })], { working: 1 });
     renderTimeline();
     expect(await screen.findByRole("heading", { name: "No notes yet" })).toBeInTheDocument();
+  });
+});
+
+describe("flagging from the Timeline", () => {
+  it("opens the flag dialog from a card's Flag", async () => {
+    stubApi([card({})], { working: 1 });
+    renderTimeline();
+    fireEvent.click(await screen.findByRole("button", { name: "Flag" }));
+    expect(screen.getByRole("dialog", { name: "Flag this session" })).toBeInTheDocument();
+  });
+
+  it("gives a remote device no flag button", async () => {
+    stubApi([card({})], { working: 1 }, { isLocal: false });
+    renderTimeline();
+    await screen.findByRole("region", { name: "Now" });
+    expect(screen.queryByRole("button", { name: "Flag" })).toBeNull();
   });
 });

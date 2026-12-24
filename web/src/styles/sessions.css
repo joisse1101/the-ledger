@@ -1965,15 +1965,23 @@
   display: inline-flex;
   align-items: center;
   gap: 0.25rem;
+  width: fit-content;
   min-height: 1.25rem;
   padding: 0 0.5rem;
-  border: 1px solid var(--brand-border-strong);
+  border: 1px solid var(--color-warning);
   border-radius: 62.4375rem;
-  background: var(--brand-border-muted);
+  background: var(--bg-main);
   color: var(--text-main);
   font-size: var(--font-xs);
   font-weight: 600;
   white-space: nowrap;
+}
+
+.lg-flagtag svg {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  color: var(--color-warning);
 }
 
 .lg-ho {
@@ -2371,41 +2379,67 @@ span.icon-button.lg-flagbtn {
   border-color: var(--color-warning);
 }
 
-.lg-cp.is-target > span {
+.lg-cp.is-target .lg-cp-body {
   background: var(--brand-border-muted);
+}
+
+.lg-cp-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.lg-cp-kind {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+  font-size: var(--font-xs);
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.lg-cp-sum {
+  overflow-wrap: anywhere;
 }
 
 .lg-flagged-row {
   grid-column: 2 / -1;
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
   margin-top: 0.5rem;
 }
 
-.lg-flagged-row p {
-  margin: 0;
-}
-
-.lg-flaglabel {
-  display: flex;
-  align-items: center;
-  gap: 0.375rem;
-  color: var(--color-warning);
-}
-
 .lg-flagnote {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  margin: 0;
   padding: 0.5rem 0.75rem;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
   background: var(--bg-main);
+  white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.lg-flagnote svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-top: 0.2rem;
+  color: var(--color-warning);
 }
 
 .lg-flagactions {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 0.5rem;
+}
+
+.lg-flagkind {
+  font-size: var(--font-sm);
+  font-weight: 600;
 }
 
 .lg-flagfail {
@@ -2419,37 +2453,6 @@ span.icon-button.lg-flagbtn {
   display: flex;
   flex-direction: column;
   gap: 0.375rem;
-}
-
-.lg-kinds {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem 1rem;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  font-size: var(--font-sm);
-}
-
-.lg-kinds label {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.375rem;
-  min-height: var(--tap);
-}
-
-.lg-notebox textarea[aria-invalid="true"] {
-  border-color: var(--color-danger);
-}
-
-.lg-count {
-  margin: 0;
-  font-size: var(--font-sm);
-  color: var(--text-muted);
-}
-
-.lg-count.is-over {
-  color: var(--danger-text);
 }
 
 .lg-notebox-actions {

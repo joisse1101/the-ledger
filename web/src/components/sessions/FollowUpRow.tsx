@@ -211,7 +211,8 @@ export function FollowUpRow({ followUp, now, canAct, busy, handlers }: FollowUpR
           </>
         )}
       </p>
-      {followUp.note && <p className={styles.note}>{followUp.note}</p>}
+      {/* A title is often the note's own words: they are shown once. */}
+      {followUp.note && followUp.note.trim() !== followUp.title.trim() && <p className={styles.note}>{followUp.note}</p>}
       {continuation && (
         <p className={styles.meta}>
           {continuation.lead}{" "}

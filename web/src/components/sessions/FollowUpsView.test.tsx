@@ -439,3 +439,33 @@ describe("an action", () => {
     expect(within(await row()).getByText("Waiting")).toBeInTheDocument();
   });
 });
+
+describe("a note that is the title", () => {
+  it("is shown once in the list", async () => {
+    stubApi({ followUps: [followUp({ title: "Focus ring missing", note: "Focus ring missing" })] });
+    renderView();
+    const row = await screen.findByRole("listitem", { name: "Focus ring missing" });
+    expect(within(row).getAllByText("Focus ring missing")).toHaveLength(1);
+  });
+
+  it("is shown once on the trail", async () => {
+    stubApi({ followUps: [followUp({ title: "Focus ring missing", note: "Focus ring missing" })] });
+    renderView("/sessions?view=followups&followup=1");
+    const card = await screen.findByRole("article", { name: "Focus ring missing" });
+    expect(within(card).getAllByText("Focus ring missing")).toHaveLength(1);
+  });
+});
+
+describe("arriving from the flag dialog", () => {
+  it("gives the new follow-up's row the focus once it has loaded", async () => {
+    stubApi({ followUps: [followUp()] });
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <MemoryRouter initialEntries={[{ pathname: "/sessions", search: "?view=followups", state: { focusFollowUp: 1 } }]}>
+          <FollowUpsView />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(screen.getByRole("listitem", { name: "Focus ring missing" })).toHaveFocus());
+  });
+});

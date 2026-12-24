@@ -159,3 +159,32 @@ describe("Due today", () => {
     expect(screen.queryByRole("region", { name: "Due today" })).not.toBeInTheDocument();
   });
 });
+
+describe("flagging a note", () => {
+  it("opens the flag dialog from a note that is not flagged", async () => {
+    stubApi({ notes: [note({ id: 5, text: "A loose thought" })], due: [] });
+    renderSection();
+    const card = await screen.findByRole("article", { name: "Note by you, Thought" });
+    fireEvent.click(await within(card).findByRole("button", { name: "Flag" }));
+    const dialog = screen.getByRole("dialog", { name: "Flag this note" });
+    expect(dialog).toHaveTextContent("A loose thought");
+    expect(within(dialog).queryByRole("radio", { name: /Hand over/ })).toBeNull();
+  });
+
+  it("shows a flagged note's kind and status, linked to its trail, with no Flag button", async () => {
+    const flagged = note({ id: 5, flag_follow_up: { id: 14, kind: "fix-later", status: "waiting", title: "A loose thought" } });
+    stubApi({ notes: [flagged], due: [] });
+    renderSection();
+    const card = await screen.findByRole("article", { name: "Note by you, Thought" });
+    await within(card).findByRole("button", { name: "Edit" });
+    expect(within(card).getByRole("link", { name: "Flagged: Fix later · Waiting" })).toHaveAttribute("href", "/?view=followups&followup=14");
+    expect(within(card).queryByRole("button", { name: "Flag" })).toBeNull();
+  });
+
+  it("gives a remote device no Flag button", async () => {
+    stubApi({ notes: [note({ id: 5 })], due: [], isLocal: false });
+    renderSection();
+    const card = await screen.findByRole("article", { name: "Note by you, Thought" });
+    expect(within(card).queryByRole("button", { name: "Flag" })).toBeNull();
+  });
+});

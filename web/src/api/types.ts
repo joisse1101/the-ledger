@@ -1006,6 +1006,7 @@ export interface CheckpointFlagRequest {
   started?: boolean;
   kind: FlagKind;
   note: string;
+  github_issue?: IssueWriteRequest;
 }
 
 /** The flag on one message. */
@@ -1045,13 +1046,43 @@ export interface MessageFlagRequest {
   index: number;
   kind: FlagKind;
   note?: string;
-  /** Fix later only: the GitHub issue is created first, and nothing is saved when that fails. */
+  /** Fix later only: the GitHub issue is created after the follow-up is saved. */
   github_issue?: IssueWriteRequest;
 }
+
+/** What became of an asked-for GitHub issue: its link, or why it was not created. Null when none was asked. */
+export type GithubResult = { url: string } | { error: string };
 
 export interface MessageFlagResult {
   flag: MessageFlag;
   follow_up: FollowUp;
+  github: GithubResult | null;
+}
+
+export interface CheckpointFlagResult {
+  flag: CheckpointFlag;
+  follow_up: FollowUp;
+  github: GithubResult | null;
+}
+
+/** What flagging a note sends and gets back. */
+export interface NoteFlagRequest {
+  kind: FlagKind;
+  note?: string;
+}
+
+export interface NoteFlagResult {
+  note: Note;
+  follow_up: FollowUp;
+}
+
+/** Where a handover says the work stopped: exactly one of the three. */
+export type HandoverPoint = { message_index: number } | { checkpoint_id: number } | { started: true };
+
+/** The optional body of the handover estimate and run. */
+export interface HandoverExtras {
+  note?: string;
+  point?: HandoverPoint;
 }
 
 /** What `POST /api/follow-ups/draft` makes from a note: no model is called. */
@@ -1064,8 +1095,9 @@ export interface IssueDraft {
 export interface FlagSessionRequest {
   session_id: string;
   kind: FlagKind;
-  note: string;
-  title: string;
+  note?: string;
+  title?: string;
+  github_issue?: IssueWriteRequest;
 }
 
 export interface IssueWriteRequest {
@@ -1089,6 +1121,8 @@ export interface Note {
   done_at: string | null;
   created_at: string;
   updated_at: string;
+  /** The follow-up made by flagging this note; null or absent while it is not flagged. */
+  flag_follow_up?: (FollowUpRef & { kind: FollowUpKind }) | null;
 }
 
 /** The body of `POST /api/notes`. `remind_on` is a day, `YYYY-MM-DD`. */

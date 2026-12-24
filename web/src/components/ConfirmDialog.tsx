@@ -3,10 +3,11 @@ import styles from "./ConfirmDialog.module.css";
 
 export interface ConfirmDialogProps {
   open: boolean;
-  title: string;
+  title: ReactNode;
   /** The body: what is being confirmed (e.g. the path about to be deleted). */
   children: ReactNode;
-  confirmLabel: string;
+  /** Null draws no confirm button: the dialog only has its dismiss button left. */
+  confirmLabel: string | null;
   /** The confirmed action is running: both buttons are disabled and nothing can dismiss the dialog. */
   pending?: boolean;
   /** Shown inside the dialog, which stays open, when the confirmed action failed. */
@@ -21,6 +22,10 @@ export interface ConfirmDialogProps {
   actionsNote?: ReactNode;
   /** Draws the dialog as a bottom sheet (pinned to the bottom edge, full width) instead of a centred card; for a phone. */
   sheet?: boolean;
+  /** More buttons, between the dismiss and the confirm button. */
+  extraActions?: ReactNode;
+  /** An extra class on the dialog, for one that needs to be wider. */
+  className?: string;
   onConfirm: () => void;
   onCancel: () => void;
 }
@@ -43,6 +48,8 @@ export function ConfirmDialog({
   cancelLabel = "Cancel",
   actionsNote = null,
   sheet = false,
+  extraActions = null,
+  className,
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
@@ -77,7 +84,7 @@ export function ConfirmDialog({
   return (
     <dialog
       ref={dialogRef}
-      className={sheet ? `${styles.root} ${styles.sheet}` : styles.root}
+      className={[styles.root, sheet && styles.sheet, className].filter(Boolean).join(" ")}
       aria-labelledby={titleId}
       aria-modal="true"
       onCancel={(event) => {
@@ -111,15 +118,18 @@ export function ConfirmDialog({
           <button type="button" className="button" disabled={pending} onClick={onCancel}>
             {cancelLabel}
           </button>
-          <button
-            type="button"
-            className={confirmTone === "primary" ? "button button-primary" : "button button-danger"}
-            disabled={pending || confirmDisabled}
-            aria-describedby={actionsNote ? noteId : undefined}
-            onClick={onConfirm}
-          >
-            {error && !pending ? "Retry" : confirmLabel}
-          </button>
+          {extraActions}
+          {confirmLabel !== null && (
+            <button
+              type="button"
+              className={confirmTone === "primary" ? "button button-primary" : "button button-danger"}
+              disabled={pending || confirmDisabled}
+              aria-describedby={actionsNote ? noteId : undefined}
+              onClick={onConfirm}
+            >
+              {error && !pending ? "Retry" : confirmLabel}
+            </button>
+          )}
           {actionsNote && (
             <span id={noteId} className={styles.actionsNote}>
               {actionsNote}

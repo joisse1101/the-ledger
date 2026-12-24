@@ -20,8 +20,8 @@ Satisfies: follow-ups (a prompt to continue it, Continuing writes a note file).
 
 Satisfies: follow-ups-view (flag dialog requirements, Notes can be flagged from their card), web-dashboard (Checkpoint rows can be flagged and filtered).
 
-- [ ] 3.1 Make sure `.scratch/follow-ups-design/` holds the design files of GitHub issue #173. Build `FlagDialog.tsx` from `FlagIssue.dc.html` without the `/handover` frames, reusing the estimate and run parts of `ClaudeRunDialog.tsx`. Verify with `FlagDialog.test.tsx`: each source and session status, the session kept through every choice, saved, not saved, GitHub created and refused, estimate, run failed, and focus back on the opening button after Escape.
-- [ ] 3.2 Open it from the Timeline card, session card, messages, checkpoint rows and note cards, build the flagged row of `CheckpointFlag.dc.html`, and remove `FlagIssueDialog.tsx` and the box under a row. Verify with the tests of `CheckpointHistory`, `MessagesSection`, `NotesSection` and `TimelineCard`.
+- [x] 3.1 Make sure `.scratch/follow-ups-design/` holds the design files of GitHub issue #173. Build `FlagDialog.tsx` from `FlagIssue.dc.html` without the `/handover` frames, reusing the estimate and run parts of `ClaudeRunDialog.tsx`. Verify with `FlagDialog.test.tsx`: each source and session status, the session kept through every choice, saved, not saved, GitHub created and refused, estimate, run failed, and focus back on the opening button after Escape.
+- [x] 3.2 Open it from the Timeline card, session card, messages, checkpoint rows and note cards, build the flagged row of `CheckpointFlag.dc.html`, and remove `FlagIssueDialog.tsx` and the box under a row. Verify with the tests of `CheckpointHistory`, `MessagesSection`, `NotesSection` and `TimelineCard`.
 
 ## 4. Continue dialog
 

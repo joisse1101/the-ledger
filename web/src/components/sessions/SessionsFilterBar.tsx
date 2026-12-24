@@ -143,8 +143,8 @@ export interface SessionsFilterBarProps {
 /**
  * The collapsed Filters bar shared by every view: a Filters button with a count, a one-line summary,
  * Clear, and (on the Timeline) Group by, which stays visible while the panel is closed. The panel
- * holds Range (the Timeline and Issues only: the All list has no time window), Project and Flagged
- * only. The Status row sits beside the button, outside the panel (not on Issues, which has its own chips).
+ * holds Range (the Timeline and Follow-ups only: the All list has no time window), Project and Flagged
+ * only. The Status row sits beside the button, outside the panel (not on Follow-ups, which has its own chips).
  */
 export function SessionsFilterBar({
   view,

@@ -46,6 +46,7 @@ export function TimelineNote({
         sessionTitle={note.session_id ? sessionTitles[note.session_id] : undefined}
         followUpTitle={followUpTitle}
         isTarget={isTarget}
+        canFlag={isLocal}
         actions={
           isLocal && (
             <>

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useSearchParams, useLocation } from "react-router-dom";
 import { useFollowUps, useMeta } from "../../api/queries";
 import {
   FOLLOW_UP_KIND_CHOICES,
@@ -31,6 +31,12 @@ export function FollowUpsView() {
   const query = useFollowUps();
   const canAct = useMeta().data?.is_local === true;
   const [rowToFocus, setRowToFocus] = useState<number | null>(null);
+  // The flag dialog's View in Follow-ups names the row to focus, which may not have loaded yet.
+  const location = useLocation();
+  const asked = (location.state as { focusFollowUp?: number | null } | null)?.focusFollowUp ?? null;
+  useEffect(() => {
+    if (asked !== null) setRowToFocus(asked);
+  }, [location.key, asked]);
   const listRef = useRef<HTMLUListElement>(null);
   const now = useMemo(() => new Date(), [query.dataUpdatedAt]);
 
@@ -50,9 +56,11 @@ export function FollowUpsView() {
 
   useEffect(() => {
     if (rowToFocus === null) return;
-    listRef.current?.querySelector<HTMLElement>(`[data-item="${rowToFocus}"]`)?.focus();
+    const row = listRef.current?.querySelector<HTMLElement>(`[data-item="${rowToFocus}"]`);
+    if (!row) return;
+    row.focus();
     setRowToFocus(null);
-  }, [rowToFocus]);
+  }, [rowToFocus, query.data]);
 
   const choose = (nextStatus: typeof status, nextKind: FollowUpKindChoice) =>
     setParams((prev) => withChoices(prev, nextStatus, nextKind));

@@ -146,6 +146,11 @@
   outline-offset: 2px;
 }
 
+.flagged {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
 .list {
   display: flex;
   flex-direction: column;

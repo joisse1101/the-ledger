@@ -4,3 +4,5 @@
 - take-it-away: Are follow-up files listed in MEMORY.md | yes like handovers, no | no | that index is loaded into every session
 - take-it-away: File name | title only as drawn, title with the number | with the number | two follow-ups can have the same title
 - take-it-away: Hand over on a Working session before /handover exists | hide it, off with a reason | off with a reason | the user sees why, and the last change turns it on
+- run: A long note in a prompt could push the follow-up number out of what the Ledger stores | quote all, shorten | shorten | the file holds the full note, and the pickup needs the number
+- run: The text after copying a Fix later's resume command | as drawn, what really happens | what really happens | messages in the flagged session do not count as a pickup

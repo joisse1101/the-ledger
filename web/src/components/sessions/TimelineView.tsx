@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import type { TimelineCard as Card, TimelineResponse } from "../../api/types";
+import type { TimelineResponse } from "../../api/types";
+import type { FlagSource } from "../../lib/flagDialog";
 import { useDueNotes, useMeta, useNotes, useTimeline, useTranscripts } from "../../api/queries";
 import type { SessionFiltersState } from "../../hooks/useSessionFilters";
 import { showFollowUpsSearch } from "../../lib/followUps";
 import { bandNotes, notesShown } from "../../lib/notes";
 import { STATUS_LABELS, summarizeFilters, toApiParams } from "../../lib/sessionFilters";
 import { buildTimeline, clockWithDay, readLastVisit, summaryTiles, writeLastVisit } from "../../lib/timeline";
-import { FlagIssueDialog } from "./FlagIssueDialog";
+import { FlagDialog } from "./FlagDialog";
 import { SessionsFilterBar } from "./SessionsFilterBar";
 import { DueToday, NotesEmpty, TimelineNote } from "./NotesSection";
 import { TimelineNoteBar } from "./QuickNote";
@@ -29,8 +30,8 @@ export function TimelineView({
   const projects = useTranscripts({ limit: 1 }).data?.pages[0]?.options.projects ?? [];
   const query = useTimeline(toApiParams(filters, view));
   const meta = useMeta();
-  // The card the Flag an issue dialog is open for.
-  const [flagging, setFlagging] = useState<Card | null>(null);
+  // What the flag dialog is open for. It is held here: a card that moves to another band is drawn anew.
+  const [flagging, setFlagging] = useState<FlagSource | null>(null);
   // Flagging is the PC's own business: a remote device gets no button (the server refuses it too).
   const isLocal = meta.data?.is_local === true;
   // `?checkpoint=<id|started>&checkpoint_session=<id>` is a follow-up's flagged-in link: that card
@@ -179,16 +180,7 @@ export function TimelineView({
           </div>
         </>
       )}
-      {flagging && (
-        <FlagIssueDialog
-          card={flagging}
-          onClose={() => setFlagging(null)}
-          onShowIssues={() => {
-            setFlagging(null);
-            filterState.setView("followups");
-          }}
-        />
-      )}
+      {flagging && <FlagDialog source={flagging} onClose={() => setFlagging(null)} />}
     </section>
   );
 }

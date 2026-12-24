@@ -31,6 +31,11 @@ The design shows the name without the number. The number is added on purpose and
 ### D5. The prompt for a handover
 The wording follows the design: "Continue the work in <file>. Read that note first. (Ledger follow-up FU-<n>)". The full path is given only when the folder is gone. It holds the user's home folder, as the design draws it, and goes only to this PC's clipboard.
 
+### D6. Two texts of the design that change
+The Ledger stores only the start of a first prompt, so a prompt quotes a shortened note and the file holds all of it; otherwise the number at the end could be cut off and the pickup missed.
+
+After the resume command of a Fix later is copied, the design says "It becomes Picked up". More messages in the session it was flagged in do not count as a pickup (follow-ups), so the dialog says that it stays Waiting until the user presses Mark done.
+
 ## Risks / Trade-offs
 
 - [`FlagIssue.dc.html` shows Hand over as on for a Working session, through `/handover`] → off with "A turn is running. Wait until it ends." until the last change.

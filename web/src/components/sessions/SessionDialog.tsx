@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
-import { LIVE_POLL_MS, useDeleteSession, useMeta, useSession } from "../../api/queries";
+import { LIVE_POLL_MS, useDeleteSession, useMeta, useSession, useSessionOrigin } from "../../api/queries";
 import type { Compaction, SessionDetail, SessionRecap, SessionResponse, SubagentNode, Turn } from "../../api/types";
 import { formatContext, formatCost, formatCount, formatDateTime, formatText, formatTime } from "../../lib/format";
 import { responseRows } from "../../lib/contextBreakdown";
@@ -14,6 +14,7 @@ import { StatusBadge } from "./StatusBadge";
 import { useReadHandover } from "./HandoverText";
 import { HandoverIssueLine, ResumesChip } from "./HandoverIssueLine";
 import { CopyResumeButton, ResumeStatusLine, resumeCommandText, showsResumeCommand, useCopyResume } from "./CopyResumeCommand";
+import { FlagDialog } from "./FlagDialog";
 import { MessagesSection } from "./MessagesSection";
 import { TokensChart } from "./TokensChart";
 
@@ -531,6 +532,44 @@ function DeleteControls({ sessionId, live, onDeleted }: { sessionId: string; liv
   );
 }
 
+/** What the flag dialog needs to know of the card's session. */
+function sessionState(data: SessionResponse) {
+  return { status: data.status, status_label: data.status_label, updatedAt: data.recap?.updated_at };
+}
+
+/** The Flag button of the session card and its dialog. */
+function SessionFlag({ data }: { data: SessionResponse }) {
+  const [flagging, setFlagging] = useState(false);
+  const origin = useSessionOrigin(data.session_id);
+  return (
+    <>
+      <button
+        type="button"
+        className="button"
+        title="Opens the flag dialog. Next, choose Fix later, Bookmark or Hand over."
+        onClick={() => setFlagging(true)}
+      >
+        Flag
+      </button>
+      {flagging && (
+        <FlagDialog
+          source={{
+            type: "session",
+            sessionId: data.session_id,
+            session: {
+              ...sessionState(data),
+              title: data.recap?.title || data.session_id,
+              project: origin?.project,
+              branch: origin?.branch,
+            },
+          }}
+          onClose={() => setFlagging(false)}
+        />
+      )}
+    </>
+  );
+}
+
 /** The session detail view: a native `<dialog>` kept mounted so opening/closing never remounts
  *  it, which is what lets a Live poll update its content in place without disturbing scroll
  *  position. */
@@ -594,6 +633,7 @@ export function SessionDialog({ sessionId, onClose, onOpenSession, focusMessage 
               {(data.flag_count ?? 0) > 0 && <span className="lg-flagtag">{data.flag_count} flagged</span>}
             </div>
           )}
+          {data && data.session_id === sessionId && isLocal && <SessionFlag key={data.session_id} data={data} />}
           <button type="button" className="icon-button" aria-label="Close" onClick={() => dialogRef.current?.close()}>
             <CloseIcon />
           </button>
@@ -630,8 +670,8 @@ export function SessionDialog({ sessionId, onClose, onOpenSession, focusMessage 
                       sessionTitle={data.recap?.title || data.session_id}
                       focusIndex={focusMessage}
                       canChange={isLocal}
+                      session={sessionState(data)}
                       onShowIssue={(issueId) => onShowIssues?.(issueId)}
-                      onShowIssues={() => onShowIssues?.()}
                     />
                   )}
                   <Helpers key={`helpers-${data.session_id}`} response={data} onOpenSession={onOpenSession} />

@@ -53,6 +53,11 @@ import type {
   Checkpoint,
   CheckpointFlag,
   CheckpointFlagRequest,
+  CheckpointFlagResult,
+  GithubResult,
+  HandoverExtras,
+  NoteFlagRequest,
+  NoteFlagResult,
   ClaudeAction,
   ClaudeEstimate,
   ClaudeRun,
@@ -335,10 +340,11 @@ function refreshFollowUps(client: ReturnType<typeof useQueryClient>) {
   }
 }
 
-/** Drafts the session prompt and the GitHub issue from a note. Local requests only. */
+/** Drafts the session prompt and the GitHub issue from a note, or from the flagged point when the note is
+ *  empty. Local requests only. */
 export function useDraftIssue() {
   return useMutation({
-    mutationFn: (request: { note: string; session_id?: string; message_index?: number }) =>
+    mutationFn: (request: { note: string; session_id?: string; message_index?: number; checkpoint_id?: number; started?: boolean }) =>
       apiFetch<IssueDraft>("/api/follow-ups/draft", { method: "POST", headers: JSON_HEADERS, body: JSON.stringify(request) }),
   });
 }
@@ -348,7 +354,11 @@ export function useFlagSession() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (request: FlagSessionRequest) =>
-      apiFetch<FollowUpAction>("/api/follow-ups", { method: "POST", headers: JSON_HEADERS, body: JSON.stringify(request) }),
+      apiFetch<FollowUpAction & { github: GithubResult | null }>("/api/follow-ups", {
+        method: "POST",
+        headers: JSON_HEADERS,
+        body: JSON.stringify(request),
+      }),
     onSettled: () => refreshFollowUps(client),
   });
 }
@@ -369,7 +379,7 @@ export function useSessionMessages(id: string | null, startOffset = 0) {
   });
 }
 
-/** Flags one message. Local requests only; 409 when it is already flagged or the GitHub issue could not be created. */
+/** Flags one message. Local requests only; 409 when it is already flagged. */
 export function useFlagMessage() {
   const client = useQueryClient();
   return useMutation({
@@ -393,17 +403,34 @@ export function useCheckpointFlags(sessionId: string, enabled: boolean) {
   });
 }
 
-/** Flags one checkpoint history row. Local requests only; 409 when the row is already flagged, 422 for a long note. */
+/** Flags one checkpoint history row. Local requests only; 409 when the row is already flagged. */
 export function useFlagCheckpoint() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: ({ sessionId, ...request }: CheckpointFlagRequest & { sessionId: string }) =>
-      apiFetch<{ flag: CheckpointFlag }>(`/api/sessions/${encodeURIComponent(sessionId)}/checkpoint-flags`, {
+      apiFetch<CheckpointFlagResult>(`/api/sessions/${encodeURIComponent(sessionId)}/checkpoint-flags`, {
         method: "POST",
         headers: JSON_HEADERS,
         body: JSON.stringify(request),
-      }).then((result) => result.flag),
+      }),
     onSuccess: () => refreshFollowUps(client),
+  });
+}
+
+/** Flags a note the user wrote. Local requests only; 409 when it is already flagged. */
+export function useFlagNote() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ noteId, ...request }: NoteFlagRequest & { noteId: number }) =>
+      apiFetch<NoteFlagResult>(`/api/notes/${noteId}/flag`, {
+        method: "POST",
+        headers: JSON_HEADERS,
+        body: JSON.stringify(request),
+      }),
+    onSuccess: () => {
+      refreshFollowUps(client);
+      void client.invalidateQueries({ queryKey: ["notes"] });
+    },
   });
 }
 
@@ -938,8 +965,11 @@ export function hasRunningClaudeRun(data: TimelineResponse | undefined): boolean
  *  `estimate_failed` when the transcript could not be read. */
 export function useClaudeEstimate() {
   return useMutation({
-    mutationFn: ({ sessionId, action }: { sessionId: string; action: ClaudeAction }) =>
-      apiFetch<ClaudeEstimate>(claudePath(sessionId, CLAUDE_ROUTES[action].estimate), { method: "POST" }),
+    mutationFn: ({ sessionId, action, note, point }: HandoverExtras & { sessionId: string; action: ClaudeAction }) =>
+      apiFetch<ClaudeEstimate>(claudePath(sessionId, CLAUDE_ROUTES[action].estimate), {
+        method: "POST",
+        ...(note || point ? { headers: JSON_HEADERS, body: JSON.stringify({ note, point }) } : {}),
+      }),
   });
 }
 
@@ -948,17 +978,30 @@ export function useClaudeEstimate() {
 export function useStartClaudeRun() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: ({ sessionId, action }: { sessionId: string; action: ClaudeAction }) =>
+    mutationFn: ({ sessionId, action, note, point }: HandoverExtras & { sessionId: string; action: ClaudeAction }) =>
       apiFetch<{ run: ClaudeRun }>(claudePath(sessionId, CLAUDE_ROUTES[action].run), {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ confirmed: true }),
+        headers: JSON_HEADERS,
+        body: JSON.stringify({ confirmed: true, note, point }),
       }),
     onSuccess: () => client.invalidateQueries({ queryKey: ["timeline"] }),
   });
 }
 
 /** The report's range filters as the two Summarise missing notes routes take them, plus the ids Retry failed ones narrows to. */
+/** The handover run a flag dialog started, polled until it ends. Only the Timeline lists a session's run, so
+ *  `months` names the months the session's card can be in. `startedAt` null means no run to follow. */
+export function useHandoverRun(sessionId: string, months: string[], startedAt: number | null) {
+  return useQuery({
+    queryKey: [...keys.timeline, "handover-run", sessionId, startedAt],
+    queryFn: () => apiFetch<TimelineResponse>(withQuery("/api/timeline", { months })),
+    select: (data) => data.cards.find((card) => card.session_id === sessionId)?.claude?.run ?? null,
+    enabled: startedAt !== null,
+    gcTime: 0,
+    refetchInterval: CLAUDE_RUN_POLL_MS,
+  });
+}
+
 export interface ReportRunRequest {
   params: FilterApiParams;
   sessionIds?: string[];
@@ -1012,6 +1055,7 @@ export function useRefreshAfterClaudeRun() {
     void client.invalidateQueries({ queryKey: ["handover", sessionId] });
     void client.invalidateQueries({ queryKey: ["timeline"] });
     void client.invalidateQueries({ queryKey: keys.live });
+    refreshFollowUps(client);
   };
 }
 
