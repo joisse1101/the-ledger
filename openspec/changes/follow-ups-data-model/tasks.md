@@ -39,4 +39,4 @@ Satisfies: web-dashboard (every requirement in this change's delta).
 ## 5. Integration checks
 
 - [x] 5.1 Hand the test task to the `test-runner` agent with the files this change touched, each suite in full: `cd api; pytest` (default temp folder), `cd api; pytest ../scripts/tests`, `cd web; npm test`, `cd web; npm run build`. Verify every command it reports has exit code 0.
-- [ ] 5.2 Start the backend on an older mock store under `.scratch/` and walk through it: the upgrade, a handover, a mock session with its prompt, undo, a refresh, reopen, a link, and a request from another device. Verify each step gives the status the specs name, and list the steps and results.
+- [x] 5.2 Start the backend on an older mock store under `.scratch/` and walk through it: the upgrade, a handover, a mock session with its prompt, undo, a refresh, reopen, a link, and a request from another device. Verify each step gives the status the specs name, and list the steps and results.
