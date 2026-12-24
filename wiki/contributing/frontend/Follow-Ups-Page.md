@@ -47,7 +47,7 @@ The note is read with `useHandover` from `GET /api/sessions/{id}/handover?file=`
 
 ## Flag dialog
 
-`FlagDialog` takes a `FlagSource` (session, message, checkpoint row or note) and reads it once, so nothing the page does later can move the flag. Its step is one value: choose, estimate, running, saved or failed. `choicesFor` decides which of Fix later, Bookmark and Hand over are offered and why Hand over is off.
+`FlagDialog` takes a `FlagSource` (session, message, checkpoint row or note) and reads it once, so nothing the page does later can move the flag. Its step is one value: choose, estimate, running, saved or failed. `choicesFor` decides which of Fix later, Bookmark and Hand over are offered and why Hand over is off. `FlagDialog.tsx` holds the state and the calls; `FlagForm.tsx` draws the first step, `FlagIssueFields.tsx` the GitHub issue and `FlagResult.tsx` the running, failed and saved steps. `dialogIcons.tsx` has the alert and status icons of this dialog and Continue.
 
 | Source | Save route |
 |---|---|

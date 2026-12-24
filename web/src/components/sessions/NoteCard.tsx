@@ -4,6 +4,7 @@ import type { Note } from "../../api/types";
 import { FOLLOW_UP_KIND_LABELS, FOLLOW_UP_STATUS_LABELS, showFollowUpsSearch } from "../../lib/followUps";
 import { NOTE_KIND_LABELS, dayWords, isoDay } from "../../lib/notes";
 import { clockWithDay } from "../../lib/timeline";
+import { HintTip } from "../HintTip";
 import { FlagDialog } from "./FlagDialog";
 import styles from "./NoteCard.module.css";
 
@@ -112,14 +113,13 @@ export function NoteCard({ note, now, sessionTitle, followUpTitle, isTarget = fa
         {note.flag_follow_up && <NoteFollowUp followUp={note.flag_follow_up} />}
         {actions}
         {canFlag && !note.flag_follow_up && (
-          <button
-            type="button"
-            className={`button ${styles.action}`}
-            title="Opens the flag dialog for this note. Next, choose Fix later or Bookmark."
-            onClick={() => setFlagging(true)}
-          >
-            Flag
-          </button>
+          <HintTip text="Opens the flag dialog for this note. Next, choose Fix later or Bookmark.">
+            {(tipId) => (
+              <button type="button" className={`button ${styles.action} ${styles.plain}`} aria-describedby={tipId} onClick={() => setFlagging(true)}>
+                Flag
+              </button>
+            )}
+          </HintTip>
         )}
       </div>
       {flagging && (

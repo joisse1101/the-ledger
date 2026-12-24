@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { ApiError, NetworkError } from "../../api/client";
 import {
@@ -18,8 +18,6 @@ import {
 import type { ClaudeRun, FlagKind, GithubResult, IssueWriteRequest } from "../../api/types";
 import { claudeFailureReason } from "../../lib/claudeFailure";
 import {
-  NOTE_NO_HANDOVER,
-  SAVED_NEXT,
   SAVED_TITLES,
   choicesFor,
   chooseReason,
@@ -27,21 +25,20 @@ import {
   handoverPoint,
   saveLabel,
   saveTip,
-  separateRunLine,
-  wholeSessionLine,
   type FlagChoice,
   type FlagSource,
 } from "../../lib/flagDialog";
-import { issueNumber, showFollowUpsSearch } from "../../lib/followUps";
-import { NOTE_KIND_LABELS } from "../../lib/notes";
+import { showFollowUpsSearch } from "../../lib/followUps";
 import { groupByProject } from "../../lib/repoTargets";
-import { clock, clockWithDay } from "../../lib/timeline";
 import { ConfirmDialog, type ConfirmDialogProps } from "../ConfirmDialog";
 import { HintTip } from "../HintTip";
 import { ClaudeEstimateText, ESTIMATE_FAILED_TEXT, claudeModelName } from "./ClaudeRunDialog";
+import { TickIcon } from "./dialogIcons";
+import { FlagForm } from "./FlagForm";
+import { FlagIssueFields } from "./FlagIssueFields";
+import { FailedStep, RunningStep, SavedStep } from "./FlagResult";
 import styles from "./FlagDialog.module.css";
 
-const EXCERPT_SHOWN = 400;
 const CANCEL_TIP = "Closes this without changing anything.";
 const ESTIMATE_AGAIN_TIP = "Shows the token estimate again. Nothing runs until you confirm.";
 const VIEW_TIP = "Opens the list, where this item is Waiting.";
@@ -59,6 +56,8 @@ type Step =
       followUpId: number | null;
       title: string | null;
       github: GithubResult | null;
+      /** What a save that worked on Try again names: the note, else the follow-up's title. */
+      retried?: string;
       /** The handover was written, but its follow-up could not be made. */
       followUpLost?: boolean;
     }
@@ -77,14 +76,6 @@ function estimateError(error: unknown): string {
   return error instanceof ApiError && error.status === 409 ? error.message : ESTIMATE_FAILED_TEXT;
 }
 
-function Tick() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M5 12.5l4.5 4.5L19 7.5" />
-    </svg>
-  );
-}
-
 export interface FlagDialogProps {
   /** Read once, when the dialog opens: a change of the page's selection cannot move the flag (design D1). */
   source: FlagSource;
@@ -97,7 +88,6 @@ export interface FlagDialogProps {
 export function FlagDialog(props: FlagDialogProps) {
   const [source] = useState(props.source);
   const { onClose } = props;
-  const id = useId();
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const options = choicesFor(source);
@@ -185,6 +175,7 @@ export function FlagDialog(props: FlagDialogProps) {
   }
 
   async function save(kind: FlagKind) {
+    const again = step.name === "choose" && step.error !== null;
     setStep({ name: "choose", error: null });
     const issue = withIssue && repo ? { target_id: repo.id, title: title.trim(), body } : undefined;
     setSentIssue(issue && project ? { request: issue, repo: project.label } : null);
@@ -202,7 +193,9 @@ export function FlagDialog(props: FlagDialogProps) {
       } else {
         made = await flagNote.mutateAsync({ noteId: source.noteId, kind, note: typed });
       }
-      setStep({ name: "saved", kind, followUpId: made.follow_up.id, title: made.follow_up.title, github: made.github ?? null });
+      const { id: followUpId, title: madeTitle } = made.follow_up;
+      const retried = again ? typed || madeTitle : undefined;
+      setStep({ name: "saved", kind, followUpId, title: madeTitle, github: made.github ?? null, retried });
     } catch (error) {
       setStep({ name: "choose", error: notSaved(error) });
     }
@@ -228,142 +221,41 @@ export function FlagDialog(props: FlagDialogProps) {
     navigate({ search: next.toString() }, { state: { focusFollowUp: followUpId } });
   }
 
-  const sessionLine = session && (
-    <div className={styles.quote}>
-      <b>{session.title}</b>
-      <br />
-      <span className={styles.muted}>{[session.project, session.branch, session.status_label].filter(Boolean).join(" · ")}</span>
-    </div>
-  );
-
-  function flaggedQuote() {
-    if (source.type === "session") return null;
-    const text = source.text.length > EXCERPT_SHOWN ? `${source.text.slice(0, EXCERPT_SHOWN)}…` : source.text;
-    const words =
-      source.type === "message"
-        ? [source.role, source.time && clock(source.time)]
-        : source.type === "checkpoint"
-          ? [source.label, source.time && clock(source.time)]
-          : ["Note by you", NOTE_KIND_LABELS[source.noteKind], clockWithDay(new Date(source.createdAt), new Date())];
-    return (
-      <blockquote className={styles.quote}>
-        <span className={styles.quoted}>{text}</span>
-        <br />
-        <span className={styles.muted}>{words.filter(Boolean).join(" · ")}</span>
-      </blockquote>
-    );
-  }
-
   function chooseForm(error: string | null) {
-    const whole = wholeSessionLine(source);
     return (
-      <div className={styles.form}>
-        {sessionLine}
-        {flaggedQuote()}
-        {error && (
-          <p className={styles.alert} role="alert">
-            <b>Not saved.</b> {error}
-          </p>
-        )}
-        <fieldset className={styles.choices} disabled={saving}>
-          <legend>Flag as</legend>
-          {options.map((option) => (
-            <label
-              key={option.choice}
-              className={[styles.opt, choice === option.choice && styles.on, option.off && styles.off].filter(Boolean).join(" ")}
-            >
-              <input
-                type="radio"
-                name={`${id}-choice`}
-                checked={choice === option.choice}
-                disabled={option.off !== undefined}
-                onChange={() => setChoice(option.choice)}
-              />
-              <span>
-                <b>{option.label}</b>
-                <small>{option.off ?? option.hint}</small>
-              </span>
-            </label>
-          ))}
-        </fieldset>
-        {choice === "handover" && whole && (
-          <p className={styles.alert}>
-            <b>Hands over the whole session</b>
-            {whole}
-          </p>
-        )}
-        <div className={styles.field}>
-          <label className={styles.label} htmlFor={`${id}-note`}>
-            Note (optional)
-          </label>
-          <textarea
-            id={`${id}-note`}
-            className="field"
-            rows={2}
-            value={note}
-            disabled={saving}
-            onChange={(event) => setNote(event.target.value)}
-            onBlur={() => {
-              if (withIssue) requestDraft();
-            }}
-          />
-        </div>
+      <FlagForm
+        source={source}
+        session={session}
+        error={error}
+        saving={saving}
+        options={options}
+        choice={choice}
+        onChoice={setChoice}
+        note={note}
+        onNote={setNote}
+        onNoteBlur={() => {
+          if (withIssue) requestDraft();
+        }}
+      >
         {offersIssue && (
-          <label className={wantsIssue ? `${styles.opt} ${styles.on}` : styles.opt}>
-            <input
-              type="checkbox"
-              checked={wantsIssue}
-              disabled={saving}
-              onChange={(event) => {
-                setWantsIssue(event.target.checked);
-                if (event.target.checked) requestDraft();
-              }}
-            />
-            <span>
-              <b>Also create a GitHub issue (optional)</b>
-              <small>
-                {wantsIssue ? "Nothing is created until you press the button below." : "You choose the repo and check the draft before it is created."}
-              </small>
-            </span>
-          </label>
+          <FlagIssueFields
+            wanted={wantsIssue}
+            onWanted={(wanted) => {
+              setWantsIssue(wanted);
+              if (wanted) requestDraft();
+            }}
+            saving={saving}
+            projects={projects}
+            repoPath={project?.path ?? ""}
+            onRepo={setRepoPath}
+            draftFailed={draft.isError}
+            title={title}
+            onTitle={setTypedTitle}
+            body={body}
+            onBody={setTypedBody}
+          />
         )}
-        {withIssue && (
-          <>
-            <div className={styles.field}>
-              <label className={styles.label} htmlFor={`${id}-repo`}>
-                Repo
-              </label>
-              <select id={`${id}-repo`} className="field" value={project?.path ?? ""} onChange={(event) => setRepoPath(event.target.value)}>
-                {projects.map((p) => (
-                  <option key={p.path} value={p.path}>
-                    {p.label}
-                  </option>
-                ))}
-              </select>
-              <span className={styles.hint}>Anyone who can see the repo can see the issue.</span>
-            </div>
-            {draft.isError && (
-              <p className={styles.hint} role="status">
-                The draft could not be made. Write the title and body yourself.
-              </p>
-            )}
-            <div className={styles.field}>
-              <label className={styles.label} htmlFor={`${id}-title`}>
-                Title
-              </label>
-              <input id={`${id}-title`} className="field" type="text" value={title} onChange={(event) => setTypedTitle(event.target.value)} />
-            </div>
-            <div className={styles.field}>
-              <label className={styles.label} htmlFor={`${id}-body`}>
-                Body
-              </label>
-              <textarea id={`${id}-body`} className="field" rows={4} value={body} onChange={(event) => setTypedBody(event.target.value)} />
-            </div>
-          </>
-        )}
-        {choice === "handover" && <p className={styles.hint}>{separateRunLine(source)}</p>}
-        {source.type === "note" && <p className={styles.hint}>{NOTE_NO_HANDOVER}</p>}
-      </div>
+      </FlagForm>
     );
   }
 
@@ -383,6 +275,7 @@ export function FlagDialog(props: FlagDialogProps) {
       return {
         title: dialogTitle(source),
         children: chooseForm(step.error),
+        step: step.error ? "not-saved" : undefined,
         confirmLabel: step.error ? "Try again" : saveLabel(choice, options, withIssue),
         confirmDisabled: reason !== null,
         cancelTip: CANCEL_TIP,
@@ -399,6 +292,7 @@ export function FlagDialog(props: FlagDialogProps) {
       const nothing = estimate.data?.nothing_new === true;
       return {
         title: "Write a handover note?",
+        step: estimate.isError || start.isError ? "estimate-error" : "estimate",
         children: nothing ? (
           <p>{NOTHING_TO_HAND_OVER}</p>
         ) : (
@@ -427,12 +321,8 @@ export function FlagDialog(props: FlagDialogProps) {
     if (step.name === "running") {
       return {
         title: "Writing the handover note…",
-        children: (
-          <p role="status">
-            Claude is reading {session?.title}. You can leave this page. The follow-up appears when it finishes. If it fails
-            after you leave, the session’s Timeline card says so, with Retry.
-          </p>
-        ),
+        children: <RunningStep sessionTitle={session?.title} />,
+        step: "running",
         cancelLabel: "Close",
         cancelTip: "Closes this. The run carries on and the follow-up appears when it finishes.",
         confirmLabel: null,
@@ -441,12 +331,9 @@ export function FlagDialog(props: FlagDialogProps) {
     }
     if (step.name === "failed") {
       return {
-        title: "Not written.",
-        children: (
-          <p className={styles.alert} role="alert">
-            <b>The handover note was not written:</b> {step.reason}
-          </p>
-        ),
+        title: "Not written",
+        children: <FailedStep reason={step.reason} />,
+        step: "failed",
         confirmLabel: "Try again",
         cancelTip: CANCEL_TIP,
         confirmTip: ESTIMATE_AGAIN_TIP,
@@ -454,42 +341,23 @@ export function FlagDialog(props: FlagDialogProps) {
       };
     }
     const issueError = step.github && "error" in step.github ? step.github.error : null;
-    const issueUrl = step.github && "url" in step.github ? step.github.url : null;
-    const number = issueUrl ? issueNumber(issueUrl) : null;
     const toList = step.followUpId;
     return {
       title: (
         <>
-          <Tick /> {SAVED_TITLES[step.kind]}
+          <TickIcon /> {SAVED_TITLES[step.kind]}
         </>
       ),
       children: (
-        <div className={styles.form}>
-          {step.followUpLost ? (
-            <p className={styles.alert} role="alert">
-              Handover written. The follow-up could not be created. The handover still stands.
-            </p>
-          ) : (
-            <>
-              {step.kind === "fix-later" && (
-                <p>
-                  {step.github && step.title ? `“${step.title}” is Waiting.` : "The follow-up is Waiting."}
-                  {issueUrl && ` GitHub issue${number ? ` #${number}` : ""} was created in ${sentIssue?.repo}.`}
-                </p>
-              )}
-              {issueError !== null ? (
-                <p className={styles.alert} role="alert">
-                  <b>Saved to Follow-ups. GitHub issue not created:</b> {issueError}
-                </p>
-              ) : (
-                <p className={styles.next} role="status">
-                  {SAVED_NEXT[step.kind]}
-                </p>
-              )}
-            </>
-          )}
-        </div>
+        <SavedStep
+          kind={step.kind}
+          github={step.github}
+          name={step.retried ?? (step.github ? step.title : null)}
+          repo={sentIssue?.repo}
+          followUpLost={step.followUpLost}
+        />
       ),
+      step: `saved-${writeIssue.submittedAt}`,
       cancelLabel: "Close",
       cancelTip: "Closes this. The follow-up stays in Follow-ups.",
       confirmTip: issueError !== null ? "Tries to create the GitHub issue again. The follow-up is already saved." : VIEW_TIP,
@@ -508,5 +376,5 @@ export function FlagDialog(props: FlagDialogProps) {
     };
   }
 
-  return <ConfirmDialog {...content()} open confirmTone="primary" className={styles.dialog} onCancel={onClose} />;
+  return <ConfirmDialog {...content()} open confirmTone="primary" drawn className={styles.dialog} onCancel={onClose} />;
 }

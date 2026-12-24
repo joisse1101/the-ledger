@@ -7,6 +7,7 @@ import { FOLLOW_UP_KIND_LABELS } from "../../lib/followUps";
 import { ConfirmDialog, type ConfirmDialogProps } from "../ConfirmDialog";
 import { HintTip } from "../HintTip";
 import { resumeCommandText } from "./CopyResumeCommand";
+import { InfoIcon, WarningIcon } from "./dialogIcons";
 import styles from "./ContinueDialog.module.css";
 
 const CANCEL_TIP = "Closes this without changing anything.";
@@ -38,7 +39,6 @@ export function ContinueDialog(props: ContinueDialogProps) {
   const [copied, setCopied] = useState(false);
   const [again, setAgain] = useState(false);
   const [refused, setRefused] = useState(false);
-  const lineRef = useRef<HTMLParagraphElement>(null);
   const checkedRef = useRef<HTMLInputElement>(null);
 
   // While the prompt loads only Cancel can hold the focus; the choice takes it once there is one.
@@ -46,11 +46,6 @@ export function ContinueDialog(props: ContinueDialogProps) {
   useEffect(() => {
     if (loaded) checkedRef.current?.focus();
   }, [loaded]);
-
-  // The button that was pressed is gone, so the focus moves to the line that says what happened.
-  useEffect(() => {
-    if (copied) lineRef.current?.focus();
-  }, [copied]);
 
   const same = answer?.same_session ?? null;
   const off = answer ? sameOff(answer) : null;
@@ -95,30 +90,40 @@ export function ContinueDialog(props: ContinueDialogProps) {
     );
   }
 
+  function warning(words: React.ReactNode, urgent = true) {
+    return (
+      <p className={styles.alert} role={urgent ? "alert" : undefined}>
+        <WarningIcon />
+        <span>{words}</span>
+      </p>
+    );
+  }
+
+  /** Where to start a new session, before and after the prompt is copied. */
+  function startLine(loaded: ContinuePrompt) {
+    return (
+      <p className={styles.meta}>
+        {loaded.folder_exists ? (
+          <>
+            Start it in <code>{loaded.folder}</code>
+          </>
+        ) : loaded.file ? (
+          "Start it in any folder of the project; the prompt has the note’s full path."
+        ) : (
+          "Start it in any folder of the project."
+        )}
+      </p>
+    );
+  }
+
   function newSession(loaded: ContinuePrompt) {
-    if (!loaded.prompt) {
-      return (
-        <p className={styles.alert} role="alert">
-          {loaded.reason}
-        </p>
-      );
-    }
+    if (!loaded.prompt) return warning(loaded.reason);
     const noFile = !loaded.file && followUp.kind !== "handover";
     return (
       <>
-        {noFile && <p className={styles.alert}>{NOT_SAVED_TO_PROJECT}</p>}
+        {noFile && warning(NOT_SAVED_TO_PROJECT, false)}
         <pre className={styles.command}>{loaded.prompt}</pre>
-        <p className={styles.meta}>
-          {loaded.folder_exists ? (
-            <>
-              Start it in <code>{loaded.folder}</code>
-            </>
-          ) : loaded.file ? (
-            "Start it in any folder of the project; the prompt has the note’s full path."
-          ) : (
-            "Start it in any folder of the project."
-          )}
-        </p>
+        {startLine(loaded)}
       </>
     );
   }
@@ -136,14 +141,13 @@ export function ContinueDialog(props: ContinueDialogProps) {
           <div className={styles.body}>
             {meta}
             {query.isError ? (
-              <p className={styles.alert} role="alert">
-                {loadError(query.error)}
-              </p>
+              warning(loadError(query.error))
             ) : (
               <p role="status">Preparing the prompt…</p>
             )}
           </div>
         ),
+        step: query.isError ? "error" : "loading",
         cancelTip: CANCEL_TIP,
         confirmLabel: query.isError ? "Try again" : null,
         onConfirm: () => void query.refetch(),
@@ -155,27 +159,21 @@ export function ContinueDialog(props: ContinueDialogProps) {
           <div className={styles.body}>
             {meta}
             <pre className={styles.command}>{text}</pre>
-            {where === "new" && answer.folder_exists && (
-              <p className={styles.meta}>
-                Start it in <code>{answer.folder}</code>
-              </p>
-            )}
-            {refused && (
-              <p className={styles.alert} role="alert">
-                {COPY_FAILED}
-              </p>
-            )}
-            <p ref={lineRef} className={styles.next} role="status" tabIndex={-1}>
-              {copiedLine(followUp, where, answer.folder_exists)}
+            {where === "new" && startLine(answer)}
+            {refused && warning(COPY_FAILED)}
+            <p className={styles.next} role="status" data-step-focus>
+              <InfoIcon />
+              <span>{copiedLine(followUp, where, answer.folder_exists)}</span>
             </p>
             <p className={styles.hint} role="status">
               {again ? "Copied again." : ""}
             </p>
           </div>
         ),
+        step: "copied",
         cancelLabel: null,
         extraActions: (
-          <HintTip text="Copies the same text again.">
+          <HintTip text="Copies the same text again." hidden={refused}>
             {(tipId) => (
               <button type="button" className="button" aria-describedby={tipId} onClick={() => void copy(true)}>
                 Copy again
@@ -194,8 +192,11 @@ export function ContinueDialog(props: ContinueDialogProps) {
         {meta}
         {same?.state === "folder-gone" && (
           <p className={styles.alert} role="alert">
-            <b>Same session is off:</b> the folder it started in no longer exists.
-            {answer.prompt && " A new session still works, because the note is kept."}
+            <WarningIcon />
+            <span>
+              <b>Same session is off:</b> the folder it started in no longer exists.
+              {answer.prompt && " A new session still works, because the note is kept."}
+            </span>
           </p>
         )}
         <fieldset className={styles.choices}>
@@ -207,14 +208,11 @@ export function ContinueDialog(props: ContinueDialogProps) {
         {where === "same" && command !== null && <pre className={styles.command}>{command}</pre>}
         {open && (
           <p className={styles.next} role="status">
-            Still open in your terminal. Carry on there.
+            <InfoIcon />
+            <span>Still open in your terminal. Carry on there.</span>
           </p>
         )}
-        {refused && (
-          <p className={styles.alert} role="alert">
-            {COPY_FAILED}
-          </p>
-        )}
+        {refused && warning(COPY_FAILED)}
         {text !== null && (
           <p className={styles.hint}>
             {where === "new" ? "Next: paste it into a new Claude Code session." : "Next: paste it in a terminal."}
@@ -230,7 +228,9 @@ export function ContinueDialog(props: ContinueDialogProps) {
     }
     return {
       children,
+      step: "choose",
       cancelTip: CANCEL_TIP,
+      confirmTipHidden: refused,
       confirmLabel: text === null ? null : where === "new" ? "Copy prompt" : "Copy resume command",
       confirmTip: tip,
       onConfirm: () => void copy(false),
@@ -243,6 +243,7 @@ export function ContinueDialog(props: ContinueDialogProps) {
       open
       title={`Continue: ${followUp.title}`}
       confirmTone="primary"
+      drawn
       className={styles.dialog}
       onCancel={onClose}
     />

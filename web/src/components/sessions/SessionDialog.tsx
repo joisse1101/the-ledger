@@ -667,7 +667,7 @@ export function SessionDialog({ sessionId, onClose, onOpenSession, focusMessage 
                   <SessionNote sessionId={data.session_id} title={data.recap?.title || data.session_id} />
                   {data.recap && <Recap response={data} recap={data.recap} onOpenSession={onOpenSession} />}
                   {!data.readable && <p className="detail-notice">Couldn't read this session's transcript.</p>}
-                  {data.readable && data.detail && <Detail key={data.session_id} detail={data.detail} />}
+                  {data.readable && data.detail && <Detail key={`detail-${data.session_id}`} detail={data.detail} />}
                   {data.readable && (
                     <MessagesSection
                       key={`messages-${data.session_id}-${focusMessage ?? ""}`}
@@ -682,7 +682,7 @@ export function SessionDialog({ sessionId, onClose, onOpenSession, focusMessage 
                   <Helpers key={`helpers-${data.session_id}`} response={data} onOpenSession={onOpenSession} />
                   {isLocal && (
                     <DeleteControls
-                      key={data.session_id}
+                      key={`delete-${data.session_id}`}
                       sessionId={data.session_id}
                       live={data.live}
                       onDeleted={() => dialogRef.current?.close()}

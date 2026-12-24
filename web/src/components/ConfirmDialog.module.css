@@ -91,3 +91,38 @@
 .actions:has(> span:hover) > span:not(:hover) [role="tooltip"] {
   display: none;
 }
+
+/* The flag and Continue dialogs, as their design draws them. */
+.drawn {
+  border-color: var(--border-color);
+  border-radius: var(--radius);
+}
+
+.drawn .title {
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+.drawn textarea {
+  padding: 0.5rem 0.75rem;
+}
+
+.drawn .actions .quiet {
+  border-color: transparent;
+  background: transparent;
+  color: var(--brand-text);
+  font-weight: 600;
+}
+
+.drawn .actions button:global(.button-primary):disabled {
+  border-color: var(--border-subtle);
+  background: var(--disabled-bg);
+  color: var(--disabled-text);
+  opacity: 1;
+  cursor: not-allowed;
+}
+
+.drawn .actionsNote {
+  text-align: left;
+  font-size: var(--font-sm);
+}

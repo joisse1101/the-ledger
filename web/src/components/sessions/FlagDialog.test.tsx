@@ -1,5 +1,5 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -344,7 +344,7 @@ describe("Hand over", () => {
     const calls = stubApi({ run: null });
     await toEstimate(SESSION);
     press("Write handover");
-    expect(await screen.findByRole("heading", { name: "Not written." })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Not written" })).toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent("The Ledger was restarted while Claude was writing.");
     press("Try again");
     await waitFor(() => expect(screen.getByRole("dialog")).toHaveTextContent("14,200"));
@@ -379,5 +379,82 @@ describe("Hand over", () => {
     choose(/Hand over/);
     press("Review estimate…");
     expect(await screen.findByRole("alert")).toHaveTextContent("This message is already flagged.");
+  });
+});
+
+describe("the drawn details", () => {
+  const icon = (element: Element) => element.querySelector("svg");
+
+  it("draws Cancel as the quiet button", () => {
+    stubApi();
+    const { dialog } = open(SESSION);
+    expect(dialog.className).toMatch(/drawn/);
+    expect(screen.getByRole("button", { name: "Cancel" }).className).toMatch(/quiet/);
+  });
+
+  it("quotes a flagged message and no other source", () => {
+    stubApi();
+    expect(open(MESSAGE).dialog).toHaveTextContent("“The retry hides the timeout.”");
+    cleanup();
+    expect(open(CHECKPOINT).dialog).not.toHaveTextContent("“");
+  });
+
+  it("moves the focus to each new step, and leaves a field being typed in alone", async () => {
+    const api: Api = { saveFails: "offline" };
+    stubApi(api);
+    open(MESSAGE);
+    choose(/Fix later/);
+    const field = screen.getByLabelText("Note (optional)");
+    field.focus();
+    typeNote("keep me");
+    expect(field).toHaveFocus();
+    // A real click moves the focus to the button; fireEvent does not.
+    screen.getByRole("button", { name: "Save for later" }).focus();
+    press("Save for later");
+    const alert = await screen.findByRole("alert");
+    await waitFor(() => expect(alert).toHaveFocus());
+    expect(icon(alert)).not.toBeNull();
+    api.saveFails = null;
+    press("Try again");
+    const heading = await screen.findByRole("heading", { name: "Saved for later" });
+    await waitFor(() => expect(heading).toHaveFocus());
+    expect(screen.getByRole("dialog")).toHaveTextContent("“keep me” is Waiting.");
+    expect(icon(screen.getByText(/Carry on with your work/).closest("p")!)).not.toBeNull();
+  });
+
+  it("moves the focus to the estimate, the running message and the failure", async () => {
+    stubApi({ run: { action: "handover", state: "failed", model: "sonnet", error: "Claude did not answer (timeout)" } });
+    open(MESSAGE);
+    choose(/Hand over/);
+    expect(icon(screen.getByText("Hands over the whole session").closest("p")!)).not.toBeNull();
+    press("Review estimate…");
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Write a handover note?" })).toHaveFocus());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Write handover" })).toBeEnabled());
+    press("Write handover");
+    const alert = await screen.findByRole("alert", undefined, { timeout: 5000 });
+    await waitFor(() => expect(alert).toHaveFocus());
+    expect(icon(alert)).not.toBeNull();
+  }, 10_000);
+
+  it("moves the focus to the running message", async () => {
+    stubApi({ run: { action: "handover", state: "running", model: "sonnet" } });
+    open(SESSION);
+    choose(/Hand over/);
+    press("Review estimate…");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Write handover" })).toBeEnabled());
+    press("Write handover");
+    await waitFor(() => expect(screen.getByText(/Claude is reading/)).toHaveFocus());
+  });
+
+  it("moves the focus to GitHub's refusal, with its icon", async () => {
+    stubApi({ github: { error: "GitHub did not accept the sign-in." } });
+    open(SESSION);
+    choose(/Fix later/);
+    fireEvent.click(screen.getByRole("checkbox", { name: /Also create a GitHub issue/ }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Save and create GitHub issue" })).toBeEnabled());
+    press("Save and create GitHub issue");
+    const alert = await screen.findByRole("alert");
+    await waitFor(() => expect(alert).toHaveFocus());
+    expect(icon(alert)).not.toBeNull();
   });
 });

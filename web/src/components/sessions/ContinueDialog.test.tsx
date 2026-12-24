@@ -117,7 +117,8 @@ describe("copying", () => {
     stubApi();
     await open(kind, status);
     press("Copy prompt");
-    expect(await screen.findByText(`Prompt copied for Backup retries. Paste it into a new Claude Code session. ${newLine}`)).toHaveFocus();
+    const line = await screen.findByText(`Prompt copied for Backup retries. Paste it into a new Claude Code session. ${newLine}`);
+    await waitFor(() => expect(line.closest("p")).toHaveFocus());
     expect(writeText).toHaveBeenLastCalledWith(PROMPT);
     press("Back to Follow-ups");
 
@@ -224,5 +225,50 @@ describe("without a prompt or a file", () => {
     stubApi({ file: "" });
     const { dialog } = await open("fix-later");
     expect(dialog).toHaveTextContent("The note could not be saved to the project. The prompt holds it.");
+  });
+});
+
+describe("the drawn details", () => {
+  const hasIcon = (words: RegExp) => expect(screen.getByText(words).closest("p")!.querySelector("svg")).not.toBeNull();
+
+  it("draws Cancel as the quiet button", async () => {
+    stubApi();
+    await open();
+    expect(screen.getByRole("button", { name: "Cancel" }).className).toMatch(/quiet/);
+  });
+
+  it("keeps the line about any folder once the prompt is copied", async () => {
+    stubApi({ folder_exists: false, same_session: { ...SAME, state: "folder-gone" } });
+    const { dialog } = await open();
+    hasIcon(/^Same session is off:$/);
+    press("Copy prompt");
+    await screen.findByRole("button", { name: "Copy again" });
+    expect(dialog).toHaveTextContent("Start it in any folder of the project; the prompt has the note’s full path.");
+    hasIcon(/Prompt copied/);
+  });
+
+  it("marks the still open line with an icon", async () => {
+    stubApi({ same_session: { ...SAME, state: "open" } });
+    await open();
+    fireEvent.click(sameRadio());
+    hasIcon(/Still open in your terminal/);
+  });
+
+  it("hides the tooltip that would cover the refused clipboard message", async () => {
+    stubApi();
+    writeText.mockRejectedValue(new Error("no clipboard"));
+    await open();
+    const tip = () => screen.getByText("Copies the prompt above. Next, paste it into a new Claude Code session.");
+    expect(tip().className).not.toMatch(/hidden/);
+    press("Copy prompt");
+    await screen.findByRole("alert");
+    expect(tip().className).toMatch(/hidden/);
+  });
+
+  it("moves the focus to the title when Try again leads to a new step", async () => {
+    stubApi({}, 409);
+    await open();
+    press("Try again");
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Continue: Backup retries" })).toHaveFocus());
   });
 });

@@ -17,12 +17,13 @@ vi.mock("./TokensChart", () => ({
 }));
 
 let response: SessionResponse;
+let isLocal = false;
 const messagesSpy = vi.hoisted(() => vi.fn());
 
 vi.mock("../../api/queries", () => ({
   LIVE_POLL_MS: 2000,
   useSession: () => ({ data: response, isPending: false, isError: false, refetch: () => {} }),
-  useMeta: () => ({ data: { is_local: false } }),
+  useMeta: () => ({ data: { is_local: isLocal } }),
   MESSAGES_PAGE_SIZE: 100,
   useSessionMessages: (...args: unknown[]) => {
     messagesSpy(...args);
@@ -451,5 +452,19 @@ describe("the card header and the resume area, as the SessionDetail board draws 
       handover_trace: { written_at: "2026-12-15T03:12:00", picked_up_in: { session_id: "s2", title: "Day two" }, picked_up_at: "2026-12-15T08:20:00" },
     });
     expect(screen.getByText(/Done, continued in Day two\. Trace: handover written Tue 15 Dec 03:12, picked up 08:20\./)).toBeInTheDocument();
+  });
+});
+
+describe("SessionDialog keys", () => {
+  it("gives the card's parts keys of their own on this PC", () => {
+    const errors = vi.spyOn(console, "error");
+    isLocal = true;
+    try {
+      open(false, "My session", { live: true });
+    } finally {
+      isLocal = false;
+    }
+    expect(errors.mock.calls.filter((call) => String(call[0]).includes("same key"))).toEqual([]);
+    errors.mockRestore();
   });
 });

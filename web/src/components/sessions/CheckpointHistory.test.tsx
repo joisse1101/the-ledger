@@ -27,6 +27,7 @@ function flagOf(id: number, checkpoint_id: number | null, over: Partial<Checkpoi
 interface World {
   flags: CheckpointFlag[];
   failFlag: boolean;
+  failEdit?: boolean;
   /** Extra, older checkpoints, to make the history long enough to fold. */
   earlier: number;
   notes: unknown[];
@@ -62,6 +63,7 @@ function stubWorld(over: Partial<World> = {}): World {
       }
       const edited = /^\/api\/checkpoint-flags\/(\d+)$/.exec(input);
       if (edited && method === "PATCH") {
+        if (world.failEdit) return json({ detail: "no" }, 500);
         const flag = world.flags.find((f) => f.id === Number(edited[1])) as CheckpointFlag;
         flag.note = body.note;
         return json({ flag });
@@ -131,7 +133,7 @@ describe("flagging a checkpoint row", () => {
     renderHistory();
     const buttons = await screen.findAllByRole("button", { name: /^Flag checkpoint/ });
     expect(buttons).toHaveLength(3);
-    expect(buttons[0]).toHaveAttribute("title", "Opens the flag dialog. Next, choose Fix later, Bookmark or Hand over.");
+    expect(buttons[0]).toHaveAccessibleDescription("Opens the flag dialog. Next, choose Fix later, Bookmark or Hand over.");
   });
 
   it("opens the flag dialog naming the row and its time", async () => {
@@ -269,5 +271,51 @@ describe("a long history", () => {
     renderHistory({ focusRow: "started" });
     expect(await screen.findByText("Rebuild the composer", { exact: false })).toBeInTheDocument();
     expect(screen.queryByText(/earlier entries hidden here/)).toBeNull();
+  });
+});
+
+describe("the drawn flagged rows", () => {
+  it("draws the kind as a pill with its icon, a pencil in the note box and the toggle as one", async () => {
+    stubWorld({ flags: [flagOf(11, 3, { note: "Same port error" })] });
+    renderHistory();
+    const kind = await screen.findByText("Fix later");
+    expect(kind.className).toMatch(/kind/);
+    expect(kind.querySelector("svg")).not.toBeNull();
+    expect(screen.getByText("Same port error").closest("p")!.querySelector("path")).toHaveAttribute("d", "M4 20h4L19 9l-4-4L4 16zM13 7l4 4");
+    const toggle = screen.getByRole("button", { name: "Flagged only" });
+    expect(toggle).toHaveClass("lg-toggle");
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("describes each control with the design's words", async () => {
+    stubWorld({ flags: [flagOf(11, 3, { follow_up_status: "picked-up" })] });
+    renderHistory({ onShowIssue: () => {} });
+    const described = (name: string, words: string) => expect(screen.getByRole("button", { name })).toHaveAccessibleDescription(words);
+    await screen.findByRole("button", { name: "Edit note" });
+    described("View in Follow-ups", "Opens the list, where this item is under Picked up.");
+    described("Edit note", "Opens the note for editing. Next, change it and save.");
+    fireEvent.click(screen.getByRole("button", { name: "Edit note" }));
+    described("Cancel", "Closes this without changing anything.");
+    described("Save note", "Saves your note on this follow-up.");
+    fireEvent.click(screen.getByRole("button", { name: "Flagged only" }));
+    described("Show all", "Shows every checkpoint again.");
+  });
+
+  it("puts the focus on Edit note after a save", async () => {
+    stubWorld({ flags: [flagOf(11, 3, { note: "old" })] });
+    renderHistory();
+    fireEvent.click(await screen.findByRole("button", { name: "Edit note" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save note" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Edit note" })).toHaveFocus());
+  });
+
+  it("puts the focus on the message when the save fails", async () => {
+    stubWorld({ flags: [flagOf(11, 3, { note: "old" })], failEdit: true });
+    renderHistory();
+    fireEvent.click(await screen.findByRole("button", { name: "Edit note" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save note" }));
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveFocus());
   });
 });

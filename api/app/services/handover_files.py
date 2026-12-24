@@ -133,7 +133,9 @@ def _inline(facts: Continued, limit: int) -> str:
     """The note and the flagged text themselves, for when no file holds them."""
     parts = []
     if facts.note:
-        parts.append(f"Note: {_quote(facts.note, limit)}")
+        note = _quote(facts.note, limit)
+        end = "" if note.endswith((".", "!", "?", "\u2026")) else "."
+        parts.append(f"Note: {note}{end}")
     # A bookmarked point is quoted by the first line already.
     quoted_already = facts.kind == follow_up_trace.BOOKMARK and facts.point
     if facts.flagged_text and not quoted_already:

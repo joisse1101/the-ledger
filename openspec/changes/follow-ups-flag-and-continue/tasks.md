@@ -32,5 +32,5 @@ Satisfies: follow-ups-view (The Continue dialog offers two ways to carry on, The
 
 ## 5. Integration checks
 
-- [ ] 5.1 Hand the test task to the `test-runner` agent with the files this change touched, each suite in full: `cd api; pytest` (default temp folder), `cd api; pytest ../scripts/tests`, `cd web; npm test`, `cd web; npm run build`. Verify every command it reports has exit code 0.
-- [ ] 5.2 Run the app on mock data under `.scratch/`, with a fake `claude` and a fake GitHub CLI, and dispatch the `ui-reviewer` agent against `FlagIssue.dc.html`, `followups-continue-default-desktop.dc.html`, `CheckpointFlag.dc.html` and `AddNote.dc.html` at 1440 px, naming the frames design.md leaves for later. Verify each reported difference is fixed or recorded in design.md.
+- [x] 5.1 Hand the test task to the `test-runner` agent with the files this change touched, each suite in full: `cd api; pytest` (default temp folder), `cd api; pytest ../scripts/tests`, `cd web; npm test`, `cd web; npm run build`. Verify every command it reports has exit code 0.
+- [x] 5.2 Run the app on mock data under `.scratch/`, with a fake `claude` and a fake GitHub CLI, and dispatch the `ui-reviewer` agent against `FlagIssue.dc.html`, `followups-continue-default-desktop.dc.html`, `CheckpointFlag.dc.html` and `AddNote.dc.html` at 1440 px, naming the frames design.md leaves for later. Verify each reported difference is fixed or recorded in design.md.

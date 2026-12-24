@@ -36,6 +36,14 @@ The Ledger stores only the start of a first prompt, so a prompt quotes a shorten
 
 After the resume command of a Fix later is copied, the design says "It becomes Picked up". More messages in the session it was flagged in do not count as a pickup (follow-ups), so the dialog says that it stays Waiting until the user presses Mark done.
 
+### D7. Differences from the design that stay
+The design review of task 5.2 found these, and they stay:
+
+- Tooltips in a dialog stand above the button row, because below it the dialog's edge would cut them off.
+- A session that waits for an answer reads "Needs decision", the app's word everywhere, not "Needs you".
+- Fix later on a whole session also offers the GitHub issue, because the spec asks for it on every source but a note.
+- The dialog also names the session in the GitHub step, so the user still sees what is flagged.
+
 ## Risks / Trade-offs
 
 - [`FlagIssue.dc.html` shows Hand over as on for a Working session, through `/handover`] → off with "A turn is running. Wait until it ends." until the last change.

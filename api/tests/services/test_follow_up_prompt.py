@@ -231,7 +231,16 @@ def test_a_memory_folder_that_cannot_be_written_puts_the_note_and_the_text_in_th
 
     assert answer["file"] == ""
     assert answer["prompt"] == (
-        f'Fix: the note.\nNote: the note Flagged text: "build the parser". (Ledger follow-up FU-{number})')
+        f'Fix: the note.\nNote: the note. Flagged text: "build the parser". (Ledger follow-up FU-{number})')
+
+
+@pytest.mark.parametrize("note, quoted", [("is it done?", "is it done?"), ("stop!", "stop!"), ("done.", "done."), ("open", "open.")])
+def test_an_inline_note_ends_with_one_end_mark(world, note, quoted):
+    number = message_flag_service.flag_message(SID, 0, "fix-later", note)["follow_up"]["id"]
+    world.memory.parent.mkdir(parents=True, exist_ok=True)
+    world.memory.write_text("a file where the folder should be", encoding="utf-8")
+
+    assert f'\nNote: {quoted} Flagged text: ' in _continue(number)["prompt"]
 
 
 def test_a_cut_short_write_leaves_no_half_file(world, monkeypatch):

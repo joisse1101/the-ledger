@@ -188,3 +188,14 @@ describe("flagging a note", () => {
     expect(within(card).queryByRole("button", { name: "Flag" })).toBeNull();
   });
 });
+
+describe("the Flag button of a note", () => {
+  it("is a quiet button without underline, with its tooltip", async () => {
+    stubApi({ notes: [note({})], due: [] });
+    renderSection();
+    const flag = await screen.findByRole("button", { name: "Flag" });
+    expect(flag.className).toMatch(/plain/);
+    expect(flag).not.toHaveAttribute("title");
+    expect(flag).toHaveAccessibleDescription("Opens the flag dialog for this note. Next, choose Fix later or Bookmark.");
+  });
+});
