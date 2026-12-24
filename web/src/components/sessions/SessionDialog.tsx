@@ -425,7 +425,7 @@ function ResumeBlock({ sessionId, recap }: { sessionId: string; recap: SessionRe
 }
 
 /** The resume area of the card: Copy resume command (or why there is none while the session is working),
- *  Copy resume prompt and Read handover side by side, and the handover issue line with its trace. */
+ *  Copy resume prompt and Read handover side by side, and the handover follow-up line with its trace. */
 function ResumeAndHandover({
   data,
   canAct,
@@ -445,7 +445,7 @@ function ResumeAndHandover({
         <p className="detail-caption">No resume command while this session is working. It shows once the turn ends.</p>
       )}
       {data.recap && canResume && <ResumeBlock sessionId={data.session_id} recap={data.recap} />}
-      {(data.handover || data.handover_issue) && (
+      {(data.handover || data.handover_follow_up) && (
         <div className="resume-block">
           {data.handover && (
             <div className="resume-actions">
@@ -453,11 +453,11 @@ function ResumeAndHandover({
               {read.button}
             </div>
           )}
-          <ResumesChip issue={data.handover_issue} />
+          <ResumesChip followUp={data.handover_follow_up} />
           <HandoverIssueLine
             sessionId={data.session_id}
             handover={data.handover ?? null}
-            issue={data.handover_issue}
+            followUp={data.handover_follow_up}
             trace={data.handover_trace}
             canAct={canAct}
             onShowIssue={onShowIssue}

@@ -65,11 +65,21 @@ On a Timeline card, **Summarise** writes a short summary of what the session did
 
 A button can be off, and the reason is written next to it. "A turn is running. Wait until it ends." means the session is Working or Working in background. "Answer the question first." means the session is Needs you. "Nothing new since the last summary" means there is nothing to add.
 
+## Follow-ups
+
+A follow-up is one thing you flagged to come back to. Its kind is **Fix later**, **Bookmark** or **Handover**, and its status is **Waiting**, **Picked up** or **Done**. See them under **Issues**, where the number on the tab counts the Waiting ones. See [Glossary](../../Glossary.md).
+
+1. Open **Issues** and use the **All**, **Waiting**, **Picked up** and **Done** chips to narrow the list.
+2. Select a follow-up to read where it was flagged, what was flagged and its steps.
+3. Press **Mark done** to close it. **Undo** takes that back, and **Reopen** sets a Done follow-up back to Waiting.
+4. Press **Undo link** to take a continuing session off a follow-up.
+5. Press **Copy a prompt for this follow-up** to start a new session on it, or **Write an issue** to create a GitHub issue for a Fix later that has none.
+
 ## What a handover creates
 
-When a handover is written, the Ledger also makes an issue named "Resume: " and the session's title. It costs no extra Claude call. It follows the work: it starts as **Handed over**, and moves to **Resumed** when the Ledger sees the work carried on, either in the same session (it took new messages) or in a new session whose first prompt carries the handover's file name or the issue number. Press **Copy resume prompt** on a handed-over card, row or issue and paste it into a new Claude Code session to start that new session from the handover. If the Ledger does not notice, press **Link a live session** on the issue and pick the session; **Remove link** takes a wrong one out again.
+When a handover is written, the Ledger also makes a Handover follow-up named after the session. It costs no extra Claude call. It starts as **Waiting** and becomes **Done** when the Ledger sees the work carried on, either in the same session (it took new messages) or in a new session whose first prompt carries the handover's file name or the follow-up's number. Press **Copy resume prompt** on a handed-over card, row or follow-up and paste it into a new Claude Code session to start that new session from the handover. The Ledger looks every few seconds while it runs, even with no page open. More work in the same session is seen after its next rescan (up to ten minutes, or at once with **Refresh data**). If the Ledger does not notice, press **Link a live session** on the follow-up and pick the session.
 
-Under Issues, select the issue to read its trace: when the handover was written, where it was resumed and how it was found, any handover written again, and when you resolved it. **For tools (proposed)** shows the same facts as plain text with **Copy as text**. The issue never closes by itself: when its session ended, a hint says so and you press **Mark resolved**. **Reopen** puts it back to its earlier status. If the issue could not be created, the card says so and offers **Retry creating the issue**; the handover itself is kept.
+Under Issues, select the follow-up to read its steps: when the handover was written, where it was picked up and how it was found, any handover written again, and when you marked it done. **For tools (proposed)** shows the same facts as plain text with **Copy as text**. If the follow-up could not be created, the card says so and offers **Retry creating the follow-up**; the handover itself is kept.
 
 ## Summarise missing notes in the progress report
 
@@ -96,51 +106,39 @@ When every finished session already has a summary, the button is off and says so
 Open a session to see its **Messages**: your prompts, Claude's replies and tool results, 100 at a time (click **Load more** for the next ones). Each message has a flag. On a computer it shows when you point at a message or tab to it; on a touch screen it is always there. Only a browser on the PC that runs the Ledger can flag; another device sees the flags but cannot change them.
 
 1. Press the flag on the message.
-2. Read the message shown at the top, then pick a Tag and write what you noticed.
+2. Read the message shown at the top, then write what you noticed.
 3. Choose a next step: **Copy a prompt**, **Write an issue** or **Just bookmark**.
 4. Press **Copy prompt**, **Create issue** or **Save bookmark**. Nothing is saved before this click, and **Cancel** keeps nothing.
 
-The message then shows a filled flag. If you wrote an issue, an **Issue** chip under the message opens it under Issues. If the issue could not be created, the dialog stays open with what you typed and says nothing was saved. Press a filled flag to **Show issue** or **Remove flag**; removing the flag never deletes the issue. The session header shows "N flagged messages" once any are flagged. On the Timeline, a session with any flag shows a tag "N flagged" beside its status, and an **Issue** line when its latest flag belongs to an issue.
-
-## Tag a message to an existing issue
-
-Instead of making a new issue, you can add a message to one that exists, as evidence.
-
-1. Press the flag on the message, then **Tag to an existing issue instead**. Or press a filled flag and choose **Change issue** (**Tag to an issue** if it has none).
-2. Search or pick an issue. Resolved issues are listed too. Each shows how many evidence items it has.
-3. Edit the note on the evidence if you like. It starts as your flag note.
-4. Press **Add as evidence**. The button waits, and says "Choose an issue first.", until you pick one.
-
-A line under the messages confirms it and shows how many evidence items the issue now has. If adding fails, the message stays flagged and you can try again. **Remove from issue** in the flag's panel takes the message out of the issue and keeps the flag. If no issue matches your search, **Clear search** or **Raise a new issue**.
+The message then shows a filled flag and a chip such as "Bookmark · Waiting". **Write an issue** makes a Fix later and creates the GitHub issue; the other two steps make a Bookmark. If the GitHub issue cannot be created, the dialog stays open with what you typed and nothing is saved. Press a filled flag to **Show in Issues** or **Mark done**; after **Mark done** you can **Undo**. A flag cannot be removed. The session header shows "N flagged messages" once any are flagged. On the Timeline, a session with any flag shows a tag "N flagged" beside its status, and a "Fix later" line when its latest flag is one.
 
 ## Flag a checkpoint
 
 On the Timeline, press **Show checkpoints** on a session card. Every row has a flag on its right (point at it to read "Flag this checkpoint"). Only a browser on the PC that runs the Ledger can flag; another device sees the flagged rows but cannot change them.
 
 1. Press the flag on the row where something went wrong.
-2. Write a short note if you like (one line, up to 140 characters). The note can stay empty. If it is too long the counter says how many characters to remove, and **Flag checkpoint** waits.
-3. Press **Flag checkpoint**. A message confirms it for five seconds and offers **Tag to an issue**.
+2. Choose **Fix later** or **Bookmark** (Bookmark is chosen at first).
+3. Write a short note if you like (one line, up to 140 characters). The note can stay empty. If it is too long the counter says how many characters to remove, and **Flag checkpoint** waits.
+4. Press **Flag checkpoint**. A message confirms it for five seconds.
 
-A flagged row shows a filled flag, "Flagged" with the time and your note. **Flagged only** in the history header keeps just those rows ("Showing 2 of 9") and **Show all** brings the rest back. **Edit note** changes the note. **Tag to an issue** adds the checkpoint as evidence to an issue that exists, as for a message (search, pick, edit the note, **Add as evidence**). The row then says "Evidence for" with the issue, **Change issue** and **Remove from issue**. If no issue exists yet, **Raise a new issue** asks only for a title and makes the checkpoint its first evidence.
+A flagged row shows a filled flag, "Flagged" with the time and your note, and the follow-up's kind and status. **Flagged only** in the history header keeps just those rows ("Showing 2 of 9") and **Show all** brings the rest back. **Edit note** changes the note. **Mark done** closes the follow-up and a message offers **Undo**; the row stays flagged. If saving fails, the row says nothing changed and offers **Retry**.
 
-**Remove flag**, or the filled flag, takes the flag off at once and a message offers **Undo**. If the checkpoint is evidence for an issue, the Ledger asks first, because removing the flag also takes it out of that issue. If saving fails, the row says nothing changed and offers **Retry**.
+## What a follow-up came from
 
-## Evidence on an issue
-
-Under Issues, select an issue to see its **Evidence**: each flagged message or checkpoint with its session, its time, when you flagged it, your note and the text. **Open message** opens the session at that message. **Open checkpoint** opens the Timeline with that session's checkpoint history at the row. If the session was deleted the text stays and the button is off. An issue with no evidence says so.
+Under Issues, select a follow-up to see its **Evidence**: each flagged message or checkpoint with its session, its time, when you flagged it, your note and the text, and each handover written for it. **Open message** opens the session at that message. **Open checkpoint** opens the Timeline with that session's checkpoint history at the row. If the session was deleted the text stays and the button is off.
 
 ## Add a note
 
-A note is a line of your own: a **Log** (a dated entry), an **Issue** (something to fix) or a **Thought** (a loose idea). Notes are drawn with a dashed border and "Note by you", so they are never mistaken for a checkpoint the Ledger wrote. Only a browser on the PC that runs the Ledger can add or change notes; another device can read them.
+A note is a line of your own: a **Log** (a dated entry) or a **Thought** (a loose idea). Notes are drawn with a dashed border and "Note by you", so they are never mistaken for a checkpoint the Ledger wrote. Only a browser on the PC that runs the Ledger can add or change notes; another device can read them.
 
-1. On the Timeline, type a line in the **Quick note** field and press Enter. It saves a Thought. While you type you can pick **Log** or **Issue** instead, and press **Save**.
+1. On the Timeline, type a line in the **Quick note** field and press Enter. It saves a Thought. While you type you can pick **Log** instead, and press **Save**.
 2. A line says "Saved as a Thought at 08:12." with **Add details** and **Undo**. **Undo** removes the note. **Add details** opens the full form on the same note, and **Cancel** there leaves the note as it was.
 3. On a session card, press **Add note** to open the quick field for that session. The note then also shows in that session's checkpoint history.
-4. Press **Add note** next to the quick field for the full form: the type, what you want to remember, a session, an issue to tag, a next action and a reminder (**Tomorrow**, **Next Monday** or a date).
+4. Press **Add note** next to the quick field for the full form: the type, what you want to remember, a session, a next action and a reminder (**Tomorrow**, **Next Monday** or a date).
 
-An empty note is never saved: the message says so under the field and nothing is lost. A reminder day must be today or later. A note of type **Issue** needs a repo, because it becomes an Open issue under Issues, marked "Added by you". A message confirms each save and offers **Show in Timeline** and **Undo**.
+An empty note is never saved: the message says so under the field and nothing is lost. A reminder day must be today or later. A message confirms each save and offers **Show in Timeline** and **Undo**.
 
-Your notes sit in the Timeline among the sessions, in time order: a note about a running session is in Now, a newer one is in Since you left, and an older one is under its day. A note shows its text first and its next action on a tinted bar under it, so a reminder tells you what to do at a glance. Press **Edit** on a note to change it. Notes are hidden while you filter by status or show only flagged sessions. A reminder that reaches its day shows as a **Due today** card at the top of the Timeline until you press **Done**, **Snooze 1 hour** or **Snooze to tomorrow**. A note tagged to an issue shows in that issue's trace under "What happened since".
+Your notes sit in the Timeline among the sessions, in time order: a note about a running session is in Now, a newer one is in Since you left, and an older one is under its day. A note shows its text first and its next action on a tinted bar under it, so a reminder tells you what to do at a glance. Press **Edit** on a note to change it. Notes are hidden while you filter by status or show only flagged sessions. A reminder that reaches its day shows as a **Due today** card at the top of the Timeline until you press **Done**, **Snooze 1 hour** or **Snooze to tomorrow**. A note tagged to an issue before follow-ups shows among that follow-up's steps.
 
 ## Delete a session
 
@@ -156,7 +154,7 @@ Only a browser on the PC that runs the Ledger shows this control. A live session
 - Checked: the Status row's options and rules against `StatusFilterRow.tsx`, `sessionFilters.ts` and `timeline.py`.
 - Checked: every name above against `SessionsPage.tsx`, `AllList.tsx`, `FilterMultiselect.tsx` and `SessionDialog.tsx`.
 - Checked: the two sections on Claude on request against `ClaudeActions.tsx`, `SummariseMissingNotes.tsx` and their tests.
-- Checked: the Flag a message and tagging sections against `MessagesSection.tsx`, `FlagIssueDialog.tsx`, `IssuePicker.tsx`, `IssueEvidenceList.tsx` and their tests.
+- Checked: the follow-up and flag sections against `IssuesView.tsx`, `HandoverIssueParts.tsx`, `MessagesSection.tsx`, `CheckpointHistory.tsx`, `FlagIssueDialog.tsx`, `IssueEvidenceList.tsx` and their tests.
 - Unchecked: not clicked through in a running browser.
 - Unchecked: that a live session shows the note "This session is still live and can't be deleted." It is in the source and not seen running.
 

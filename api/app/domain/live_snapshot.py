@@ -8,22 +8,18 @@ served as is - N devices cost about one recompute per TTL, not N.
 
 from __future__ import annotations
 
-import logging
 import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-from app.core.log_context import log_event
 from app.domain.compact_grade import grade_compact
 from app.domain.context import formatting, tail
 from app.domain.session_memory import SeenSession
 from app.domain.session_status import QUIET_STATUSES, status_from_registry
 from app.repositories.db import queries
 from app.repositories import claude_sessions, session_log_store, settings_store
-
-logger = logging.getLogger(__name__)
 
 LIVE_TTL_SECONDS = 1.0
 
@@ -33,7 +29,7 @@ def _iso(value) -> Optional[str]:
 
 
 def _stored_handover_times(session_ids: list[str]) -> dict[str, str]:
-    # Only an open handover (its issue not resolved) keeps a session Handed over.
+    # Only an open handover (its follow-up Waiting, or missing) keeps a session Handed over.
     return {sid: row["created_at"] for sid, row in session_log_store.latest_handovers(session_ids).items() if row["open"]}
 
 
@@ -111,9 +107,6 @@ class LiveSnapshot:
         # Told about every fresh registry read, so a session memory sees each poll.
         self._on_refresh = on_refresh
         self._lock = threading.Lock()
-        # Told about every fresh set of items (the session's status, first prompt and start), for things that
-        # watch for a change, such as a resumed handover. A listener must not call back into this snapshot.
-        self._listeners: list[Callable[[list[dict[str, Any]]], None]] = []
         self._computed_at: Optional[float] = None
         self._items: list[dict[str, Any]] = []
         self._cwds: dict[str, str] = {}
@@ -134,16 +127,6 @@ class LiveSnapshot:
             self._computed_at = now
             if self._on_refresh is not None:
                 self._on_refresh([self._seen(s) for s in sessions])
-            for listener in self._listeners:
-                try:
-                    listener(self._items)
-                except Exception:  # a watcher's failure never breaks the live list
-                    log_event(logger, logging.WARNING, "live.listener_failed", "A live snapshot listener failed", exc_info=True)
-
-    def add_listener(self, listener: Callable[[list[dict[str, Any]]], None]) -> None:
-        """Call `listener(items)` after each fresh computation, under the snapshot's lock."""
-        if listener not in self._listeners:
-            self._listeners.append(listener)
 
     def get(self) -> list[dict[str, Any]]:
         """The live sessions, newest-updated first, each with its `context` (or None)."""

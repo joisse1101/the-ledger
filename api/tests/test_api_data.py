@@ -1331,20 +1331,22 @@ def test_deleting_a_finished_session_removes_the_file_and_the_row(api):
     assert api.delete("/api/sessions/bbb-2").status_code == 404
 
 
-def test_deleting_a_session_purges_its_log_rows_but_keeps_the_issue(api):
+def test_deleting_a_session_purges_its_log_rows_but_keeps_the_follow_up(api):
     from app.repositories import session_log_store as log_store
 
     log_store.add_checkpoint("bbb-2", "2024-01-01T10:00:00+00:00", "s", "ledger", "ok", None, "")
     log_store.add_handover("bbb-2", "2024-01-01T11:00:00+00:00", "p", "text")
-    issue = log_store.create_issue("issue", "t", "d", "", "2024-01-01T10:00:00+00:00")
-    log_store.link_session(issue["id"], "bbb-2", "found", "2024-01-01T10:00:00+00:00")
+    follow_up = log_store.create_follow_up(
+        log_store.NewFollowUp("fix-later", "t"), log_store.NewEvent("flagged", "you", "bbb-2"),
+        "2024-01-01T10:00:00+00:00",
+    )
 
     assert api.delete("/api/sessions/bbb-2").status_code == 200
 
     assert log_store.list_checkpoints("bbb-2") == []
     assert log_store.latest_handover("bbb-2") is None
-    assert log_store.issue_links([issue["id"]]) == {}
-    assert log_store.get_issue(issue["id"]) is not None
+    assert log_store.get_follow_up(follow_up["id"]) is not None
+    assert len(log_store.list_events([follow_up["id"]])[follow_up["id"]]) == 1
 
 
 def test_deleting_an_unknown_session_is_404(api):

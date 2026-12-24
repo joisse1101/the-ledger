@@ -174,9 +174,9 @@ def build_card(
     flag_count: int,
     handover_failure: Optional[dict[str, Any]] = None,
     ok_checkpoint_at: Optional[str] = None,
-    latest_issue: Optional[dict[str, Any]] = None,
+    latest_follow_up: Optional[dict[str, Any]] = None,
     handover_view: Optional[dict[str, Any]] = None,
-    handover_issue: Optional[dict[str, Any]] = None,
+    handover_follow_up: Optional[dict[str, Any]] = None,
 ) -> dict[str, Any]:
     """One Timeline card. A session with a handover is `handed-over` unless it is running a turn or waiting; one not live and without one is `ended`."""
     status, label, quiet = session_status(live_item, handover)
@@ -197,8 +197,8 @@ def build_card(
         "latest_checkpoint": _checkpoint(checkpoint),
         "checkpoint_count": checkpoint_count,
         "flag_count": flag_count,
-        "latest_issue": latest_issue,
-        "handover_issue": handover_issue,
+        "latest_follow_up": latest_follow_up,
+        "handover_follow_up": handover_follow_up,
         "handover_failure": _handover_failure(status, live_item, handover_failure),
         "claude": claude_field(
             status, transcript.updated_at.isoformat() if transcript.updated_at else None, ok_checkpoint_at

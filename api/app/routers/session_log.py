@@ -1,4 +1,4 @@
-"""The Timeline and the session log: checkpoints, handovers and flagged issues."""
+"""The Timeline and the session log: checkpoints and handovers."""
 
 from __future__ import annotations
 
@@ -10,10 +10,10 @@ from starlette.concurrency import run_in_threadpool
 
 from app.core.security import is_local
 from app.schemas.common import SessionId
-from app.schemas.session_log import CheckpointBody, ConfirmedBody, SummariseMissingBody, HandoverBody, ReportRangeBody, IssueBody, IssueDraftBody, IssueLinkBody, IssueUpdateBody, IssueWriteBody
+from app.schemas.session_log import CheckpointBody, ConfirmedBody, SummariseMissingBody, HandoverBody, ReportRangeBody
 from app.services.errors import EstimateFailed
 from app.services import (
-    claude_actions_service, issue_service, issue_trace_service, outcome_service,
+    claude_actions_service, follow_up_service, outcome_service,
     progress_report_service, report_summary_service,
     session_log_service as service,
 )
@@ -134,14 +134,15 @@ def get_handover(session_id: SessionId, file: str = "") -> dict:
 @router.post("/api/sessions/{session_id}/handover")
 def post_handover(session_id: SessionId, body: HandoverBody, request: Request) -> dict:
     _local_only(request)
-    return service.save_handover(session_id, body.text, body.pointer)
+    return follow_up_service.save_handover(session_id, body.text, body.pointer)
 
 
-@router.post("/api/sessions/{session_id}/handover/issue")
-def post_handover_issue(session_id: SessionId, request: Request) -> dict:
-    """Create the issue of the latest handover (the Retry after "the issue could not be created"). No Claude call."""
+@router.post("/api/sessions/{session_id}/handover/follow-up")
+def post_handover_follow_up(session_id: SessionId, request: Request) -> dict:
+    """Make the follow-up of the latest handover (the Retry after "the follow-up could not be created"). No Claude
+    call."""
     _local_only(request)
-    return {"issue": issue_trace_service.retry_issue(session_id)}
+    return {"follow_up": follow_up_service.retry_handover_follow_up(session_id)}
 
 
 @router.post("/api/sessions/{session_id}/handover/write", status_code=202)
@@ -163,58 +164,3 @@ async def post_summarise_missing(body: SummariseMissingBody, request: Request) -
 def get_summarise_missing() -> dict:
     """The batch run's state, for polling while it works: `{run}`, `run` null when none has started."""
     return {"run": report_summary_service.batch_state()}
-
-
-@router.get("/api/issues")
-async def get_issues(status: Optional[str] = None, session_id: Optional[str] = None) -> dict:
-    return {"issues": await run_in_threadpool(service.list_issues, status, session_id)}
-
-
-@router.post("/api/issues/draft")
-def post_issue_draft(body: IssueDraftBody, request: Request) -> dict:
-    _local_only(request)
-    return issue_service.draft(body.note, body.session_id, message_index=body.message_index)
-
-
-@router.post("/api/issues")
-def post_issue(body: IssueBody, request: Request) -> dict:
-    _local_only(request)
-    return service.create_issue(
-        body.kind, body.title, body.description, body.repo, body.session_id, body.issue_url
-    )
-
-
-@router.patch("/api/issues/{issue_id}")
-def patch_issue(issue_id: int, body: IssueUpdateBody, request: Request) -> dict:
-    _local_only(request)
-    return service.update_issue(issue_id, body.status, body.issue_url)
-
-
-@router.post("/api/issues/{issue_id}/sessions")
-def post_issue_session(issue_id: int, body: IssueLinkBody, request: Request) -> dict:
-    _local_only(request)
-    return issue_trace_service.link_by_hand(issue_id, body.session_id, body.role)
-
-
-@router.delete("/api/issues/{issue_id}/events/{event_id}")
-def delete_issue_event(issue_id: int, event_id: int, request: Request) -> dict:
-    """Remove a link made by hand from a handover issue's trace."""
-    _local_only(request)
-    return issue_trace_service.remove_link(issue_id, event_id)
-
-
-@router.post("/api/issues/{issue_id}/reopen")
-def post_issue_reopen(issue_id: int, request: Request) -> dict:
-    _local_only(request)
-    return service.reopen_issue(issue_id)
-
-
-@router.get("/api/issues/{issue_id}/trace")
-async def get_issue_trace(issue_id: int) -> dict:
-    return await run_in_threadpool(issue_trace_service.trace, issue_id)
-
-
-@router.post("/api/issues/{issue_id}/write")
-async def post_issue_write(issue_id: int, body: IssueWriteBody, request: Request) -> dict:
-    _local_only(request)
-    return await run_in_threadpool(issue_service.write_issue, issue_id, body.target_id, body.title, body.body)

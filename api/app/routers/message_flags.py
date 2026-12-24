@@ -7,7 +7,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.core.security import is_local
 from app.schemas.common import SessionId
-from app.schemas.session_log import FlagIssueBody, MessageFlagBody
+from app.schemas.session_log import MessageFlagBody
 from app.services import message_flag_service as service
 
 router = APIRouter()
@@ -31,25 +31,5 @@ async def get_messages(
 @router.post("/api/sessions/{session_id}/message-flags", status_code=201)
 async def post_message_flag(session_id: SessionId, body: MessageFlagBody, request: Request) -> dict:
     _local_only(request)
-    return await run_in_threadpool(
-        service.flag_message, session_id, body.index, body.ending, body.note, body.target_id, body.title, body.body
-    )
-
-
-@router.delete("/api/message-flags/{flag_id}")
-def delete_message_flag(flag_id: int, request: Request) -> dict:
-    _local_only(request)
-    service.remove_flag(flag_id)
-    return {"deleted": flag_id}
-
-
-@router.put("/api/message-flags/{flag_id}/issue")
-def put_message_flag_issue(flag_id: int, body: FlagIssueBody, request: Request) -> dict:
-    _local_only(request)
-    return {"flag": service.tag_to_issue(flag_id, body.issue_id, body.evidence_note)}
-
-
-@router.delete("/api/message-flags/{flag_id}/issue")
-def delete_message_flag_issue(flag_id: int, request: Request) -> dict:
-    _local_only(request)
-    return {"flag": service.untag(flag_id)}
+    github_issue = body.github_issue.model_dump() if body.github_issue is not None else None
+    return await run_in_threadpool(service.flag_message, session_id, body.index, body.kind, body.note, github_issue)

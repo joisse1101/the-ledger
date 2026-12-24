@@ -20,7 +20,7 @@ from app.core.log_context import log_event
 from app.domain.session_status import claude_call_block_reason
 from app.infra.claude_cli import ClaudeCli, ClaudeRunFailed
 from app.repositories import claude_transcripts, session_log_store as store
-from app.services import checkpoint_service, handover_files, issue_trace_service, session_log_service
+from app.services import checkpoint_service, follow_up_service, handover_files, session_log_service
 from app.services.errors import Conflict, EstimateFailed, NotFound
 
 logger = logging.getLogger(__name__)
@@ -126,6 +126,8 @@ def _write(session_id: str) -> Optional[dict[str, Any]]:
     transcript, prompt = _build(session_id)
     if prompt is None:
         return None
+    # Counted before the run, so a message sent while Claude writes still counts as carrying on.
+    message_count = claude_transcripts.current_message_count(transcript)
     try:
         answer = cli.ask(prompt, model=MODEL)
     except ClaudeRunFailed as err:
@@ -137,7 +139,7 @@ def _write(session_id: str) -> Optional[dict[str, Any]]:
     earlier = store.count_handovers(session_id)
     pointer = _save_to_memory(cwd, session_id, transcript.title, answer[:MAX_HANDOVER_CHARS], when, earlier)
     saved = session_log_service.save_handover(
-        session_id, answer[:MAX_HANDOVER_CHARS], pointer, message_count=transcript.message_count
+        session_id, answer[:MAX_HANDOVER_CHARS], pointer, message_count=message_count
     )
     store.clear_handover_failure(session_id)
     log_event(logger, logging.INFO, "handover.written", "A handover was written", saved_to_memory=bool(pointer))
@@ -149,17 +151,17 @@ def _live_item(session_id: str) -> Optional[dict[str, Any]]:
 
 
 def after_handover_saved(session_id: str, handover: dict[str, Any]) -> Optional[dict[str, Any]]:
-    """The one hook that runs once after a handover is saved: it creates (or joins) the resume issue, with no
-    Claude call, and returns `{id, title, status}`, or `{"error": ...}` when the issue could not be made. It
-    never raises, so a failed issue never undoes the handover."""
-    return issue_trace_service.create_for_handover(session_id, handover)
+    """The one hook that runs once after a handover is saved: it makes (or updates) the handover's follow-up,
+    with no Claude call, and returns `{id, title, status}`, or `{"error": ...}` when it could not be made. It
+    never raises, so a failed follow-up never undoes the handover."""
+    return follow_up_service.create_for_handover(session_id, handover)
 
 
 def run(session_id: str) -> dict[str, Any]:
     """Write the handover (the work of a confirmed run). Allowed for Your turn, Ended and Handed over
     sessions (the status helper decides); a Handed over one gets a new latest handover. A failed run saves
     nothing, keeps its reason in `handover_failures` and raises Conflict with it. Returns
-    `{handover, issue}`; `issue` is what `after_handover_saved` gave."""
+    `{handover, follow_up}`; `follow_up` is what `after_handover_saved` gave."""
     _transcript_of(session_id)
     reason = claude_call_block_reason(session_log_service.status_of(session_id))
     if reason:
@@ -169,4 +171,4 @@ def run(session_id: str) -> dict[str, Any]:
     if saved is None:
         failure = store.handover_failures([session_id]).get(session_id)
         raise Conflict(failure["error"] if failure else "Nothing to write a handover from")
-    return {"handover": saved, "issue": after_handover_saved(session_id, saved)}
+    return {"handover": saved, "follow_up": after_handover_saved(session_id, saved)}

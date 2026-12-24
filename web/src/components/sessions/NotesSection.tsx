@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { useDoneNote, useIssues, useMeta, useSnoozeNote } from "../../api/queries";
+import { useDoneNote, useFollowUps, useMeta, useSnoozeNote } from "../../api/queries";
 import type { Note } from "../../api/types";
 import { NoteCard } from "./NoteCard";
 import { NoteForm } from "./NoteForm";
@@ -20,16 +20,16 @@ export function TimelineNote({
   due?: boolean;
 }) {
   const isLocal = useMeta().data?.is_local === true;
-  const issues = useIssues();
+  const followUps = useFollowUps();
   const done = useDoneNote();
   const snooze = useSnoozeNote();
   const [editing, setEditing] = useState(false);
   const [params] = useSearchParams();
   const target = Number(params.get("note"));
   const isTarget = note.id === target;
-  const issueTitle = useMemo(
-    () => (note.issue_id !== null ? (issues.data ?? []).find((issue) => issue.id === note.issue_id)?.title : undefined),
-    [issues.data, note.issue_id],
+  const followUpTitle = useMemo(
+    () => (followUps.data ?? []).find((followUp) => followUp.id === note.follow_up_id)?.title,
+    [followUps.data, note.follow_up_id],
   );
 
   useEffect(() => {
@@ -44,7 +44,7 @@ export function TimelineNote({
         now={now}
         due={due}
         sessionTitle={note.session_id ? sessionTitles[note.session_id] : undefined}
-        issueTitle={issueTitle}
+        followUpTitle={followUpTitle}
         isTarget={isTarget}
         actions={
           isLocal && (

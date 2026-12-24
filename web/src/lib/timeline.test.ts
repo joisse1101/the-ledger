@@ -58,7 +58,7 @@ describe("buildTimeline", () => {
 });
 
 function note(over: Partial<Note>): Note {
-  return { id: 1, kind: "thought", text: "A thought", session_id: null, issue_id: null, next_action: "", remind_at: null, done_at: null, created_at: at(15, 8, 12), updated_at: "", ...over };
+  return { id: 1, kind: "thought", text: "A thought", session_id: null, follow_up_id: null, next_action: "", remind_at: null, done_at: null, created_at: at(15, 8, 12), updated_at: "", ...over };
 }
 
 describe("buildTimeline with notes", () => {

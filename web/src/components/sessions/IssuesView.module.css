@@ -45,7 +45,6 @@
 .trace li:last-child .rail span { display: none; }
 .event { display: flex; flex-direction: column; gap: 0.125rem; min-width: 0; font-size: var(--font-sm); }
 .when { color: var(--text-muted); font-weight: 600; }
-.who { font-weight: 600; overflow-wrap: anywhere; }
 .event p { margin: 0; line-height: 1.5; color: var(--text-main); overflow-wrap: anywhere; }
 .openCard { all: unset; box-sizing: border-box; align-self: flex-start; margin-top: 0.25rem; cursor: pointer; font-size: var(--font-sm); font-weight: 600; color: var(--brand-text); text-decoration: underline; }
 .note { margin: 0; color: var(--text-muted); font-size: var(--font-sm); line-height: 1.5; }
@@ -64,8 +63,6 @@
 .excerpt { margin: 0; padding-left: 0.75rem; border-left: 2px solid var(--border-color); color: var(--text-muted); overflow-wrap: anywhere; }
 .evidenceOpen { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.75rem; }
 .openCard[disabled] { cursor: not-allowed; color: var(--text-muted); text-decoration: none; }
-.added { flex: none; padding: 0.125rem 0.625rem; border: 1px dashed var(--border-hover); border-radius: 1rem; font-size: var(--font-xs); font-weight: 600; color: var(--brand-text); }
-.nextAction { padding: 0.375rem 0.625rem; border-radius: var(--radius-md); background: var(--brand-border-muted); color: var(--text-main); font-weight: 700; }
 .pickList { display: flex; flex-direction: column; gap: 0.5rem; max-height: 16rem; overflow-y: auto; margin-top: 0.5rem; }
 .pickRow { display: flex; align-items: flex-start; gap: 0.75rem; padding: 0.625rem 0.75rem; border: 1px solid var(--border-color); border-radius: var(--radius-md); cursor: pointer; font-size: var(--font-sm); }
 .pickRow:hover { border-color: var(--border-hover); }
@@ -74,11 +71,6 @@
 .pickRow small { color: var(--text-muted); font-size: var(--font-xs); }
 .toolsBox { margin: 0; padding: 0.75rem 1rem; border-radius: var(--radius-md); background: var(--bg-overlay); color: var(--text-main); font-family: var(--font-family-mono); font-size: var(--font-xs); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 .proposed { margin-left: 0.5rem; padding: 0 0.5rem; border: 1px dashed var(--border-hover); border-radius: 1rem; font-size: var(--font-xs); font-weight: 600; color: var(--brand-text); }
-.hint { margin: 0; padding: 0.625rem 0.75rem; border-radius: var(--radius-md); background: var(--brand-border-muted); color: var(--text-main); font-size: var(--font-sm); line-height: 1.5; }
 .nextStep { margin: 0; font-size: var(--font-sm); line-height: 1.5; color: var(--text-main); }
-.eventNote { color: var(--text-muted); }
-.removeLink { all: unset; box-sizing: border-box; align-self: flex-start; cursor: pointer; font-size: var(--font-sm); font-weight: 600; color: var(--brand-text); text-decoration: underline; }
-.removeLink:disabled { cursor: not-allowed; color: var(--text-muted); }
-.nowIn { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.5rem; }
 .eventHead { font-weight: 700; }
 .when { font-weight: 400; }

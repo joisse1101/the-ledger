@@ -1,4 +1,4 @@
-"""Notes over HTTP: local-only writes, the due list, Issue notes, session history and an issue's trace."""
+"""Notes over HTTP: local-only writes, the due list, the removed Issue type, session history and a follow-up's notes."""
 
 from datetime import date, timedelta
 
@@ -6,7 +6,7 @@ import pytest
 
 from app import deps
 from app.repositories import session_log_store as store
-from app.repositories.db import paths, snapshot
+from app.repositories.db import connection, paths, snapshot
 from test_api_data import TOKEN, _client, _remote_client, _use_live
 
 SID = "mock-a"
@@ -33,7 +33,7 @@ def test_a_quick_thought_saves_with_only_text(world):
     resp = _post(text="remember")
     assert resp.status_code == 201
     note = resp.json()["note"]
-    assert (note["kind"], note["session_id"], note["issue_id"], note["remind_at"]) == ("thought", None, None, None)
+    assert (note["kind"], note["session_id"], note["follow_up_id"], note["remind_at"]) == ("thought", None, None, None)
 
 
 def test_empty_text_and_a_bad_day_are_refused_as_invalid(world):
@@ -47,14 +47,19 @@ def test_a_past_reminder_is_refused_and_today_is_allowed(world):
     assert _post(text="x", remind_on=date.today().isoformat()).status_code == 201
 
 
-def test_an_unknown_session_or_issue_is_404(world):
+def test_an_unknown_session_is_404(world):
     assert _post(text="x", session_id="mock-none").status_code == 404
-    assert _post(text="x", issue_id=99).status_code == 404
 
 
-def test_an_issue_note_needs_a_repo(world):
+def test_an_issue_note_and_the_old_fields_are_refused_and_nothing_is_saved(world):
     assert _post(kind="issue", text="Cache bug").status_code == 422
-    assert store.list_issues() == []
+    assert _post(text="x", issue_id=1).status_code == 422
+    assert _post(text="x", repo="alpha").status_code == 422
+    note = _post(text="kept").json()["note"]
+    for change in ({"kind": "issue"}, {"issue_id": 1}, {"repo": "alpha"}):
+        assert _client().patch(f"/api/notes/{note['id']}", json=change).status_code == 422
+    assert [n["text"] for n in _client().get("/api/notes").json()["notes"]] == ["kept"]
+    assert store.list_follow_ups() == []
 
 
 def test_a_session_note_shows_in_the_session_history_list(world):
@@ -64,26 +69,20 @@ def test_a_session_note_shows_in_the_session_history_list(world):
     assert [n["id"] for n in listed] == [saved["id"]]
 
 
-def test_an_issue_note_is_an_issue_added_by_the_user_with_its_next_action(world):
-    note = _post(kind="issue", text="Cache bug", repo="alpha", next_action="reproduce").json()["note"]
-    issues = _client().get("/api/issues").json()["issues"]
-    assert len(issues) == 1
-    issue = issues[0]
-    assert (issue["id"], issue["status"], issue["repo"], issue["added_by_user"], issue["next_action"]) == (
-        note["issue_id"], "open", "alpha", True, "reproduce")
-    assert issue["evidence_count"] == 0 and issue["sessions"] == []
-    assert [n["id"] for n in issue["notes"]] == [note["id"]]
+def test_notes_are_listed_by_the_follow_up_they_were_tagged_to_before_the_upgrade(world):
+    follow_up = store.create_follow_up(
+        store.NewFollowUp("fix-later", "Parser"), store.NewEvent("flagged", "you"), "2024-01-01T10:00:00+00:00"
+    )
+    tagged = _post(text="one", next_action="check").json()["note"]
+    _post(text="other")
+    with connection.connect_history() as conn:  # only the upgrade writes this column
+        conn.execute("UPDATE notes SET follow_up_id = ? WHERE id = ?", (follow_up["id"], tagged["id"]))
 
+    listed = _client().get("/api/notes", params={"follow_up_id": follow_up["id"]}).json()["notes"]
 
-def test_a_note_tagged_to_an_issue_joins_its_trace_oldest_first(world):
-    issue = store.create_issue("issue", "Parser", "", "", "2024-01-01T10:00:00+00:00")
-    first = _post(text="one", issue_id=issue["id"]).json()["note"]
-    second = _post(kind="log", text="two", issue_id=issue["id"], next_action="check").json()["note"]
-    got = _client().get("/api/issues").json()["issues"][0]
-    assert [n["id"] for n in got["notes"]] == [first["id"], second["id"]]
-    assert got["added_by_user"] is False and got["next_action"] == ""
-    assert [n["id"] for n in _client().get("/api/notes", params={"issue_id": issue["id"]}).json()["notes"]] == [
-        first["id"], second["id"]]
+    assert [(n["id"], n["next_action"]) for n in listed] == [(tagged["id"], "check")]
+    got = _client().get(f"/api/follow-ups/{follow_up['id']}").json()["follow_up"]
+    assert [n["id"] for n in got["notes"]] == [tagged["id"]]
 
 
 def test_done_and_snooze_go_through_the_due_list(world):
@@ -102,10 +101,10 @@ def test_done_and_snooze_go_through_the_due_list(world):
     assert _client().post(f"/api/notes/{note['id']}/snooze", json={"until": "week"}).status_code == 422
 
 
-def test_undo_removes_the_note_and_an_issue_note_s_issue(world):
-    note = _post(kind="issue", text="Cache bug", repo="alpha").json()["note"]
+def test_undo_removes_the_note(world):
+    note = _post(text="Cache bug").json()["note"]
     assert _client().delete(f"/api/notes/{note['id']}").status_code == 200
-    assert _client().get("/api/notes").json()["notes"] == [] and store.list_issues() == []
+    assert _client().get("/api/notes").json()["notes"] == []
     assert _client().delete(f"/api/notes/{note['id']}").status_code == 404
 
 

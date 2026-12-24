@@ -34,13 +34,14 @@ import type {
   Note,
   NoteChanges,
   NoteRequest,
-  FlagIssueRequest,
+  FlagSessionRequest,
   MessageFlagRequest,
   MessageFlagResult,
   SessionMessagesPage,
-  FlaggedIssue,
+  FollowUp,
+  FollowUpAction,
+  FollowUpRef,
   IssueDraft,
-  IssueStatus,
   IssueWriteRequest,
   TimeRange,
   TranscriptQuery,
@@ -68,7 +69,7 @@ export const PROJECT_REPOS_STALE_MS = 300_000;
 export const PAGE_SIZE = 50;
 // Walking a session's children reuses a helpers response this fresh instead of asking again.
 const HELPERS_STALE_MS = 30_000;
-const ISSUES_POLL_MS = 3000;
+const FOLLOW_UPS_POLL_MS = 3000;
 export const MESSAGES_PAGE_SIZE = 100;
 // Matches the server's own default (overview_stats.BUCKET_MINUTES), so an unscoped cache key
 // collides with one that named it explicitly.
@@ -109,7 +110,7 @@ export const keys = {
   live: ["live"] as const,
   transcripts: ["transcripts"] as const,
   timeline: ["timeline"] as const,
-  issues: ["issues"] as const,
+  followUps: ["follow-ups"] as const,
   session: (id: string) => ["session", id] as const,
   // Always starts ["session-helpers"], so invalidating that covers every session's helpers and totals.
   helpers: (id: string) => ["session-helpers", id] as const,
@@ -128,7 +129,7 @@ export const keys = {
   messages: (id: string, startOffset: number) => ["session-messages", id, startOffset] as const,
   checkpointFlags: (id: string) => ["checkpoint-flags", id] as const,
   // Always starts ["notes"], so one invalidation covers the due list and every filtered list.
-  notes: (sessionId?: string, issueId?: number) => ["notes", sessionId ?? null, issueId ?? null] as const,
+  notes: (sessionId?: string) => ["notes", sessionId ?? null] as const,
   dueNotes: ["notes", "due"] as const,
 };
 
@@ -307,46 +308,48 @@ export function useHandover(sessionId: string, enabled: boolean, file = "") {
   });
 }
 
-/** Every flagged issue, newest first, with the sessions linked to each. */
-export function useIssues() {
+/** Every follow-up, newest first, with its steps and flags. */
+export function useFollowUps() {
   return useQuery({
-    queryKey: keys.issues,
-    queryFn: () => apiFetch<{ issues: FlaggedIssue[] }>("/api/issues"),
-    select: (data) => data.issues,
-    refetchInterval: ISSUES_POLL_MS,
+    queryKey: keys.followUps,
+    queryFn: () => apiFetch<{ follow_ups: FollowUp[] }>("/api/follow-ups"),
+    select: (data) => data.follow_ups,
+    refetchInterval: FOLLOW_UPS_POLL_MS,
     refetchIntervalInBackground: false,
   });
 }
 
-/** The number of flagged issues that are not resolved, for the Issues tab. */
-export function useOpenIssueCount() {
+/** The number of follow-ups that are Waiting, for the Issues tab. */
+export function useWaitingFollowUpCount() {
   return useQuery({
-    queryKey: keys.issues,
-    queryFn: () => apiFetch<{ issues: FlaggedIssue[] }>("/api/issues"),
-    select: (data) => data.issues.filter((issue) => issue.status !== "closed").length,
+    queryKey: keys.followUps,
+    queryFn: () => apiFetch<{ follow_ups: FollowUp[] }>("/api/follow-ups"),
+    select: (data) => data.follow_ups.filter((followUp) => followUp.status === "waiting").length,
   });
 }
 
-function refreshIssues(client: ReturnType<typeof useQueryClient>) {
-  void client.invalidateQueries({ queryKey: keys.issues });
-  void client.invalidateQueries({ queryKey: keys.timeline });
+// A follow-up shows in the Issues view, on Timeline and session cards, and on the flags it came from.
+function refreshFollowUps(client: ReturnType<typeof useQueryClient>) {
+  for (const key of [keys.followUps, keys.timeline, ["session"], ["session-messages"], ["checkpoint-flags"]]) {
+    void client.invalidateQueries({ queryKey: key });
+  }
 }
 
-/** Drafts the session prompt and the tracker issue from a note. Local requests only. */
+/** Drafts the session prompt and the GitHub issue from a note. Local requests only. */
 export function useDraftIssue() {
   return useMutation({
     mutationFn: (request: { note: string; session_id?: string; message_index?: number }) =>
-      apiFetch<IssueDraft>("/api/issues/draft", { method: "POST", headers: JSON_HEADERS, body: JSON.stringify(request) }),
+      apiFetch<IssueDraft>("/api/follow-ups/draft", { method: "POST", headers: JSON_HEADERS, body: JSON.stringify(request) }),
   });
 }
 
-/** Saves a flag. Local requests only (403 elsewhere). */
-export function useFlagIssue() {
+/** Flags a session itself. Local requests only (403 elsewhere). */
+export function useFlagSession() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (request: FlagIssueRequest) =>
-      apiFetch<FlaggedIssue>("/api/issues", { method: "POST", headers: JSON_HEADERS, body: JSON.stringify(request) }),
-    onSettled: () => refreshIssues(client),
+    mutationFn: (request: FlagSessionRequest) =>
+      apiFetch<FollowUpAction>("/api/follow-ups", { method: "POST", headers: JSON_HEADERS, body: JSON.stringify(request) }),
+    onSettled: () => refreshFollowUps(client),
   });
 }
 
@@ -366,12 +369,7 @@ export function useSessionMessages(id: string | null, startOffset = 0) {
   });
 }
 
-function refreshMessageFlags(client: ReturnType<typeof useQueryClient>) {
-  void client.invalidateQueries({ queryKey: ["session-messages"] });
-  refreshIssues(client);
-}
-
-/** Flags one message. Local requests only; 409 when it is already flagged or the issue could not be created. */
+/** Flags one message. Local requests only; 409 when it is already flagged or the GitHub issue could not be created. */
 export function useFlagMessage() {
   const client = useQueryClient();
   return useMutation({
@@ -381,32 +379,7 @@ export function useFlagMessage() {
         headers: JSON_HEADERS,
         body: JSON.stringify(request),
       }),
-    onSuccess: () => refreshMessageFlags(client),
-  });
-}
-
-/** Removes a message flag. Its issue stays. */
-export function useRemoveMessageFlag() {
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: (flagId: number) => apiFetch<{ deleted: number }>(`/api/message-flags/${flagId}`, { method: "DELETE" }),
-    onSuccess: () => refreshMessageFlags(client),
-  });
-}
-
-/** Makes a flag evidence for an existing issue (or moves it), or with `issueId: null` takes it out again. */
-export function useTagFlag() {
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: ({ flagId, issueId, evidenceNote }: { flagId: number; issueId: number | null; evidenceNote?: string }) =>
-      issueId === null
-        ? apiFetch<unknown>(`/api/message-flags/${flagId}/issue`, { method: "DELETE" })
-        : apiFetch<unknown>(`/api/message-flags/${flagId}/issue`, {
-            method: "PUT",
-            headers: JSON_HEADERS,
-            body: JSON.stringify({ issue_id: issueId, evidence_note: evidenceNote }),
-          }),
-    onSuccess: () => refreshMessageFlags(client),
+    onSuccess: () => refreshFollowUps(client),
   });
 }
 
@@ -420,11 +393,6 @@ export function useCheckpointFlags(sessionId: string, enabled: boolean) {
   });
 }
 
-function refreshCheckpointFlags(client: ReturnType<typeof useQueryClient>) {
-  void client.invalidateQueries({ queryKey: ["checkpoint-flags"] });
-  refreshIssues(client);
-}
-
 /** Flags one checkpoint history row. Local requests only; 409 when the row is already flagged, 422 for a long note. */
 export function useFlagCheckpoint() {
   const client = useQueryClient();
@@ -435,7 +403,7 @@ export function useFlagCheckpoint() {
         headers: JSON_HEADERS,
         body: JSON.stringify(request),
       }).then((result) => result.flag),
-    onSuccess: () => refreshCheckpointFlags(client),
+    onSuccess: () => refreshFollowUps(client),
   });
 }
 
@@ -449,122 +417,82 @@ export function useEditCheckpointNote() {
         headers: JSON_HEADERS,
         body: JSON.stringify({ note }),
       }).then((result) => result.flag),
-    onSuccess: () => refreshCheckpointFlags(client),
+    onSuccess: () => refreshFollowUps(client),
   });
 }
 
-/** Removes a checkpoint flag and, with it, its evidence. Its issue stays. */
-export function useRemoveCheckpointFlag() {
+/** Closes a follow-up. The answer's `action_id` undoes it. */
+export function useMarkDone() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (flagId: number) => apiFetch<{ deleted: number }>(`/api/checkpoint-flags/${flagId}`, { method: "DELETE" }),
-    onSuccess: () => refreshCheckpointFlags(client),
+    mutationFn: (id: number) => apiFetch<FollowUpAction>(`/api/follow-ups/${id}/done`, { method: "POST" }),
+    onSettled: () => refreshFollowUps(client),
   });
 }
 
-/** Makes a checkpoint flag evidence for an existing issue (or moves it), or with `issueId: null` takes it out again. */
-export function useTagCheckpointFlag() {
+/** Sets a Done follow-up back to Waiting. Local requests only. */
+export function useReopenFollowUp() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: ({ flagId, issueId, evidenceNote }: { flagId: number; issueId: number | null; evidenceNote?: string }) =>
-      issueId === null
-        ? apiFetch<unknown>(`/api/checkpoint-flags/${flagId}/issue`, { method: "DELETE" })
-        : apiFetch<unknown>(`/api/checkpoint-flags/${flagId}/issue`, {
-            method: "PUT",
-            headers: JSON_HEADERS,
-            body: JSON.stringify({ issue_id: issueId, evidence_note: evidenceNote }),
-          }),
-    onSuccess: () => refreshCheckpointFlags(client),
+    mutationFn: (id: number) => apiFetch<FollowUpAction>(`/api/follow-ups/${id}/reopen`, { method: "POST" }),
+    onSettled: () => refreshFollowUps(client),
   });
 }
 
-/** Opens a new issue from a checkpoint flag (no tracker is called) with the flag as its first evidence. */
-export function useRaiseCheckpointIssue() {
+/** Takes back a link, a pickup or Mark done; 409 when it can no longer be undone. */
+export function useUndoFollowUp() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: ({ flagId, title }: { flagId: number; title: string }) =>
-      apiFetch<{ flag: CheckpointFlag; issue: FlaggedIssue }>(`/api/checkpoint-flags/${flagId}/raise-issue`, {
+    mutationFn: ({ id, actionId }: { id: number; actionId: string }) =>
+      apiFetch<{ follow_up: FollowUp }>(`/api/follow-ups/${id}/undo`, {
         method: "POST",
         headers: JSON_HEADERS,
-        body: JSON.stringify({ title }),
+        body: JSON.stringify({ action_id: actionId }),
       }),
-    onSuccess: () => refreshCheckpointFlags(client),
+    onSettled: () => refreshFollowUps(client),
   });
 }
 
-/** Marks an issue resolved or open again. */
-export function useUpdateIssue() {
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: ({ id, status }: { id: number; status: IssueStatus }) =>
-      apiFetch<FlaggedIssue>(`/api/issues/${id}`, { method: "PATCH", headers: JSON_HEADERS, body: JSON.stringify({ status }) }),
-    onSettled: () => refreshIssues(client),
-  });
-}
-
-/** Reopens a resolved issue: it returns to the status it had before. Local requests only. */
-export function useReopenIssue() {
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: (id: number) => apiFetch<FlaggedIssue>(`/api/issues/${id}/reopen`, { method: "POST" }),
-    onSettled: () => refreshIssues(client),
-  });
-}
-
-/** Links a session to a handover issue by hand; 404 when it was deleted meanwhile, 409 when already linked. */
+/** Links a session to a follow-up by hand; 404 when it was deleted meanwhile, 409 when already linked. */
 export function useLinkSession() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: ({ id, sessionId }: { id: number; sessionId: string }) =>
-      apiFetch<FlaggedIssue>(`/api/issues/${id}/sessions`, {
+      apiFetch<FollowUpAction>(`/api/follow-ups/${id}/link`, {
         method: "POST",
         headers: JSON_HEADERS,
-        body: JSON.stringify({ session_id: sessionId, role: "working" }),
+        body: JSON.stringify({ session_id: sessionId }),
       }),
-    onSettled: () => {
-      refreshIssues(client);
-      void client.invalidateQueries({ queryKey: ["timeline"] });
-    },
+    onSettled: () => refreshFollowUps(client),
   });
 }
 
-/** Removes a link made by hand from a handover issue's trace. */
-export function useRemoveLink() {
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: ({ id, eventId }: { id: number; eventId: number }) =>
-      apiFetch<FlaggedIssue>(`/api/issues/${id}/events/${eventId}`, { method: "DELETE" }),
-    onSettled: () => {
-      refreshIssues(client);
-      void client.invalidateQueries({ queryKey: ["timeline"] });
-    },
-  });
-}
-
-/** Creates the issue of a session's latest handover again, after "The issue could not be created". */
-export function useRetryHandoverIssue() {
+/** Creates the follow-up of a session's latest handover again, after "The follow-up could not be created". */
+export function useRetryHandoverFollowUp() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (sessionId: string) =>
-      apiFetch<{ issue: { id: number; title: string; status: IssueStatus } }>(
-        `/api/sessions/${encodeURIComponent(sessionId)}/handover/issue`,
-        { method: "POST" },
-      ),
+      apiFetch<{ follow_up: FollowUpRef }>(`/api/sessions/${encodeURIComponent(sessionId)}/handover/follow-up`, {
+        method: "POST",
+      }),
     onSettled: (_data, _error, sessionId) => {
-      refreshIssues(client);
-      void client.invalidateQueries({ queryKey: ["timeline"] });
+      refreshFollowUps(client);
       void client.invalidateQueries({ queryKey: ["handover", sessionId] });
     },
   });
 }
 
-/** Writes an issue to a repo with the GitHub CLI. Local requests only; 409 when `gh` fails or it was written already. */
+/** Creates a follow-up's GitHub issue with the GitHub CLI. Local requests only; 409 when `gh` fails or it has one. */
 export function useWriteIssue() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: ({ id, ...request }: IssueWriteRequest & { id: number }) =>
-      apiFetch<FlaggedIssue>(`/api/issues/${id}/write`, { method: "POST", headers: JSON_HEADERS, body: JSON.stringify(request) }),
-    onSettled: () => refreshIssues(client),
+      apiFetch<{ follow_up: FollowUp }>(`/api/follow-ups/${id}/github-issue`, {
+        method: "POST",
+        headers: JSON_HEADERS,
+        body: JSON.stringify(request),
+      }),
+    onSettled: () => refreshFollowUps(client),
   });
 }
 
@@ -1119,14 +1047,13 @@ export function useRepoTargets(enabled: boolean) {
 
 const DUE_NOTES_POLL_MS = 60_000;
 
-/** Notes, all of them or those of one session or one issue. */
-export function useNotes(params: { sessionId?: string; issueId?: number } = {}, enabled = true) {
+/** Notes, all of them or those of one session. */
+export function useNotes(params: { sessionId?: string } = {}, enabled = true) {
   const search = new URLSearchParams();
   if (params.sessionId) search.set("session_id", params.sessionId);
-  if (params.issueId !== undefined) search.set("issue_id", String(params.issueId));
   const query = search.toString();
   return useQuery({
-    queryKey: keys.notes(params.sessionId, params.issueId),
+    queryKey: keys.notes(params.sessionId),
     queryFn: () => apiFetch<{ notes: Note[] }>(`/api/notes${query ? `?${query}` : ""}`),
     select: (data) => data.notes,
     enabled,
@@ -1145,13 +1072,14 @@ export function useDueNotes(enabled = true) {
   });
 }
 
-// A note shows in the Timeline, in a session's history and in an issue's trace; an Issue note adds an issue.
+// A note shows in the Timeline, in a session's history and in a follow-up's steps.
 function refreshNotes(client: ReturnType<typeof useQueryClient>) {
   void client.invalidateQueries({ queryKey: ["notes"] });
-  refreshIssues(client);
+  void client.invalidateQueries({ queryKey: keys.followUps });
+  void client.invalidateQueries({ queryKey: keys.timeline });
 }
 
-/** Saves a note. Local requests only; 422 when the text is empty, the day is past or an Issue note has no repo. */
+/** Saves a note. Local requests only; 422 when the text is empty or the day is past. */
 export function useCreateNote() {
   const client = useQueryClient();
   return useMutation({
@@ -1161,7 +1089,7 @@ export function useCreateNote() {
   });
 }
 
-/** Edits a saved note (Add details). Only the keys given change; null clears a session, an issue or the reminder. */
+/** Edits a saved note (Add details). Only the keys given change; null clears a session or the reminder. */
 export function useUpdateNote() {
   const client = useQueryClient();
   return useMutation({
@@ -1171,7 +1099,7 @@ export function useUpdateNote() {
   });
 }
 
-/** Removes a note just saved (Undo). An Issue note's issue goes with it on the server. */
+/** Removes a note just saved (Undo). */
 export function useUndoNote() {
   const client = useQueryClient();
   return useMutation({

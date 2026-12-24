@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useOutcome } from "../../api/queries";
 import type { TimelineCard as Card } from "../../api/types";
 import { claudeFailureReason } from "../../lib/claudeFailure";
-import { ISSUE_STATUS_LABELS } from "../../lib/issues";
+import { FOLLOW_UP_KIND_LABELS, FOLLOW_UP_STATUS_LABELS } from "../../lib/issues";
 import { clock, dateWithClock, metaText } from "../../lib/timeline";
 import { useClaudeActions } from "./ClaudeActions";
 import { CopyResumeButton, ResumeStatusLine, showsResumeCommand, useCopyResume } from "./CopyResumeCommand";
@@ -78,7 +78,7 @@ export interface TimelineCardProps {
   onOpenSession: (id: string) => void;
   /** Opens the Flag an issue dialog. Left out where that is not possible (a remote device). */
   onFlag?: (card: Card) => void;
-  /** A local request may flag, tag and unflag checkpoint rows; a remote device only sees the flags. */
+  /** A local request may flag checkpoint rows and mark them done; a remote device only sees the flags. */
   canFlagRows?: boolean;
   /** Opens the Issues view on one issue. */
   onShowIssue?: (issueId: number) => void;
@@ -100,7 +100,8 @@ export function TimelineCard({ card, now, onOpenSession, onFlag, canFlagRows = f
   const handoverFailed = card.handover_failure;
   const handoverAlert = handoverFailed && !claude.runFailed("handover") ? handoverFailed : null;
   const nowLabel = card.status === "ended" || card.status === "handed-over" ? "Result" : "Now";
-  const issue = card.latest_issue;
+  // A bookmark names nothing to fix, so the card shows no line for it.
+  const followUp = card.latest_follow_up?.kind === "bookmark" ? null : card.latest_follow_up;
   const read = useReadHandover(card.session_id, card.handover);
   // The card's own summary could not be written: a chip beside the status, with the alert and Retry below.
   const summaryFailed = failed !== null;
@@ -118,7 +119,7 @@ export function TimelineCard({ card, now, onOpenSession, onFlag, canFlagRows = f
               {card.flag_count} flagged
             </span>
           )}
-          <ResumesChip issue={card.handover_issue} />
+          <ResumesChip followUp={card.handover_follow_up} />
           {summaryFailed && (
             <span className="lg-chip-bad">
               <svg {...SVG} width={14} height={14}>
@@ -227,27 +228,27 @@ export function TimelineCard({ card, now, onOpenSession, onFlag, canFlagRows = f
         <HandoverIssueLine
           sessionId={card.session_id}
           handover={card.handover}
-          issue={card.handover_issue}
+          followUp={card.handover_follow_up}
           canAct={!claude.remote}
           onShowIssue={onShowIssue}
         />
       )}
       {read.text}
-      {issue && (
+      {followUp && (
         <p className="lg-issue">
           <svg {...SVG} strokeWidth={2}>
             <path d="M5 21V4m0 0h11l-2 4 2 4H5" />
           </svg>
           <span>
-            Issue:{" "}
+            {FOLLOW_UP_KIND_LABELS[followUp.kind]}:{" "}
             {onShowIssue ? (
-              <button type="button" className="lg-link" onClick={() => onShowIssue(issue.id)}>
-                {issue.title}
+              <button type="button" className="lg-link" onClick={() => onShowIssue(followUp.id)}>
+                {followUp.title}
               </button>
             ) : (
-              issue.title
+              followUp.title
             )}
-            {issue.status && ` · ${ISSUE_STATUS_LABELS[issue.status]}`}
+            {` · ${FOLLOW_UP_STATUS_LABELS[followUp.status]}`}
           </span>
         </p>
       )}

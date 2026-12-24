@@ -20,10 +20,10 @@ describe("note dates", () => {
     expect(isoDay(new Date(2026, 0, 5))).toBe("2026-01-05");
   });
 
-  it("writes the saved toast with the session, issue and reminder when given", () => {
+  it("writes the saved toast with the session and reminder when given", () => {
     expect(savedToastText({ kind: "thought" })).toBe("Saved Thought.");
-    expect(savedToastText({ kind: "log", sessionTitle: "S", issueTitle: "I", remindOn: "2026-12-16" })).toBe(
-      'Saved Log on S, tagged to "I". Reminder: Wed 16 Dec.',
+    expect(savedToastText({ kind: "log", sessionTitle: "S", remindOn: "2026-12-16" })).toBe(
+      "Saved Log on S. Reminder: Wed 16 Dec.",
     );
   });
 });
@@ -32,13 +32,13 @@ describe("which notes the Timeline lists", () => {
   const now = new Date(2026, 11, 15, 8, 30);
   const at = (day: number, h = 8) => new Date(2026, 11, day, h).toISOString();
   const note = (id: number, over: Partial<Note> = {}): Note => ({
-    id, kind: "thought", text: "t", session_id: null, issue_id: null, next_action: "", remind_at: null, done_at: null, created_at: at(15), updated_at: "", ...over,
+    id, kind: "thought", text: "t", session_id: null, follow_up_id: null, next_action: "", remind_at: null, done_at: null, created_at: at(15), updated_at: "", ...over,
   });
   const card = (session_id: string, status: TimelineCard["status"]) => ({ session_id, status }) as TimelineCard;
   const ids = (list: Note[]) => list.map((n) => n.id);
 
-  it("leaves out Issue notes and the due ones, which show elsewhere", () => {
-    const listed = bandNotes([note(1), note(2, { kind: "issue" }), note(3)], new Set([3]), DEFAULT_FILTERS, [], now);
+  it("leaves out the due ones, which show elsewhere", () => {
+    const listed = bandNotes([note(1), note(3)], new Set([3]), DEFAULT_FILTERS, [], now);
     expect(ids(listed)).toEqual([1]);
   });
 

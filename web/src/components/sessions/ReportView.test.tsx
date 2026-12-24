@@ -45,7 +45,7 @@ function stubApi(report: ProgressReport) {
     if (input === "/api/meta") return respond({ refreshed_at: null, is_local: true, remote_mode: { enabled: false } });
     if (input.startsWith("/api/progress-report")) return respond(report);
     if (input.startsWith("/api/transcripts")) return respond({ items: [], total: 0, options: OPTIONS });
-    if (input.startsWith("/api/issues")) return respond({ issues: [] });
+    if (input.startsWith("/api/follow-ups")) return respond({ follow_ups: [] });
     return respond({});
   });
   vi.stubGlobal("fetch", fetchMock);
@@ -93,10 +93,10 @@ describe("the progress report (Group by Project)", () => {
     expect(url).toContain("include_ongoing=true");
   });
 
-  it("says what Finished means, and marks a handed over line with its badge and Open resume issue chip", async () => {
+  it("says what Finished means, and marks a handed over line with its badge and Open follow-up chip", async () => {
     const handed = {
       ...REPORT.projects[0].completed[0], session_id: "mock-9", title: "Flaky test", status: "handed-over" as const,
-      handover_issue: { id: 7, title: "Resume: Flaky test", status: "handed-over" as const, role: "origin" as const },
+      handover_follow_up: { id: 7, title: "Flaky follow-up", status: "waiting" as const, role: "origin" as const },
     };
     stubApi({ ...REPORT, projects: [{ ...REPORT.projects[0], completed: [REPORT.projects[0].completed[0], handed] }, REPORT.projects[1]] });
     renderReport();
@@ -104,7 +104,7 @@ describe("the progress report (Group by Project)", () => {
     const alpha = await screen.findByRole("region", { name: "alpha" });
     expect(screen.getByText("Finished means Ended or Handed over. Sessions still running are listed separately.")).toBeInTheDocument();
     expect(within(alpha).getAllByText("Handed over")).toHaveLength(1);
-    fireEvent.click(within(alpha).getByRole("button", { name: "Resume: Flaky test" }));
+    fireEvent.click(within(alpha).getByRole("button", { name: "Flaky follow-up" }));
     expect(screen.getByTestId("search").textContent).toContain("issue=7");
   });
 

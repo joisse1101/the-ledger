@@ -70,11 +70,11 @@ No surface SHALL draw a status or the Quiet warning in the error (red) colour.
 - **THEN** the widget and the Live list show it as working in the background, neither red nor idle
 
 ### Requirement: Handed over in the live list
-`/api/live` SHALL list running processes only. A running session SHALL be `handed-over` when it is Your turn and has an open handover, and SHALL have its running status otherwise. A session that is no longer running appears in the Timeline and the transcripts list, which SHALL use the same rule, and not in `/api/live`.
+`/api/live` SHALL list running processes only. A running session SHALL be `handed-over` when it is Your turn and its handover follow-up is Waiting, and SHALL have its running status otherwise. A session that is no longer running appears in the Timeline and the transcripts list, which SHALL use the same rule, and not in `/api/live`.
 
 #### Scenario: Handed over, then used again
 - **WHEN** a handed-over session gets a new prompt
-- **THEN** it is Working, and Handed over again when the turn ends while its handover is open
+- **THEN** it is Working, and Your turn when the turn ends
 
 #### Scenario: Process gone
 - **WHEN** a handed-over session's process exits
@@ -113,20 +113,24 @@ The Ledger SHALL offer an action that calls Claude for a session (Summarise, Wri
 - **WHEN** a session is Handed over and the user asks for Write handover again
 - **THEN** the action is available
 
-### Requirement: Handed over holds until the handover is replaced or resolved
-A session SHALL be Handed over when a handover was written for it, it is not Working, Working in background or Needs you, and the handover is still open. A handover SHALL stay open when the session is resumed and its turn ends, and SHALL stop being open only when a newer handover is written for the session or the issue tracking the handover is resolved. A session that is no longer running SHALL be Handed over, not Ended, while its handover is open. While a resumed session's turn runs it SHALL show its running status. One rule SHALL decide this for every surface.
+### Requirement: Handed over shows only while the follow-up is Waiting
+A session SHALL be Handed over when its handover follow-up is Waiting and it is not Working, Working in background or Needs you. When the follow-up becomes Done the session SHALL show Your turn or Ended, and when it returns to Waiting the session SHALL be Handed over again. A handover whose follow-up could not be made SHALL count as Waiting. One rule SHALL decide this for every surface.
 
 #### Scenario: Process gone
-- **WHEN** a session with an open handover has no running process
+- **WHEN** a session with a Waiting handover has no running process
 - **THEN** its status is Handed over
 
 #### Scenario: Resumed in the same session
 - **WHEN** a handed-over session gets a new prompt
-- **THEN** it is Working while the turn runs and Handed over when the turn ends
+- **THEN** it is Working while the turn runs, and Your turn when the turn ends
 
 #### Scenario: Handover replaced or resolved
-- **WHEN** a newer handover is written, or the handover's issue is marked resolved
-- **THEN** the older handover no longer makes the session Handed over, and it shows Your turn or Ended
+- **WHEN** another session picks up the handover, or the user marks it done
+- **THEN** the first session shows Your turn or Ended on every surface
+
+#### Scenario: Undone
+- **WHEN** that pickup is undone
+- **THEN** the first session is Handed over again
 
 ### Requirement: Needs you wording names the decision
 A session that is Needs you SHALL be labelled "Needs decision: <tool>" when it waits on a permission prompt for a named tool, "Needs decision" when no tool is named, and "Asking a question" when it waits on a question. Any other waiting text SHALL be shown as is.

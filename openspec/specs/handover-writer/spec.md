@@ -33,11 +33,11 @@ A failed run SHALL be remembered with its reason and shown on the Timeline card,
 - **THEN** the response carries `issue: null` and a single after-save hook runs, which a later change uses to create the resume issue with no Claude call
 
 ### Requirement: A handover offers a resume prompt
-`GET /api/sessions/{id}/handover` and the Timeline card's handover SHALL carry the handover's resume prompt, its issue (id, title, status) or the reason the issue is missing, as defined by the handover-issue capability.
+`GET /api/sessions/{id}/handover` and the Timeline card's handover SHALL carry the handover's resume prompt and its follow-up (number, title, status), or the reason the follow-up is missing, as defined by the handover-issue capability.
 
 #### Scenario: Card payload
 - **WHEN** a Timeline card of a handed-over session is read
-- **THEN** its handover holds the resume prompt and the issue
+- **THEN** its handover holds the resume prompt and the follow-up
 
 ### Requirement: Handover on request
 When the user confirms Write handover for a session that is Your turn, Ended or Handed over, the Ledger SHALL ask Claude Sonnet through the user's Claude Code login, headless and excluded from Live and the Timeline, and save the answer as the session's handover. The handover SHALL cover the goal, what is done, open decisions, the next step and the files touched. The prompt SHALL carry at most 60,000 characters (about 15,000 tokens) and the saved handover at most 8,000 characters (about 2,000 tokens). The project folder SHALL come from the session's transcript, so an Ended session works. A session that is Working, Working in background or Needs you SHALL NOT be handed over. On a Handed over session the action SHALL read Write handover again and replace the latest handover.

@@ -1,4 +1,4 @@
-"""What a flagged issue can become: a drafted prompt or an issue written in a repo.
+"""What a flagged point can become: a drafted prompt or a GitHub issue written in a repo.
 
 Every function here is for this PC only: the routes check locality. The folder always comes from the
 server's own repo targets, never from the request."""
@@ -15,7 +15,7 @@ from app.domain import issue_draft
 from app.domain.transcript_messages import excerpt_of
 from app.infra.repo_cli import RepoCli
 from app.repositories import claude_transcripts, session_log_store as store
-from app.services import message_service, session_log_service, repo_target_service
+from app.services import follow_up_service, message_service, repo_target_service
 from app.services.errors import Conflict, InvalidInput, NotFound
 
 logger = logging.getLogger(__name__)
@@ -67,13 +67,6 @@ def draft(
     return {"title": drafted.title, "prompt": drafted.prompt, "issue_body": drafted.issue_body}
 
 
-def _issue(issue_id: int) -> dict[str, Any]:
-    issue = store.get_issue(issue_id)
-    if issue is None:
-        raise NotFound(f"Unknown issue {issue_id}")
-    return issue
-
-
 def _folder_of(target_id: str) -> tuple[str, str]:
     target = repo_target_service.resolve_target(target_id)
     if target is None:
@@ -93,11 +86,12 @@ def create_in_repo(target_id: str, title: str, body: str) -> tuple[str, str]:
     return url, label
 
 
-def write_issue(issue_id: int, target_id: str, title: str, body: str) -> dict[str, Any]:
-    """Create the issue in the repo of `target_id` with the GitHub CLI and remember its link."""
-    issue = _issue(issue_id)
-    if issue["status"] == "written" or issue["issue_url"]:
-        raise Conflict("This issue was already written to a repo")
-    url, label = create_in_repo(target_id, title, body)
-    log_event(logger, logging.INFO, "issue.written", "A flagged issue was written to a repo", issue=issue_id)
-    return session_log_service.update_issue(issue_id, "written", url, label)
+def write_issue(follow_up_id: int, target_id: str, title: str, body: str) -> dict[str, Any]:
+    """Create the GitHub issue of a follow-up in the repo of `target_id` and remember its link."""
+    if follow_up_service.require(follow_up_id)["issue_url"]:
+        raise Conflict("This follow-up already has a GitHub issue")
+    url, _ = create_in_repo(target_id, title, body)
+    store.update_follow_up(follow_up_id, datetime.now(timezone.utc).isoformat(), issue_url=url)
+    log_event(logger, logging.INFO, "follow_up.issue_written", "A follow-up was written to a repo",
+              follow_up=follow_up_id)
+    return follow_up_service.get_follow_up(follow_up_id)

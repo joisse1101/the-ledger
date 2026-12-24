@@ -1,0 +1,224 @@
+# Spec Delta
+
+## Purpose
+
+A follow-up is one thing the user flagged to come back to. This capability defines its kinds, statuses and history, how the Ledger notices that the work was continued, and how the user links, undoes, closes and reopens it.
+
+## ADDED Requirements
+
+### Requirement: One new flag makes one follow-up
+Every flag the user saves on a session, a message, a checkpoint or a note, and every handover, SHALL make exactly one follow-up, saved together with the flag. A follow-up SHALL keep a title, an optional note, the project, where it was flagged, when, and an optional GitHub issue link. It SHALL stay readable after its session is deleted.
+
+#### Scenario: Message bookmarked
+- **WHEN** a message is flagged as a bookmark
+- **THEN** one Bookmark follow-up exists that names the message and its session
+
+#### Scenario: Two flags in one session
+- **WHEN** two messages of one session are flagged
+- **THEN** two follow-ups exist
+
+#### Scenario: Saving fails halfway
+- **WHEN** the flag is stored but its follow-up cannot be
+- **THEN** neither is kept
+
+#### Scenario: Session deleted
+- **WHEN** the session of a follow-up is deleted
+- **THEN** the follow-up keeps its title, note and session title, and says the session is deleted
+
+### Requirement: A follow-up has one of three kinds and three statuses
+A follow-up's kind SHALL be Fix later, Bookmark or Handover, and its status SHALL be Waiting, Picked up or Done. A new follow-up SHALL be Waiting. A pickup or a link SHALL make a handover Done and a Fix later Picked up, and SHALL leave a bookmark Waiting. Mark done SHALL make any follow-up Done.
+
+#### Scenario: Handover continued
+- **WHEN** a session continues a Waiting handover
+- **THEN** the handover is Done and names that session
+
+#### Scenario: Fix later continued
+- **WHEN** a session is linked to a Waiting Fix later
+- **THEN** it is Picked up, and Done only after the user marks it done
+
+#### Scenario: Bookmark linked
+- **WHEN** a session is linked to a bookmark
+- **THEN** the bookmark names the session and stays Waiting
+
+#### Scenario: Unknown value
+- **WHEN** a kind or status outside these sets is written, even past the API
+- **THEN** it is refused and nothing changes
+
+### Requirement: Follow-ups are numbered
+Each follow-up SHALL have a number shown as `FU-<n>` that never changes and is never given to another follow-up. A follow-up that comes from an older issue SHALL keep the issue's number.
+
+#### Scenario: Old issue
+- **WHEN** a store with issue 153 is upgraded
+- **THEN** its follow-up is FU-153
+
+#### Scenario: New number
+- **WHEN** a follow-up is made after the upgrade
+- **THEN** its number is higher than every number used before
+
+### Requirement: A follow-up keeps its history
+The Ledger SHALL record each step of a follow-up: flagged, handover written, picked up, linked by hand, marked done and reopened, each with its time, who or what caused it and the session it names. The status SHALL always be the one its steps give. Steps SHALL outlive the sessions they name.
+
+#### Scenario: Steps in order
+- **WHEN** a handover was written, picked up by a new session and reopened
+- **THEN** its history lists the three steps, oldest first, and its status is Waiting
+
+#### Scenario: Deleted session
+- **WHEN** a session named in a step is deleted
+- **THEN** the step stays, with the title the session had
+
+### Requirement: The Ledger finds a handover's pickup
+The Ledger SHALL mark a Waiting handover as picked up when the session that wrote it gets a message after the handover, or when another session that started after it has a first prompt with the handover's file name or its follow-up number, in the new or the older wording. The Ledger's own Claude runs SHALL never count, and neither SHALL a transcript change without a new message.
+
+#### Scenario: Same session
+- **WHEN** a handed-over session gets a new prompt
+- **THEN** its handover is Done and names the same session
+
+#### Scenario: New session from the prompt
+- **WHEN** a session starts with the copied prompt
+- **THEN** the handover is Done and names the new session
+
+#### Scenario: Prompt copied before the upgrade
+- **WHEN** a session starts with a prompt that says "Ledger issue #153"
+- **THEN** the handover FU-153 is picked up
+
+#### Scenario: Headless run quoting the prompt
+- **WHEN** one of the Ledger's own Claude runs contains the file name
+- **THEN** nothing is recorded
+
+#### Scenario: No new message
+- **WHEN** a transcript changes without a new message
+- **THEN** the handover stays Waiting
+
+### Requirement: The Ledger finds a Fix later or Bookmark pickup only from its prompt
+A Waiting Fix later or Bookmark SHALL be picked up by itself only when another session, started after it was flagged, has a first prompt with its follow-up number. More messages in the session it was flagged in SHALL NOT count.
+
+#### Scenario: Flagged session carries on
+- **WHEN** a message is flagged Fix later and the same session gets more messages
+- **THEN** the follow-up stays Waiting
+
+#### Scenario: Prompt used
+- **WHEN** a new session starts with a prompt that names FU-12
+- **THEN** FU-12 is Picked up and names that session
+
+### Requirement: The user can link a session by hand
+The user SHALL be able to link any session the Ledger knows to a follow-up that is not Done. An unknown session SHALL be refused as not found, and a session that is already the linked one SHALL be refused as a conflict, with nothing recorded.
+
+#### Scenario: Link
+- **WHEN** an ended session is linked to a Waiting handover
+- **THEN** the handover is Done and its history says the user linked it
+
+#### Scenario: Unknown session
+- **WHEN** the chosen session was deleted meanwhile
+- **THEN** the request is refused as not found and the follow-up is unchanged
+
+### Requirement: Undo restores what was there before
+The user SHALL be able to undo a link, a pickup or Mark done. Undo SHALL take back everything that one action recorded, and the follow-up SHALL return to the status its other steps give. Undoing a link SHALL also take back a later Mark done. An action that was already undone, or that came before a reopen, SHALL be refused as a conflict.
+
+#### Scenario: Undo a link
+- **WHEN** a hand link on a handover is undone
+- **THEN** the handover is Waiting and names no continuing session
+
+#### Scenario: Undo Mark done on a Picked up follow-up
+- **WHEN** Mark done is undone on a Fix later that was Picked up
+- **THEN** it is Picked up again with the same linked session
+
+#### Scenario: Undo a link after Mark done
+- **WHEN** a Fix later was linked, then marked done, and the link is undone
+- **THEN** it is Waiting with no linked session
+
+#### Scenario: Undo twice
+- **WHEN** the same action is undone a second time
+- **THEN** the request is refused and nothing changes
+
+### Requirement: An undone pickup is not found again
+After the user undoes a pickup or reopens a handover, the Ledger SHALL NOT record the same pickup again. A session found by its prompt SHALL never be found again for that follow-up. The session that wrote the handover SHALL count again only when it gets a message after the undo or the reopen.
+
+#### Scenario: Undo holds
+- **WHEN** a pickup by a new session is undone and the Ledger refreshes
+- **THEN** the handover stays Waiting
+
+#### Scenario: Reopen holds
+- **WHEN** a handover closed by its own session is reopened and that session gets no message
+- **THEN** the handover stays Waiting after every refresh
+
+#### Scenario: Work goes on in the same session
+- **WHEN** the session gets a new message after the undo
+- **THEN** the handover is Done again
+
+### Requirement: Done follow-ups can be reopened
+Reopen SHALL set a Done follow-up back to Waiting and keep its history. A follow-up that is not Done SHALL refuse it as a conflict.
+
+#### Scenario: Reopen
+- **WHEN** a Done bookmark is reopened
+- **THEN** it is Waiting and its history shows it was reopened
+
+#### Scenario: Not done
+- **WHEN** Reopen is asked for a Waiting follow-up
+- **THEN** the request is refused and nothing changes
+
+### Requirement: Handing over again updates or starts a follow-up
+A new handover of a session whose handover is still Waiting SHALL update that follow-up. In every other case, also for a session that continued someone else's handover, it SHALL make a new follow-up.
+
+#### Scenario: Still waiting
+- **WHEN** a Handed over session is handed over again
+- **THEN** there is one follow-up, with the newer note
+
+#### Scenario: Session that continued a handover
+- **WHEN** the session that picked up FU-14 is handed over
+- **THEN** a second follow-up is Waiting and FU-14 stays Done
+
+### Requirement: Follow-ups can be found through a session
+Listing follow-ups for a session SHALL return those flagged in it, handed over from it or continued in it. A handover SHALL NOT count as a flag on any session.
+
+#### Scenario: Continuing session
+- **WHEN** follow-ups are listed for the session that picked up a handover
+- **THEN** the handover is returned
+
+#### Scenario: Not a flag
+- **WHEN** a session has a Waiting handover and no other follow-up
+- **THEN** its flag count is 0
+
+### Requirement: Follow-ups change only on this PC, and reading changes nothing
+Every request that makes or changes a follow-up SHALL be refused with 403 when it does not come from this machine. Reading follow-ups, their history or a tool's answer SHALL record nothing.
+
+#### Scenario: Another device marks done
+- **WHEN** a signed-in phone asks to mark a follow-up done
+- **THEN** the answer is 403 and nothing changes
+
+#### Scenario: Reading before a refresh
+- **WHEN** the list is read before the Ledger noticed a pickup
+- **THEN** the stored state is returned and no step is recorded
+
+### Requirement: Older issues, flags and handovers become follow-ups once
+Opening an older history store SHALL turn its data into follow-ups in one step that either completes or changes nothing. A handover issue SHALL become a Handover: Waiting when handed over, Done when resumed. Any other issue SHALL become a Waiting Fix later, or Picked up when a session was linked to it. A bookmark, or a flag with no issue, SHALL become a Waiting Bookmark. A resolved issue SHALL be Done.
+
+#### Scenario: Resumed handover
+- **WHEN** an older store holds a Resumed handover issue
+- **THEN** its follow-up is Done and names the session that resumed it
+
+#### Scenario: Filed issue
+- **WHEN** an older store holds an issue filed on GitHub
+- **THEN** its follow-up is a Waiting Fix later with the same GitHub link
+
+#### Scenario: Second start
+- **WHEN** the upgraded store is opened again
+- **THEN** nothing changes
+
+#### Scenario: Upgrade fails
+- **WHEN** the upgrade stops halfway
+- **THEN** the store holds the older data unchanged
+
+### Requirement: The upgrade loses nothing
+The upgrade SHALL keep every issue, flag, note, link and event readable. An older issue with several flags SHALL become one follow-up that lists all of them. The latest handover of a session SHALL become a follow-up also when it never had an issue. Before the upgrade the Ledger SHALL save a copy of the store next to it.
+
+#### Scenario: Issue with three flags
+- **WHEN** an older issue has two flagged checkpoints and one flagged message
+- **THEN** one follow-up lists the three flags, oldest first
+
+#### Scenario: Handover without an issue
+- **WHEN** an older store holds a handover that never got an issue
+- **THEN** it is a Waiting Handover follow-up
+
+#### Scenario: Copy kept
+- **WHEN** the upgrade has run
+- **THEN** a copy of the store as it was before is next to it

@@ -7,6 +7,8 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.schemas.follow_ups import FlagKind, GithubIssueBody
+
 
 class CheckpointBody(BaseModel):
     summary: str = Field(default="", max_length=20000)
@@ -21,59 +23,15 @@ class HandoverBody(BaseModel):
     pointer: str = Field(default="", max_length=1000)
 
 
-class IssueBody(BaseModel):
-    kind: str
-    title: str = Field(max_length=300)
-    description: str = Field(default="", max_length=20000)
-    repo: str = Field(default="", max_length=500)
-    session_id: Optional[str] = Field(default=None, pattern=r"^[A-Za-z0-9-]{1,64}$")
-    issue_url: str = Field(default="", max_length=1000)
-
-
-class IssueUpdateBody(BaseModel):
-    status: Optional[str] = None
-    issue_url: Optional[str] = Field(default=None, max_length=1000)
-
-
-class IssueLinkBody(BaseModel):
-    session_id: str = Field(pattern=r"^[A-Za-z0-9-]{1,64}$")
-    role: str = "working"
-
-
-class IssueDraftBody(BaseModel):
-    note: str = Field(max_length=20000)
-    session_id: Optional[str] = Field(default=None, pattern=r"^[A-Za-z0-9-]{1,64}$")
-    message_index: Optional[int] = Field(default=None, ge=0)
-
-
-class IssueWriteBody(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    target_id: str
-    title: str = Field(max_length=300)
-    body: str = Field(default="", max_length=20000)
-
-
 class MessageFlagBody(BaseModel):
     """Flag one message. The server reads the message's text itself; the request never carries it."""
 
     model_config = ConfigDict(extra="forbid")
 
     index: int = Field(ge=0)
-    ending: Literal["bookmark", "prompt", "issue"]
+    kind: FlagKind
     note: str = Field(default="", max_length=2000)
-    target_id: str = Field(default="", max_length=100)
-    title: str = Field(default="", max_length=300)
-    body: str = Field(default="", max_length=20000)
-
-
-class FlagIssueBody(BaseModel):
-    """Tag a flag to an existing issue. `evidence_note` starts as the flag's own note when left out."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    issue_id: int = Field(ge=1)
-    evidence_note: Optional[str] = Field(default=None, max_length=2000)
+    github_issue: Optional[GithubIssueBody] = None
 
 
 class CheckpointFlagBody(BaseModel):
@@ -84,6 +42,7 @@ class CheckpointFlagBody(BaseModel):
 
     checkpoint_id: Optional[int] = Field(default=None, ge=1)
     started: bool = False
+    kind: FlagKind
     note: str = Field(default="", max_length=140)
 
 
@@ -93,35 +52,26 @@ class CheckpointFlagNoteBody(BaseModel):
     note: str = Field(max_length=140)
 
 
-class RaiseIssueBody(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    title: str = Field(max_length=300)
-
-
 class NoteBody(BaseModel):
-    """A manual note. Only `text` is required. `repo` is the label chosen from the repo targets (an Issue note
-    needs one); `remind_on` is a day, `YYYY-MM-DD`, stored as 08:00 local of that day."""
+    """A manual note. Only `text` is required. `remind_on` is a day, `YYYY-MM-DD`, stored as 08:00 local of that
+    day."""
 
     model_config = ConfigDict(extra="forbid")
 
     text: str = Field(max_length=20000)
-    kind: Literal["log", "issue", "thought"] = "thought"
+    kind: Literal["log", "thought"] = "thought"
     session_id: Optional[str] = Field(default=None, pattern=r"^[A-Za-z0-9-]{1,64}$")
-    issue_id: Optional[int] = Field(default=None, ge=1)
-    repo: str = Field(default="", max_length=500)
     next_action: str = Field(default="", max_length=2000)
     remind_on: Optional[date] = None
 
 
 class NoteUpdateBody(BaseModel):
-    """Edit a saved note: only the fields sent change, and null clears `session_id`, `issue_id` or `remind_on`."""
+    """Edit a saved note: only the fields sent change, and null clears `session_id` or `remind_on`."""
 
     model_config = ConfigDict(extra="forbid")
 
     text: Optional[str] = Field(default=None, max_length=20000)
     session_id: Optional[str] = Field(default=None, pattern=r"^[A-Za-z0-9-]{1,64}$")
-    issue_id: Optional[int] = Field(default=None, ge=1)
     next_action: Optional[str] = Field(default=None, max_length=2000)
     remind_on: Optional[date] = None
 

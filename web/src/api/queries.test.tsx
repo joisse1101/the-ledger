@@ -34,8 +34,9 @@ import {
   useSessionHelpers,
   useSessionMessages,
   useFlagMessage,
-  useRemoveMessageFlag,
-  useTagFlag,
+  useMarkDone,
+  useLinkSession,
+  useUndoFollowUp,
   useSetRemoteMode,
   useSettings,
   useRepoTargets,
@@ -1141,59 +1142,48 @@ describe("message flag hooks", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("flags a message with a POST and refreshes the messages, the timeline and the issues", async () => {
-    const fetchMock = vi.fn().mockImplementation(async () => jsonResponse({ flag: { id: 1 }, issue: null }));
+  it("flags a message with a POST and refreshes the messages, the timeline and the follow-ups", async () => {
+    const fetchMock = vi.fn().mockImplementation(async () => jsonResponse({ flag: { id: 1 }, follow_up: { id: 2 } }));
     vi.stubGlobal("fetch", fetchMock);
     const client = createQueryClient();
     const invalidate = vi.spyOn(client, "invalidateQueries");
     const { result } = renderHook(() => useFlagMessage(), { wrapper: wrapper(client) });
 
     await act(async () => {
-      await result.current.mutateAsync({ sessionId: "mock-1", index: 4, ending: "bookmark", note: "n" });
+      await result.current.mutateAsync({ sessionId: "mock-1", index: 4, kind: "bookmark", note: "n" });
     });
 
     const call = sent(fetchMock)[0];
     expect(call.url).toBe("/api/sessions/mock-1/message-flags");
     expect(call.method).toBe("POST");
-    expect(JSON.parse(call.body as string)).toEqual({ index: 4, ending: "bookmark", note: "n" });
+    expect(JSON.parse(call.body as string)).toEqual({ index: 4, kind: "bookmark", note: "n" });
     const keysInvalidated = invalidate.mock.calls.map(([filters]) => (filters as { queryKey: readonly unknown[] }).queryKey[0]);
-    expect(keysInvalidated).toEqual(expect.arrayContaining(["session-messages", "timeline", "issues"]));
+    expect(keysInvalidated).toEqual(expect.arrayContaining(["session-messages", "timeline", "follow-ups"]));
   });
 
-  it("removes a flag with a DELETE and refreshes the timeline and issues", async () => {
-    const fetchMock = vi.fn().mockImplementation(async () => jsonResponse({ deleted: 5 }));
+  it("links, marks done and undoes a follow-up through its own routes", async () => {
+    const fetchMock = vi.fn().mockImplementation(async () => jsonResponse({ follow_up: { id: 7 }, action_id: "a1" }));
     vi.stubGlobal("fetch", fetchMock);
     const client = createQueryClient();
     const invalidate = vi.spyOn(client, "invalidateQueries");
-    const { result } = renderHook(() => useRemoveMessageFlag(), { wrapper: wrapper(client) });
+    const link = renderHook(() => useLinkSession(), { wrapper: wrapper(client) });
+    const done = renderHook(() => useMarkDone(), { wrapper: wrapper(client) });
+    const undo = renderHook(() => useUndoFollowUp(), { wrapper: wrapper(client) });
 
     await act(async () => {
-      await result.current.mutateAsync(5);
-    });
-
-    expect(sent(fetchMock)[0]).toMatchObject({ url: "/api/message-flags/5", method: "DELETE" });
-    const keysInvalidated = invalidate.mock.calls.map(([filters]) => (filters as { queryKey: readonly unknown[] }).queryKey[0]);
-    expect(keysInvalidated).toEqual(expect.arrayContaining(["session-messages", "timeline", "issues"]));
-  });
-
-  it("tags a flag to an issue with a PUT, and untags it with a DELETE", async () => {
-    const fetchMock = vi.fn().mockImplementation(async () => jsonResponse({ flag: { id: 5 } }));
-    vi.stubGlobal("fetch", fetchMock);
-    const client = createQueryClient();
-    const invalidate = vi.spyOn(client, "invalidateQueries");
-    const { result } = renderHook(() => useTagFlag(), { wrapper: wrapper(client) });
-
-    await act(async () => {
-      await result.current.mutateAsync({ flagId: 5, issueId: 9, evidenceNote: "same port" });
-      await result.current.mutateAsync({ flagId: 5, issueId: null });
+      await link.result.current.mutateAsync({ id: 7, sessionId: "mock-2" });
+      await done.result.current.mutateAsync(7);
+      await undo.result.current.mutateAsync({ id: 7, actionId: "a1" });
     });
 
     const calls = sent(fetchMock);
-    expect(calls[0]).toMatchObject({ url: "/api/message-flags/5/issue", method: "PUT" });
-    expect(JSON.parse(calls[0].body as string)).toEqual({ issue_id: 9, evidence_note: "same port" });
-    expect(calls[1]).toMatchObject({ url: "/api/message-flags/5/issue", method: "DELETE" });
+    expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([
+      "POST /api/follow-ups/7/link", "POST /api/follow-ups/7/done", "POST /api/follow-ups/7/undo",
+    ]);
+    expect(JSON.parse(calls[0].body as string)).toEqual({ session_id: "mock-2" });
+    expect(JSON.parse(calls[2].body as string)).toEqual({ action_id: "a1" });
     const keysInvalidated = invalidate.mock.calls.map(([filters]) => (filters as { queryKey: readonly unknown[] }).queryKey[0]);
-    expect(keysInvalidated).toEqual(expect.arrayContaining(["session-messages", "timeline", "issues"]));
+    expect(keysInvalidated).toEqual(expect.arrayContaining(["follow-ups", "session-messages", "checkpoint-flags", "timeline"]));
   });
 });
 
@@ -1205,24 +1195,24 @@ describe("note hooks", () => {
   const sent = (fetchMock: ReturnType<typeof vi.fn>) =>
     fetchMock.mock.calls.map(([url, init]) => ({ url: url as string, method: (init as RequestInit | undefined)?.method ?? "GET", body: (init as RequestInit | undefined)?.body }));
 
-  const NOTE = { id: 3, kind: "thought", text: "t", session_id: null, issue_id: null, next_action: "", remind_at: null, done_at: null, created_at: "", updated_at: "" };
+  const NOTE = { id: 3, kind: "thought", text: "t", session_id: null, follow_up_id: null, next_action: "", remind_at: null, done_at: null, created_at: "", updated_at: "" };
   const refreshed = (invalidate: { mock: { calls: unknown[][] } }) =>
     invalidate.mock.calls.map(([filters]) => (filters as { queryKey: readonly unknown[] }).queryKey[0]);
 
-  it("lists notes filtered by session and issue, and the due ones", async () => {
+  it("lists notes filtered by session, and the due ones", async () => {
     const fetchMock = vi.fn().mockImplementation(async () => jsonResponse({ notes: [NOTE] }));
     vi.stubGlobal("fetch", fetchMock);
     const client = createQueryClient();
-    const all = renderHook(() => useNotes({ sessionId: "mock-1", issueId: 4 }), { wrapper: wrapper(client) });
+    const all = renderHook(() => useNotes({ sessionId: "mock-1" }), { wrapper: wrapper(client) });
     const due = renderHook(() => useDueNotes(), { wrapper: wrapper(client) });
     await waitFor(() => expect(all.result.current.data).toHaveLength(1));
     await waitFor(() => expect(due.result.current.data).toHaveLength(1));
     const urls = sent(fetchMock).map((call) => call.url);
-    expect(urls).toContain("/api/notes?session_id=mock-1&issue_id=4");
+    expect(urls).toContain("/api/notes?session_id=mock-1");
     expect(urls).toContain("/api/notes/due");
   });
 
-  it("creates a note with a POST and refreshes notes, the timeline and issues", async () => {
+  it("creates a note with a POST and refreshes notes, the timeline and follow-ups", async () => {
     const fetchMock = vi.fn().mockImplementation(async () => jsonResponse({ note: NOTE }));
     vi.stubGlobal("fetch", fetchMock);
     const client = createQueryClient();
@@ -1234,7 +1224,7 @@ describe("note hooks", () => {
     const call = sent(fetchMock)[0];
     expect(call).toMatchObject({ url: "/api/notes", method: "POST" });
     expect(JSON.parse(call.body as string)).toEqual({ text: "t", kind: "log", remind_on: "2026-12-16" });
-    expect(refreshed(invalidate)).toEqual(expect.arrayContaining(["notes", "timeline", "issues"]));
+    expect(refreshed(invalidate)).toEqual(expect.arrayContaining(["notes", "timeline", "follow-ups"]));
   });
 
   it("undoes, finishes and snoozes a note and refreshes the same keys", async () => {
@@ -1255,7 +1245,7 @@ describe("note hooks", () => {
     expect(calls[1]).toMatchObject({ url: "/api/notes/3/done", method: "POST" });
     expect(calls[2]).toMatchObject({ url: "/api/notes/3/snooze", method: "POST" });
     expect(JSON.parse(calls[2].body as string)).toEqual({ until: "tomorrow" });
-    expect(refreshed(invalidate)).toEqual(expect.arrayContaining(["notes", "timeline", "issues"]));
+    expect(refreshed(invalidate)).toEqual(expect.arrayContaining(["notes", "timeline", "follow-ups"]));
   });
 
   it("edits a note with a PATCH of only the keys given and refreshes the same keys", async () => {
@@ -1270,6 +1260,6 @@ describe("note hooks", () => {
     const call = sent(fetchMock)[0];
     expect(call).toMatchObject({ url: "/api/notes/3", method: "PATCH" });
     expect(JSON.parse(call.body as string)).toEqual({ next_action: "call", remind_on: null });
-    expect(refreshed(invalidate)).toEqual(expect.arrayContaining(["notes", "timeline", "issues"]));
+    expect(refreshed(invalidate)).toEqual(expect.arrayContaining(["notes", "timeline", "follow-ups"]));
   });
 });

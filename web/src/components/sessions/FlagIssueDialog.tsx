@@ -1,14 +1,14 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   useDraftIssue,
-  useFlagIssue,
   useFlagMessage,
+  useFlagSession,
   useRepoTargets,
   useWriteIssue,
   type SessionOrigin,
 } from "../../api/queries";
-import type { FlaggedIssue, IssueKind, SessionMessage, TimelineCard } from "../../api/types";
-import { ISSUE_TAG_LABELS, foundSession, issueNumber } from "../../lib/issues";
+import type { FlagKind, FollowUp, SessionMessage, TimelineCard } from "../../api/types";
+import { FOLLOW_UP_KIND_LABELS, issueNumber } from "../../lib/issues";
 import { groupByProject } from "../../lib/repoTargets";
 import { clock } from "../../lib/timeline";
 import { ButtonSelector } from "../ButtonSelector";
@@ -24,19 +24,22 @@ interface Done {
 
 const STEP_COPY: Record<FlagStep, { title: string; hint: string; primary: string }> = {
   prompt: { title: "Copy a prompt", hint: "Make a prompt to paste into a new session of your own.", primary: "Copy prompt" },
-  issue: { title: "Write an issue", hint: "Draft a tracker issue in any repo.", primary: "Create issue" },
-  bookmark: { title: "Just bookmark", hint: "Keep the flag under Issues. Decide later.", primary: "Save bookmark" },
+  issue: { title: "Write an issue", hint: "Draft a GitHub issue in any repo.", primary: "Create issue" },
+  bookmark: { title: "Just bookmark", hint: "Keep it as a bookmark. Decide later.", primary: "Save bookmark" },
 };
-/** The hints of the Next step choices when the flag is on one message (FlagIssue board, state 6). */
-const MESSAGE_STEP_HINTS: Record<FlagStep, string> = {
+/** The hints of the Next step choices for a new flag (FlagIssue board, state 6). */
+const NEW_STEP_HINTS: Record<FlagStep, string> = {
   prompt: "Make a prompt for a fresh session and copy it.",
-  issue: "Draft a tracker issue in any repo.",
-  bookmark: "Only the flag is kept. It is not an issue.",
+  issue: "Draft a GitHub issue in any repo.",
+  bookmark: "Only a bookmark is kept. No GitHub issue is made.",
 };
 const ROLE_LABELS = { user: "Your prompt", assistant: "Assistant reply" } as const;
 const EXCERPT_SHOWN = 400;
 const CREATE_FAILED = "Couldn't create the issue. The message is not flagged and nothing was saved. Your note and the title are still here. Try again.";
-const TAG_OPTIONS = (Object.keys(ISSUE_TAG_LABELS) as IssueKind[]).map((value) => ({ value, label: ISSUE_TAG_LABELS[value] }));
+const SAVED_NOT_CREATED = "The follow-up was saved and the GitHub issue was not.";
+/** The Tag of a flag from a Timeline card. It does not set the kind: the chosen step does. */
+const TAG_LABELS: Record<FlagKind, string> = { "fix-later": "Issue found", bookmark: "Bookmark" };
+const TAG_OPTIONS = (Object.keys(TAG_LABELS) as FlagKind[]).map((value) => ({ value, label: TAG_LABELS[value] }));
 const PIN_ICON = "M12 21s-6-5.3-6-10a6 6 0 0 1 12 0c0 4.7-6 10-6 10zM12 8.5v5";
 const DOC_ICON = "M7 3h8l4 4v14H7zM14 3v5h5";
 
@@ -66,50 +69,52 @@ export interface FlagIssueDialogProps {
   card?: TimelineCard;
   /** Message mode: the flag is raised from one message. Saves only through the message-flag route. */
   message?: FlagMessageTarget;
-  /** Shows "Tag to an existing issue instead" in message mode; left out, the link is hidden. */
-  onTagInstead?: (note: string) => void;
-  /** An existing issue to act on, from the Issues view. */
-  issue?: FlaggedIssue;
+  /** An existing follow-up to act on, from the Issues view. */
+  followUp?: FollowUp;
   /** The step chosen when it opens (the Issues view's buttons). */
   initialStep?: FlagStep;
   onClose: () => void;
   onShowIssues: () => void;
 }
 
-/** The Flag an issue dialog: a tag and a note, then one next step (copy a prompt, write an issue
- *  or just bookmark). Nothing is saved or run before the primary button; Cancel keeps no flag. With
- *  `issue` it acts on a flag that already exists and skips the tag and note. */
-export function FlagIssueDialog({ card, message, onTagInstead, issue, initialStep, onClose, onShowIssues }: FlagIssueDialogProps) {
+/** The kind a chosen step flags as. A GitHub issue belongs to a Fix later only; the other steps make a Bookmark. */
+function kindOf(step: FlagStep): FlagKind {
+  return step === "issue" ? "fix-later" : "bookmark";
+}
+
+/** The Flag an issue dialog: a note (and, from a Timeline card, a tag), then one next step (copy a prompt, write an issue or just bookmark).
+ *  Nothing is saved or run before the primary button; Cancel keeps no flag. With `followUp` it acts on a
+ *  follow-up that already exists and skips the note. */
+export function FlagIssueDialog({ card, message, followUp, initialStep, onClose, onShowIssues }: FlagIssueDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
-  const [tag, setTag] = useState<IssueKind>(issue?.kind ?? "issue");
-  const [note, setNote] = useState(issue ? issue.description || issue.title : "");
+  const [tag, setTag] = useState<FlagKind>("fix-later");
+  const [note, setNote] = useState(followUp ? followUp.note || followUp.title : "");
   const [step, setStep] = useState<FlagStep | null>(initialStep ?? null);
   const [editing, setEditing] = useState(false);
   const [draftedNote, setDraftedNote] = useState<string | null>(null);
-  const [title, setTitle] = useState(issue?.title ?? "");
+  const [title, setTitle] = useState(followUp?.title ?? "");
   const [prompt, setPrompt] = useState("");
   const [body, setBody] = useState("");
   const [repoPath, setRepoPath] = useState<string | null>(null);
-  const [savedId, setSavedId] = useState<number | null>(issue?.id ?? null);
+  const [savedId, setSavedId] = useState<number | null>(followUp?.id ?? null);
   const [done, setDone] = useState<Done | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [messageFlagged, setMessageFlagged] = useState(false);
-  const [createdIssueUrl, setCreatedIssueUrl] = useState("");
   const isMessage = message !== undefined;
 
   const draft = useDraftIssue();
   const flagMessage = useFlagMessage();
-  const flag = useFlagIssue();
+  const flagSession = useFlagSession();
   const writeIssue = useWriteIssue();
   const targets = useRepoTargets(true);
-  const busy = flag.isPending || writeIssue.isPending || flagMessage.isPending;
+  const busy = flagSession.isPending || writeIssue.isPending || flagMessage.isPending;
 
-  const found = issue ? foundSession(issue) : undefined;
-  const sessionId = message?.sessionId ?? card?.session_id ?? found?.session_id;
-  const sessionTitle = message?.sessionTitle ?? card?.title ?? found?.title ?? "";
+  const origin = followUp?.flagged_in ?? undefined;
+  // A deleted session has no transcript to draft from.
+  const sessionId = message?.sessionId ?? card?.session_id ?? (origin?.deleted ? undefined : origin?.session_id);
+  const sessionTitle = message?.sessionTitle ?? card?.title ?? origin?.title ?? "";
   const projects = useMemo(() => groupByProject(targets.data?.targets ?? []), [targets.data]);
-  const wantedProject = card?.project ?? found?.project;
+  const wantedProject = card?.project ?? followUp?.project;
   const project = projects.find((p) => p.path === repoPath) ?? projects.find((p) => p.label === wantedProject) ?? projects[0];
 
   useEffect(() => {
@@ -152,110 +157,94 @@ export function FlagIssueDialog({ card, message, onTagInstead, issue, initialSte
     if (step) requestDraft(step, note);
   }
 
-  /** Message mode saves only here, through the message-flag route; the issue ending creates the repo
-   *  issue first on the server, so a failure leaves nothing saved. */
-  async function submitMessage() {
-    if (!step || !message) return;
-    setError(null);
+  function issueDone(url: string, label: string, detail: string): Done {
+    const number = issueNumber(url);
+    return { heading: `Issue ${number ? `#${number} ` : ""}created in ${label}`, detail };
+  }
+
+  function repoTarget() {
+    return project ? (project.main ?? project.worktrees[0]) : undefined;
+  }
+
+  async function copyPrompt() {
+    await navigator.clipboard.writeText(prompt.trim());
+    setDone({
+      heading: "Prompt copied",
+      detail: followUp
+        ? "Paste it into a new Claude Code session."
+        : `Paste it into a new Claude Code session in ${project?.label ?? "the repo"}. A bookmark is kept under Issues.`,
+    });
+  }
+
+  /** Message mode saves only here, through the message-flag route; with Write an issue the server creates the
+   *  GitHub issue first, so a failure leaves nothing saved. A saved flag whose prompt could not be copied
+   *  is not flagged again. */
+  async function submitMessage(chosen: FlagStep, target: FlagMessageTarget) {
+    const repo = repoTarget();
+    let flagged = savedId !== null;
     try {
-      let createdUrl = createdIssueUrl;
-      if (!messageFlagged) {
-        const target = project ? (project.main ?? project.worktrees[0]) : undefined;
-        const issueFields = step === "issue" && target ? { target_id: target.id, title: title.trim(), body } : {};
+      if (!flagged) {
         const made = await flagMessage.mutateAsync({
-          sessionId: message.sessionId,
-          index: message.message.index,
-          ending: step,
+          sessionId: target.sessionId,
+          index: target.message.index,
+          kind: kindOf(chosen),
           note: note.trim(),
-          ...issueFields,
+          ...(chosen === "issue" && repo ? { github_issue: { target_id: repo.id, title: title.trim(), body } } : {}),
         });
-        createdUrl = made.issue?.issue_url ?? "";
-        setCreatedIssueUrl(createdUrl);
-        setMessageFlagged(true);
+        flagged = true;
+        setSavedId(made.follow_up.id);
+        if (chosen === "issue") {
+          setDone(issueDone(made.follow_up.issue_url, project?.label ?? "the repo", "It now shows under Issues, with this message as its first evidence."));
+          return;
+        }
       }
-      const label = project?.label ?? "the repo";
-      if (step === "prompt") {
-        await navigator.clipboard.writeText(prompt.trim());
-        setDone({
-          heading: "Prompt copied",
-          detail: `Paste it into a new Claude Code session in ${label}. No issue was made: the flag is kept on its own, with no issue.`,
-        });
-      } else if (step === "bookmark") {
-        setDone({ heading: "Bookmark saved", detail: "The message now shows a filled flag." });
-      } else {
-        const number = issueNumber(createdUrl);
-        setDone({
-          heading: `Issue ${number ? `#${number} ` : ""}created in ${label}`,
-          detail: "It now shows under Issues, with this message as its first evidence.",
-        });
-      }
+      if (chosen === "prompt") await copyPrompt();
+      else setDone({ heading: "Bookmark saved", detail: "The message now shows a filled flag." });
     } catch (failure) {
-      if (messageFlagged) setError(`${messageOf(failure)} The message is flagged.`);
-      else if (step === "issue" && !/already flagged/i.test(messageOf(failure))) setError(CREATE_FAILED);
+      if (flagged) setError(`${messageOf(failure)} The message is flagged.`);
+      else if (chosen === "issue" && !/already flagged/i.test(messageOf(failure))) setError(CREATE_FAILED);
       else setError(`${messageOf(failure)} Nothing was saved.`);
     }
   }
 
+  /** A card flags the session first and only then creates the GitHub issue, so a failed second step keeps the
+   *  follow-up and Retry sends only the issue. */
   async function submit() {
-    if (isMessage) return submitMessage();
     if (!step) return;
     setError(null);
-    let flagSaved = savedId !== null;
+    if (message) return submitMessage(step, message);
+    let id = savedId;
     try {
-      let id = savedId;
       if (id === null) {
-        const made = await flag.mutateAsync({
-          // A bookmark or a prompt keeps only a flag on the card; the server leaves such a flag out of Issues.
-          kind: step === "issue" ? tag : "bookmark",
-          title: title.trim(),
-          description: note.trim(),
-          repo: project?.label ?? "",
-          session_id: sessionId,
-        });
-        id = made.id;
+        if (!sessionId) return;
+        const made = await flagSession.mutateAsync({ session_id: sessionId, kind: kindOf(step), note: note.trim(), title: title.trim() });
+        id = made.follow_up.id;
         setSavedId(id);
-        flagSaved = true;
       }
       if (step === "bookmark") {
-        setDone(
-          issue
-            ? { heading: "Bookmark saved", detail: "It now shows under Issues." }
-            : { heading: "Bookmark saved", detail: "The card now shows a filled flag. It is not an issue, so it does not appear under Issues." },
-        );
+        setDone({ heading: "Bookmark saved", detail: "It now shows under Issues." });
       } else if (step === "prompt") {
-        await navigator.clipboard.writeText(prompt.trim());
-        setDone(
-          issue
-            ? { heading: "Prompt copied", detail: "Paste it into a new Claude Code session. The flag shows under Issues." }
-            : {
-                heading: "Prompt copied",
-                detail: `Paste it into a new Claude Code session in ${project?.label ?? "the repo"}. No issue was made: the flag is kept on its own, with no issue.`,
-              },
-        );
+        await copyPrompt();
       } else {
-        if (!project) throw new Error("Choose a repo first.");
-        const target = project.main ?? project.worktrees[0];
-        const written = await writeIssue.mutateAsync({ id, target_id: target.id, title: title.trim(), body });
-        const number = issueNumber(written.issue_url);
-        setDone({
-          heading: `Issue ${number ? `#${number} ` : ""}created in ${project.label}`,
-          detail: sessionTitle
-            ? `It now shows under Issues, linked to the card of ${sessionTitle}.`
-            : "It now shows under Issues.",
-        });
+        const repo = repoTarget();
+        if (!project || !repo) throw new Error("Choose a repo first.");
+        const written = await writeIssue.mutateAsync({ id, target_id: repo.id, title: title.trim(), body });
+        setDone(
+          issueDone(
+            written.follow_up.issue_url,
+            project.label,
+            sessionTitle ? `It now shows under Issues, linked to the card of ${sessionTitle}.` : "It now shows under Issues.",
+          ),
+        );
       }
     } catch (failure) {
-      setError(
-        flagSaved
-          ? `${messageOf(failure)} The flag is saved under Issues.`
-          : `${messageOf(failure)} Nothing was saved.`,
-      );
+      if (id === null) setError(`${messageOf(failure)} Nothing was saved.`);
+      else if (step === "issue" && !followUp) setError(`${messageOf(failure)} ${SAVED_NOT_CREATED}`);
+      else setError(messageOf(failure));
     }
   }
 
-  // A message or card flag ended as a bookmark or a prompt makes no issue, so there is nothing to show under Issues.
-  const noIssueMade = (isMessage || (!issue && card !== undefined)) && step !== "issue";
-  const noteMissing = !issue && !note.trim();
+  const noteMissing = !followUp && !note.trim();
   const messageReason = !step
     ? "Choose a next step first."
     : step !== "bookmark" && noteMissing
@@ -269,8 +258,9 @@ export function FlagIssueDialog({ card, message, onTagInstead, issue, initialSte
             : null;
   const cardReason = !step ? "Choose a next step first." : noteMissing ? "Describe what you noticed first." : draft.isPending ? "Making the draft…" : draft.isError ? "The draft could not be made." : !title.trim() ? "A title is needed." : null;
   const disabledReason = isMessage ? messageReason : cardReason;
-  const showFields = !issue && (isMessage || editing || (!step && !done));
-  const steps: FlagStep[] = issue ? (issue.status === "written" ? ["prompt"] : ["prompt", "issue"]) : ["prompt", "issue", "bookmark"];
+  const showFields = !followUp && (isMessage || editing || (!step && !done));
+  const existingSteps: FlagStep[] = followUp?.kind === "fix-later" && !followUp.issue_url ? ["prompt", "issue"] : ["prompt"];
+  const steps: FlagStep[] = followUp ? existingSteps : ["prompt", "issue", "bookmark"];
 
   const noRepos = !targets.isPending && projects.length === 0;
   const repoSelect = noRepos ? (
@@ -336,16 +326,14 @@ export function FlagIssueDialog({ card, message, onTagInstead, issue, initialSte
               <button type="button" className="button" onClick={onClose}>
                 Close
               </button>
-              {!noIssueMade && (
-                <button type="button" className="button button-primary" onClick={onShowIssues}>
-                  Show in Issues
-                </button>
-              )}
+              <button type="button" className="button button-primary" onClick={onShowIssues}>
+                Show in Issues
+              </button>
             </div>
           </>
         ) : (
           <>
-            <h2 id={titleId}>{issue ? "Act on this issue" : "Flag an issue"}</h2>
+            <h2 id={titleId}>{followUp ? "Act on this follow-up" : "Flag an issue"}</h2>
             {message && (
               <div className={styles.origin}>
                 <div className={styles.originRow}>
@@ -366,7 +354,7 @@ export function FlagIssueDialog({ card, message, onTagInstead, issue, initialSte
                 <blockquote className={styles.excerpt}>
                   {message.message.text.length > EXCERPT_SHOWN ? `${message.message.text.slice(0, EXCERPT_SHOWN)}…` : message.message.text}
                 </blockquote>
-                <span className={styles.hint}>Kept with the issue as evidence: this excerpt, who said it, and when.</span>
+                <span className={styles.hint}>Kept with the follow-up as evidence: this excerpt, who said it, and when.</span>
               </div>
             )}
             {card && (
@@ -393,7 +381,7 @@ export function FlagIssueDialog({ card, message, onTagInstead, issue, initialSte
                     className="field"
                     rows={3}
                     value={note}
-                    disabled={messageFlagged}
+                    disabled={savedId !== null}
                     onChange={(event) => setNote(event.target.value)}
                     onBlur={() => {
                       if (isMessage && step) requestDraft(step, note);
@@ -426,10 +414,10 @@ export function FlagIssueDialog({ card, message, onTagInstead, issue, initialSte
             {!showFields && (
               <div className={styles.summary}>
                 <span>
-                  <span className={styles.tag}>{ISSUE_TAG_LABELS[issue?.kind ?? tag]}</span>
+                  <span className={styles.tag}>{followUp ? FOLLOW_UP_KIND_LABELS[followUp.kind] : TAG_LABELS[tag]}</span>
                   {title || note}
                 </span>
-                {!issue && (
+                {!followUp && (
                   <button type="button" className={styles.link} onClick={() => setEditing(true)}>
                     Edit
                   </button>
@@ -440,19 +428,14 @@ export function FlagIssueDialog({ card, message, onTagInstead, issue, initialSte
               <legend className={styles.label}>Next step</legend>
               {steps.map((option) => (
                 <label key={option} className={step === option ? `${styles.opt} ${styles.optOn}` : styles.opt}>
-                  <input type="radio" name={`${titleId}-step`} checked={step === option} disabled={busy || messageFlagged || (!isMessage && noteMissing)} onChange={() => chooseStep(option)} />
+                  <input type="radio" name={`${titleId}-step`} checked={step === option} disabled={busy || (savedId !== null && !followUp) || (!isMessage && noteMissing)} onChange={() => chooseStep(option)} />
                   <span className={styles.optText}>
                     <b>{STEP_COPY[option].title}</b>
-                    <span>{isMessage || !issue ? MESSAGE_STEP_HINTS[option] : STEP_COPY[option].hint}</span>
+                    <span>{followUp ? STEP_COPY[option].hint : NEW_STEP_HINTS[option]}</span>
                   </span>
                 </label>
               ))}
             </fieldset>
-            {message && onTagInstead && (
-              <button type="button" className={styles.link} disabled={busy} onClick={() => onTagInstead(note.trim())}>
-                Tag to an existing issue instead
-              </button>
-            )}
             {step === "prompt" && (
               <div className={styles.reveal}>
                 <div className={styles.field}>

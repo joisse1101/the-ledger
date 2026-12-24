@@ -55,8 +55,8 @@ describe("ClaudeRunDialog", () => {
   });
 
   it("shows the optional extra line after the warning", () => {
-    show({ extra: "It also creates an issue to track resuming." });
-    expect(screen.getByRole("dialog")).toHaveTextContent("This counts against your Claude plan. It also creates an issue");
+    show({ extra: "It also creates a follow-up to track resuming." });
+    expect(screen.getByRole("dialog")).toHaveTextContent("This counts against your Claude plan. It also creates a follow-up");
   });
 
   it("while estimating says so and keeps the confirm button off, with Cancel available", () => {

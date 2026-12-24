@@ -28,14 +28,13 @@ vi.mock("../../api/queries", () => ({
     messagesSpy(...args);
     return { data: { pages: [] }, isPending: false, isError: false, hasNextPage: false };
   },
-  useRemoveMessageFlag: () => ({ mutate: () => {}, isPending: false, isError: false }),
-  useTagFlag: () => ({ mutate: () => {}, mutateAsync: async () => ({}), isPending: false, isError: false }),
-  useIssues: () => ({ data: [], isPending: false, isSuccess: true, isError: false }),
+  useMarkDone: () => ({ mutate: () => {}, isPending: false, isError: false, reset: () => {} }),
+  useUndoFollowUp: () => ({ mutate: () => {}, isPending: false, isError: false }),
   useSessionOrigin: () => undefined,
-  useRetryHandoverIssue: () => ({ mutate: () => {}, isPending: false, isError: false }),
+  useRetryHandoverFollowUp: () => ({ mutate: () => {}, isPending: false, isError: false }),
   useFlagMessage: () => ({ mutateAsync: async () => ({}), isPending: false }),
   useDraftIssue: () => ({ mutate: () => {}, isPending: false, isError: false }),
-  useFlagIssue: () => ({ mutateAsync: async () => ({}), isPending: false }),
+  useFlagSession: () => ({ mutateAsync: async () => ({}), isPending: false }),
   useWriteIssue: () => ({ mutateAsync: async () => ({}), isPending: false }),
   useRepoTargets: () => ({ data: { targets: [] } }),
   useDeleteSession: () => ({ mutate: () => {}, isPending: false, isError: false }),
@@ -402,29 +401,29 @@ describe("SessionDialog Escape", () => {
 
 
 describe("SessionDialog handover lines", () => {
-  const handover = { created_at: "2026-12-15T03:12:00Z", pointer: "h.md", issue: { id: 9, title: "Resume: Fix rounding", status: "handed-over" as const }, issue_failed: false, resume_prompt: "Resume the work", resume_prompt_reason: "" };
+  const handover = { created_at: "2026-12-15T03:12:00Z", pointer: "h.md", follow_up: { id: 9, title: "Fix rounding", status: "waiting" as const }, follow_up_error: "", resume_prompt: "Resume the work", resume_prompt_reason: "" };
 
-  it("shows Copy resume prompt and the issue line when the session has a handover", () => {
+  it("shows Copy resume prompt and the follow-up line when the session has a handover", () => {
     open(false, "Fix rounding", {
-      recap: recapOf({}), handover, handover_issue: { id: 9, title: "Resume: Fix rounding", status: "handed-over", role: "origin" },
+      recap: recapOf({}), handover, handover_follow_up: { id: 9, title: "Fix rounding", status: "waiting", role: "origin" },
     });
 
     expect(screen.getByRole("button", { name: "Copy resume prompt" })).toBeEnabled();
-    expect(screen.getByText(/Handover issue:/)).toBeInTheDocument();
+    expect(screen.getByText(/Handover follow-up:/)).toBeInTheDocument();
   });
 
-  it("shows the chip Resumes issue: <issue title> on a carrier and no Copy resume prompt without a handover", () => {
+  it("shows the chip Resumes follow-up: <title> on a carrier and no Copy resume prompt without a handover", () => {
     open(false, "Fix rounding", {
-      recap: recapOf({}), handover: null, handover_issue: { id: 9, title: "Resume: Other", status: "resumed", role: "carrier" },
+      recap: recapOf({}), handover: null, handover_follow_up: { id: 9, title: "Other", status: "done", role: "carrier" },
     });
 
     expect(screen.queryByRole("button", { name: "Copy resume prompt" })).toBeNull();
-    expect(screen.getByText("Resumes issue: Resume: Other")).toBeInTheDocument();
+    expect(screen.getByText("Resumes follow-up: Other")).toBeInTheDocument();
   });
 });
 
 describe("the card header and the resume area, as the SessionDetail board draws them", () => {
-  const handover = { created_at: "2026-12-15T03:12:00Z", pointer: "h.md", issue: null, issue_failed: false, resume_prompt: "Resume the work", resume_prompt_reason: "" };
+  const handover = { created_at: "2026-12-15T03:12:00Z", pointer: "h.md", follow_up: null, follow_up_error: "", resume_prompt: "Resume the work", resume_prompt_reason: "" };
 
   it("shows the status badge and the N flagged tag in the header", () => {
     open(false, "Fix rounding", { recap: recapOf({}), status: "handed-over", status_label: "Handed over", flag_count: 3 });
@@ -446,12 +445,12 @@ describe("the card header and the resume area, as the SessionDetail board draws 
     expect(screen.queryByRole("button", { name: "Copy resume command" })).toBeNull();
   });
 
-  it("ends the handover issue line with the trace sentence", () => {
+  it("ends the handover follow-up line with the trace sentence", () => {
     open(false, "Fix rounding", {
       recap: recapOf({}), handover,
-      handover_issue: { id: 9, title: "Resume: Fix rounding", status: "resumed", role: "origin" },
-      handover_trace: { written_at: "2026-12-15T03:12:00", resumed_in: { session_id: "s2", title: "Day two" }, resumed_at: "2026-12-15T08:20:00" },
+      handover_follow_up: { id: 9, title: "Fix rounding", status: "done", role: "origin" },
+      handover_trace: { written_at: "2026-12-15T03:12:00", picked_up_in: { session_id: "s2", title: "Day two" }, picked_up_at: "2026-12-15T08:20:00" },
     });
-    expect(screen.getByText(/Resumed in Day two\. Trace: handover written Tue 15 Dec 03:12, resumed 08:20\./)).toBeInTheDocument();
+    expect(screen.getByText(/Done, continued in Day two\. Trace: handover written Tue 15 Dec 03:12, picked up 08:20\./)).toBeInTheDocument();
   });
 });

@@ -52,7 +52,7 @@ export interface ClaudeRunDialogProps {
   /** What follows the input count: "of transcript", "of new transcript lines and the last summary", or
    *  "in total" for a combined estimate. */
   inputKind: string;
-  /** An optional extra sentence after the plan-usage warning (a later change adds one for the issue). */
+  /** An optional extra sentence after the plan-usage warning (Write handover adds one about its follow-up). */
   extra?: ReactNode;
   /** The confirmed run could not start (for instance the status changed): shown in the dialog, and the
    *  confirm button becomes Retry. */

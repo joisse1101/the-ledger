@@ -42,17 +42,13 @@ def display_path(cwd: str, pointer: str) -> str:
 
 def resume_prompt(cwd: str, handover: dict) -> tuple[Optional[str], str]:
     """`(text, reason)`: the three-line prompt that resumes from `handover`, or `(None, reason)` when the
-    handover has no saved file. It names the issue when the handover has one and never carries the handover text."""
+    handover has no saved file. It names the follow-up when the handover has one and never carries the handover
+    text."""
     pointer = handover.get("pointer") or ""
     if not pointer:
         return None, NO_FILE_REASON
-    lines = [
-        "Resume the work from the handover in my project memory:",
-        display_path(cwd, pointer),
-    ]
-    title = handover.get("issue_title")
-    if handover.get("issue_id") and title:
-        lines.append(f"Issue: {title} (Ledger issue #{handover['issue_id']}). Read the handover, then continue where it stops.")
-    else:
-        lines.append("Read the handover, then continue where it stops.")
+    closing = "Read the handover, then continue where it stops."
+    if handover.get("follow_up_id"):
+        closing = f"{closing[:-1]} (Ledger follow-up FU-{handover['follow_up_id']})."
+    lines = ["Resume the work from the handover in my project memory:", display_path(cwd, pointer), closing]
     return "\n".join(lines), ""

@@ -13,7 +13,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
-from app.repositories.db import paths, queries
+from app.repositories.db import paths, queries, scanner
 
 
 @dataclass
@@ -141,6 +141,12 @@ def load_transcripts(session_ids: Optional[list[str]] = None) -> list[ClaudeTran
     """Every session transcript from the SQLite snapshot (or only those of `session_ids`),
     newest-updated first."""
     return [_row_to_transcript(row) for row in queries.fetch_transcripts(session_ids)]
+
+
+def current_message_count(transcript: ClaudeTranscript) -> Optional[int]:
+    """The messages in the transcript's file right now, or None when it cannot be read. `message_count` is as
+    old as the last rescan, too old to tell which messages a handover already saw."""
+    return scanner.count_messages(transcript.path)
 
 
 def load_subagents(session_ids: Optional[list[str]] = None) -> list[ClaudeSubagent]:

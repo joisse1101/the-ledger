@@ -4,13 +4,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createQueryClient } from "../../api/queryClient";
 import type { HandoverView, TimelineCard as Card } from "../../api/types";
 import { CopyResumePrompt } from "./CopyResumePrompt";
-import { HandoverIssueLine, ISSUE_FAILED_TEXT } from "./HandoverIssueLine";
+import { HandoverIssueLine, FOLLOW_UP_FAILED_TEXT } from "./HandoverIssueLine";
 import { TimelineCard } from "./TimelineCard";
 
-const PROMPT = "Resume the work from the handover in my project memory:\n~/x/h.md\nIssue: Resume: A (Ledger issue #9). Read the handover, then continue where it stops.";
+const PROMPT = "Resume the work from the handover in my project memory:\n~/x/h.md\nFollow-up: A (Ledger follow-up FU-9). Read the handover, then continue where it stops.";
 const HANDOVER: HandoverView = {
-  created_at: "2026-12-15T03:12:00Z", pointer: "h.md", issue: { id: 9, title: "Resume: A", status: "handed-over" },
-  issue_failed: false, resume_prompt: PROMPT, resume_prompt_reason: "",
+  created_at: "2026-12-15T03:12:00Z", pointer: "h.md", follow_up: { id: 9, title: "A", status: "waiting" },
+  follow_up_error: "", resume_prompt: PROMPT, resume_prompt_reason: "",
 };
 
 function card(over: Partial<Card>): Card {
@@ -47,7 +47,7 @@ describe("Copy resume prompt", () => {
   });
 
   it("copies the server's prompt and reads Copied with the inline status", async () => {
-    show({ handover: HANDOVER, handover_issue: { id: 9, title: "Resume: A", status: "handed-over", role: "origin" } });
+    show({ handover: HANDOVER, handover_follow_up: { id: 9, title: "A", status: "waiting", role: "origin" } });
 
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Copy resume prompt" }));
@@ -77,46 +77,46 @@ describe("Copy resume prompt", () => {
   });
 });
 
-describe("the card's handover issue lines", () => {
-  it("shows the issue and its status, and opens it in the Issues view", () => {
-    const onShowIssue = show({ handover: HANDOVER, handover_issue: { id: 9, title: "Resume: A", status: "resumed", role: "origin" } });
+describe("the card's handover follow-up lines", () => {
+  it("shows the follow-up and its status, and opens it in the Issues view", () => {
+    const onShowIssue = show({ handover: HANDOVER, handover_follow_up: { id: 9, title: "A", status: "done", role: "origin" } });
 
-    expect(screen.getByText(/Resumed/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Resume: A" }));
+    expect(screen.getByText(/· Done/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "A" }));
     expect(onShowIssue).toHaveBeenCalledWith(9);
   });
 
-  it("shows the chip Resumes issue: <issue title> on a session that carries the issue", () => {
-    show({ status: "working", status_label: "Working", handover_issue: { id: 9, title: "Resume: A", status: "resumed", role: "carrier" } });
+  it("shows the chip Resumes follow-up: <title> on a session that carries it", () => {
+    show({ status: "working", status_label: "Working", handover_follow_up: { id: 9, title: "A", status: "done", role: "carrier" } });
 
-    expect(screen.getByText("Resumes issue: Resume: A")).toBeInTheDocument();
+    expect(screen.getByText("Resumes follow-up: A")).toBeInTheDocument();
   });
 
-  it("says the issue failed, offers Read handover, and Retry creating the issue posts to the issue route", async () => {
-    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => new Response(JSON.stringify({ issue: { id: 9, title: "Resume: A", status: "handed-over" } }), { status: 200, headers: { "content-type": "application/json" } }));
+  it("says the follow-up failed, and Retry creating it posts to the follow-up route", async () => {
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => new Response(JSON.stringify({ follow_up: { id: 9, title: "A", status: "waiting" } }), { status: 200, headers: { "content-type": "application/json" } }));
     vi.stubGlobal("fetch", fetchMock);
     render(
       <QueryClientProvider client={createQueryClient()}>
-        <HandoverIssueLine sessionId="mock-1" handover={{ ...HANDOVER, issue: null, issue_failed: true }} issue={null} canAct />
+        <HandoverIssueLine sessionId="mock-1" handover={{ ...HANDOVER, follow_up: null, follow_up_error: "missing" }} followUp={null} canAct />
       </QueryClientProvider>,
     );
 
-    expect(screen.getByText(ISSUE_FAILED_TEXT)).toBeInTheDocument();
+    expect(screen.getByText(FOLLOW_UP_FAILED_TEXT)).toBeInTheDocument();
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Retry creating the issue" }));
+      fireEvent.click(screen.getByRole("button", { name: "Retry creating the follow-up" }));
     });
 
-    expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/sessions/mock-1/handover/issue");
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/sessions/mock-1/handover/follow-up");
     expect((fetchMock.mock.calls[0]?.[1] as RequestInit).method).toBe("POST");
   });
 
   it("offers no Retry to a device that is not the PC", () => {
     render(
       <QueryClientProvider client={createQueryClient()}>
-        <HandoverIssueLine sessionId="mock-1" handover={{ ...HANDOVER, issue: null, issue_failed: true }} issue={null} canAct={false} />
+        <HandoverIssueLine sessionId="mock-1" handover={{ ...HANDOVER, follow_up: null, follow_up_error: "missing" }} followUp={null} canAct={false} />
       </QueryClientProvider>,
     );
 
-    expect(screen.queryByRole("button", { name: "Retry creating the issue" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Retry creating the follow-up" })).toBeNull();
   });
 });

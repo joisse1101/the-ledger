@@ -22,8 +22,8 @@ from app.core.request_log import RequestLogMiddleware, unhandled_exception_handl
 from app.core.security import SecurityMiddleware
 from app.mcp import server as mcp_server
 from app.routers.errors import register_error_handlers
-from app.services import issue_trace_service, mcp_key_service, settings_service
-from app.routers import auto_approve, checkpoint_flags, decisions, files, live, mcp_keys, message_flags, meta, notes, overview, projects, remote_mode, repo_targets, session_log, sessions, settings, transcripts, widget
+from app.services import follow_up_service, mcp_key_service, settings_service
+from app.routers import auto_approve, checkpoint_flags, decisions, files, follow_ups, live, mcp_keys, message_flags, meta, notes, overview, projects, remote_mode, repo_targets, session_log, sessions, settings, transcripts, widget
 
 log = logging.getLogger(__name__)
 
@@ -58,18 +58,19 @@ async def lifespan(app: FastAPI):
     await asyncio.to_thread(deps.remote.stop_leftovers)
 
     await asyncio.to_thread(refresh.startup_snapshot)
-    # A handed-over issue moves to Resumed when the live snapshot shows its session carrying on (no Claude call).
-    deps.live.add_listener(issue_trace_service.reconcile)
     task = asyncio.create_task(refresh.refresh_loop())
+    # A loop of its own, not part of a live refresh: reads refresh the live list and must record nothing.
+    pickups = asyncio.create_task(follow_up_service.pickup_loop())
     try:
         # The SDK's own app is not mounted, so nothing else would start its session manager.
         async with app.state.mcp.running():
             yield
     finally:
         task.cancel()
+        pickups.cancel()
 
 
-_ROUTERS = (meta, remote_mode, live, transcripts, sessions, session_log, message_flags, checkpoint_flags, notes, decisions, auto_approve, mcp_keys, files, projects, repo_targets, overview, settings, widget)
+_ROUTERS = (meta, remote_mode, live, transcripts, sessions, session_log, follow_ups, message_flags, checkpoint_flags, notes, decisions, auto_approve, mcp_keys, files, projects, repo_targets, overview, settings, widget)
 
 
 class BuiltPage(StaticFiles):

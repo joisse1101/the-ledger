@@ -35,10 +35,11 @@ These routes call it and refuse a non-local request with 403, regardless of any 
 - `POST /api/remote-mode`
 - `POST /api/sessions/{id}/decisions`
 - both `/api/settings` routes (read and save)
-- every message flag write: `POST /api/sessions/{id}/message-flags`, `DELETE /api/message-flags/{id}` and `PUT` or `DELETE /api/message-flags/{id}/issue`
-- every checkpoint flag write: `POST /api/sessions/{id}/checkpoint-flags`, `PATCH` or `DELETE /api/checkpoint-flags/{id}`, `PUT` or `DELETE /api/checkpoint-flags/{id}/issue` and `POST /api/checkpoint-flags/{id}/raise-issue`
-- every handover-issue write: `POST /api/sessions/{id}/handover/issue`, `POST /api/issues/{id}/sessions`, `DELETE /api/issues/{id}/events/{event_id}` and `POST /api/issues/{id}/reopen`
-- every note write: `POST /api/notes`, `DELETE /api/notes/{id}`, and `POST /api/notes/{id}/done` and `/snooze`
+- the message flag write: `POST /api/sessions/{id}/message-flags`
+- every checkpoint flag write: `POST /api/sessions/{id}/checkpoint-flags` and `PATCH /api/checkpoint-flags/{id}`
+- every follow-up write: `POST /api/follow-ups`, `POST /api/follow-ups/draft`, and the `link`, `done`, `reopen`, `undo` and `github-issue` routes under `/api/follow-ups/{id}`
+- the handover writes: `POST /api/sessions/{id}/handover` and `POST /api/sessions/{id}/handover/follow-up`
+- every note write: `POST /api/notes`, `PATCH` or `DELETE /api/notes/{id}`, and `POST /api/notes/{id}/done` and `/snooze`
 - every estimate and run route of a Claude action: the `estimate` and `summarise` routes under `/api/sessions/{id}/checkpoints`, the `estimate` and `write` routes under `/api/sessions/{id}/handover`, and `/api/progress-report/summarise-missing` with its `/estimate`. They answer 403 "Only on the PC the Ledger runs on." and start nothing, because a run spends the user's Claude plan
 
 So a remote device can read. With Remote mode on, it can also answer prompts. It can never delete, flip Remote mode or see settings.
@@ -119,6 +120,6 @@ A non-local request needs the access token and nothing else: there is no second 
 
 `GET /api/sessions/{id}/messages` returns transcript text, so it takes the same gate as the other session reads: a local request, or a non-local one with the access token. Flag writes never open to a remote device: they check `is_local` in the route and answer 403 even with a valid token, and store nothing. A flag keeps a capped excerpt of the message on this PC, and the server reads that excerpt from the transcript, never from the request.
 
-## Flagged issues stay on this PC
+## Follow-ups change only on this PC
 
-The routes that save or act on a flagged issue (`POST /api/issues`, `PATCH /api/issues/{id}`, `/draft`, `/write`, `/sessions`) check `is_local` in the route and answer 403 to another device even with a valid token. Writing a GitHub issue uses the PC's signed-in `gh`, so it is never remote. The folder always comes from a repo target id the server offered, never from the request body (`extra="forbid"` refuses a `path`). See [API routes](API-Routes.md).
+The routes that make or change a follow-up check `is_local` in the route and answer 403 to another device even with a valid token; the reads follow the usual access rules and write nothing. Creating a GitHub issue uses the PC's signed-in `gh`, so it is never remote. The folder always comes from a repo target id the server offered, never from the request body (`extra="forbid"` refuses a `path`). See [API routes](API-Routes.md#follow-ups). `api/tests/test_follow_up_routes.py` walks every follow-up, flag, note and handover write route and checks that each refuses a remote caller.

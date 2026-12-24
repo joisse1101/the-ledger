@@ -1,30 +1,21 @@
-import type { FlaggedIssue, IssueKind, IssueSession, IssueStatus, IssueTraceEvent, Note, TraceEventKind } from "../api/types";
+import type { FollowUp, FollowUpKind, FollowUpStatus, FollowUpStep, FollowUpStepKind, Note } from "../api/types";
 import { clockWithDay } from "./timeline";
 import type { SessionFilters } from "./sessionFilters";
 
-/** The stored states, worded as the Issues view shows them. */
-export const ISSUE_STATUS_LABELS: Record<IssueStatus, string> = {
-  open: "Open",
-  "handed-over": "Handed over",
-  resumed: "Resumed",
-  written: "Filed as issue",
-  closed: "Resolved",
+export const FOLLOW_UP_STATUS_LABELS: Record<FollowUpStatus, string> = {
+  waiting: "Waiting",
+  "picked-up": "Picked up",
+  done: "Done",
 };
 
-export const ISSUE_TAG_LABELS: Record<IssueKind, string> = { issue: "Issue found", bookmark: "Bookmark" };
+export const FOLLOW_UP_KIND_LABELS: Record<FollowUpKind, string> = {
+  "fix-later": "Fix later",
+  bookmark: "Bookmark",
+  handover: "Handover",
+};
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const RANGE_DAYS = { day: 1, week: 7, month: 30 } as const;
-
-/** The session an issue was found in, from its links; undefined when none is linked. */
-export function foundSession(issue: FlaggedIssue): IssueSession | undefined {
-  return issue.sessions.find((session) => session.role === "found");
-}
-
-/** The sessions that worked on an issue after it was flagged, oldest first. */
-export function carriers(issue: FlaggedIssue): IssueSession[] {
-  return issue.sessions.filter((session) => session.role !== "found");
-}
 
 function inRange(createdAt: string, filters: SessionFilters, now: Date): boolean {
   const created = new Date(createdAt);
@@ -32,31 +23,42 @@ function inRange(createdAt: string, filters: SessionFilters, now: Date): boolean
   return now.getTime() - created.getTime() < RANGE_DAYS[filters.range] * DAY_MS;
 }
 
-/** The issues the shared filters leave in: Range (when it was flagged) and Project. Flagged only has no
- *  effect: every issue here is a flag. The found-in session's status never filters. */
-export function filterIssues(issues: FlaggedIssue[], filters: SessionFilters, now: Date): FlaggedIssue[] {
-  return issues.filter((issue) => {
-    if (!inRange(issue.created_at, filters, now)) return false;
-    const found = foundSession(issue);
-    if (filters.projects.length && !filters.projects.includes(found?.project ?? issue.repo)) return false;
-    return true;
-  });
+/** The follow-ups the shared filters leave in: Range (when it was flagged) and Project. Flagged only and
+ *  the session Status filter have no effect here. */
+export function filterFollowUps(followUps: FollowUp[], filters: SessionFilters, now: Date): FollowUp[] {
+  return followUps.filter(
+    (followUp) =>
+      inRange(followUp.created_at, filters, now) && (!filters.projects.length || filters.projects.includes(followUp.project)),
+  );
 }
 
-/** The value of the Issues status chips: one status, or every issue. */
-export type IssueStatusChip = IssueStatus | "all";
+/** The value of the status chips: one status, or every follow-up. */
+export type FollowUpStatusChip = FollowUpStatus | "all";
 
-export const ISSUE_STATUS_CHIPS: IssueStatusChip[] = ["all", "open", "handed-over", "resumed", "written", "closed"];
+export const FOLLOW_UP_STATUS_CHIPS: FollowUpStatusChip[] = ["all", "waiting", "picked-up", "done"];
 
-/** The issues a chip shows. All shows every issue, resolved ones too. */
-export function withStatus(issues: FlaggedIssue[], chip: IssueStatusChip): FlaggedIssue[] {
-  return chip === "all" ? issues : issues.filter((issue) => issue.status === chip);
+/** The follow-ups a chip shows. All shows every one, Done ones too. */
+export function withStatus(followUps: FollowUp[], chip: FollowUpStatusChip): FollowUp[] {
+  return chip === "all" ? followUps : followUps.filter((followUp) => followUp.status === chip);
 }
 
-/** The issue number at the end of the link `gh` printed, or null. */
+/** The GitHub issue number at the end of the link `gh` printed, or null. */
 export function issueNumber(url: string): number | null {
   const match = /\/issues\/(\d+)\/?$/.exec(url);
   return match ? Number(match[1]) : null;
+}
+
+/** The pickup or link that names the continuing session, when Undo link may take it back. */
+export function undoableLink(followUp: FollowUp): FollowUpStep | null {
+  if (!followUp.current_session) return null;
+  const step = [...followUp.steps].reverse().find((s) => s.kind === "picked_up" || s.kind === "linked");
+  return step?.undoable ? step : null;
+}
+
+/** The Mark done that made the follow-up Done, when Undo may take it back. */
+export function undoableDone(followUp: FollowUp): FollowUpStep | null {
+  const last = followUp.steps[followUp.steps.length - 1];
+  return followUp.status === "done" && last?.kind === "done" && last.undoable ? last : null;
 }
 
 export interface TraceEvent {
@@ -65,151 +67,82 @@ export interface TraceEvent {
   who: string;
   sessionId: string | null;
   text: string;
-  kind: "session" | "file" | "resolved" | "note";
-  /** A handover issue's event, with what its row needs. */
-  trace?: IssueTraceEvent;
-  link?: string;
+  kind: "session" | "resolved" | "note";
   /** The user's note, for a "note" event. */
   note?: Note;
 }
 
-const HOW_WORDS: Record<IssueTraceEvent["how"], string> = {
+const HOW_WORDS: Record<FollowUpStep["how"], string> = {
   ledger: "written by the Ledger",
   session_id: "found automatically from the session id",
-  prompt: "found automatically from the resume prompt",
+  prompt: "found automatically from the prompt",
   hand: "linked by you",
   you: "by you",
 };
 
 const SESSION_GONE = "session deleted, the text stays";
 
-/** The headline of a handover issue's event. A resumed one says where the carrier is now. */
-export function traceHeadline(event: IssueTraceEvent, isLatestResume: boolean): string {
-  switch (event.label_kind) {
-    case "handover_written":
-      return "Handover written";
-    case "handed_over_again":
-      return "Handed over again";
-    case "linked":
-      return "Linked by hand";
-    case "resolved":
-      return "Marked resolved";
-    case "reopened":
-      return "Reopened";
-    case "resumed": {
-      if (event.session_deleted) return `Resumed in ${event.session_title} (deleted)`;
-      const state = isLatestResume ? liveWords(event) : "";
-      return `Resumed in ${event.session_title}${state}`;
-    }
-  }
-}
-
-function liveWords(event: IssueTraceEvent): string {
-  if (event.session_status === "ended") return " (ended)";
-  if (event.session_status === "working" || event.session_status === "working-in-background") return " (live now)";
-  return "";
-}
-
-/** The small line under the headline: the session and the file, or how the Ledger found a resume. */
-function traceDetail(event: IssueTraceEvent): string {
-  if (event.session_deleted) return event.label_kind === "resumed" ? HOW_WORDS[event.how] : `${SESSION_GONE}`;
-  const parts: string[] = [];
-  if (event.label_kind === "resumed") parts.push(HOW_WORDS[event.how]);
-  else if (event.session_title) parts.push(`session ${event.session_title}`);
-  if (event.pointer) parts.push(event.pointer);
-  return parts.join(" · ");
-}
-
-function handoverEvents(issue: FlaggedIssue): TraceEvent[] {
-  const events = issue.trace?.events ?? [];
-  let latestResume = -1;
-  events.forEach((event, index) => {
-    if (event.label_kind === "resumed") latestResume = index;
-  });
-  return events.map((event, index) => ({
-    key: `event-${event.id}`,
-    when: event.at,
-    who: traceDetail(event),
-    sessionId: event.session_deleted ? null : event.session_id,
-    text: traceHeadline(event, index === latestResume),
-    kind: event.label_kind === "resolved" ? "resolved" : "session",
-    trace: event,
-  }));
-}
-
-/** What happened to an issue since it was flagged, oldest first. A handover issue's events come from the
- *  server's trace; any other issue shows its sessions, notes, filing and resolve and reopen events. */
-export function traceEvents(issue: FlaggedIssue): TraceEvent[] {
-  const events: TraceEvent[] = issue.trace
-    ? handoverEvents(issue)
-    : carriers(issue).map((session) => ({
-        key: `session-${session.session_id}`,
-        when: session.linked_at,
-        who: session.title,
-        sessionId: session.session_id,
-        text: `A session worked on it (${session.status_label}).`,
-        kind: "session",
-      }));
-  // The Issue note that made the issue is the issue itself; every other note is a step in its trace.
-  for (const note of issue.notes) {
-    if (note.kind === "issue") continue;
-    events.push({ key: `note-${note.id}`, when: note.created_at, who: "You", sessionId: null, text: note.text, kind: "note", note });
-  }
-  if (issue.issue_url) {
-    const number = issueNumber(issue.issue_url);
-    events.push({
-      key: "filed",
-      when: issue.updated_at,
-      who: issue.repo || "Repo",
-      sessionId: null,
-      text: number ? `Filed as issue #${number}.` : "Filed as an issue.",
-      kind: "file",
-      link: issue.issue_url,
-    });
-  }
-  if (!issue.trace) events.push(...resolveEvents(issue));
-  return events.sort((a, b) => a.when.localeCompare(b.when));
-}
-
-/** Resolve and reopen events of an issue that is not a handover issue. Before events were recorded, a
- *  resolved issue shows one "Marked resolved" at its last change. */
-function resolveEvents(issue: FlaggedIssue): TraceEvent[] {
-  const recorded = issue.events ?? [];
-  if (recorded.length) {
-    return recorded.map((event) => ({
-      key: `event-${event.id}`,
-      when: event.at,
-      who: "You",
-      sessionId: null,
-      text: event.kind === "resolved" ? "Marked resolved." : "Reopened.",
-      kind: "resolved" as const,
-    }));
-  }
-  if (issue.status !== "closed") return [];
-  return [{ key: "resolved", when: issue.updated_at, who: "You", sessionId: null, text: "Marked resolved.", kind: "resolved" }];
-}
-
-const TEXT_LABELS: Record<TraceEventKind, string> = {
+const STEP_LABELS: Record<FollowUpStepKind, string> = {
+  flagged: "Flagged",
   handover_written: "Handover written",
-  handed_over_again: "Handed over again",
-  resumed: "Resumed",
+  picked_up: "Picked up",
   linked: "Linked by hand",
-  resolved: "Marked resolved",
+  done: "Marked done",
   reopened: "Reopened",
 };
 
-/** The "For tools" text of a handover issue as the page shows it, with times in local time. The MCP tool
- *  and `GET /api/issues/{id}/trace` carry the same facts in UTC. */
-export function toolsText(issue: FlaggedIssue, now: Date): string {
-  const trace = issue.trace;
-  const lines = [`issue: ${issue.title} (#${issue.id})`, `status: ${ISSUE_STATUS_LABELS[issue.status]}`];
-  if (trace?.current_session) lines.push(`current session: ${trace.current_session.session_id}`);
-  lines.push("events:");
-  for (const event of trace?.events ?? []) {
-    const at = clockWithDay(new Date(event.at), now);
-    if (!event.session_id) lines.push(`- ${TEXT_LABELS[event.label_kind]}, ${at}`);
-    else if (event.label_kind === "resumed") lines.push(`- Resumed in session ${event.session_id}, ${at}`);
-    else lines.push(`- ${TEXT_LABELS[event.label_kind]}, session ${event.session_id}, ${at}`);
+function liveWords(step: FollowUpStep): string {
+  if (step.session_status === "ended") return " (ended)";
+  if (step.session_status === "working" || step.session_status === "working-in-background") return " (live now)";
+  return "";
+}
+
+/** The headline of a step. A pickup names its session, and the latest one says where that session is now. */
+function stepHeadline(step: FollowUpStep, isLatestPickup: boolean, isAgain: boolean): string {
+  if (step.kind === "handover_written" && isAgain) return "Handed over again";
+  if (step.kind !== "picked_up") return STEP_LABELS[step.kind];
+  if (step.session_deleted) return `Picked up in ${step.session_title} (deleted)`;
+  return `Picked up in ${step.session_title}${isLatestPickup ? liveWords(step) : ""}`;
+}
+
+/** The small line under the headline: the session and the file, or how the Ledger found a pickup. */
+function stepDetail(step: FollowUpStep): string {
+  if (!step.session_id || step.kind === "picked_up") return HOW_WORDS[step.how];
+  if (step.session_deleted) return SESSION_GONE;
+  return [`session ${step.session_title}`, step.pointer].filter(Boolean).join(" · ");
+}
+
+/** A follow-up's steps and the notes on it, oldest first. */
+export function traceEvents(followUp: FollowUp): TraceEvent[] {
+  const lastPickup = followUp.steps.map((step) => step.kind).lastIndexOf("picked_up");
+  const firstHandover = followUp.steps.findIndex((step) => step.kind === "handover_written");
+  const events: TraceEvent[] = followUp.steps.map((step, index) => ({
+    key: `step-${step.id}`,
+    when: step.at,
+    who: stepDetail(step),
+    sessionId: step.session_deleted ? null : step.session_id,
+    text: stepHeadline(step, index === lastPickup, index > firstHandover),
+    kind: step.kind === "done" ? "resolved" : "session",
+  }));
+  for (const note of followUp.notes) {
+    events.push({ key: `note-${note.id}`, when: note.created_at, who: "You", sessionId: null, text: note.text, kind: "note", note });
+  }
+  return events.sort((a, b) => a.when.localeCompare(b.when));
+}
+
+/** The "For tools" text of a follow-up as the page shows it, with times in local time. The MCP tool
+ *  and `GET /api/follow-ups/{id}/trace` carry the same facts in UTC. */
+export function toolsText(followUp: FollowUp, now: Date): string {
+  const lines = [
+    `follow-up: ${followUp.title} (FU-${followUp.id})`,
+    `kind: ${FOLLOW_UP_KIND_LABELS[followUp.kind]}`,
+    `status: ${FOLLOW_UP_STATUS_LABELS[followUp.status]}`,
+  ];
+  if (followUp.current_session) lines.push(`current session: ${followUp.current_session.session_id}`);
+  lines.push("steps:");
+  for (const step of followUp.steps) {
+    const session = step.session_id ? `, session ${step.session_id}` : "";
+    lines.push(`- ${STEP_LABELS[step.kind]}${session}, ${clockWithDay(new Date(step.at), now)}`);
   }
   return lines.join("\n");
 }

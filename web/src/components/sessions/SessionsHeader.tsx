@@ -1,4 +1,4 @@
-import { useOpenIssueCount } from "../../api/queries";
+import { useWaitingFollowUpCount } from "../../api/queries";
 import type { SessionsView } from "../../lib/sessionFilters";
 import { ButtonSelector } from "../ButtonSelector";
 
@@ -8,9 +8,9 @@ export interface SessionsHeaderProps {
 }
 
 /** The shared header of Manage Sessions: the page title and the view switch (All sessions, Timeline,
- *  Issues, with the open-issue count). Every view sits under it. */
+ *  Issues, with the count of Waiting follow-ups). Every view sits under it. */
 export function SessionsHeader({ view, onViewChange }: SessionsHeaderProps) {
-  const openIssues = useOpenIssueCount().data ?? 0;
+  const waiting = useWaitingFollowUpCount().data ?? 0;
   const options = [
     { value: "all" as const, label: "All sessions" },
     { value: "timeline" as const, label: "Timeline" },
@@ -18,8 +18,8 @@ export function SessionsHeader({ view, onViewChange }: SessionsHeaderProps) {
       value: "issues" as const,
       label: (
         <>
-          Issues {openIssues > 0 && <span className="lgcount">{openIssues}</span>}
-          {view === "issues" && openIssues > 0 && " not resolved"}
+          Issues {waiting > 0 && <span className="lgcount">{waiting}</span>}
+          {view === "issues" && waiting > 0 && " waiting"}
         </>
       ),
     },
