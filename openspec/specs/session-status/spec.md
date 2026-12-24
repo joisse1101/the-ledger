@@ -144,7 +144,7 @@ A session that is Needs you SHALL be labelled "Needs decision: <tool>" when it w
 - **THEN** the label is "Asking a question"
 
 ### Requirement: Surfaces share one status set
-The widget, the Live list, the All sessions list, the Timeline and the Issues view SHALL read the API's typed status and SHALL NOT interpret raw registry words. Each status SHALL have one word and one icon across surfaces, with colour never the only cue.
+The widget, the Live list, the All sessions list, the Timeline and the Follow-ups view SHALL read the API's typed status and SHALL NOT interpret raw registry words. Each status SHALL have one word and one icon across surfaces, with colour never the only cue.
 
 #### Scenario: Live list
 - **WHEN** the Live list shows a session whose raw status is `waiting` for a question
