@@ -1,4 +1,4 @@
-"""The read-only tools. Each calls the service its dashboard route calls and shapes the result
+"""The MCP tools: all read-only but `log_checkpoint` and `save_handover`. Each calls the service its dashboard route calls and shapes the result
 with the same `schemas` helper, so a tool's output equals the route's JSON.
 
 `register` wraps every tool in one function that logs the call (the event `mcp.tool_call`): see `_with_logging`."""
@@ -22,12 +22,14 @@ from starlette.requests import Request
 from app.core.log_context import log_event
 from app.core.security import MCP_KEY_SCOPE_KEY, is_local
 from app.schemas.common import SESSION_ID_PATTERN
+from app.schemas.follow_ups import NOTE_MAX
 from app.schemas.projects import projects_json
 from app.schemas.sessions import session_json
 from app.schemas.transcripts import SortField, transcript_page_json
 from app.services import (
     checkpoint_service,
     follow_up_service,
+    handover_service,
     message_service,
     overview_service,
     progress_report_service,
@@ -184,13 +186,29 @@ def get_follow_up_trace(number: int) -> dict[str, Any]:
 SESSION_HEADER = "x-ledger-session"
 
 
-def log_checkpoint(ctx: Context, session_id: str, note: str) -> dict[str, Any]:
-    check_session_id(session_id)
+def _writer_of(ctx: Context) -> tuple[bool, Optional[str]]:
+    """Who asks to write: whether the caller is on this PC, and the session its header names (when it sends one)."""
     request = ctx.request_context.request
     local = isinstance(request, Request) and is_local(request)
     claimed = request.headers.get(SESSION_HEADER) if isinstance(request, Request) else None
+    return local, claimed
+
+
+def log_checkpoint(ctx: Context, session_id: str, note: str) -> dict[str, Any]:
+    check_session_id(session_id)
+    local, claimed = _writer_of(ctx)
     saved = _as_tool_error(lambda: checkpoint_service.log_session_note(session_id, note, local, claimed))
     return {"id": saved["id"], "session_id": saved["session_id"], "created_at": saved["created_at"]}
+
+
+def save_handover(ctx: Context, session_id: str, file_name: str, note: str = "") -> dict[str, Any]:
+    check_session_id(session_id)
+    local, claimed = _writer_of(ctx)
+    if len(note.strip()) > NOTE_MAX:
+        raise ToolError(f"A note can be at most {NOTE_MAX} characters")
+    return _as_tool_error(
+        lambda: handover_service.save_from_session(session_id, file_name, note, local, claimed)
+    )
 
 
 _PROJECT_HELP = "the folder path exactly as list_projects returns it"
@@ -336,4 +354,13 @@ def register(server: MCPServer) -> None:
         f"most {checkpoint_service.NOTE_LIMIT} characters). A session can only write its own: the call is an error "
         "from a remote device, for a session that is not running now, or when the X-Ledger-Session header "
         "names another session."
+    ), WRITE)
+    add(save_handover, (
+        "Save the handover file you wrote for your own session, so it shows in the Ledger's Follow-ups. Write "
+        "the file first, directly in your project's memory folder, then give its name. Parameters: session_id "
+        "(your own session's id), file_name (the bare name, handover-....md; a path is an error; at most "
+        f"{handover_service.MAX_HANDOVER_CHARS} characters of UTF-8 text) and note (optional, the user's own "
+        "note). Returns the follow-up's number and title. No Claude run is started. Saving again while that "
+        "follow-up is Waiting updates it. A session can only save its own: the call is an error from a remote "
+        "device, for a session that is not running now, or when the X-Ledger-Session header names another session."
     ), WRITE)

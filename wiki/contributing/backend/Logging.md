@@ -294,6 +294,7 @@ Deleting a session and opening its repo window log from `api/app/services/sessio
 | `snapshot.rescan` | INFO | `trigger` (`startup`, `timer` or `manual`), `duration_ms` | Once per completed rescan. `startup` is the scan when the backend starts, `timer` the one every ten minutes, `manual` the one from `POST /api/refresh`. The duration leaves out the wait for the rescan lock. |
 | `snapshot.refresh_failed` | ERROR | `error_type`, plus the exception | A timed rescan raised. The traceback is attached and the timer carries on with the next tick. A failed manual rescan is a 5xx and is recorded by the generic `request.service_error` or `request.exception` line. |
 | `follow_up.pickup_failed` | ERROR | `error_type`, plus the exception | A pass of the follow-ups' pickup loop raised. The loop carries on with the next one. |
+| `handover.saved_by_session` | INFO | `follow_up` | After a session saved its own handover with `save_handover`. No file name, note or text. |
 | `context.breakdown_failed` | WARNING | `session`, `error_type`, plus the exception | A session's context breakdown could not be built from its transcript, so the session detail is shown without it. The text of the transcript is not logged. |
 | `repo_cli.unreadable_output` | WARNING | `command`, `name` | `gh` printed something that is not a list of issues or pull requests, so the counts show `--`. |
 | `repo_cli.failed` | WARNING | `command`, `name`, `error_type` | `git` or `gh` could not be run (not installed) or timed out. |

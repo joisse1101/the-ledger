@@ -18,6 +18,7 @@ from typing import Optional
 from app.core.log_context import log_event
 from app.domain import follow_up_trace
 from app.repositories.db import paths
+from app.services.errors import InvalidInput
 
 logger = logging.getLogger(__name__)
 
@@ -30,6 +31,9 @@ PROMPT_CHARS = 560
 # The lengths tried for a quoted text, longest first.
 _QUOTE_CHARS = (200, 100, 40)
 _SESSION_TITLE_CHARS = 60
+# The most bytes one character of a UTF-8 file takes, a Windows line end included.
+_MAX_BYTES_PER_CHAR = 4
+_FRONTMATTER = re.compile(r"\A---\n.*?\n---\n", re.DOTALL)
 
 
 def memory_dir(cwd: str) -> Path:
@@ -46,6 +50,64 @@ def file_name(title: str, session_id: str, earlier: int) -> str:
     numbered (`-2`, `-3`) so it never overwrites an earlier one."""
     suffix = "" if earlier <= 0 else f"-{earlier + 1}"
     return f"handover-{slug(title)}-{session_id[:8]}{suffix}.md"
+
+
+def _is_handover_name(name: str) -> bool:
+    """A bare `handover-*.md` name: no separator of either kind, no drive or stream colon, no `..`."""
+    return (
+        name.startswith("handover-") and name.endswith(".md") and ".." not in name
+        and not any(char in "/\\:" or ord(char) < 32 for char in name)
+    )
+
+
+def read_session_file(project_folder: Path, name: str, max_chars: int) -> str:
+    """The text of the handover file `name` directly inside the memory folder of `project_folder` (the folder of
+    a session's transcript). InvalidInput, in words the session can repeat, for anything else: a path, a link
+    that leads elsewhere, a missing, unreadable, non-UTF-8, empty or longer than `max_chars` file."""
+    if not _is_handover_name(name):
+        raise InvalidInput(
+            "Give only the file's name, with no folder: it starts with handover- and ends with .md"
+        )
+    try:
+        # The memory folder is not resolved, so a memory folder that is itself a link is refused too.
+        folder = project_folder.resolve() / "memory"
+        path = (folder / name).resolve(strict=True)
+        if path.parent != folder or not _is_handover_name(path.name.lower()):
+            raise InvalidInput(f"{name} leads outside the session's memory folder")
+        if not path.is_file():
+            raise InvalidInput(f"{name} is not a file")
+        # No text within the limit takes more bytes than this, so a huge file is never read whole.
+        cap = max_chars * _MAX_BYTES_PER_CHAR
+        with path.open("rb") as handle:
+            data = handle.read(cap + 1)
+    except FileNotFoundError as err:
+        raise InvalidInput(f"There is no file {name} in the session's memory folder") from err
+    except OSError as err:
+        raise InvalidInput(f"{name} could not be read") from err
+    too_long = f"{name} is longer than {max_chars} characters"
+    if len(data) > cap:
+        raise InvalidInput(too_long)
+    try:
+        text = data.decode("utf-8-sig").replace("\r\n", "\n")
+    except UnicodeDecodeError as err:
+        raise InvalidInput(f"{name} is not UTF-8 text") from err
+    if len(text) > max_chars:
+        raise InvalidInput(too_long)
+    return text
+
+
+def without_frontmatter(text: str) -> str:
+    """The body of a memory file, which is what a handover stores."""
+    return _FRONTMATTER.sub("", text, count=1).strip()
+
+
+def handover_path(cwd: str, handover: dict) -> Path:
+    """Where the file of `handover` is, for a session that last worked in `cwd`. A file the session saved
+    itself lies beside its transcript, which need not be the folder of `cwd`."""
+    path = memory_dir(cwd) / handover["pointer"]
+    if handover.get("source") == "session" and not path.is_file():
+        return find_in_memory(handover["pointer"]) or path
+    return path
 
 
 def find_in_memory(name: str) -> Optional[Path]:
@@ -84,7 +146,7 @@ def resume_prompt(cwd: str, handover: dict, folder: str) -> tuple[Optional[str],
     pointer = handover.get("pointer") or ""
     if not pointer:
         return None, NO_FILE_REASON
-    reference = file_reference(memory_dir(cwd) / pointer, folder)
+    reference = file_reference(handover_path(cwd, handover), folder)
     return handover_prompt(reference, handover.get("follow_up_id")), ""
 
 

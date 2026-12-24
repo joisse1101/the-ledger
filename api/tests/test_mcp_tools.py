@@ -2,6 +2,11 @@
 
 import inspect
 import json
+import sys
+from pathlib import Path
+
+if sys.platform == "win32":
+    import _winapi
 
 import pytest
 from fastapi.testclient import TestClient
@@ -10,8 +15,12 @@ from mcp.server.mcpserver.tools.base import Tool
 
 from app import deps, main as app_main
 from app.mcp import tools
+from app.repositories import session_log_store
 from app.repositories.db import connection, paths, snapshot
-from app.services import mcp_key_service, message_service, overview_service, session_service
+from app.services import (
+    checkpoint_service, handover_files, handover_service, mcp_key_service, message_service, overview_service, session_service,
+)
+from app.services.errors import Forbidden
 from app.services.session_service import detail as session_detail
 from log_events import named
 from test_api_data import _add_session, _live_session, _use_live
@@ -19,9 +28,9 @@ from test_mcp_endpoint import HEADERS
 
 EXPECTED_TOOLS = {
     "list_projects", "list_sessions", "get_session", "get_overview", "list_live_sessions", "read_messages",
-    "log_checkpoint", "get_progress_report", "get_follow_up_trace",
+    "log_checkpoint", "get_progress_report", "get_follow_up_trace", "save_handover",
 }
-WRITE_TOOLS = {"log_checkpoint"}
+WRITE_TOOLS = {"log_checkpoint", "save_handover"}
 
 
 @pytest.fixture
@@ -45,6 +54,7 @@ def client(seeded):
         base_url="http://localhost",
         client=("127.0.0.1", 50000),
     ) as running:
+        running.seeded_root = seeded
         yield running
 
 
@@ -177,7 +187,7 @@ def test_list_live_sessions_equals_the_live_route(client):
     assert body == _route(client, "/api/live")
 
 
-def test_the_tool_list_is_exactly_the_expected_tools_and_only_log_checkpoint_writes(client):
+def test_the_tool_list_is_exactly_the_expected_tools_and_only_log_checkpoint_and_save_handover_write(client):
     tools = _rpc(client, "tools/list")["tools"]
     assert {t["name"] for t in tools} == EXPECTED_TOOLS
     assert len(tools) == len(EXPECTED_TOOLS)
@@ -200,7 +210,8 @@ def test_no_tool_starts_a_claude_run_and_the_progress_report_makes_no_cli_call(c
     monkeypatch.setattr(handover_service, "cli", Spy())
     names = {t["name"] for t in _rpc(client, "tools/list")["tools"]}
     claude_words = ("summar", "handover", "estimate", "claude")
-    assert not [n for n in names if any(word in n for word in claude_words)]
+    # save_handover stores a file the session wrote itself; its own tests check that it starts no run.
+    assert not [n for n in names - WRITE_TOOLS if any(word in n for word in claude_words)]
     result, error = call(client, "get_progress_report", time_range="month", include_ongoing=True)
     assert error is None and "missing_notes" not in result and "run" not in result
     assert asked == [] and claude_run_service.get(claude_run_service.REPORT_KEY) is None
@@ -589,6 +600,190 @@ def test_log_checkpoint_from_a_remote_key_is_refused(monkeypatch, seeded):
         assert "this machine" in str(err)
     else:
         raise AssertionError("a remote caller wrote a checkpoint")
+
+
+# --- save_handover: a session saves the file it wrote itself -----------------------------------------
+
+_HANDOVER_NAME = "handover-mock-work-live-1.md"
+
+
+@pytest.fixture
+def live_files(client, write_transcript):
+    """The live session's transcript and its memory folder."""
+    root = client.seeded_root
+    _add_session(root, write_transcript, "live-1", "/h/alpha")
+    folder = root / "projects" / paths.sanitize_project_path("/h/alpha") / "memory"
+    folder.mkdir()
+    return folder
+
+
+def _write_handover(folder, text="## Goal\nfinish the parser\n", name=_HANDOVER_NAME):
+    (folder / name).write_text(text, encoding="utf-8")
+    return name
+
+
+def _save(client, file_name=_HANDOVER_NAME, session_id="live-1", **more):
+    return call(client, "save_handover", session_id=session_id, file_name=file_name, **more)
+
+
+def _handovers():
+    return session_log_store.latest_handover("live-1"), session_log_store.list_follow_ups()
+
+
+def _nothing_saved():
+    return _handovers() == (None, [])
+
+
+def test_save_handover_makes_a_waiting_follow_up_from_the_file_without_a_claude_run(client, live_files, monkeypatch):
+    class Refuses:
+        def ask(self, prompt, model="haiku"):
+            raise AssertionError("a Claude run was started")
+
+    monkeypatch.setattr(checkpoint_service, "cli", Refuses())
+    monkeypatch.setattr(handover_service, "cli", Refuses())
+    text = "---\nname: Handover: mock\ntype: project\n---\n\n## Goal\nfinish the parser\n"
+    _write_handover(live_files, text)
+
+    body, error = _save(client, note="  check week 53  ")
+
+    assert error is None
+    handover, [follow_up] = _handovers()
+    assert body == {
+        "number": follow_up["id"], "title": follow_up["title"], "session_id": "live-1", "file_name": _HANDOVER_NAME,
+    }
+    assert (follow_up["kind"], follow_up["status"], follow_up["note"]) == ("handover", "waiting", "check week 53")
+    assert (handover["text"], handover["pointer"], handover["source"], handover["message_count"]) == (
+        "## Goal\nfinish the parser", _HANDOVER_NAME, "session", None,
+    )
+    assert sorted(p.name for p in live_files.iterdir()) == [_HANDOVER_NAME]
+
+
+def test_save_handover_again_while_waiting_updates_the_same_follow_up(client, live_files):
+    _write_handover(live_files)
+    first, _ = _save(client, note="first note")
+    _write_handover(live_files, "## Goal\nmoved on\n")
+
+    second, error = _save(client)
+
+    assert error is None and second["number"] == first["number"]
+    handover, [follow_up] = _handovers()
+    assert handover["text"] == "## Goal\nmoved on" and follow_up["note"] == "first note"
+
+
+def test_a_saved_handover_is_found_when_the_session_works_in_another_folder(client, live_files, tmp_path):
+    _write_handover(live_files)
+    _save(client)
+    handover, _ = _handovers()
+
+    found = handover_files.handover_path(str(tmp_path / "elsewhere"), handover)
+
+    assert found == live_files / _HANDOVER_NAME
+
+
+def test_save_handover_takes_a_file_of_exactly_the_limit(client, live_files):
+    _write_handover(live_files, "x" * handover_service.MAX_HANDOVER_CHARS)
+
+    _, error = _save(client)
+
+    assert error is None
+
+
+@pytest.mark.parametrize("content, words", [
+    (None, "There is no file"),
+    (b"", "is empty"),
+    (b"---\nname: x\n---\n\n  \n", "is empty"),
+    (b"x" * 8001, "longer than 8000 characters"),
+    (b"x" * 100_000, "longer than 8000 characters"),
+    (b"\xff\xfe not text", "not UTF-8"),
+])
+def test_save_handover_refuses_a_missing_empty_too_long_or_binary_file(client, live_files, content, words):
+    if content is not None:
+        (live_files / _HANDOVER_NAME).write_bytes(content)
+
+    body, error = _save(client)
+
+    assert body is None and words in error
+    assert _nothing_saved()
+
+
+@pytest.mark.parametrize("file_name", [
+    "memory/handover-x.md", "memory\\handover-x.md", "../handover-x.md", "handover-..md", "handover-x/../y.md",
+    "C:handover-x.md", "C:\\mock\\handover-x.md", "/mock/handover-x.md", "handover-x.md:stream", "notes.md",
+    "handover-x.txt",
+])
+def test_save_handover_refuses_a_path_or_another_name_without_reading_a_file(client, live_files, monkeypatch, file_name):
+    def forbidden(*args, **kwargs):
+        raise AssertionError("a file was opened")
+
+    monkeypatch.setattr(Path, "resolve", forbidden)
+
+    body, error = _save(client, file_name=file_name)
+
+    assert body is None and "only the file's name" in error
+    assert _nothing_saved()
+
+
+def test_save_handover_refuses_a_folder_of_that_name(client, live_files):
+    (live_files / _HANDOVER_NAME).mkdir()
+
+    body, error = _save(client)
+
+    assert body is None and "is not a file" in error
+    assert _nothing_saved()
+
+
+def test_save_handover_refuses_a_link_that_leads_out(client, live_files, seeded):
+    outside = seeded / "handover-outside.md"
+    outside.write_text("mock secret", encoding="utf-8")
+    try:
+        (live_files / _HANDOVER_NAME).symlink_to(outside)
+    except OSError:
+        pytest.skip("this account may not make symbolic links")
+
+    body, error = _save(client)
+
+    assert body is None and "leads outside" in error
+    assert _nothing_saved()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="junctions are a Windows link")
+def test_save_handover_refuses_a_memory_folder_that_is_a_junction(client, live_files, seeded):
+    outside = seeded / "elsewhere"
+    outside.mkdir()
+    _write_handover(outside)
+    live_files.rmdir()
+    _winapi.CreateJunction(str(outside), str(live_files))
+
+    body, error = _save(client)
+
+    assert body is None and "leads outside" in error
+    assert _nothing_saved()
+
+
+def test_save_handover_refuses_a_session_that_is_not_live_or_another_sessions_header(client, live_files):
+    _write_handover(live_files)
+
+    body, error = _save(client, session_id="aaa-1")
+    response = client.post(
+        "/api/mcp",
+        json={"jsonrpc": "2.0", "id": 98, "method": "tools/call", "params": {
+            "name": "save_handover", "arguments": {"session_id": "live-1", "file_name": _HANDOVER_NAME}}},
+        headers={**HEADERS, "X-Ledger-Session": "someone-else"},
+    )
+
+    assert body is None and "not running" in error
+    assert response.json()["result"]["isError"] is True
+    assert "can only save a handover for itself" in response.json()["result"]["content"][0]["text"]
+    assert _nothing_saved() and session_log_store.latest_handover("aaa-1") is None
+
+
+def test_save_handover_refuses_a_remote_caller(client, live_files):
+    _write_handover(live_files)
+
+    with pytest.raises(Forbidden, match="Only a session on this machine can save a handover"):
+        handover_service.save_from_session("live-1", _HANDOVER_NAME, "", local=False)
+
+    assert _nothing_saved()
 
 
 # --- get_follow_up_trace: where a follow-up went --------------------------------------------------------------------

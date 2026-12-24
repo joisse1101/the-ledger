@@ -165,17 +165,24 @@ def run(session_id: str) -> dict[str, Any]:
     return checkpoint
 
 
+def require_own_live_session(session_id: str, local: bool, claimed_session: Optional[str], action: str) -> None:
+    """The checks of a tool that writes for a session: only a local caller, only the session the caller's
+    `X-Ledger-Session` header names (when it sends one), and only a live one. `action` completes the refusals,
+    as in "log a checkpoint"."""
+    if not local:
+        raise Forbidden(f"Only a session on this machine can {action}")
+    if claimed_session and claimed_session != session_id:
+        raise Forbidden(f"A session can only {action} for itself")
+    if not deps.live.is_live_now(session_id):
+        raise InvalidInput("That session is not running now")
+
+
 def log_session_note(
     session_id: str, note: str, local: bool, claimed_session: Optional[str] = None
 ) -> dict[str, Any]:
     """A session's own note as a checkpoint. Only a local caller, only a live session, and only the
     session the caller's `X-Ledger-Session` header names (when it sends one)."""
-    if not local:
-        raise Forbidden("Only a session on this machine can log a checkpoint")
-    if claimed_session and claimed_session != session_id:
-        raise Forbidden("A session can only log a checkpoint for itself")
-    if not deps.live.is_live_now(session_id):
-        raise InvalidInput("That session is not running now")
+    require_own_live_session(session_id, local, claimed_session, "log a checkpoint")
     text = note.strip()
     if not text:
         raise InvalidInput("A note needs text")

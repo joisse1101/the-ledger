@@ -114,7 +114,7 @@ def _handover_prompt(follow_up: dict[str, Any], folder: str) -> tuple[Optional[s
     handover = store.latest_handover_of_follow_up(follow_up["id"])
     if handover is not None:
         pointer = handover["pointer"]
-        path = handover_files.memory_dir(session_log_service.cwd_of(handover["session_id"])) / pointer
+        path = handover_files.handover_path(session_log_service.cwd_of(handover["session_id"]), handover)
         if not pointer:
             return None, handover_files.NO_FILE_REASON, ""
     else:
