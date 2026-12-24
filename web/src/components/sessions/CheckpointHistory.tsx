@@ -9,7 +9,7 @@ import {
   useUndoFollowUp,
 } from "../../api/queries";
 import type { Checkpoint, CheckpointFlag, FlagKind, TimelineCard as Card } from "../../api/types";
-import { FOLLOW_UP_KIND_LABELS } from "../../lib/issues";
+import { FOLLOW_UP_KIND_LABELS } from "../../lib/followUps";
 import { clock, clockWithDay } from "../../lib/timeline";
 import { Toast, type ToastAction } from "../Toast";
 import { IssueStatusBadge } from "./IssueStatusBadge";

@@ -1,0 +1,33 @@
+.wrap { position: relative; display: inline-flex; }
+
+/* Not laid out until shown, so it never widens the page; `aria-describedby` reads it all the same. */
+.bubble {
+  position: absolute;
+  z-index: 40;
+  top: calc(100% + 0.25rem);
+  left: 0;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(17rem, 80vw);
+  padding: 0.375rem 0.625rem;
+  border: 1px solid var(--input-border);
+  border-radius: var(--radius-md);
+  background: var(--bg-main);
+  color: var(--text-main);
+  box-shadow: var(--shadow-sm);
+  font-size: var(--font-xs);
+  font-weight: 400;
+  line-height: 1.45;
+  text-align: left;
+  white-space: normal;
+  display: none;
+  pointer-events: none;
+}
+
+/* A phone stacks the controls at the left, where a bubble ending at one would leave the screen. */
+@media (--medium-up) {
+  .end { left: auto; right: 0; }
+}
+
+.wrap:hover .bubble,
+.wrap:focus-within .bubble { display: block; }

@@ -10,9 +10,9 @@
 
 Satisfies: follow-ups-view (filters, row, actions, buttons, empty, failures), web-dashboard (header, Filters bar).
 
-- [ ] 2.1 Turn `web/src/lib/issues.ts` into `followUps.ts` as design D2 says. Verify with `web/src/lib/followUps.test.ts`: age text, wording per source and per link, and the actions for each kind and status.
-- [ ] 2.2 Add the `followups` view to `web/src/lib/sessionFilters.ts`, `useSessionFilters.ts`, `SessionsHeader.tsx` and `SessionsPage.tsx`, with the older address read as the new one. Verify with `SessionsPage.test.tsx` and `sessionFilters.test.ts`: the count of Waiting, an older link with an issue number, and no Filters bar on the view.
-- [ ] 2.3 Build `FollowUpsView.tsx` and `FollowUpRow.tsx` from `SessionsIssues.dc.html` and the empty state from `followups-list-empty-desktop.dc.html`, without the parts design.md lists as later. Verify with `FollowUpsView.test.tsx`: each kind and status, counts per kind, Mark done with Undo, Undo link, Reopen, focus on the message after an action, nothing matches, empty, and both failures.
+- [x] 2.1 Turn `web/src/lib/issues.ts` into `followUps.ts` as design D2 says. Verify with `web/src/lib/followUps.test.ts`: age text, wording per source and per link, and the actions for each kind and status.
+- [x] 2.2 Add the `followups` view to `web/src/lib/sessionFilters.ts`, `useSessionFilters.ts`, `SessionsHeader.tsx` and `SessionsPage.tsx`, with the older address read as the new one. Verify with `SessionsPage.test.tsx` and `sessionFilters.test.ts`: the count of Waiting, an older link with an issue number, and no Filters bar on the view.
+- [x] 2.3 Build `FollowUpsView.tsx` and `FollowUpRow.tsx` from `SessionsIssues.dc.html` and the empty state from `followups-list-empty-desktop.dc.html`, without the parts design.md lists as later. Verify with `FollowUpsView.test.tsx`: each kind and status, counts per kind, Mark done with Undo, Undo link, Reopen, focus on the message after an action, nothing matches, empty, and both failures.
 
 ## 3. Trail
 

@@ -186,7 +186,7 @@ export function TimelineView({
           onClose={() => setFlagging(null)}
           onShowIssues={() => {
             setFlagging(null);
-            filterState.setView("issues");
+            filterState.setView("followups");
           }}
         />
       )}

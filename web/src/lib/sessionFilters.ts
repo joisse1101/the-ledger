@@ -1,8 +1,8 @@
-// The filter state of Manage Sessions, shared by every view (All sessions, Timeline, Issues) and the
+// The filter state of Manage Sessions, shared by every view (All sessions, Timeline, Follow-ups) and the
 // progress report. The names and values match the query parameters of `GET /api/timeline`
 // (`range`, `months`, `project`, `status`, `flagged_only`), so one object feeds both lists.
 
-export type SessionsView = "all" | "timeline" | "issues";
+export type SessionsView = "all" | "timeline" | "followups";
 export type RangeName = "day" | "week" | "month";
 export type StatusFilter = "all" | "ongoing" | "handed-over" | "ended";
 export type GroupBy = "time" | "project";
@@ -18,7 +18,9 @@ export interface SessionFilters {
   groupBy: GroupBy;
 }
 
-export const VIEWS: readonly SessionsView[] = ["all", "timeline", "issues"];
+export const VIEWS: readonly SessionsView[] = ["all", "timeline", "followups"];
+/** Older links name the Follow-ups view by what it was before. */
+const VIEW_ALIASES: Record<string, SessionsView> = { issues: "followups" };
 export const RANGE_LABELS: Record<RangeName, string> = { day: "Past day", week: "Past week", month: "Past month" };
 export const STATUS_LABELS: Record<StatusFilter, string> = {
   all: "All",
@@ -49,7 +51,8 @@ function oneOf<T extends string>(value: string | null, allowed: readonly T[], fa
 }
 
 export function parseView(params: URLSearchParams): SessionsView {
-  return oneOf(params.get("view"), VIEWS, "all");
+  const value = params.get("view");
+  return VIEW_ALIASES[value ?? ""] ?? oneOf(value, VIEWS, "all");
 }
 
 function parseStatus(value: string | null): StatusFilter {
@@ -144,7 +147,7 @@ export interface FilterSummary {
   count: number;
 }
 
-/** The one-line summary and the active count. Status is part of both (the Timeline boards draw "All statuses" and count a chosen status) on every view that has the Status row; the Issues view has its own chips. `extras` are filters only one view has, already
+/** The one-line summary and the active count. Status is part of both (the Timeline boards draw "All statuses" and count a chosen status) on every view that has the Status row; the Follow-ups view has its own rows. `extras` are filters only one view has, already
  *  worded (for example "Branch: main"); each counts as one. */
 export function summarizeFilters(filters: SessionFilters, view: SessionsView, extras: string[] = []): FilterSummary {
   const parts: string[] = [];
@@ -155,7 +158,7 @@ export function summarizeFilters(filters: SessionFilters, view: SessionsView, ex
   }
   parts.push(projectText(filters.projects));
   if (filters.projects.length) count += 1;
-  if (view !== "issues") {
+  if (view !== "followups") {
     parts.push(filters.status === "all" ? "All statuses" : STATUS_LABELS[filters.status]);
     if (filters.status !== "all") count += 1;
   }

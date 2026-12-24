@@ -2,14 +2,9 @@ import { describe, expect, it } from "vitest";
 import type { FollowUp, FollowUpStep } from "../api/types";
 import { DEFAULT_FILTERS } from "./sessionFilters";
 import {
-  FOLLOW_UP_KIND_LABELS,
-  FOLLOW_UP_STATUS_LABELS,
   filterFollowUps,
-  issueNumber,
   toolsText,
   traceEvents,
-  undoableDone,
-  undoableLink,
   withStatus,
 } from "./issues";
 
@@ -60,43 +55,12 @@ describe("filterFollowUps", () => {
   });
 });
 
-describe("words", () => {
-  it("words the three statuses and kinds", () => {
-    expect(FOLLOW_UP_STATUS_LABELS).toEqual({ waiting: "Waiting", "picked-up": "Picked up", done: "Done" });
-    expect(FOLLOW_UP_KIND_LABELS).toEqual({ "fix-later": "Fix later", bookmark: "Bookmark", handover: "Handover" });
-  });
-
-  it("withStatus shows every follow-up under All and one status under a chip", () => {
+describe("withStatus", () => {
+  it("shows every follow-up under All and one status under a chip", () => {
     const list = [followUp(), followUp({ id: 2, status: "done" }), followUp({ id: 3, status: "picked-up" })];
     expect(withStatus(list, "all").map((f) => f.id)).toEqual([1, 2, 3]);
     expect(withStatus(list, "done").map((f) => f.id)).toEqual([2]);
     expect(withStatus(list, "waiting").map((f) => f.id)).toEqual([1]);
-  });
-});
-
-describe("issueNumber", () => {
-  it("reads the number at the end of the link", () => {
-    expect(issueNumber("https://example.com/acme/app/issues/12")).toBe(12);
-    expect(issueNumber("https://example.com/acme")).toBeNull();
-  });
-});
-
-describe("what can be undone", () => {
-  const linked = step({ id: 2, action_id: "a2", kind: "linked", how: "hand", undoable: true });
-  const done = step({ id: 3, action_id: "a3", kind: "done", session_id: null, undoable: true });
-
-  it("offers the link of the continuing session", () => {
-    expect(undoableLink(followUp({ current_session: CONTINUING, steps: [step(), linked] }))?.action_id).toBe("a2");
-  });
-
-  it("offers no link without a continuing session", () => {
-    expect(undoableLink(followUp({ current_session: null, steps: [step(), linked] }))).toBeNull();
-  });
-
-  it("offers Mark done only while it is the last step of a Done follow-up", () => {
-    expect(undoableDone(followUp({ status: "done", steps: [step(), done] }))?.action_id).toBe("a3");
-    const reopened = step({ id: 4, kind: "reopened", session_id: null });
-    expect(undoableDone(followUp({ status: "waiting", steps: [done, reopened] }))).toBeNull();
   });
 });
 

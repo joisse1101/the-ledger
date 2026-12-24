@@ -14,6 +14,13 @@ import {
 
 const filters = (patch: Partial<SessionFilters>): SessionFilters => ({ ...DEFAULT_FILTERS, ...patch });
 
+describe("the view in the URL", () => {
+  it("reads followups, and the older issues as the same view", () => {
+    expect(parseView(new URLSearchParams("view=followups"))).toBe("followups");
+    expect(parseView(new URLSearchParams("view=issues"))).toBe("followups");
+  });
+});
+
 describe("reading and writing the URL", () => {
   it("round-trips every filter", () => {
     const chosen = filters({
@@ -94,12 +101,12 @@ describe("the summary", () => {
     expect(summary.count).toBe(4);
   });
 
-  it("names a chosen Status and counts it, and leaves it out of the Issues view", () => {
+  it("names a chosen Status and counts it, and leaves it out of the Follow-ups view", () => {
     expect(summarizeFilters(filters({ status: "ended", flaggedOnly: true }), "timeline")).toEqual({
       text: "Past week · All projects · Ended · Flagged only",
       count: 2,
     });
-    expect(summarizeFilters(filters({ status: "ended" }), "issues")).toEqual({ text: "Past week · All projects", count: 0 });
+    expect(summarizeFilters(filters({ status: "ended" }), "followups")).toEqual({ text: "Past week · All projects", count: 0 });
   });
 
   it("leaves the range out of the All sessions list and counts its extras", () => {

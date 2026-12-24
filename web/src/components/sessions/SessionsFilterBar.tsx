@@ -210,7 +210,7 @@ export function SessionsFilterBar({
             </button>
           )}
         </div>
-        {view !== "issues" && (
+        {view !== "followups" && (
           <StatusFilterRow value={filters.status} onChange={(status) => onChange({ status })} counts={statusCounts} />
         )}
         {view === "timeline" && (

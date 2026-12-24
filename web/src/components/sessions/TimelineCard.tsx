@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useOutcome } from "../../api/queries";
 import type { TimelineCard as Card } from "../../api/types";
 import { claudeFailureReason } from "../../lib/claudeFailure";
-import { FOLLOW_UP_KIND_LABELS, FOLLOW_UP_STATUS_LABELS } from "../../lib/issues";
+import { FOLLOW_UP_KIND_LABELS, FOLLOW_UP_STATUS_LABELS } from "../../lib/followUps";
 import { clock, dateWithClock, metaText } from "../../lib/timeline";
 import { useClaudeActions } from "./ClaudeActions";
 import { CopyResumeButton, ResumeStatusLine, showsResumeCommand, useCopyResume } from "./CopyResumeCommand";

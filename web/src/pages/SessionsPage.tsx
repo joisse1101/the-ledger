@@ -1,6 +1,6 @@
 import { useCallback } from "react";
 import { useSearchParams } from "react-router-dom";
-import { IssuesView } from "../components/sessions/IssuesView";
+import { FollowUpsView } from "../components/sessions/FollowUpsView";
 import { AllList } from "../components/sessions/AllList";
 import { SessionDialog } from "../components/sessions/SessionDialog";
 import { ReportView } from "../components/sessions/ReportView";
@@ -84,7 +84,7 @@ export function SessionsPage() {
       ) : filterState.view === "timeline" ? (
         <TimelineView filterState={filterState} onOpenSession={openSession} />
       ) : (
-        <IssuesView filterState={filterState} onOpenSession={openSession} />
+        <FollowUpsView />
       )}
       <SessionDialog
         sessionId={sessionId}

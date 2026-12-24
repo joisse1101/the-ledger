@@ -1,0 +1,423 @@
+import { QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter, useLocation } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createQueryClient } from "../../api/queryClient";
+import type { FollowUp, FollowUpKind, FollowUpStep } from "../../api/types";
+import { FollowUpsView } from "./FollowUpsView";
+
+const iso = (day: number, h: number, m = 0) => new Date(2026, 11, day, h, m).toISOString();
+
+const ORIGIN = {
+  session_id: "mock-a", title: "Release lib", deleted: false, status: "ended" as const, status_label: "Ended",
+  folder: "C:\\work\\alpha", folder_exists: true, how: "you" as const, at: iso(14, 9),
+};
+
+const CONTINUING = { ...ORIGIN, session_id: "mock-b", title: "Day two", how: "prompt" as const };
+
+function step(over: Partial<FollowUpStep> = {}): FollowUpStep {
+  return {
+    id: 1, action_id: "a1", kind: "linked", how: "hand", at: iso(15, 7), session_id: "mock-b", session_title: "Day two",
+    session_deleted: false, session_status: null, session_status_label: null, pointer: "", undoable: true, ...over,
+  };
+}
+
+function followUp(over: Partial<FollowUp> = {}): FollowUp {
+  return {
+    id: 1, kind: "fix-later", title: "Focus ring missing", note: "Keyboard focus is invisible.", project: "alpha",
+    status: "waiting", issue_url: "", created_at: iso(15, 1, 10), updated_at: iso(15, 1, 10), flagged_in: ORIGIN,
+    current_session: null, steps: [], flags: [], notes: [], handover: null, ...over,
+  };
+}
+
+const HANDOVER = {
+  created_at: iso(15, 3, 12), pointer: "h.md", resume_prompt: "Read the handover", session_id: "mock-a",
+  session_deleted: false, session_status: null, session_status_label: null, folder: "C:\\work\\alpha", folder_exists: true,
+};
+
+interface Api {
+  followUps: FollowUp[];
+  isLocal?: boolean;
+  listFails?: boolean;
+  saveFails?: boolean;
+}
+
+/** A small server: an action changes the follow-up it names, so the list that is asked again agrees. */
+function stubApi(api: Api) {
+  let list = api.followUps;
+  let before: FollowUp[] = list;
+  const calls: { url: string; method: string; body: unknown }[] = [];
+  const change = (id: number, over: Partial<FollowUp>) => {
+    before = list;
+    list = list.map((item) => (item.id === id ? { ...item, ...over } : item));
+    return list.find((item) => item.id === id) as FollowUp;
+  };
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: string, init?: RequestInit) => {
+      const method = init?.method ?? "GET";
+      calls.push({ url: input, method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      const respond = (data: unknown, status = 200) =>
+        new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
+      if (input === "/api/meta") return respond({ refreshed_at: null, is_local: api.isLocal ?? true, remote_mode: { enabled: false } });
+      if (input === "/api/live") {
+        return respond({ sessions: [{ session_id: "mock-c", title: "Live one", project: "alpha", status_label: "Working", pids: [1] }] });
+      }
+      if (method === "POST") {
+        if (api.saveFails) throw new TypeError("offline");
+        const [, id, action] = /follow-ups\/(\d+)\/(\w+)$/.exec(input) ?? [];
+        if (action === "done") return respond({ follow_up: change(Number(id), { status: "done" }), action_id: "a-done" });
+        if (action === "reopen") {
+          return respond({ follow_up: change(Number(id), { status: "waiting", current_session: null }), action_id: "a-re" });
+        }
+        if (action === "link") {
+          const linked = { status: "done" as const, current_session: { ...CONTINUING, title: "Live one" }, steps: [step()] };
+          return respond({ follow_up: change(Number(id), linked), action_id: "a-link" });
+        }
+        const body = JSON.parse(String(init?.body));
+        if (body.action_id === "a-done" || body.action_id === "a-link") {
+          list = before;
+          return respond({ follow_up: list.find((item) => item.id === Number(id)) });
+        }
+        return respond({ follow_up: change(Number(id), { status: "waiting", current_session: null, steps: [] }) });
+      }
+      if (api.listFails) return respond({ detail: "Broken" }, 500);
+      return respond({ follow_ups: list });
+    }),
+  );
+  return calls;
+}
+
+function Search() {
+  return <output data-testid="search">{useLocation().search}</output>;
+}
+
+function renderView(url = "/sessions?view=followups") {
+  render(
+    <QueryClientProvider client={createQueryClient()}>
+      <MemoryRouter initialEntries={[url]}>
+        <FollowUpsView />
+        <Search />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+const search = () => screen.getByTestId("search").textContent;
+const row = (title = "Focus ring missing") => screen.findByRole("listitem", { name: title });
+const button = (within_: HTMLElement, name: string) => within(within_).getByRole("button", { name });
+const chip = (name: RegExp) => screen.getByRole("radio", { name });
+const posts = (calls: { url: string; method: string }[]) => calls.filter((c) => c.method === "POST").map((c) => c.url);
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(2026, 11, 15, 8, 10));
+  vi.stubGlobal("matchMedia", (query: string) => ({ matches: true, media: query, addEventListener: () => {}, removeEventListener: () => {} }));
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+describe("the list", () => {
+  const list = [
+    followUp({ id: 3, title: "Newest", kind: "handover", handover: HANDOVER }),
+    followUp({ id: 2, title: "Saved", kind: "bookmark" }),
+    followUp(),
+    followUp({ id: 4, title: "Old fix", status: "done" }),
+  ];
+
+  it("opens on the Waiting follow-ups of every kind, in the server's order, with a count per status", async () => {
+    stubApi({ followUps: list });
+    renderView();
+
+    await row("Newest");
+    expect(screen.getAllByRole("listitem").map((item) => item.getAttribute("aria-label"))).toEqual([
+      "Newest", "Saved", "Focus ring missing",
+    ]);
+    expect(chip(/^Waiting\s*3/)).toHaveAttribute("aria-checked", "true");
+    expect(chip(/^Picked up\s*0/)).toBeInTheDocument();
+    expect(chip(/^Done\s*1/)).toBeInTheDocument();
+    expect(chip(/^All$/)).toHaveAttribute("aria-checked", "true");
+  });
+
+  it("lists and counts only the chosen kind, and keeps the choices in the URL", async () => {
+    stubApi({ followUps: list });
+    renderView();
+    await row("Newest");
+
+    fireEvent.click(chip(/^Handover$/));
+
+    expect(screen.getAllByRole("listitem")).toHaveLength(1);
+    expect(chip(/^Waiting\s*1/)).toBeInTheDocument();
+    expect(chip(/^Done\s*0/)).toBeInTheDocument();
+    expect(search()).toBe("?view=followups&kind=handover");
+    fireEvent.click(chip(/^Done/));
+    expect(search()).toBe("?view=followups&status=done&kind=handover");
+  });
+
+  it("says nothing matches and what to change for a kind", async () => {
+    stubApi({ followUps: list });
+    renderView("/sessions?view=followups&status=done&kind=bookmark");
+
+    expect(await screen.findByRole("heading", { name: "Nothing matches" })).toBeInTheDocument();
+    expect(screen.getByText("Choose All under Kind, or another status.")).toBeInTheDocument();
+  });
+
+  it("says nothing is under a status when All kinds are chosen", async () => {
+    stubApi({ followUps: list });
+    renderView("/sessions?view=followups&status=picked-up");
+
+    expect(await screen.findByText("Nothing under this status.")).toBeInTheDocument();
+  });
+
+  it("explains how to make a follow-up when nothing is Waiting", async () => {
+    stubApi({ followUps: [followUp({ status: "done" })] });
+    renderView();
+
+    expect(await screen.findByRole("heading", { name: "No follow-ups waiting" })).toBeInTheDocument();
+    expect(screen.getByText(/Press Flag on a session, message or checkpoint/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open Timeline" })).toHaveAttribute("href", "/sessions?view=timeline");
+    expect(screen.queryByText("Nothing matches")).toBeNull();
+  });
+
+  it("marks the follow-up the address names", async () => {
+    stubApi({ followUps: list });
+    renderView("/sessions?view=followups&followup=4");
+
+    const item = await row("Old fix");
+    expect(within(item).getByRole("link", { name: "Old fix" })).toHaveAttribute("aria-current", "true");
+  });
+
+  it("says the list could not be loaded and what to check", async () => {
+    stubApi({ followUps: [], listFails: true });
+    renderView();
+
+    expect(await screen.findByRole("alert", undefined, { timeout: 5000 })).toHaveTextContent(
+      "Couldn't load your follow-ups. Check that the Ledger is running, then refresh the page.",
+    );
+  });
+});
+
+describe("a row", () => {
+  it("says its kind, status, number, age, title, project, note and where it was flagged", async () => {
+    stubApi({ followUps: [followUp({ id: 12 })] });
+    renderView();
+
+    const item = await row();
+    for (const text of ["Fix later", "Waiting", "FU-12", "7 h old", "Keyboard focus is invisible."]) {
+      expect(within(item).getByText(text)).toBeInTheDocument();
+    }
+    expect(item).toHaveTextContent("alpha · flagged in Release lib, Tue 15 Dec 01:10");
+    expect(within(item).getByRole("link", { name: "Release lib" })).toHaveAttribute("href", "/sessions?view=followups&session=mock-a");
+    expect(within(item).getByRole("link", { name: "Focus ring missing" })).toHaveAttribute(
+      "href", "/sessions?view=followups&status=waiting&followup=12",
+    );
+  });
+
+  it("links a flagged message to that message", async () => {
+    const flag = {
+      type: "message" as const, flag_id: 1, session_id: "mock-a", session_title: "Release lib", session_deleted: false,
+      excerpt: "", note: "", flagged_at: iso(15, 1), message_index: 2, role: "user" as const, kind: "text" as const,
+      message_at: null,
+    };
+    stubApi({ followUps: [followUp({ flags: [flag] })] });
+    renderView();
+
+    const item = await row();
+    expect(item).toHaveTextContent("flagged in a message in Release lib");
+    expect(within(item).getByRole("link", { name: "Release lib" })).toHaveAttribute(
+      "href", "/sessions?view=followups&session=mock-a&message=2",
+    );
+  });
+
+  it("says when a handover was handed over", async () => {
+    stubApi({ followUps: [followUp({ kind: "handover", handover: HANDOVER })] });
+    renderView();
+
+    expect(await row()).toHaveTextContent("alpha · handed over Tue 15 Dec 03:12 in Release lib");
+  });
+
+  it("names a session the Ledger found and says who linked it", async () => {
+    stubApi({ followUps: [followUp({ status: "picked-up", current_session: CONTINUING, steps: [step()] })] });
+    renderView("/sessions?view=followups&status=picked-up");
+
+    const item = await row();
+    expect(item).toHaveTextContent("Continued in Day two. Linked by the Ledger.");
+    expect(item).toHaveTextContent("Press Mark done once the fix is finished.");
+    expect(button(item, "Undo link")).toBeInTheDocument();
+  });
+
+  it("keeps a deleted session's title without a link and says it is deleted", async () => {
+    stubApi({ followUps: [followUp({ flagged_in: { ...ORIGIN, deleted: true } })] });
+    renderView();
+
+    const item = await row();
+    expect(item).toHaveTextContent("flagged in Release lib (session deleted)");
+    expect(within(item).queryByRole("link", { name: "Release lib" })).toBeNull();
+  });
+
+  it.each(["fix-later", "bookmark", "handover"] as FollowUpKind[])("offers the actions of a waiting %s", async (kind) => {
+    stubApi({ followUps: [followUp({ kind, handover: kind === "handover" ? HANDOVER : null })] });
+    renderView();
+
+    const item = await row();
+    await within(item).findByRole("button", { name: "Continue" });
+    expect(within(item).getAllByRole("button").map((b) => b.textContent)).toEqual(["Continue", "I continued this in…", "Mark done"]);
+  });
+
+  it("offers Reopen only on a Done follow-up the user marked done", async () => {
+    stubApi({ followUps: [followUp({ status: "done" })] });
+    renderView("/sessions?view=followups&status=done");
+
+    const item = await row();
+    await within(item).findByRole("button", { name: "Reopen" });
+    expect(within(item).getAllByRole("button")).toHaveLength(1);
+    expect(item).toHaveTextContent("Marked done by you.");
+  });
+
+  it("describes every action with its tooltip", async () => {
+    stubApi({ followUps: [followUp()] });
+    renderView();
+
+    const item = await row();
+    const done = await within(item).findByRole("button", { name: "Mark done" });
+    expect(done).toHaveAccessibleDescription("Moves this to Done now. You can undo it.");
+    expect(button(item, "Continue")).toHaveAccessibleDescription(/Copies the title and number/);
+    expect(button(item, "I continued this in…")).toHaveAccessibleDescription(/Opens the session list/);
+  });
+
+  it("says beside Continue why it is off", async () => {
+    const handover = { ...HANDOVER, resume_prompt: null, resume_prompt_reason: "No handover file was saved" };
+    stubApi({ followUps: [followUp({ kind: "handover", handover })] });
+    renderView();
+
+    const item = await row();
+    expect(await within(item).findByRole("button", { name: "Continue" })).toBeDisabled();
+    expect(within(item).getByText("No handover file was saved")).toBeInTheDocument();
+  });
+
+  it("copies on Continue and says so", async () => {
+    const writeText = vi.fn(async () => {});
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    const calls = stubApi({ followUps: [followUp({ kind: "handover", handover: HANDOVER })] });
+    renderView();
+
+    fireEvent.click(await within(await row()).findByRole("button", { name: "Continue" }));
+
+    expect(await screen.findByText("Resume prompt copied. Paste it into Claude Code.")).toBeInTheDocument();
+    expect(writeText).toHaveBeenCalledWith("Read the handover");
+    expect(posts(calls)).toEqual([]);
+  });
+
+  it("gives a remote device the rows and no actions", async () => {
+    stubApi({ followUps: [followUp({ kind: "bookmark" })], isLocal: false });
+    renderView();
+
+    const item = await row();
+    expect(within(item).queryByRole("button")).toBeNull();
+    expect(item).not.toHaveTextContent("Mark done");
+  });
+});
+
+describe("an action", () => {
+  async function markDone() {
+    fireEvent.click(await within(await row()).findByRole("button", { name: "Mark done" }));
+    return screen.findByText("Marked done: Focus ring missing. It is under Done now.");
+  }
+
+  it("Mark done takes the row out of Waiting and focuses the line that says so", async () => {
+    const calls = stubApi({ followUps: [followUp(), followUp({ id: 2, title: "Other" })] });
+    renderView();
+
+    const line = (await markDone()).closest<HTMLElement>('[role="status"]');
+
+    expect(screen.queryByRole("listitem", { name: "Focus ring missing" })).toBeNull();
+    expect(chip(/^Done\s*1/)).toBeInTheDocument();
+    await waitFor(() => expect(line).toHaveFocus());
+    expect(posts(calls)).toEqual(["/api/follow-ups/1/done"]);
+  });
+
+  it("Undo sends the action id, puts the row back and focuses it", async () => {
+    const calls = stubApi({ followUps: [followUp(), followUp({ id: 2, title: "Other" })] });
+    renderView();
+    await markDone();
+
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+
+    const back = await row();
+    await waitFor(() => expect(back).toHaveFocus());
+    expect(screen.queryByText(/^Marked done:/)).toBeNull();
+    expect(calls.find((c) => c.url === "/api/follow-ups/1/undo")?.body).toEqual({ action_id: "a-done" });
+  });
+
+  it("drops the line when a filter changes", async () => {
+    stubApi({ followUps: [followUp()] });
+    renderView();
+    await markDone();
+
+    fireEvent.click(chip(/^Done/));
+
+    expect(screen.queryByText(/^Marked done:/)).toBeNull();
+  });
+
+  it("keeps the list on its status when the named row is marked done", async () => {
+    stubApi({ followUps: [followUp(), followUp({ id: 2, title: "Other" })] });
+    renderView("/sessions?view=followups&followup=1");
+    await markDone();
+
+    expect(chip(/^Waiting/)).toHaveAttribute("aria-checked", "true");
+  });
+
+  it("Undo link on a Done handover makes it Waiting with no session, with nothing to undo", async () => {
+    const calls = stubApi({
+      followUps: [followUp({ kind: "handover", status: "done", handover: HANDOVER, current_session: CONTINUING, steps: [step()] })],
+    });
+    renderView("/sessions?view=followups&status=done");
+
+    fireEvent.click(await within(await row()).findByRole("button", { name: "Undo link" }));
+
+    expect(await screen.findByText("Link removed: Focus ring missing is Waiting again.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+    expect(calls.find((c) => c.url === "/api/follow-ups/1/undo")?.body).toEqual({ action_id: "a1" });
+    fireEvent.click(chip(/^Waiting/));
+    expect(await row()).not.toHaveTextContent("Day two");
+  });
+
+  it("Reopen moves a Done follow-up back to Waiting", async () => {
+    const calls = stubApi({ followUps: [followUp({ status: "done" })] });
+    renderView("/sessions?view=followups&status=done");
+
+    fireEvent.click(await within(await row()).findByRole("button", { name: "Reopen" }));
+
+    expect(await screen.findByText("Reopened: Focus ring missing. It is Waiting again.")).toBeInTheDocument();
+    expect(posts(calls)).toEqual(["/api/follow-ups/1/reopen"]);
+  });
+
+  it("links a session picked in the dialog, says so and offers Undo", async () => {
+    const calls = stubApi({ followUps: [followUp()] });
+    renderView();
+    fireEvent.click(await within(await row()).findByRole("button", { name: "I continued this in…" }));
+    fireEvent.click(await screen.findByRole("radio", { name: /Live one/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Link session" }));
+
+    expect(await screen.findByText("Linked to Live one and moved to Done.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+
+    expect(await row()).toBeInTheDocument();
+    expect(calls.find((c) => c.url === "/api/follow-ups/1/undo")?.body).toEqual({ action_id: "a-link" });
+  });
+
+  it("says a change could not be saved, why, and leaves the follow-up as it was", async () => {
+    stubApi({ followUps: [followUp()], saveFails: true });
+    renderView();
+
+    fireEvent.click(await within(await row()).findByRole("button", { name: "Mark done" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Couldn't save the change: the Ledger did not answer. It is unchanged. Try again.",
+    );
+    expect(within(await row()).getByText("Waiting")).toBeInTheDocument();
+  });
+});

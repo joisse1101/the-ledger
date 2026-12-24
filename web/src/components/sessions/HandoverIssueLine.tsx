@@ -1,6 +1,6 @@
 import { useRetryHandoverFollowUp } from "../../api/queries";
 import type { HandoverFollowUpRef, HandoverTrace, HandoverView } from "../../api/types";
-import { FOLLOW_UP_STATUS_LABELS } from "../../lib/issues";
+import { FOLLOW_UP_STATUS_LABELS } from "../../lib/followUps";
 import { clock, dateWithClock } from "../../lib/timeline";
 
 export const FOLLOW_UP_FAILED_TEXT = "Handover written. The follow-up could not be created. The handover still stands.";

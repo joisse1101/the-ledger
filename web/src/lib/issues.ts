@@ -1,18 +1,10 @@
-import type { FollowUp, FollowUpKind, FollowUpStatus, FollowUpStep, FollowUpStepKind, Note } from "../api/types";
+// What only the old Issues view still uses; it goes with that view. The rules live in followUps.ts.
+import type { FollowUp, FollowUpStatus, FollowUpStep, FollowUpStepKind, Note } from "../api/types";
+import { FOLLOW_UP_KIND_LABELS, FOLLOW_UP_STATUS_LABELS } from "./followUps";
 import { clockWithDay } from "./timeline";
 import type { SessionFilters } from "./sessionFilters";
 
-export const FOLLOW_UP_STATUS_LABELS: Record<FollowUpStatus, string> = {
-  waiting: "Waiting",
-  "picked-up": "Picked up",
-  done: "Done",
-};
-
-export const FOLLOW_UP_KIND_LABELS: Record<FollowUpKind, string> = {
-  "fix-later": "Fix later",
-  bookmark: "Bookmark",
-  handover: "Handover",
-};
+export { FOLLOW_UP_KIND_LABELS, FOLLOW_UP_STATUS_LABELS, issueNumber, undoableDone, undoableLink } from "./followUps";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const RANGE_DAYS = { day: 1, week: 7, month: 30 } as const;
@@ -40,25 +32,6 @@ export const FOLLOW_UP_STATUS_CHIPS: FollowUpStatusChip[] = ["all", "waiting", "
 /** The follow-ups a chip shows. All shows every one, Done ones too. */
 export function withStatus(followUps: FollowUp[], chip: FollowUpStatusChip): FollowUp[] {
   return chip === "all" ? followUps : followUps.filter((followUp) => followUp.status === chip);
-}
-
-/** The GitHub issue number at the end of the link `gh` printed, or null. */
-export function issueNumber(url: string): number | null {
-  const match = /\/issues\/(\d+)\/?$/.exec(url);
-  return match ? Number(match[1]) : null;
-}
-
-/** The pickup or link that names the continuing session, when Undo link may take it back. */
-export function undoableLink(followUp: FollowUp): FollowUpStep | null {
-  if (!followUp.current_session) return null;
-  const step = [...followUp.steps].reverse().find((s) => s.kind === "picked_up" || s.kind === "linked");
-  return step?.undoable ? step : null;
-}
-
-/** The Mark done that made the follow-up Done, when Undo may take it back. */
-export function undoableDone(followUp: FollowUp): FollowUpStep | null {
-  const last = followUp.steps[followUp.steps.length - 1];
-  return followUp.status === "done" && last?.kind === "done" && last.undoable ? last : null;
 }
 
 export interface TraceEvent {

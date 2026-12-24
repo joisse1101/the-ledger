@@ -8,7 +8,7 @@ import {
   type SessionOrigin,
 } from "../../api/queries";
 import type { FlagKind, FollowUp, SessionMessage, TimelineCard } from "../../api/types";
-import { FOLLOW_UP_KIND_LABELS, issueNumber } from "../../lib/issues";
+import { FOLLOW_UP_KIND_LABELS, issueNumber } from "../../lib/followUps";
 import { groupByProject } from "../../lib/repoTargets";
 import { clock } from "../../lib/timeline";
 import { ButtonSelector } from "../ButtonSelector";

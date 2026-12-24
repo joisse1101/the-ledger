@@ -7,7 +7,7 @@ import {
   useUndoFollowUp,
 } from "../../api/queries";
 import type { MessageFlag, SessionMessage } from "../../api/types";
-import { FOLLOW_UP_KIND_LABELS, FOLLOW_UP_STATUS_LABELS } from "../../lib/issues";
+import { FOLLOW_UP_KIND_LABELS, FOLLOW_UP_STATUS_LABELS } from "../../lib/followUps";
 import { clock } from "../../lib/timeline";
 import { FlagIssueDialog } from "./FlagIssueDialog";
 import styles from "./MessagesSection.module.css";

@@ -1,0 +1,284 @@
+// The pure rules of the Follow-ups view: labels, age and row wording, what the URL says, and which
+// actions a follow-up's kind and status allow. The row and the trail share the action list.
+
+import type { FollowUp, FollowUpFlag, FollowUpKind, FollowUpStatus, FollowUpStep } from "../api/types";
+import { dateWithClock } from "./timeline";
+
+export const FOLLOW_UP_STATUS_LABELS: Record<FollowUpStatus, string> = {
+  waiting: "Waiting",
+  "picked-up": "Picked up",
+  done: "Done",
+};
+
+export const FOLLOW_UP_KIND_LABELS: Record<FollowUpKind, string> = {
+  "fix-later": "Fix later",
+  bookmark: "Bookmark",
+  handover: "Handover",
+};
+
+export const FOLLOW_UP_STATUSES: readonly FollowUpStatus[] = ["waiting", "picked-up", "done"];
+
+/** The value of the Kind row: one kind, or every follow-up. */
+export type FollowUpKindChoice = FollowUpKind | "all";
+
+export const FOLLOW_UP_KIND_CHOICES: readonly FollowUpKindChoice[] = ["all", "fix-later", "bookmark", "handover"];
+
+export const SESSION_DELETED_REASON = "Session deleted. There is nothing to resume.";
+const NO_PROMPT_REASON = "No resume prompt can be built.";
+
+const MINUTE_MS = 60 * 1000;
+const HOUR_MINUTES = 60;
+const DAY_MINUTES = 24 * HOUR_MINUTES;
+
+/** The GitHub issue number at the end of the link `gh` printed, or null. */
+export function issueNumber(url: string): number | null {
+  const match = /\/issues\/(\d+)\/?$/.exec(url);
+  return match ? Number(match[1]) : null;
+}
+
+/** The pickup or link that names the continuing session, when Undo link may take it back. */
+export function undoableLink(followUp: FollowUp): FollowUpStep | null {
+  if (!followUp.current_session) return null;
+  const step = [...followUp.steps].reverse().find((s) => s.kind === "picked_up" || s.kind === "linked");
+  return step?.undoable ? step : null;
+}
+
+/** The Mark done that made the follow-up Done, when Undo may take it back. */
+export function undoableDone(followUp: FollowUp): FollowUpStep | null {
+  const last = followUp.steps[followUp.steps.length - 1];
+  return followUp.status === "done" && last?.kind === "done" && last.undoable ? last : null;
+}
+
+// ---- the URL ----
+
+/** `?status=` on the Follow-ups view; null when it names no follow-up status (the Timeline's values do not). */
+export function parseFollowUpStatus(params: URLSearchParams): FollowUpStatus | null {
+  return FOLLOW_UP_STATUSES.find((status) => status === params.get("status")) ?? null;
+}
+
+export function parseFollowUpKind(params: URLSearchParams): FollowUpKindChoice {
+  return FOLLOW_UP_KIND_CHOICES.find((kind) => kind === params.get("kind")) ?? "all";
+}
+
+/** The follow-up the address names. `issue=` is what older links say. */
+export function parseFollowUpNumber(params: URLSearchParams): number | null {
+  const value = Number(params.get("followup") ?? params.get("issue"));
+  return Number.isInteger(value) && value > 0 ? value : null;
+}
+
+/** A copy of `params` showing one status and kind, with no follow-up named. Defaults are left out. */
+export function withChoices(params: URLSearchParams, status: FollowUpStatus, kind: FollowUpKindChoice): URLSearchParams {
+  const next = new URLSearchParams(params);
+  for (const key of ["followup", "issue", "status", "kind"]) next.delete(key);
+  if (status !== "waiting") next.set("status", status);
+  if (kind !== "all") next.set("kind", kind);
+  return next;
+}
+
+/** A copy of `params` that names one follow-up and keeps the status it is listed under. */
+export function followUpSearch(params: URLSearchParams, id: number, status: FollowUpStatus): URLSearchParams {
+  const next = new URLSearchParams(params);
+  next.delete("issue");
+  next.set("status", status);
+  next.set("followup", String(id));
+  return next;
+}
+
+// ---- the list ----
+
+export function ofKind(followUps: FollowUp[], kind: FollowUpKindChoice): FollowUp[] {
+  return kind === "all" ? followUps : followUps.filter((followUp) => followUp.kind === kind);
+}
+
+export function countByStatus(followUps: FollowUp[]): Record<FollowUpStatus, number> {
+  const counts: Record<FollowUpStatus, number> = { waiting: 0, "picked-up": 0, done: 0 };
+  for (const followUp of followUps) counts[followUp.status] += 1;
+  return counts;
+}
+
+// ---- the row's words ----
+
+/** "1 min", "8 h", "12 days" since the follow-up was made. */
+export function ageText(createdAt: string, now: Date): string {
+  const minutes = Math.max(1, Math.floor((now.getTime() - Date.parse(createdAt)) / MINUTE_MS));
+  if (minutes < HOUR_MINUTES) return `${minutes} min`;
+  if (minutes < DAY_MINUTES) return `${Math.floor(minutes / HOUR_MINUTES)} h`;
+  const days = Math.floor(minutes / DAY_MINUTES);
+  return days === 1 ? "1 day" : `${days} days`;
+}
+
+/** Where in a session a follow-up points. */
+export type OriginTarget =
+  | { type: "session"; sessionId: string }
+  | { type: "message"; sessionId: string; index: number }
+  | { type: "checkpoint"; sessionId: string; checkpointId: number | null };
+
+export interface Origin {
+  /** The words before the time: "flagged in a message in", "handed over". */
+  lead: string;
+  /** When, already worded. */
+  when: string;
+  /** The session it came from; null when none is known. */
+  session: { title: string; deleted: boolean; target: OriginTarget } | null;
+}
+
+function flagTarget(flag: FollowUpFlag): OriginTarget {
+  return flag.type === "message"
+    ? { type: "message", sessionId: flag.session_id, index: flag.message_index }
+    : { type: "checkpoint", sessionId: flag.session_id, checkpointId: flag.checkpoint_id };
+}
+
+const FLAG_LEADS: Record<FollowUpFlag["type"], string> = {
+  message: "flagged in a message in",
+  checkpoint: "flagged in a checkpoint in",
+};
+
+/** Where a follow-up was flagged or, for a handover, last handed over. */
+export function originOf(followUp: FollowUp): Origin {
+  const source = followUp.flagged_in;
+  if (followUp.kind === "handover") {
+    const step = [...followUp.steps].reverse().find((s) => s.kind === "handover_written");
+    const sessionId = step?.session_id ?? source?.session_id;
+    const session = sessionId
+      ? {
+          title: step?.session_id ? step.session_title : (source?.title ?? ""),
+          deleted: step?.session_id ? step.session_deleted : source?.deleted === true,
+          target: { type: "session" as const, sessionId },
+        }
+      : null;
+    const at = followUp.handover?.created_at ?? step?.at ?? followUp.created_at;
+    return { lead: "handed over", when: dateWithClock(at), session };
+  }
+  const when = dateWithClock(followUp.created_at);
+  if (!source) return { lead: "flagged", when, session: null };
+  const flag = followUp.flags.find((f) => f.session_id === source.session_id);
+  return {
+    lead: flag ? FLAG_LEADS[flag.type] : "flagged in",
+    when,
+    session: {
+      title: source.title,
+      deleted: source.deleted,
+      target: flag ? flagTarget(flag) : { type: "session", sessionId: source.session_id },
+    },
+  };
+}
+
+/** A copy of `params` that opens the session card, the message or the checkpoint a follow-up came from. */
+export function originSearch(params: URLSearchParams, target: OriginTarget): URLSearchParams {
+  const next = new URLSearchParams(params);
+  if (target.type === "checkpoint") {
+    // Group by Project draws the progress report, which has no cards to open.
+    for (const key of ["followup", "issue", "status", "kind", "group"]) next.delete(key);
+    next.set("view", "timeline");
+    next.set("checkpoint_session", target.sessionId);
+    next.set("checkpoint", target.checkpointId === null ? "started" : String(target.checkpointId));
+    return next;
+  }
+  next.set("session", target.sessionId);
+  if (target.type === "message") next.set("message", String(target.index));
+  else next.delete("message");
+  return next;
+}
+
+export interface Continuation {
+  lead: string;
+  sessionId: string;
+  title: string;
+  deleted: boolean;
+  linkedBy: string;
+}
+
+/** The session that continues a follow-up, and who linked it; null when none does. */
+export function continuationOf(followUp: FollowUp): Continuation | null {
+  const session = followUp.current_session;
+  if (!session) return null;
+  const byHand = session.how === "hand";
+  return {
+    lead: byHand ? "Linked to" : "Continued in",
+    sessionId: session.session_id,
+    title: session.title,
+    deleted: session.deleted,
+    linkedBy: byHand ? "Linked by you." : "Linked by the Ledger.",
+  };
+}
+
+/** What the row suggests doing next; empty when nothing needs saying. */
+export function hintText(followUp: FollowUp): string {
+  if (followUp.status === "picked-up") return "Press Mark done once the fix is finished.";
+  if (followUp.kind === "bookmark" && followUp.status === "waiting") {
+    return "Open it from the title. Mark done when you no longer need it.";
+  }
+  return "";
+}
+
+// ---- the actions ----
+
+export type FollowUpActionId = "continue" | "link" | "done" | "reopen" | "unlink";
+
+export const ACTION_LABELS: Record<FollowUpActionId, string> = {
+  continue: "Continue",
+  link: "I continued this in…",
+  done: "Mark done",
+  reopen: "Reopen",
+  unlink: "Undo link",
+};
+
+/** The actions a follow-up offers, in the order they are drawn. */
+export function actionsFor(followUp: FollowUp): FollowUpActionId[] {
+  const done = followUp.status === "done";
+  const actions: FollowUpActionId[] = done ? ["reopen"] : ["continue", "link", "done"];
+  if (followUp.status !== "waiting" && undoableLink(followUp)) actions.push("unlink");
+  return actions;
+}
+
+/** What a click does and what comes next, for the button's tooltip. */
+export function actionTooltip(action: FollowUpActionId, followUp: FollowUp): string {
+  switch (action) {
+    case "continue":
+      return followUp.kind === "handover"
+        ? "Copies the resume prompt. Nothing changes until you paste it in a session."
+        : "Copies the title and number. Nothing changes until you paste them in a session.";
+    case "link":
+      return "Opens the session list for this follow-up. Pick the session where you did the work, then confirm.";
+    case "done":
+      return "Moves this to Done now. You can undo it.";
+    case "reopen":
+      return "Moves this back to Waiting. Then press Continue when you are ready.";
+    case "unlink":
+      return "Removes this link and sets the follow-up back to Waiting. Both sessions stay.";
+  }
+}
+
+/** What Continue copies and says once copied, or why it is off. */
+export type ContinueCopy = { text: string; copied: string } | { reason: string };
+
+export function continueCopy(followUp: FollowUp): ContinueCopy {
+  if (followUp.kind !== "handover") {
+    return { text: `FU-${followUp.id}: ${followUp.title}`, copied: "Title and number copied. Paste them into Claude Code." };
+  }
+  const handover = followUp.handover;
+  // The handover row goes with its session, so without one the flagged session answers.
+  const gone = handover ? handover.session_deleted : followUp.flagged_in?.deleted === true;
+  if (gone) return { reason: SESSION_DELETED_REASON };
+  if (!handover?.resume_prompt) return { reason: handover?.resume_prompt_reason || NO_PROMPT_REASON };
+  return { text: handover.resume_prompt, copied: "Resume prompt copied. Paste it into Claude Code." };
+}
+
+/** The line that says what an action did, worded from the server's answer. */
+export function actionMessage(action: "done" | "reopen" | "unlink" | "link", answer: FollowUp): string {
+  const status = FOLLOW_UP_STATUS_LABELS[answer.status];
+  switch (action) {
+    case "done":
+      return `Marked done: ${answer.title}. It is under ${status} now.`;
+    case "reopen":
+      return `Reopened: ${answer.title}. It is ${status} again.`;
+    case "unlink":
+      return `Link removed: ${answer.title} is ${status} again.`;
+    case "link": {
+      const session = answer.current_session?.title ?? "the session";
+      if (answer.status === "done") return `Linked to ${session} and moved to Done.`;
+      if (answer.status === "picked-up") return `Linked to ${session}. It is under Picked up now.`;
+      return `Linked to ${session}. Still Waiting.`;
+    }
+  }
+}
