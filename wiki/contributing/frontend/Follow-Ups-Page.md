@@ -1,6 +1,6 @@
 # Frontend: follow-ups page
 
-This page explains how the Follow-ups view of Manage Sessions is built (the list, the trail of one follow-up and the actions they share) and the two dialogs that make and continue follow-ups. Read it before changing them. What the user sees is in [Guide: follow-ups](../../user-guide/navigating-the-ledger/Follow-Ups.md), and the routes are in [Backend: API routes](../backend/API-Routes.md#follow-ups).
+This page explains how the Follow-ups view of Manage Sessions is built (the list, the trail of one follow-up and the actions they share) and the dialogs that make, continue and link follow-ups. Read it before changing them. What the user sees is in [Guide: follow-ups](../../user-guide/navigating-the-ledger/Follow-Ups.md), and the routes are in [Backend: API routes](../backend/API-Routes.md#follow-ups).
 
 > Requirements live in `openspec/specs/follow-ups/spec.md` and `openspec/specs/web-dashboard/spec.md`. This page describes how the code meets them, not what it must do.
 
@@ -11,8 +11,9 @@ This page explains how the Follow-ups view of Manage Sessions is built (the list
 | `web/src/components/sessions/FollowUpsView.tsx` | Reads the URL and the data; draws the list, or the trail when a follow-up is named |
 | `web/src/components/sessions/FollowUpRow.tsx` | One row, plus the kind and status badges, the session name and the action buttons the trail also uses |
 | `web/src/components/sessions/FollowUpTrail.tsx` | The steps of one follow-up and its handover note |
-| `web/src/components/sessions/useFollowUpActions.tsx` | The requests, the message with Undo, the failure text, its focus, the Continue dialog and the link dialog |
-| `web/src/components/sessions/LinkSessionDialog.tsx` | Picks the live session to link |
+| `web/src/components/sessions/useFollowUpActions.tsx` | The requests, the message with Undo, the failure text, its focus, the Continue dialog and the session picker |
+| `web/src/components/sessions/FollowUpSuggestion.tsx` | "Continued in X?" on a row and on the trail |
+| `web/src/components/sessions/SessionPickerDialog.tsx` | "I continued this in…": picks any session to link |
 | `web/src/lib/followUps.ts` | The pure rules: labels, wording, the URL, which actions a status allows and the trail's steps |
 | `web/src/components/sessions/FlagDialog.tsx` | The one dialog of Flag, with `web/src/lib/flagDialog.ts` for its choices and words |
 | `web/src/components/sessions/ContinueDialog.tsx` | Continue, with `web/src/lib/continueDialog.ts` for its words; `handoverContinue` there picks what a card or row continues |
@@ -36,7 +37,7 @@ The server decides the new status. The mutation hooks put the answer's follow-up
 
 | Action | Undo sends |
 |---|---|
-| Mark done, Reopen, a link | `POST .../undo` with the answer's `action_id` |
+| Mark done, Reopen, a link, a removed suggestion | `POST .../undo` with the answer's `action_id` |
 | Undo link | `POST .../restore` with the link's `action_id` |
 
 `useFollowUpActions` holds that for both places. After Undo the list focuses the row that came back, and the trail shows "Undone. It is <status> again." and focuses that line. The message is dropped when the status, the kind or the named follow-up changes.
@@ -44,6 +45,22 @@ The server decides the new status. The mutation hooks put the answer's follow-up
 `actionsFor` gives the row and the trail the same buttons, and a note that equals the title is drawn once. `trailSteps` gives the steps: flagged or handed over (one per flag when an older follow-up has several), continued, and done. A Done follow-up that no session continued has no middle step. A Done one with no `done` step reads "because it was picked up".
 
 The note is read with `useHandover` from `GET /api/sessions/{id}/handover?file=`, only when Read handover is pressed. A deleted session takes its handover with it, so the trail then says the note is gone and offers no button. A remote device (`useMeta().is_local` false) gets no actions, and can still read the note.
+
+## Suggestion
+
+A follow-up carries `suggestion` (the session, when it started, one shared file's name and the number of shared files) or null. The page only draws it; the server works it out on each read.
+
+| Button | Request |
+|---|---|
+| Yes, link it | `POST .../link` with the suggested `session_id` |
+| No, keep waiting | `POST .../dismiss` with it |
+| Mark done, while a suggestion shows | `POST .../done` with `link_session_id`, one action for Undo |
+
+The line "Suggestion removed. Still Waiting." stands where the suggestion was, not above the list: `removedLine` of `useFollowUpActions` draws it on the row and the trail, and the trail draws its Undo (`removedUndo`) with the other buttons. A 409 on a request that named the suggestion reads "The suggestion changed"; the mutation hooks load the list again after any answer. A failure line takes the focus. Why this match opens the trail with `{focusSuggestion: true}` as router state, and the trail focuses the reason (`whyText`). A remote device gets the question and the reason without buttons.
+
+## Session picker
+
+`SessionPickerDialog` takes only the follow-up's number and finds it in `useFollowUps`, since a card or an All-list row does not know its kind. It asks `GET /api/transcripts` with `first_project`, `search_names`, `sort=updated_at` and the search, 20 rows at a time, 300 ms after the last keystroke; Load more asks for the next 20. It leaves out the handed-over session of a handover. `linkEffect` words what linking does for each kind and status. A 404 on linking shows "Not linked." with Back to the sessions.
 
 ## Flag dialog
 

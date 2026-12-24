@@ -10,7 +10,7 @@ import { buildTimeline, clockWithDay, readLastVisit, summaryTiles, writeLastVisi
 import { ContinueDialog } from "./ContinueDialog";
 import { SummariseDialog } from "./ClaudeActions";
 import { FlagDialog } from "./FlagDialog";
-import { LinkSessionDialog } from "./LinkSessionDialog";
+import { SessionPickerDialog } from "./SessionPickerDialog";
 import type { ContinueSource } from "../../lib/continueDialog";
 import { SessionsFilterBar } from "./SessionsFilterBar";
 import { DueToday, NotesEmpty, TimelineNote } from "./NotesSection";
@@ -221,7 +221,7 @@ export function TimelineView({
         </div>
       )}
       {flagging && <FlagDialog {...flagging} onClose={close(setFlagging)} />}
-      {linking && <LinkSessionDialog followUp={linking} onClose={close(setLinking)} />}
+      {linking && <SessionPickerDialog followUpId={linking.id} onClose={close(setLinking)} />}
       {summarising && (
         <SummariseDialog
           card={summarising}

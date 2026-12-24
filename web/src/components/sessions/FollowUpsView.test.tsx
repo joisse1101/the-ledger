@@ -40,6 +40,8 @@ interface Api {
   isLocal?: boolean;
   listFails?: boolean;
   saveFails?: boolean;
+  /** Every write is refused: the suggestion changed. */
+  conflict?: boolean;
 }
 
 /** A small server: an action changes the follow-up it names, so the list that is asked again agrees. */
@@ -60,8 +62,8 @@ function stubApi(api: Api) {
       const respond = (data: unknown, status = 200) =>
         new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
       if (input === "/api/meta") return respond({ refreshed_at: null, is_local: api.isLocal ?? true, remote_mode: { enabled: false } });
-      if (input === "/api/live") {
-        return respond({ sessions: [{ session_id: "mock-c", title: "Live one", project: "alpha", status_label: "Working", pids: [1] }] });
+      if (input.startsWith("/api/transcripts")) {
+        return respond({ items: [{ session_id: "mock-c", title: "Live one", project: "alpha", updated_at: iso(15, 8, 25) }], total: 1 });
       }
       if (input.endsWith("/prompt")) {
         return respond({ prompt: "Continue", reason: "", file: "h.md", folder: "C:\\work\\alpha", folder_exists: true, same_session: null });
@@ -69,7 +71,12 @@ function stubApi(api: Api) {
       if (method === "POST") {
         if (api.saveFails) throw new TypeError("offline");
         const [, id, action] = /follow-ups\/(\d+)\/(\w+)$/.exec(input) ?? [];
-        if (action === "done") return respond({ follow_up: change(Number(id), { status: "done" }), action_id: "a-done" });
+        if (api.conflict) return respond({ detail: "The suggestion is no longer this session." }, 409);
+        if (action === "done") {
+          const linked = init?.body ? { current_session: { ...CONTINUING, title: "Day two", how: "hand" as const }, steps: [step()], suggestion: null } : {};
+          return respond({ follow_up: change(Number(id), { status: "done", ...linked }), action_id: "a-done" });
+        }
+        if (action === "dismiss") return respond({ follow_up: change(Number(id), { suggestion: null }), action_id: "a-no" });
         if (action === "reopen") {
           return respond({ follow_up: change(Number(id), { status: "waiting", current_session: null }), action_id: "a-re" });
         }
@@ -78,7 +85,7 @@ function stubApi(api: Api) {
           return respond({ follow_up: change(Number(id), linked), action_id: "a-link" });
         }
         const body = JSON.parse(String(init?.body));
-        if (action === "restore" || ["a-done", "a-re", "a-link"].includes(body.action_id)) {
+        if (action === "restore" || ["a-done", "a-re", "a-link", "a-no"].includes(body.action_id)) {
           list = before;
           return respond({ follow_up: list.find((item) => item.id === Number(id)) });
         }
@@ -458,5 +465,100 @@ describe("arriving from the flag dialog", () => {
       </QueryClientProvider>,
     );
     await waitFor(() => expect(screen.getByRole("listitem", { name: "Focus ring missing" })).toHaveFocus());
+  });
+});
+
+const SUGGESTION = { session_id: "mock-b", title: "Day two", started_at: iso(15, 8, 25), shared_file: "backup_history.py", shared_count: 1 };
+const suggested = () => followUp({ kind: "handover", handover: HANDOVER, suggestion: SUGGESTION });
+const writes = (calls: { url: string; method: string; body: unknown }[]) => calls.filter((c) => c.method === "POST").map((c) => [c.url, c.body]);
+
+describe("a suggestion on a row", () => {
+  it("asks, links the session, and says what each button does", async () => {
+    stubApi({ followUps: [suggested()] });
+    renderView();
+
+    const item = await row();
+    const yes = await within(item).findByRole("button", { name: "Yes, link it" });
+    expect(within(item).getByRole("link", { name: "Day two" })).toHaveAttribute("href", "/sessions?view=followups&session=mock-b");
+    expect(within(item).getByRole("group", { name: "Continued in this session?" })).toHaveTextContent("Continued in Day two?");
+    expect(yes).toHaveAccessibleDescription("Links Day two and moves this to Done. Undo link is then on the row under Done.");
+    expect(button(item, "No, keep waiting")).toHaveAccessibleDescription("Hides this question. The follow-up stays Waiting.");
+    expect(button(item, "Mark done")).toHaveAccessibleDescription("Moves this to Done now. Also links Day two. You can undo it.");
+  });
+
+  it("Yes links it, and focus goes to the line that says so", async () => {
+    const calls = stubApi({ followUps: [suggested()] });
+    renderView();
+    fireEvent.click(await within(await row()).findByRole("button", { name: "Yes, link it" }));
+
+    const line = (await screen.findByText("Linked to Live one and moved to Done.")).closest('[role="status"]');
+    await waitFor(() => expect(line).toHaveFocus());
+    expect(writes(calls)).toEqual([["/api/follow-ups/1/link", { session_id: "mock-b" }]]);
+  });
+
+  it("No says the suggestion was removed on the row, and Undo brings it back", async () => {
+    const calls = stubApi({ followUps: [suggested()] });
+    renderView();
+    fireEvent.click(await within(await row()).findByRole("button", { name: "No, keep waiting" }));
+
+    const item = await row();
+    const line = (await within(item).findByText("Suggestion removed. Still Waiting.")).closest('[role="status"]');
+    await waitFor(() => expect(line).toHaveFocus());
+    expect(within(item).queryByRole("button", { name: "Yes, link it" })).toBeNull();
+    fireEvent.click(within(item).getByRole("button", { name: "Undo" }));
+
+    expect(await within(await row()).findByRole("button", { name: "Yes, link it" })).toBeInTheDocument();
+    await waitFor(async () => expect(await row()).toHaveFocus());
+    expect(writes(calls)).toEqual([
+      ["/api/follow-ups/1/dismiss", { session_id: "mock-b" }],
+      ["/api/follow-ups/1/undo", { action_id: "a-no" }],
+    ]);
+  });
+
+  it("Mark done sends the suggested session, and one Undo takes both back", async () => {
+    const calls = stubApi({ followUps: [suggested()] });
+    renderView();
+    fireEvent.click(await within(await row()).findByRole("button", { name: "Mark done" }));
+
+    expect(await screen.findByText("Linked to Day two and moved to Done.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+
+    expect(await within(await row()).findByRole("button", { name: "Yes, link it" })).toBeInTheDocument();
+    expect(writes(calls)).toEqual([
+      ["/api/follow-ups/1/done", { link_session_id: "mock-b" }],
+      ["/api/follow-ups/1/undo", { action_id: "a-done" }],
+    ]);
+  });
+
+  it("says that the suggestion changed on a conflict, focuses that line and loads the list again", async () => {
+    const calls = stubApi({ followUps: [suggested()], conflict: true });
+    renderView();
+    fireEvent.click(await within(await row()).findByRole("button", { name: "Mark done" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("The suggestion changed. Nothing was changed, and the follow-ups were loaded again.");
+    await waitFor(() => expect(alert).toHaveFocus());
+    await waitFor(() => expect(calls.filter((c) => c.url === "/api/follow-ups").length).toBeGreaterThan(1));
+  });
+
+  it("Why this match opens the trail with the reason, and focuses it", async () => {
+    stubApi({ followUps: [suggested()] });
+    renderView();
+    fireEvent.click(await within(await row()).findByRole("link", { name: "Why this match" }));
+
+    const reason = await screen.findByRole("group", { name: "Continued in this session?" });
+    expect(search()).toContain("followup=1");
+    expect(reason).toHaveTextContent("Tue 15 Dec 08:25. Why: same project, started after the handover, and it edited the same file, backup_history.py.");
+    expect(reason).toHaveFocus();
+  });
+
+  it("shows another device the question and the way to the reason, without buttons", async () => {
+    stubApi({ followUps: [suggested()], isLocal: false });
+    renderView();
+
+    const item = await row();
+    expect(within(item).getByRole("group", { name: "Continued in this session?" })).toHaveTextContent("Continued in Day two?");
+    expect(within(item).getByRole("link", { name: "Why this match" })).toBeInTheDocument();
+    expect(within(item).queryAllByRole("button")).toEqual([]);
   });
 });

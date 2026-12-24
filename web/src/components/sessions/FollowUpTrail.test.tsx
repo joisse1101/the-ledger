@@ -65,6 +65,8 @@ function stubApi(item: FollowUp, { isLocal = true, noteStatus = 200 } = {}) {
       if (init?.method === "POST") {
         calls.push({ url: input, body: init.body ? JSON.parse(String(init.body)) : undefined });
         if (input.endsWith("/done")) return respond({ follow_up: change({ status: "done" }), action_id: "a-done" });
+        if (input.endsWith("/dismiss")) return respond({ follow_up: change({ suggestion: null }), action_id: "a-no" });
+        if (input.endsWith("/link")) return respond({ follow_up: change({ status: "done", current_session: BY_HAND, suggestion: null }), action_id: "a-link" });
         if (input.endsWith("/reopen")) {
           return respond({ follow_up: change({ status: "waiting", current_session: null }), action_id: "a-re" });
         }
@@ -312,5 +314,59 @@ describe("the trail", () => {
     expect(await screen.findByRole("heading", { name: "There is no follow-up FU-99" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("link", { name: "Back to Follow-ups" }));
     expect(screen.getByTestId("search").textContent).toBe("?view=followups");
+  });
+});
+
+describe("a suggestion on the trail", () => {
+  const SUGGESTION = { session_id: "mock-b", title: "Day two", started_at: iso(15, 8, 25), shared_file: "backup_history.py", shared_count: 3 };
+  const group = () => screen.findByRole("group", { name: "Continued in this session?" });
+
+  it("says why, with the number of shared files, and what Mark done does", async () => {
+    stubApi(followUp({ suggestion: SUGGESTION }));
+    renderTrail();
+
+    const box = await group();
+    expect(box).toHaveTextContent("Tue 15 Dec 08:25. Why: same project, started after the handover, and it edited 3 of the same files, among them backup_history.py.");
+    expect(await within(box).findByRole("button", { name: "Yes, link it" })).toHaveAccessibleDescription(
+      "Links that session and moves this to Done. You can undo the link.",
+    );
+    expect(screen.getByRole("button", { name: "Mark done" })).toHaveAccessibleDescription(
+      "Moves this to Done now. Also links Day two. You can undo it.",
+    );
+    expect(box).not.toHaveFocus();
+  });
+
+  it("Yes links it and focuses the line that says so", async () => {
+    const calls = stubApi(followUp({ suggestion: SUGGESTION }));
+    renderTrail();
+    await press("Yes, link it");
+
+    const line = (await screen.findByText("Linked to Day two and moved to Done.")).closest('[role="status"]');
+    await waitFor(() => expect(line).toHaveFocus());
+    expect(calls.find((c) => c.url === "/api/follow-ups/14/link")?.body).toEqual({ session_id: "mock-b" });
+  });
+
+  it("No says so in its place, with Undo among the buttons", async () => {
+    stubApi(followUp({ suggestion: SUGGESTION }));
+    renderTrail();
+    await press("No, keep waiting");
+
+    const line = (await screen.findByText("Suggestion removed. Still Waiting.")).closest('[role="status"]');
+    await waitFor(() => expect(line).toHaveFocus());
+    expect(screen.queryByRole("group", { name: "Continued in this session?" })).toBeNull();
+    await press("Undo");
+
+    expect(await group()).toHaveTextContent("Continued in Day two?");
+    const undone = await screen.findByText("Undone. It is Waiting again.");
+    await waitFor(() => expect(undone.closest('[role="status"]')).toHaveFocus());
+  });
+
+  it("shows another device the reason without buttons", async () => {
+    stubApi(followUp({ suggestion: SUGGESTION }), { isLocal: false });
+    renderTrail();
+
+    const box = await group();
+    expect(box).toHaveTextContent("it edited 3 of the same files");
+    expect(within(box).queryAllByRole("button")).toEqual([]);
   });
 });

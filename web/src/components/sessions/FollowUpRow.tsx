@@ -16,6 +16,7 @@ import {
   type FollowUpActionId,
 } from "../../lib/followUps";
 import { HintTip } from "../HintTip";
+import { FollowUpSuggestion } from "./FollowUpSuggestion";
 import styles from "./FollowUpRow.module.css";
 
 const KIND_PATHS: Record<FollowUpKind, string> = {
@@ -74,6 +75,9 @@ export interface FollowUpActionHandlers {
   onReopen: (followUp: FollowUp) => void;
   onUnlink: (followUp: FollowUp) => void;
   onLink: (followUp: FollowUp) => void;
+  /** Yes, and No, to the suggested continuation. */
+  onAccept: (followUp: FollowUp) => void;
+  onDismiss: (followUp: FollowUp) => void;
 }
 
 /** The buttons a follow-up's kind and status allow, each with what it does in a tooltip. */
@@ -106,7 +110,7 @@ export function FollowUpActions({
   function button(action: FollowUpActionId): ReactNode {
     const tone = action === "continue" ? " button-primary" : action === "done" ? ` ${styles.quiet}` : "";
     return (
-      <HintTip key={action} text={actionTooltip(action)} align={tipAlign}>
+      <HintTip key={action} text={actionTooltip(action, followUp.suggestion?.title)} align={tipAlign}>
         {(tipId) => (
           <button
             type="button"
@@ -138,9 +142,11 @@ export interface FollowUpRowProps {
   canAct: boolean;
   busy: boolean;
   handlers: FollowUpActionHandlers;
+  /** Says that the suggestion was removed, with its Undo. */
+  removed?: ReactNode;
 }
 
-export function FollowUpRow({ followUp, now, canAct, busy, handlers }: FollowUpRowProps) {
+export function FollowUpRow({ followUp, now, canAct, busy, handlers, removed }: FollowUpRowProps) {
   const [params] = useSearchParams();
   const origin = originOf(followUp);
   // A row's link to a message or checkpoint names it too: "a message in <title>".
@@ -201,6 +207,12 @@ export function FollowUpRow({ followUp, now, canAct, busy, handlers }: FollowUpR
         </p>
       )}
       {!continuation && followUp.status === "done" && <p className={styles.meta}>Marked done by you.</p>}
+      {(removed || followUp.suggestion) && (
+        <div>
+          {removed}
+          <FollowUpSuggestion followUp={followUp} canAct={canAct} busy={busy} handlers={handlers} />
+        </div>
+      )}
       {hint && <p className={styles.meta}>{hint}</p>}
       {canAct && <FollowUpActions followUp={followUp} busy={busy} handlers={handlers} />}
     </li>

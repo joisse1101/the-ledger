@@ -292,6 +292,10 @@ export type SortDirection = "asc" | "desc";
 
 export interface TranscriptQuery {
   q?: string;
+  /** Puts this project's sessions before all others, over all pages. */
+  first_project?: string;
+  /** Lets `q` find by title and project too. */
+  search_names?: boolean;
   project?: string[];
   version?: string[];
   branch?: string[];
@@ -978,6 +982,18 @@ export interface FollowUp {
   flags: FollowUpFlag[];
   notes: Note[];
   handover: FollowUpHandover | null;
+  /** A likely continuation of a Waiting handover; null or absent when there is none. */
+  suggestion?: FollowUpSuggestion | null;
+}
+
+/** A session that may have continued a handover: it edited files the handed-over session also edited. */
+export interface FollowUpSuggestion {
+  session_id: string;
+  title: string;
+  started_at: string;
+  /** The name of one shared file, without folders. */
+  shared_file: string;
+  shared_count: number;
 }
 
 /** The session a follow-up can be carried on in, and whether it can be reopened now. */

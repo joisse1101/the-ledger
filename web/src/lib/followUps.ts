@@ -7,6 +7,7 @@ import type {
   FollowUpKind,
   FollowUpStatus,
   FollowUpStep,
+  FollowUpSuggestion,
   MessageFollowUpFlag,
 } from "../api/types";
 import { dateWithClock } from "./timeline";
@@ -220,6 +221,34 @@ export function hintText(followUp: FollowUp): string {
   return "";
 }
 
+/** Why the Ledger suggests a session, in words. */
+export function whyText(suggestion: FollowUpSuggestion): string {
+  const edited =
+    suggestion.shared_count > 1
+      ? `${suggestion.shared_count} of the same files, among them ${suggestion.shared_file}`
+      : `the same file, ${suggestion.shared_file}`;
+  return `${dateWithClock(suggestion.started_at)}. Why: same project, started after the handover, and it edited ${edited}.`;
+}
+
+/** "today 08:25", else "2 Dec": when a session in the picker was last active. */
+export function sessionWhen(value: string | null, now: Date): string {
+  if (!value) return "time unknown";
+  const at = new Date(value);
+  const [, day, month, clock] = dateWithClock(at).split(" ");
+  if (at.toDateString() === now.toDateString()) return `today ${clock}`;
+  return at.getFullYear() === now.getFullYear() ? `${day} ${month}` : `${day} ${month} ${at.getFullYear()}`;
+}
+
+/** What linking a session does to a follow-up of this kind and status. */
+export function linkEffect(followUp: Pick<FollowUp, "kind" | "status">, session: string): string {
+  const status = FOLLOW_UP_STATUS_LABELS[followUp.status];
+  let effect: string;
+  if (followUp.kind === "handover") effect = "moves this handover to Done";
+  else if (followUp.kind === "bookmark") effect = `keeps the bookmark ${status}`;
+  else effect = followUp.status === "waiting" ? "moves this to Picked up" : `keeps this ${status}`;
+  return `Links ${session} and ${effect}. You can undo it.`;
+}
+
 // ---- the actions ----
 
 export type FollowUpActionId = "continue" | "link" | "done" | "reopen" | "unlink";
@@ -241,14 +270,14 @@ export function actionsFor(followUp: FollowUp): FollowUpActionId[] {
 }
 
 /** What a click does and what comes next, for the button's tooltip. */
-export function actionTooltip(action: FollowUpActionId): string {
+export function actionTooltip(action: FollowUpActionId, suggested?: string): string {
   switch (action) {
     case "continue":
       return "Opens the continue dialog for this follow-up. Nothing changes until you copy a command or prompt.";
     case "link":
       return "Opens the session list for this follow-up. Pick the session where you did the work, then confirm.";
     case "done":
-      return "Moves this to Done now. You can undo it.";
+      return `Moves this to Done now.${suggested ? ` Also links ${suggested}.` : ""} You can undo it.`;
     case "reopen":
       return "Moves this back to Waiting. Then press Continue when you are ready.";
     case "unlink":

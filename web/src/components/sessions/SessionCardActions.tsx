@@ -12,7 +12,7 @@ import { CopyResumeButton, ResumeStatusLine, resumeCommandText, useCopyResume } 
 import { FlagDialog } from "./FlagDialog";
 import { FollowUpLine, FollowUpRetry } from "./FollowUpLine";
 import { useReadHandover } from "./HandoverText";
-import { LinkSessionDialog } from "./LinkSessionDialog";
+import { SessionPickerDialog } from "./SessionPickerDialog";
 
 export type CardDialog = "flag" | "hand-over" | "continue" | "link";
 
@@ -156,7 +156,7 @@ export function CardDialogs({ data, dialog, onClose }: { data: SessionResponse; 
   const origin = useSessionOrigin(data.session_id);
   const followUp = handoverContinue(data.handover, origin?.project ?? "");
   if (dialog === "continue") return followUp && <ContinueDialog followUp={followUp} onClose={onClose} />;
-  if (dialog === "link") return followUp && <LinkSessionDialog followUp={{ id: followUp.id }} onClose={onClose} />;
+  if (dialog === "link") return followUp && <SessionPickerDialog followUpId={followUp.id} onClose={onClose} />;
   return (
     <FlagDialog
       source={{

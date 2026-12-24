@@ -17,7 +17,7 @@ import { useCopyResume } from "./CopyResumeCommand";
 import { FlagDialog } from "./FlagDialog";
 import { FlagTag } from "./FlagTag";
 import { FollowUpLine } from "./FollowUpLine";
-import { LinkSessionDialog } from "./LinkSessionDialog";
+import { SessionPickerDialog } from "./SessionPickerDialog";
 import { menuItems } from "./sessionMenu";
 import type { ContinueSource } from "../../lib/continueDialog";
 import type { FlagSource } from "../../lib/flagDialog";
@@ -407,7 +407,7 @@ export function AllList({ onSelect, onReadHandover, filterState }: AllListProps)
         </div>
       )}
       {dialog?.kind === "continue" && <ContinueDialog followUp={dialog.followUp} onClose={closeDialog} />}
-      {dialog?.kind === "link" && <LinkSessionDialog followUp={{ id: dialog.followUpId }} onClose={closeDialog} />}
+      {dialog?.kind === "link" && <SessionPickerDialog followUpId={dialog.followUpId} onClose={closeDialog} />}
       {dialog?.kind === "flag" && (
         <FlagDialog source={dialog.source} initialChoice={dialog.handOver ? "handover" : undefined} onClose={closeDialog} />
       )}
