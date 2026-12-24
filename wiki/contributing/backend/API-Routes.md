@@ -223,7 +223,7 @@ The old `POST .../checkpoints/retry` and `POST .../handover/retry` routes are go
 
 The code is `api/app/routers/follow_ups.py`, `api/app/schemas/follow_ups.py`, `api/app/services/follow_up_service.py`, `api/app/services/continue_service.py` (the prompt route) and `api/app/services/issue_service.py` (drafts and GitHub issues); the tables are in [History store](History-Store.md#follow-ups-and-their-events). A [follow-up](../../Glossary.md#follow-up) has a kind (`fix-later`, `bookmark` or `handover`) and a status (`waiting`, `picked-up` or `done`).
 
-A follow-up is `{id, kind, title, note, project, status, issue_url, created_at, updated_at, flagged_in, current_session, steps, flags, notes, handover, suggestion}`. [`suggestion`](#the-suggestion) is the likely continuation of a Waiting handover, or null. `flagged_in` (where it came from) and `current_session` (the session that continues it) are `{session_id, title, deleted, status, status_label, folder, folder_exists, how, at}` or null. `steps` are the events that are not undone, oldest first, each `{id, action_id, kind, how, at, session_id, session_title, session_deleted, session_status, session_status_label, pointer, undoable}`. `flags` are the message and checkpoint flags it came from, oldest first. `handover` is null except on a handover, where it carries the writing session, its folder and the resume prompt.
+A follow-up is `{id, kind, title, note, project, status, issue_url, created_at, updated_at, flagged_in, current_session, steps, flags, notes, handover, suggestion, waiting_since}`. `waiting_since` is the time (ISO, UTC) of the newest handover note of a Waiting handover, and null on every other follow-up; a reopen does not change it. [`suggestion`](#the-suggestion) is the likely continuation of a Waiting handover, or null. `flagged_in` (where it came from) and `current_session` (the session that continues it) are `{session_id, title, deleted, status, status_label, folder, folder_exists, how, at}` or null. `steps` are the events that are not undone, oldest first, each `{id, action_id, kind, how, at, session_id, session_title, session_deleted, session_status, session_status_label, pointer, undoable}`. `flags` are the message and checkpoint flags it came from, oldest first. `handover` is null except on a handover, where it carries the writing session, its folder and the resume prompt.
 
 | Route | Body | Answer and errors |
 |---|---|---|
@@ -231,6 +231,8 @@ A follow-up is `{id, kind, title, note, project, status, issue_url, created_at, 
 | `GET /api/follow-ups/{id}` | | `{follow_up}`; 404 |
 | `GET /api/follow-ups/{id}/trace` | | `{follow_up, current_session, suggestion, events, markdown}` with no handover text; `markdown` is the UTC text the MCP tool `get_follow_up_trace` returns |
 | `POST /api/follow-ups` | `{session_id, kind, note, title, github_issue}` | 201 `{follow_up, action_id, github}`: flags a session as Fix later or Bookmark, as often as wanted; 404 for an unknown session |
+| `POST /api/follow-ups/done` | `{items: [{id, link_session_id?}]}`, 1 to 500 | `{follow_ups, action_id}`: [several handovers at once](#several-handovers-at-once) |
+| `POST /api/follow-ups/undo` | `{action_id}` | `{follow_ups, skipped, action_id}`: undo of an action over [several](#several-handovers-at-once) |
 | `POST /api/follow-ups/{id}/prompt` | | the prompt to continue it (below); 404, 409 when Done |
 | `POST /api/follow-ups/{id}/link` | `{session_id}` | `{follow_up, action_id}`; 404 for an unknown session, 409 when done or already linked to it |
 | `POST /api/follow-ups/{id}/done` | none, or `{link_session_id}` | `{follow_up, action_id}`; with `link_session_id` (the suggestion the page showed) that session is linked too, both under one `action_id`; 409, with nothing changed, when already done or when that session is no longer the suggestion |
@@ -258,6 +260,12 @@ It is worked out when the follow-ups are read and is not stored, with a fixed nu
 ##### A GitHub issue asked for with a flag
 
 `POST /api/follow-ups`, `POST /api/sessions/{id}/message-flags` and `POST /api/sessions/{id}/checkpoint-flags` take an optional `github_issue` (`{target_id, title, body}`), for a Fix later only (422 on a Bookmark, before anything is saved). The follow-up is saved first, titled with the issue's title, then `gh` is called in the same request. `github` in the answer is null (not asked for), `{url}` or `{error}`. A refusal (`gh` failing, an unknown target, a blank title) is still 201: the follow-up stays without a link, and `POST .../github-issue` tries again.
+
+##### Several handovers at once
+
+`POST /api/follow-ups/done` marks Waiting handovers done under one `action_id`, in one transaction: all or none. An item's `link_session_id` (the suggestion the page showed) links that session too. `follow_ups` are in the order sent. 404 for an unknown id. 422 for an empty list, more than 500 items, an id listed twice or a follow-up that is not a handover. 409 `{detail, conflicts: [{id, title, reason}]}` when one is no longer Waiting (`not-waiting`) or its session is no longer its suggestion (`suggestion-changed`).
+
+`POST /api/follow-ups/undo` takes that `action_id` and undoes it on every follow-up where no step came after it. `skipped` names the others as `{id, title}`, and they stay as they are. One already undone through `POST /api/follow-ups/{id}/undo` is in neither list. 404 for an unknown action, 409 when nothing is left to undo.
 
 ##### The prompt to continue a follow-up
 

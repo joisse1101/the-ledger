@@ -1,6 +1,5 @@
-"""Follow-ups: list and read them, flag a session, continue, link, Mark done, decline a suggestion, Reopen,
-Undo, Restore
-and write a GitHub issue.
+"""Follow-ups: list and read them, flag a session, continue, link, Mark done (one or several), decline a suggestion,
+Reopen, Undo, Restore and write a GitHub issue.
 
 Writes are for this PC only; reads follow the normal access rules and record nothing."""
 
@@ -14,7 +13,7 @@ from starlette.concurrency import run_in_threadpool
 from app.core.security import is_local
 from app.schemas.common import SESSION_ID_PATTERN
 from app.schemas.follow_ups import (
-    ActionBody, DismissBody, DoneBody, DraftBody, FlagSessionBody, GithubIssueBody, LinkBody,
+    ActionBody, DismissBody, DoneBody, DoneSetBody, DraftBody, FlagSessionBody, GithubIssueBody, LinkBody,
 )
 from app.services import continue_service, follow_up_service as service, issue_service
 
@@ -50,6 +49,18 @@ def post_follow_up_draft(body: DraftBody, request: Request) -> dict:
         body.note, body.session_id, message_index=body.message_index, checkpoint_id=body.checkpoint_id,
         started=body.started,
     )
+
+
+@router.post("/api/follow-ups/done")
+def post_follow_ups_done(body: DoneSetBody, request: Request) -> dict:
+    _local_only(request)
+    return service.mark_all_done([(item.id, item.link_session_id) for item in body.items])
+
+
+@router.post("/api/follow-ups/undo")
+def post_follow_ups_undo(body: ActionBody, request: Request) -> dict:
+    _local_only(request)
+    return service.undo_all(body.action_id)
 
 
 @router.get("/api/follow-ups/{follow_up_id}")
