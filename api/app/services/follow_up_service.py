@@ -1,5 +1,5 @@
 """Follow-ups: making a handover's or a session's, finding a pickup, linking a session by hand, Mark done,
-Reopen, the answer to a suggestion, Undo, Restore, and reading them.
+Reopen, the answer to a suggestion, Mark done and Undo of several at once, Undo, Restore, and reading them.
 
 Everything that writes here is for this PC: the routes check locality, and the only automatic writer is
 `reconcile`, which `pickup_loop` calls while the backend runs. Reading a follow-up or its trace never records
@@ -34,6 +34,8 @@ logger = logging.getLogger(__name__)
 SESSION_NOT_FOUND = "Session not found. It may have ended or been deleted."
 HANDOVER_FAILED = "The follow-up could not be created."
 SUGGESTION_CHANGED = "The suggestion changed. Reload and try again."
+SET_CHANGED = "Some handovers changed, so nothing was marked done. Check the list and try again."
+CANNOT_UNDO = "This can no longer be undone"
 # Saves the flag of the point a handover was made from: the open transaction, the follow-up's id and the time.
 AddPoint = Callable[[sqlite3.Connection, int, str], object]
 # The kinds a session can be flagged as by hand; a handover's follow-up comes only from a handover.
@@ -210,16 +212,27 @@ def link(follow_up_id: int, session_id: str) -> dict[str, Any]:
     return _record(follow_up_id, store.NewEvent(trace_rules.LINKED, "hand", session_id, title))
 
 
+def _record_checked(events: dict[int, list[store.NewEvent]], check: store.Check) -> str:
+    """Store one user action on the follow-ups of `events` when `check` passes. Returns its action id."""
+    action_id = store.new_action_id()
+    store.add_checked_events(events, action_id, _stamp(), _status_of, check)
+    return action_id
+
+
+def _suggested_session_ids(
+    rows: list[dict[str, Any]], events: dict[int, list[dict[str, Any]]]
+) -> dict[int, str]:
+    return {key: value["session_id"] for key, value in suggestion_service.suggestions(rows, events).items()}
+
+
 def _record_on_suggestion(follow_up_id: int, session_id: str, events: list[store.NewEvent]) -> dict[str, Any]:
     """Store one user action on the suggested session; Conflict, with nothing changed, when `session_id` is no
     longer the suggestion."""
-    def still_suggested(follow_up: dict[str, Any], stored: list[dict[str, Any]]) -> bool:
-        suggestion = suggestion_service.suggestions([follow_up], {follow_up_id: stored}).get(follow_up_id)
-        return suggestion is not None and suggestion["session_id"] == session_id
+    def check(rows: dict[int, Any], stored: dict[int, list[dict[str, Any]]]) -> None:
+        if _suggested_session_ids(list(rows.values()), stored).get(follow_up_id) != session_id:
+            raise Conflict(SUGGESTION_CHANGED)
 
-    action_id = store.new_action_id()
-    if not store.add_checked_events(follow_up_id, action_id, events, _stamp(), _status_of, still_suggested):
-        raise Conflict(SUGGESTION_CHANGED)
+    action_id = _record_checked({follow_up_id: events}, check)
     return {"follow_up": get_follow_up(follow_up_id), "action_id": action_id}
 
 
@@ -228,12 +241,66 @@ def mark_done(follow_up_id: int, link_session_id: Optional[str] = None) -> dict[
     session too, as one action. Returns `{"follow_up", "action_id"}`."""
     if require(follow_up_id)["status"] == trace_rules.DONE_STATUS:
         raise Conflict("This follow-up is already done")
+    if link_session_id is None:
+        return _record(follow_up_id, store.NewEvent(trace_rules.DONE, "you"))
+    titles = _titles_of([link_session_id])
+    return _record_on_suggestion(follow_up_id, link_session_id, _done_events(link_session_id, titles))
+
+
+def _titles_of(session_ids: list[str]) -> dict[str, str]:
+    """The title of each session that has a transcript. A suggested session always has one."""
+    if not session_ids:
+        return {}
+    return {
+        t.session_id: session_naming.title_of(t, t.session_id)
+        for t in claude_transcripts.load_transcripts(session_ids)
+    }
+
+
+def _done_events(link_session_id: Optional[str], titles: dict[str, str]) -> list[store.NewEvent]:
     done = store.NewEvent(trace_rules.DONE, "you")
     if link_session_id is None:
-        return _record(follow_up_id, done)
-    title, _ = session_facts_for_flag(link_session_id)
-    linked = store.NewEvent(trace_rules.LINKED, "hand", link_session_id, title)
-    return _record_on_suggestion(follow_up_id, link_session_id, [linked, done])
+        return [done]
+    title = titles.get(link_session_id, link_session_id)
+    return [store.NewEvent(trace_rules.LINKED, "hand", link_session_id, title), done]
+
+
+def mark_all_done(items: list[tuple[int, Optional[str]]]) -> dict[str, Any]:
+    """Close several Waiting handovers as one action, all or none. Each item is a follow-up id and, when the
+    user confirmed one, the suggested session to link. Returns `{"follow_ups", "action_id"}`."""
+    links = dict(items)
+    if not items:
+        raise InvalidInput("Choose at least one handover")
+    if len(links) != len(items):
+        raise InvalidInput("A follow-up is listed twice")
+    titles = _titles_of(sorted({session_id for session_id in links.values() if session_id is not None}))
+
+    def check(rows: dict[int, Any], stored: dict[int, list[dict[str, Any]]]) -> None:
+        for follow_up_id, row in rows.items():
+            if row is None:
+                raise NotFound(f"Unknown follow-up {follow_up_id}")
+        if any(row["kind"] != trace_rules.HANDOVER for row in rows.values()):
+            raise InvalidInput("Only handovers can be marked done together")
+        suggested = _suggested_session_ids(list(rows.values()), stored)
+        conflicts = []
+        for follow_up_id, row in rows.items():
+            session_id = links[follow_up_id]
+            reason = None
+            if row["status"] != trace_rules.WAITING:
+                reason = "not-waiting"
+            elif session_id is not None and suggested.get(follow_up_id) != session_id:
+                reason = "suggestion-changed"
+            if reason is not None:
+                conflicts.append({"id": follow_up_id, "title": row["title"], "reason": reason})
+        if conflicts:
+            error = Conflict(SET_CHANGED)
+            error.fields = {"conflicts": conflicts}
+            raise error
+
+    events = {follow_up_id: _done_events(session_id, titles) for follow_up_id, session_id in items}
+    action_id = _record_checked(events, check)
+    log_event(logger, logging.INFO, "follow_up.marked_all_done", "Handovers were marked done", count=len(items))
+    return {"follow_ups": _views_by_id(list(links)), "action_id": action_id}
 
 
 def dismiss(follow_up_id: int, session_id: str) -> dict[str, Any]:
@@ -244,33 +311,49 @@ def dismiss(follow_up_id: int, session_id: str) -> dict[str, Any]:
     return _record_on_suggestion(follow_up_id, session_id, [event])
 
 
-def _handover_message_count(follow_up_id: int) -> Optional[int]:
-    """How many messages the session of the follow-up's latest handover has now; None when unknown. Reopen and
-    Undo keep it, so only a later message counts as that session picking the work up."""
-    handover = store.latest_handover_of_follow_up(follow_up_id)
-    if handover is None:
-        return None
-    transcript = _transcript(handover["session_id"])
-    return claude_transcripts.current_message_count(transcript) if transcript is not None else None
+def _handover_message_counts(follow_up_ids: list[int]) -> dict[int, Optional[int]]:
+    """Per follow-up, how many messages the session of its latest handover has now; None when unknown. Reopen
+    and Undo keep it, so only a later message counts as that session picking the work up."""
+    handovers = store.latest_handovers_of_follow_ups(follow_up_ids)
+    writers = {follow_up_id: handover["session_id"] for follow_up_id, handover in handovers.items()}
+    counts = {}  # per session, so a session that wrote several is read once
+    if writers:
+        for transcript in claude_transcripts.load_transcripts(sorted(set(writers.values()))):
+            counts[transcript.session_id] = claude_transcripts.current_message_count(transcript)
+    return {follow_up_id: counts.get(writers.get(follow_up_id)) for follow_up_id in follow_up_ids}
 
 
 def reopen(follow_up_id: int) -> dict[str, Any]:
     """Set a Done follow-up back to Waiting. Returns `{"follow_up", "action_id"}`."""
     if require(follow_up_id)["status"] != trace_rules.DONE_STATUS:
         raise Conflict("Only a done follow-up can be reopened")
-    event = store.NewEvent(trace_rules.REOPENED, "you", message_count=_handover_message_count(follow_up_id))
+    count = _handover_message_counts([follow_up_id])[follow_up_id]
+    event = store.NewEvent(trace_rules.REOPENED, "you", message_count=count)
     return _record(follow_up_id, event)
 
 
 def undo(follow_up_id: int, action_id: str) -> dict[str, Any]:
     """Take back a link, a pickup, a refused suggestion, Mark done or Reopen. Returns `{"follow_up"}`."""
     require(follow_up_id)
-    undone = store.undo_action(
-        follow_up_id, action_id, _stamp(), _status_of, message_count=_handover_message_count(follow_up_id)
-    )
-    if undone is None:
-        raise Conflict("This can no longer be undone")
+    count = _handover_message_counts([follow_up_id])[follow_up_id]
+    if store.undo_action(follow_up_id, action_id, _stamp(), _status_of, message_count=count) is None:
+        raise Conflict(CANNOT_UNDO)
     return {"follow_up": get_follow_up(follow_up_id)}
+
+
+def undo_all(action_id: str) -> dict[str, Any]:
+    """Take back an action on every follow-up where nothing came after it. Returns `{"follow_ups", "skipped",
+    "action_id"}`, where `skipped` names, by id and title, the ones left as they are."""
+    follow_up_ids = store.follow_ups_of_action(action_id)
+    if not follow_up_ids:
+        raise NotFound(f"Unknown action {action_id}")
+    undone, passed_over = store.undo_actions(
+        action_id, _stamp(), _status_of, _handover_message_counts(follow_up_ids), only_if_last=True
+    )
+    if not undone:
+        raise Conflict(CANNOT_UNDO)
+    skipped = [{"id": row["id"], "title": row["title"]} for row in map(require, passed_over)]
+    return {"follow_ups": _views_by_id(undone), "skipped": skipped, "action_id": action_id}
 
 
 def restore(follow_up_id: int, action_id: str) -> dict[str, Any]:
@@ -329,12 +412,11 @@ def _flag_item(flag: dict[str, Any], facts: dict[str, dict[str, Any]]) -> dict[s
     }
 
 
-def _handover_of(follow_up: dict[str, Any], facts: dict[str, dict[str, Any]]) -> Optional[dict[str, Any]]:
+def _handover_of(
+    handover: Optional[dict[str, Any]], facts: dict[str, dict[str, Any]], folders: dict[str, tuple[str, str]]
+) -> Optional[dict[str, Any]]:
     """The latest handover of a handover follow-up as a card shows it, with the session that wrote it. None
     for another kind, and when the handover row is gone with its session."""
-    if follow_up["kind"] != trace_rules.HANDOVER:
-        return None
-    handover = store.latest_handover_of_follow_up(follow_up["id"])
     if handover is None:
         return None
     session_id = handover["session_id"]
@@ -344,10 +426,16 @@ def _handover_of(follow_up: dict[str, Any], facts: dict[str, dict[str, Any]]) ->
         "session_status": (fact or {}).get("status"), "session_status_label": (fact or {}).get("status_label"),
         "folder": (fact or {}).get("folder", ""), "folder_exists": bool((fact or {}).get("folder_exists", False)),
         # The last cwd, not the start folder: the handover file was saved in that folder's project memory.
-        **session_log_service.handover_view(
-            handover, session_log_service.cwd_of(session_id), session_log_service.start_folder_of(session_id)
-        ),
+        **session_log_service.handover_view(handover, *folders[session_id]),
     }
+
+
+def _waiting_since(follow_up: dict[str, Any], events: list[dict[str, Any]]) -> Optional[str]:
+    """When the newest handover note of a Waiting handover was written; None for every other follow-up."""
+    if follow_up["kind"] != trace_rules.HANDOVER or follow_up["status"] != trace_rules.WAITING:
+        return None
+    written = [e for e in trace_rules.counting(events) if e["kind"] == trace_rules.HANDOVER_WRITTEN]
+    return written[-1]["created_at"] if written else None
 
 
 def _views(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -363,6 +451,10 @@ def _views(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     }
     facts = _session_facts(sorted(session_ids))
     suggested = suggestion_service.suggestions(rows, events)
+    handovers = store.latest_handovers_of_follow_ups(
+        [row["id"] for row in rows if row["kind"] == trace_rules.HANDOVER]
+    )
+    folders = session_log_service.folders_of(sorted({h["session_id"] for h in handovers.values()}))
     views = []
     for row in rows:
         row_events = events.get(row["id"], [])
@@ -375,10 +467,17 @@ def _views(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
             "steps": trace_rules.steps(row_events, facts),
             "flags": [_flag_item(flag, facts) for flag in flags],
             "notes": notes.get(row["id"], []),
-            "handover": _handover_of(row, facts),
+            "handover": _handover_of(handovers.get(row["id"]), facts, folders),
             "suggestion": suggested.get(row["id"]),
+            "waiting_since": _waiting_since(row, row_events),
         })
     return views
+
+
+def _views_by_id(follow_up_ids: list[int]) -> list[dict[str, Any]]:
+    """The views of the given follow-ups, in the order given."""
+    rows = {row["id"]: row for row in store.list_follow_ups()}
+    return _views([rows[follow_up_id] for follow_up_id in follow_up_ids])
 
 
 def get_follow_up(follow_up_id: int) -> dict[str, Any]:

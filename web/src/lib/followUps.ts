@@ -108,6 +108,28 @@ export function countByStatus(followUps: FollowUp[]): Record<FollowUpStatus, num
 
 // ---- the row's words ----
 
+/** A handover is old once it has waited longer than this: more than 7 days. */
+export const OLD_HANDOVER_HOURS = 7 * 24;
+
+/** The handovers that have waited more than 7 days at `now`, the one that has waited least first. */
+export function oldHandovers(followUps: FollowUp[], now: Date): FollowUp[] {
+  const since = (followUp: FollowUp) => new Date(followUp.waiting_since ?? "").getTime();
+  return followUps
+    .filter(
+      (followUp) =>
+        followUp.kind === "handover" &&
+        followUp.status === "waiting" &&
+        !!followUp.waiting_since &&
+        now.getTime() - since(followUp) > OLD_HANDOVER_HOURS * HOUR_MINUTES * MINUTE_MS,
+    )
+    .sort((a, b) => since(b) - since(a));
+}
+
+/** "1 handover", "3 handovers". */
+export function handoverCount(count: number): string {
+  return count === 1 ? "1 handover" : `${count} handovers`;
+}
+
 /** "1 min", "8 h", "12 days" since the follow-up was made. */
 export function ageText(createdAt: string, now: Date): string {
   const minutes = Math.max(1, Math.floor((now.getTime() - Date.parse(createdAt)) / MINUTE_MS));

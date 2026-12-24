@@ -159,6 +159,19 @@ def start_folder_of(session_id: str) -> str:
     return (transcript.folder if transcript is not None else "") or cwd_of(session_id)
 
 
+def folders_of(session_ids: list[str]) -> dict[str, tuple[str, str]]:
+    """`(cwd_of, start_folder_of)` per session id, from one read of the transcripts."""
+    if not session_ids:
+        return {}
+    transcripts = {t.session_id: t for t in claude_transcripts.load_transcripts(session_ids)}
+    folders = {}
+    for session_id in session_ids:
+        transcript = transcripts.get(session_id)
+        cwd = (transcript.cwd if transcript is not None else "") or deps.live.cwd_for(session_id) or ""
+        folders[session_id] = (cwd, (transcript.folder if transcript is not None else "") or cwd)
+    return folders
+
+
 def handover_summary(session_id: str) -> dict[str, Any]:
     """A session's latest handover as a card shows it (None without one) and its `follow_up` links: what the
     session card needs for Copy resume prompt and its follow-up lines. It also holds the session's typed status

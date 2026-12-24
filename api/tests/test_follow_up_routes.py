@@ -256,6 +256,8 @@ def test_the_old_issue_routes_are_gone(world):
 _WRITES = {
     ("POST", "/api/follow-ups"): {"session_id": "mock-b", "kind": "bookmark"},
     ("POST", "/api/follow-ups/draft"): {"note": "x"},
+    ("POST", "/api/follow-ups/done"): {"items": [{"id": 1}]},
+    ("POST", "/api/follow-ups/undo"): {"action_id": "x"},
     ("POST", "/api/follow-ups/{follow_up_id}/link"): {"session_id": "mock-b"},
     ("POST", "/api/follow-ups/{follow_up_id}/prompt"): None,
     ("POST", "/api/follow-ups/{follow_up_id}/done"): None,
@@ -483,3 +485,138 @@ def test_the_picker_puts_one_project_first_and_finds_by_title_and_project(world,
     assert ids(search_names=True, q="zulu") == ["mock-z"]
     assert ids(first_project="alpha", q="heading") == []
     assert ids(q="heading") == []
+
+
+# ---- Several at once ----
+
+
+def _handover(session_id: str, hours_ago: float = 0) -> int:
+    """A new Waiting handover follow-up of `session_id`, written `hours_ago`."""
+    written_at = _later(-hours_ago)
+    handover = store.add_handover(session_id, written_at, "", "## Goal\ny", 1)
+    return follow_up_service.create_for_handover(session_id, handover)["id"]
+
+
+@pytest.fixture
+def several(suggesting, isolated_db, write_transcript):
+    """Three Waiting handovers. The first has `mock-c` suggested."""
+    for session_id in ("mock-e", "mock-f"):
+        _add_session(isolated_db, write_transcript, session_id, CWD, text="other", ts=_later(-1))
+    snapshot.refresh()
+    return [suggesting, _handover("mock-e"), _handover("mock-f")]
+
+
+def _items(ids):
+    return {"items": [{"id": ids[0], "link_session_id": "mock-c"}, *({"id": i} for i in ids[1:])]}
+
+
+def _statuses(client, ids):
+    return [client.get(f"/api/follow-ups/{i}").json()["follow_up"]["status"] for i in ids]
+
+
+def test_several_are_marked_done_as_one_action_with_and_without_sessions(several):
+    response = _client().post("/api/follow-ups/done", json=_items(several))
+
+    body = response.json()
+    assert response.status_code == 200 and [f["id"] for f in body["follow_ups"]] == several
+    assert [f["status"] for f in body["follow_ups"]] == ["done"] * 3
+    assert [(f["current_session"] or {}).get("session_id") for f in body["follow_ups"]] == ["mock-c", None, None]
+    assert {f["steps"][-1]["action_id"] for f in body["follow_ups"]} == {body["action_id"]}
+    assert [f["waiting_since"] for f in body["follow_ups"]] == [None] * 3
+
+
+@pytest.mark.parametrize("meanwhile, reason", [("done", "not-waiting"), ("dismiss", "suggestion-changed")])
+def test_one_that_changed_meanwhile_is_a_conflict_that_names_it_and_nothing_changes(several, meanwhile, reason):
+    client = _client()
+    changed = several[1] if meanwhile == "done" else several[0]
+    body = None if meanwhile == "done" else {"session_id": "mock-c"}
+    client.post(f"/api/follow-ups/{changed}/{meanwhile}", **({} if body is None else {"json": body}))
+    before = _stored()
+
+    response = client.post("/api/follow-ups/done", json=_items(several))
+
+    assert response.status_code == 409 and response.json()["detail"]
+    [conflict] = response.json()["conflicts"]
+    assert (conflict["id"], conflict["reason"]) == (changed, reason) and conflict["title"]
+    assert _stored() == before
+
+
+def test_a_set_with_an_unknown_id_a_double_id_or_no_handover_changes_nothing(several):
+    client = _client()
+    flagged = client.post("/api/follow-ups", json={"session_id": "mock-b", "kind": "fix-later"}).json()
+    other = flagged["follow_up"]["id"]
+    before = _stored()
+
+    def post(*ids):
+        return client.post("/api/follow-ups/done", json={"items": [{"id": i} for i in ids]}).status_code
+
+    assert post() == 422
+    assert post(several[0], several[0]) == 422
+    assert post(several[0], other) == 422
+    assert post(several[0], 999) == 404
+    assert post(*range(1, 502)) == 422
+    assert _stored() == before
+
+
+def test_one_undo_restores_exactly_the_set_with_its_suggestion(several):
+    client = _client()
+    other = _handover("mock-b")
+    client.post(f"/api/follow-ups/{other}/done")
+    action = {"action_id": client.post("/api/follow-ups/done", json=_items(several)).json()["action_id"]}
+
+    response = client.post("/api/follow-ups/undo", json=action)
+
+    body = response.json()
+    assert response.status_code == 200 and body["skipped"] == [] and body["action_id"] == action["action_id"]
+    assert [f["id"] for f in body["follow_ups"]] == several
+    assert [(f["status"], f["current_session"]) for f in body["follow_ups"]] == [("waiting", None)] * 3
+    assert body["follow_ups"][0]["suggestion"]["session_id"] == "mock-c"
+    assert _statuses(client, [other]) == ["done"]
+    before = _stored()
+    assert client.post("/api/follow-ups/undo", json=action).status_code == 409  # twice
+    assert client.post("/api/follow-ups/undo", json={"action_id": "mock-none"}).status_code == 404
+    assert _stored() == before
+
+
+def test_the_set_undo_skips_one_that_was_reopened_and_names_it(several):
+    client = _client()
+    action = {"action_id": client.post("/api/follow-ups/done", json=_items(several)).json()["action_id"]}
+    reopened = client.post(f"/api/follow-ups/{several[1]}/reopen").json()["follow_up"]
+
+    body = client.post("/api/follow-ups/undo", json=action).json()
+
+    assert body["skipped"] == [{"id": several[1], "title": reopened["title"]}]
+    assert [f["id"] for f in body["follow_ups"]] == [several[0], several[2]]
+    after = client.get(f"/api/follow-ups/{several[1]}").json()["follow_up"]
+    assert after["steps"] == reopened["steps"]
+
+
+def test_the_single_undo_of_a_set_takes_back_one_and_the_set_undo_the_rest(several):
+    client = _client()
+    action = {"action_id": client.post("/api/follow-ups/done", json=_items(several)).json()["action_id"]}
+
+    one = client.post(f"/api/follow-ups/{several[0]}/undo", json=action).json()["follow_up"]
+    assert one["status"] == "waiting" and _statuses(client, several[1:]) == ["done", "done"]
+    body = client.post("/api/follow-ups/undo", json=action).json()
+
+    # The one already undone has nothing left of the action: it is neither undone again nor skipped.
+    assert [f["id"] for f in body["follow_ups"]] == several[1:] and body["skipped"] == []
+    assert _statuses(client, several) == ["waiting"] * 3
+
+
+def test_waiting_since_is_the_newest_handover_note_of_a_waiting_handover(world):
+    client = _client()
+    old = _handover("mock-b", hours_ago=200)
+
+    def since(follow_up_id):
+        return client.get(f"/api/follow-ups/{follow_up_id}").json()["follow_up"]["waiting_since"]
+
+    first = since(old)
+    assert datetime.now(timezone.utc) - datetime.fromisoformat(first) > timedelta(hours=199)
+    client.post(f"/api/follow-ups/{old}/done")
+    assert since(old) is None
+    client.post(f"/api/follow-ups/{old}/reopen")
+    assert since(old) == first  # a reopen does not make the note newer
+    assert _handover("mock-b") == old and since(old) > first
+    flagged = client.post("/api/follow-ups", json={"session_id": "mock-b", "kind": "bookmark"}).json()
+    assert flagged["follow_up"]["waiting_since"] is None

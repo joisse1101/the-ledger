@@ -166,6 +166,19 @@ def latest_handover_of_follow_up(follow_up_id: int) -> Optional[dict[str, Any]]:
     return _handover(row) if row is not None else None
 
 
+def latest_handovers_of_follow_ups(follow_up_ids: list[int]) -> dict[int, dict[str, Any]]:
+    """The newest handover written for each follow-up id that has one, in one query."""
+    if not follow_up_ids:
+        return {}
+    marks = ",".join("?" * len(follow_up_ids))
+    with connection.connect_history() as conn:
+        rows = conn.execute(
+            f"{_HANDOVER_SELECT} WHERE h.follow_up_id IN ({marks}) ORDER BY h.created_at ASC, h.id ASC",
+            follow_up_ids,
+        ).fetchall()
+    return {row["follow_up_id"]: _handover(row) for row in rows}
+
+
 def record_handover_failure(session_id: str, created_at: str, error: str) -> dict[str, Any]:
     """Remember that the last handover attempt failed. One row per session: a new failure replaces it."""
     with connection.connect_history() as conn:
@@ -200,8 +213,9 @@ def handover_failures(session_ids: list[str]) -> dict[str, dict[str, Any]]:
 StatusOf = Callable[[dict[str, Any], list[dict[str, Any]]], str]
 # Given the open transaction and the follow-up's id, save what belongs with it (a flag).
 Attach = Callable[[sqlite3.Connection, int], object]
-# Given the follow-up row and every event of it, whether the events to add still apply.
-Check = Callable[[dict[str, Any], list[dict[str, Any]]], bool]
+# Given the follow-up rows (None for an unknown id) and every event of each, by follow-up id: raises when the
+# events to add no longer apply.
+Check = Callable[[dict[int, Optional[dict[str, Any]]], dict[int, list[dict[str, Any]]]], None]
 
 
 @dataclass(frozen=True)
@@ -379,52 +393,79 @@ def add_event(
 
 
 def add_checked_events(
-    follow_up_id: int, action_id: str, events: list[NewEvent], created_at: str, status_of: StatusOf, check: Check
-) -> bool:
-    """Append the events of one action when `check` still holds, all or nothing. `check` gets the follow-up row
-    and every event of it, undone ones included, read under the write lock, so nothing changes between the check
-    and the write. Returns False with nothing changed when it does not hold."""
+    events: dict[int, list[NewEvent]], action_id: str, created_at: str, status_of: StatusOf, check: Check
+) -> None:
+    """Append the events of one action, by follow-up id, all or nothing. `check` gets the follow-up rows and
+    every event of each, undone ones included, read under the write lock, so nothing changes between the check
+    and the write. What it raises passes through, with nothing changed."""
     with connection.connect_history() as conn:
         conn.execute("BEGIN IMMEDIATE")
-        stored = conn.execute(
-            "SELECT * FROM follow_up_events WHERE follow_up_id = ? ORDER BY id ASC", (follow_up_id,)
+        rows = {follow_up_id: _get_follow_up(conn, follow_up_id) for follow_up_id in events}
+        check(rows, _all_events(conn, list(events)))
+        for follow_up_id, new_events in events.items():
+            for event in new_events:
+                _insert_event(conn, follow_up_id, action_id, event, created_at)
+            _restate(conn, follow_up_id, created_at, status_of)
+
+
+def follow_ups_of_action(action_id: str) -> list[int]:
+    """The ids of the follow-ups with a step Undo may take back under `action_id`, undone ones included."""
+    marks = ",".join("?" * len(UNDOABLE_EVENT_KINDS))
+    with connection.connect_history() as conn:
+        rows = conn.execute(
+            f"SELECT DISTINCT follow_up_id FROM follow_up_events WHERE action_id = ? AND kind IN ({marks})"
+            " ORDER BY follow_up_id",
+            (action_id, *UNDOABLE_EVENT_KINDS),
         ).fetchall()
-        if not check(_get_follow_up(conn, follow_up_id), [dict(row) for row in stored]):
-            return False
-        for event in events:
-            _insert_event(conn, follow_up_id, action_id, event, created_at)
-        _restate(conn, follow_up_id, created_at, status_of)
-        return True
+    return [row["follow_up_id"] for row in rows]
+
+
+def undo_actions(
+    action_id: str, undone_at: str, status_of: StatusOf, message_counts: dict[int, Optional[int]],
+    only_if_last: bool = False,
+) -> tuple[list[int], list[int]]:
+    """Mark one action's events as undone on each follow-up of `message_counts`, and store the status the other
+    events give, in one transaction. Undoing a link also marks a later Mark done. The count (the handover
+    session's messages now) is kept on the marked events. An earlier undo can no longer be restored after this.
+
+    A follow-up reopened after the action is passed over, and with `only_if_last` so is one with any step after
+    it. Returns the ids undone and the ids passed over; a follow-up with nothing of the action left to undo is
+    in neither.
+    """
+    undone: list[int] = []
+    passed_over: list[int] = []
+    with connection.connect_history() as conn:
+        conn.execute("BEGIN IMMEDIATE")  # so two requests cannot both find the action not yet undone
+        for follow_up_id, message_count in message_counts.items():
+            events = _events_of(conn, follow_up_id)
+            action = [e for e in events if e["action_id"] == action_id and e["kind"] in UNDOABLE_EVENT_KINDS]
+            if not action:
+                continue
+            later = [e for e in events if e["id"] > action[0]["id"]]
+            reopened = any(e["kind"] == "reopened" for e in later)
+            if reopened or (only_if_last and events[-1]["id"] != action[-1]["id"]):
+                passed_over.append(follow_up_id)
+                continue
+            ids = {e["id"] for e in action}
+            if any(e["kind"] == "linked" for e in action):
+                ids.update(e["id"] for e in later if e["kind"] == "done")
+            _end_restore(conn, follow_up_id)
+            conn.executemany(
+                "UPDATE follow_up_events SET undone_at = ?, message_count = ?, is_restorable = 1 WHERE id = ?",
+                [(undone_at, message_count, event_id) for event_id in sorted(ids)],
+            )
+            _restate(conn, follow_up_id, undone_at, status_of)
+            undone.append(follow_up_id)
+    return undone, passed_over
 
 
 def undo_action(
     follow_up_id: int, action_id: str, undone_at: str, status_of: StatusOf, message_count: Optional[int] = None
 ) -> Optional[dict[str, Any]]:
-    """Mark one action's events as undone and store the status the other events give. Undoing a link also marks
-    a later Mark done. `message_count` is kept on the marked events (the handover session's messages now). An
-    earlier undo can no longer be restored after this.
-
-    Returns the follow-up row, or None with nothing changed when the follow-up has no such action that can
-    still be undone: unknown, already undone, not an undoable step, or older than a reopen.
-    """
-    with connection.connect_history() as conn:
-        conn.execute("BEGIN IMMEDIATE")  # so two requests cannot both find the action not yet undone
-        events = _events_of(conn, follow_up_id)
-        action = [e for e in events if e["action_id"] == action_id and e["kind"] in UNDOABLE_EVENT_KINDS]
-        if not action:
-            return None
-        later = [e for e in events if e["id"] > action[0]["id"]]
-        if any(e["kind"] == "reopened" for e in later):
-            return None
-        ids = {e["id"] for e in action}
-        if any(e["kind"] == "linked" for e in action):
-            ids.update(e["id"] for e in later if e["kind"] == "done")
-        _end_restore(conn, follow_up_id)
-        conn.executemany(
-            "UPDATE follow_up_events SET undone_at = ?, message_count = ?, is_restorable = 1 WHERE id = ?",
-            [(undone_at, message_count, event_id) for event_id in sorted(ids)],
-        )
-        return _restate(conn, follow_up_id, undone_at, status_of)
+    """`undo_actions` on one follow-up. Returns its row, or None with nothing changed when it has no such action
+    that can still be undone: unknown, already undone, not an undoable step, or older than a reopen."""
+    undone, _ = undo_actions(action_id, undone_at, status_of, {follow_up_id: message_count})
+    return get_follow_up(follow_up_id) if undone else None
 
 
 def restore_action(
@@ -455,19 +496,23 @@ def restore_action(
         return _restate(conn, follow_up_id, restored_at, status_of)
 
 
-def list_events(follow_up_ids: list[int]) -> dict[int, list[dict[str, Any]]]:
-    """The events of each follow-up id, undone ones included, oldest first (ids with none are left out)."""
-    if not follow_up_ids:
-        return {}
+def _all_events(conn: sqlite3.Connection, follow_up_ids: list[int]) -> dict[int, list[dict[str, Any]]]:
     marks = ",".join("?" * len(follow_up_ids))
-    with connection.connect_history() as conn:
-        rows = conn.execute(
-            f"SELECT * FROM follow_up_events WHERE follow_up_id IN ({marks}) ORDER BY id ASC", follow_up_ids
-        ).fetchall()
+    rows = conn.execute(
+        f"SELECT * FROM follow_up_events WHERE follow_up_id IN ({marks}) ORDER BY id ASC", follow_up_ids
+    ).fetchall()
     events: dict[int, list[dict[str, Any]]] = {}
     for row in rows:
         events.setdefault(row["follow_up_id"], []).append(dict(row))
     return events
+
+
+def list_events(follow_up_ids: list[int]) -> dict[int, list[dict[str, Any]]]:
+    """The events of each follow-up id, undone ones included, oldest first (ids with none are left out)."""
+    if not follow_up_ids:
+        return {}
+    with connection.connect_history() as conn:
+        return _all_events(conn, follow_up_ids)
 
 
 def handover_follow_ups_continued_by(session_ids: list[str]) -> list[int]:

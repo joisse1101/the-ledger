@@ -84,6 +84,25 @@ class DoneBody(BaseModel):
     link_session_id: Optional[str] = Field(default=None, pattern=SESSION_ID_PATTERN)
 
 
+# The most handovers one request marks done.
+DONE_ITEMS_MAX = 500
+
+
+class DoneItem(BaseModel):
+    """One handover to mark done, with the suggestion the page showed, when the user confirmed it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: int = Field(ge=1, le=2**63 - 1)
+    link_session_id: Optional[str] = Field(default=None, pattern=SESSION_ID_PATTERN)
+
+
+class DoneSetBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[DoneItem] = Field(min_length=1, max_length=DONE_ITEMS_MAX)
+
+
 class ActionBody(BaseModel):
     """The action to undo or to put back."""
 
