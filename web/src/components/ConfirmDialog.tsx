@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, type ReactNode } from "react";
+import { HintTip } from "./HintTip";
 import styles from "./ConfirmDialog.module.css";
 
 export interface ConfirmDialogProps {
@@ -16,8 +17,11 @@ export interface ConfirmDialogProps {
   confirmTone?: "danger" | "primary";
   /** Keeps the confirm button disabled until the action is available. */
   confirmDisabled?: boolean;
-  /** The dismiss button's text; "Cancel" by default. */
-  cancelLabel?: string;
+  /** The dismiss button's text; "Cancel" by default. Null draws none: Esc and the backdrop still dismiss. */
+  cancelLabel?: string | null;
+  /** Tooltips of the two buttons, drawn above the button row so the dialog's edge never cuts them. */
+  cancelTip?: string;
+  confirmTip?: string;
   /** A short reason shown beside the buttons, e.g. why the confirm button is disabled. */
   actionsNote?: ReactNode;
   /** Draws the dialog as a bottom sheet (pinned to the bottom edge, full width) instead of a centred card; for a phone. */
@@ -28,6 +32,11 @@ export interface ConfirmDialogProps {
   className?: string;
   onConfirm: () => void;
   onCancel: () => void;
+}
+
+/** The button alone, or with its tooltip. */
+function withTip(text: string | undefined, button: (describedBy?: string) => ReactNode): ReactNode {
+  return text ? <HintTip text={text}>{button}</HintTip> : button();
 }
 
 /** A small modal asking the user to confirm a destructive action. A native `<dialog>` kept mounted
@@ -49,6 +58,8 @@ export function ConfirmDialog({
   actionsNote = null,
   sheet = false,
   extraActions = null,
+  cancelTip,
+  confirmTip,
   className,
   onConfirm,
   onCancel,
@@ -115,21 +126,25 @@ export function ConfirmDialog({
           </p>
         )}
         <div className={styles.actions}>
-          <button type="button" className="button" disabled={pending} onClick={onCancel}>
-            {cancelLabel}
-          </button>
+          {cancelLabel !== null &&
+            withTip(cancelTip, (tipId) => (
+              <button type="button" className="button" disabled={pending} aria-describedby={tipId} onClick={onCancel}>
+                {cancelLabel}
+              </button>
+            ))}
           {extraActions}
-          {confirmLabel !== null && (
-            <button
-              type="button"
-              className={confirmTone === "primary" ? "button button-primary" : "button button-danger"}
-              disabled={pending || confirmDisabled}
-              aria-describedby={actionsNote ? noteId : undefined}
-              onClick={onConfirm}
-            >
-              {error && !pending ? "Retry" : confirmLabel}
-            </button>
-          )}
+          {confirmLabel !== null &&
+            withTip(confirmTip, (tipId) => (
+              <button
+                type="button"
+                className={confirmTone === "primary" ? "button button-primary" : "button button-danger"}
+                disabled={pending || confirmDisabled}
+                aria-describedby={[actionsNote ? noteId : "", tipId ?? ""].filter(Boolean).join(" ") || undefined}
+                onClick={onConfirm}
+              >
+                {error && !pending ? "Retry" : confirmLabel}
+              </button>
+            ))}
           {actionsNote && (
             <span id={noteId} className={styles.actionsNote}>
               {actionsNote}

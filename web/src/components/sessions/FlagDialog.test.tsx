@@ -10,7 +10,6 @@ import { FlagDialog } from "./FlagDialog";
 
 const session = (status: LiveStatus = "ended") => ({
   title: "Flaky widget test", project: "alpha", branch: "fix/flake", status, status_label: status === "ended" ? "Ended" : status,
-  updatedAt: "2026-12-15T02:00:00Z",
 });
 
 const SESSION: FlagSource = { type: "session", sessionId: "mock-1", session: session() };
@@ -35,8 +34,8 @@ const ISSUE_URL = "https://example.com/mock/alpha/issues/12";
 interface Api {
   saveFails?: "offline" | "conflict" | null;
   github?: { url: string } | { error: string } | null;
-  /** The Timeline card's run, as the server reports it. */
-  run?: Record<string, unknown>;
+  /** The session's handover run, as the run route reports it. */
+  run?: Record<string, unknown> | null;
   estimate?: { status: number; body: unknown };
 }
 
@@ -55,7 +54,7 @@ function stubApi(api: Api = {}) {
         return api.estimate ? respond(api.estimate.body, api.estimate.status) : respond({ model: "sonnet", input_tokens: 14200, reply_cap_tokens: 2000 });
       }
       if (input.endsWith("/handover/write")) return respond({ run: { action: "handover", state: "running", model: "sonnet" } }, 202);
-      if (input.startsWith("/api/timeline")) return respond({ cards: [{ session_id: "mock-1", claude: { run: api.run ?? null } }] });
+      if (input.endsWith("/handover/run")) return respond({ run: api.run ?? null });
       if (input.endsWith("/github-issue")) return respond({ follow_up: { id: 9, title: "t", issue_url: ISSUE_URL } });
       if (method === "POST") {
         if (api.saveFails === "offline") throw new TypeError("offline");
@@ -244,6 +243,20 @@ describe("choosing and saving", () => {
   });
 });
 
+describe("the dialog's tooltips", () => {
+  it("describes each button with the design's words", async () => {
+    stubApi();
+    open(SESSION);
+    expect(screen.getByRole("button", { name: "Cancel" })).toHaveAccessibleDescription("Closes this without changing anything.");
+    choose(/Fix later/);
+    expect(screen.getByRole("button", { name: "Save for later" })).toHaveAccessibleDescription("Saves it to Follow-ups as Waiting.");
+    press("Save for later");
+    await screen.findByRole("heading", { name: "Saved for later" });
+    expect(screen.getByRole("button", { name: "Close" })).toHaveAccessibleDescription("Closes this. The follow-up stays in Follow-ups.");
+    expect(screen.getByRole("button", { name: "View in Follow-ups" })).toHaveAccessibleDescription("Opens the list, where this item is Waiting.");
+  });
+});
+
 describe("Fix later with a GitHub issue", () => {
   async function askForIssue() {
     choose(/Fix later/);
@@ -326,6 +339,17 @@ describe("Hand over", () => {
     api.run = { action: "handover", state: "done", model: "sonnet", result: { follow_up: { id: 14, title: "t", status: "waiting" } } };
     expect(await screen.findByRole("heading", { name: "Handover saved" }, { timeout: 5000 })).toBeInTheDocument();
   }, 10_000);
+
+  it("says Not written when the server was restarted, and Try again shows the estimate", async () => {
+    const calls = stubApi({ run: null });
+    await toEstimate(SESSION);
+    press("Write handover");
+    expect(await screen.findByRole("heading", { name: "Not written." })).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("The Ledger was restarted while Claude was writing.");
+    press("Try again");
+    await waitFor(() => expect(screen.getByRole("dialog")).toHaveTextContent("14,200"));
+    expect(calls.filter((c) => c.url.endsWith("/handover/write"))).toHaveLength(1);
+  });
 
   it("can be closed while Claude writes", async () => {
     stubApi({ run: { action: "handover", state: "running", model: "sonnet" } });

@@ -249,7 +249,7 @@ export interface TranscriptItem {
   status?: LiveStatus | null;
   status_label?: string;
   quiet_minutes?: number | null;
-  /** The latest handover of the session, for its Copy resume prompt; null when it has none. */
+  /** The latest handover of the session, for its Continue button; null when it has none. */
   handover?: HandoverView | null;
   /** The handover follow-up this session started or carries; null when it has none. */
   handover_follow_up?: HandoverFollowUpRef | null;
@@ -439,7 +439,7 @@ export interface SessionResponse {
   children: TranscriptItem[];
   /** The session's cost plus its child sessions' costs at every depth; null for a session with no transcript row. */
   total_with_children: number | null;
-  /** The session's latest handover, for Copy resume prompt; null when it has none. */
+  /** The session's latest handover, for Continue; null when it has none. */
   handover?: HandoverView | null;
   /** The handover follow-up the session wrote or carries; null when it has none. */
   handover_follow_up?: HandoverFollowUpRef | null;
@@ -967,6 +967,27 @@ export interface FollowUp {
   flags: FollowUpFlag[];
   notes: Note[];
   handover: FollowUpHandover | null;
+}
+
+/** The session a follow-up can be carried on in, and whether it can be reopened now. */
+export interface SameSession {
+  session_id: string;
+  title: string;
+  folder: string;
+  state: "available" | "open" | "deleted" | "folder-gone";
+}
+
+/** The answer of `POST /api/follow-ups/{id}/prompt`. */
+export interface ContinuePrompt {
+  prompt: string | null;
+  /** Why there is no prompt. */
+  reason: string;
+  /** The note file the prompt names; empty when none could be saved. */
+  file: string;
+  /** Where to start the new session. */
+  folder: string;
+  folder_exists: boolean;
+  same_session: SameSession | null;
 }
 
 /** What a change of status answers: the follow-up and the id Undo takes. */

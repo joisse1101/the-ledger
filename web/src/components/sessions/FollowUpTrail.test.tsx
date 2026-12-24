@@ -134,21 +134,14 @@ describe("the trail", () => {
     ]);
   });
 
-  it("starts the tooltips at the button, and hides Continue's once it has copied", async () => {
-    vi.stubGlobal("navigator", { clipboard: { writeText: vi.fn(async () => {}) } });
+  it("starts the tooltips at the button", async () => {
     stubApi(followUp());
     renderTrail();
 
     const trail = await card();
     await within(trail).findByRole("button", { name: "Continue" });
-    const tips = () => within(trail).getAllByRole("tooltip", { hidden: true });
-    expect(tips().filter((tip) => /end/i.test(tip.className))).toEqual([]);
-    expect(tips()[0].className).not.toMatch(/hidden/);
-
-    await press("Continue");
-
-    expect(await within(trail).findByText("Resume prompt copied. Paste it into Claude Code.")).toBeInTheDocument();
-    expect(tips()[0].className).toMatch(/hidden/);
+    const tips = within(trail).getAllByRole("tooltip", { hidden: true });
+    expect(tips.filter((tip) => /end/i.test(tip.className))).toEqual([]);
   });
 
   it("a bookmark from a message: quotes it and opens the session there", async () => {
@@ -264,7 +257,7 @@ describe("the trail", () => {
     expect(await screen.findByText("The handover note is gone. There is nothing to read.")).toBeInTheDocument();
   });
 
-  it("a deleted session: no link, no note and the reason Continue is off", async () => {
+  it("a deleted session: no link and no note", async () => {
     stubApi(followUp({ flagged_in: { ...ORIGIN, deleted: true }, handover: null }));
     renderTrail();
 
@@ -272,7 +265,6 @@ describe("the trail", () => {
     expect(steps(trail)[0]).toContain("Release lib (session deleted)");
     expect(within(trail).queryByRole("link", { name: "Release lib" })).toBeNull();
     expect(trail).toHaveTextContent("The handover note was deleted with its session.");
-    expect(await within(trail).findByRole("button", { name: "Continue" })).toBeDisabled();
     expect(within(trail).queryByRole("button", { name: "Read handover" })).toBeNull();
   });
 

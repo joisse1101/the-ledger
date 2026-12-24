@@ -4,7 +4,6 @@ import {
   choicesFor,
   chooseReason,
   handoverPoint,
-  runMonths,
   saveLabel,
   separateRunLine,
   wholeSessionLine,
@@ -60,10 +59,5 @@ describe("the choices of the flag dialog", () => {
     expect(wholeSessionLine(message)).toContain("not only this message");
     expect(separateRunLine(session("ended"))).toContain("has Ended");
     expect(separateRunLine(session("your-turn"))).toBe("A separate Claude run writes the note.");
-  });
-
-  it("asks the Timeline for the month the session changed in and this one", () => {
-    expect(runMonths("2026-10-02T10:00:00Z", new Date("2026-12-15T10:00:00Z"))).toEqual(["2026-10", "2026-12"]);
-    expect(runMonths(null, new Date("2026-12-15T10:00:00Z"))).toEqual(["2026-12"]);
   });
 });

@@ -9,7 +9,6 @@ import {
   actionsFor,
   ageText,
   continuationOf,
-  continueCopy,
   followUpSearch,
   hintText,
   originOf,
@@ -17,10 +16,7 @@ import {
   type FollowUpActionId,
 } from "../../lib/followUps";
 import { HintTip } from "../HintTip";
-import { useCopiedText } from "./CopyResumeCommand";
 import styles from "./FollowUpRow.module.css";
-
-const COPY_FAILED = "Could not copy to the clipboard. Nothing was changed.";
 
 const KIND_PATHS: Record<FollowUpKind, string> = {
   "fix-later": "M5 21V4M5 4h11l-2 4 2 4H5",
@@ -73,6 +69,7 @@ export function SessionName({ title, deleted, search }: { title: string; deleted
 }
 
 export interface FollowUpActionHandlers {
+  onContinue: (followUp: FollowUp) => void;
   onDone: (followUp: FollowUp) => void;
   onReopen: (followUp: FollowUp) => void;
   onUnlink: (followUp: FollowUp) => void;
@@ -98,20 +95,8 @@ export function FollowUpActions({
   /** More buttons of the same bar, drawn after the actions. */
   children?: ReactNode;
 }) {
-  const { state, copy } = useCopiedText();
-  const continuing = continueCopy(followUp);
-  const off = "reason" in continuing ? continuing.reason : "";
-  const reasonId = `follow-up-${followUp.id}-off`;
-  let copyLine = "";
-  if (!("reason" in continuing)) {
-    if (state === "copied") copyLine = continuing.copied;
-    else if (state === "failed") copyLine = COPY_FAILED;
-  }
-
   const press: Record<FollowUpActionId, () => void> = {
-    continue: () => {
-      if ("text" in continuing) copy(continuing.text);
-    },
+    continue: () => handlers.onContinue(followUp),
     link: () => handlers.onLink(followUp),
     done: () => handlers.onDone(followUp),
     reopen: () => handlers.onReopen(followUp),
@@ -119,16 +104,15 @@ export function FollowUpActions({
   };
 
   function button(action: FollowUpActionId): ReactNode {
-    const isContinue = action === "continue";
-    const tone = isContinue ? " button-primary" : action === "done" ? ` ${styles.quiet}` : "";
+    const tone = action === "continue" ? " button-primary" : action === "done" ? ` ${styles.quiet}` : "";
     return (
-      <HintTip key={action} text={actionTooltip(action, followUp)} align={tipAlign} hidden={isContinue && copyLine !== ""}>
+      <HintTip key={action} text={actionTooltip(action)} align={tipAlign}>
         {(tipId) => (
           <button
             type="button"
             className={`button${tone}`}
-            disabled={isContinue ? off !== "" : busy && action !== "link"}
-            aria-describedby={isContinue && off ? `${tipId} ${reasonId}` : tipId}
+            disabled={busy && action !== "link" && action !== "continue"}
+            aria-describedby={tipId}
             onClick={press[action]}
           >
             {ACTION_LABELS[action]}
@@ -143,14 +127,6 @@ export function FollowUpActions({
     <div className={styles.actions}>
       {actions.map(button)}
       {children}
-      {actions.includes("continue") && off && (
-        <p id={reasonId} className={styles.reason}>
-          {off}
-        </p>
-      )}
-      <p className={styles.copied} role="status">
-        {copyLine}
-      </p>
     </div>
   );
 }

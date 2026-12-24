@@ -41,5 +41,7 @@ Wiki pages:
 - modified wiki/user-guide/navigating-the-ledger/All-Sessions.md
 - modified wiki/contributing/frontend/Follow-Ups-Page.md
 - modified wiki/contributing/frontend/Sessions-Page.md
+- modified wiki/contributing/frontend/Shared-Components.md
+- modified wiki/contributing/frontend/Api-Layer.md
 - modified wiki/contributing/backend/API-Routes.md
 - modified wiki/contributing/backend/Live-Sessions-And-Prompts.md

@@ -25,8 +25,8 @@ import {
   chooseReason,
   dialogTitle,
   handoverPoint,
-  runMonths,
   saveLabel,
+  saveTip,
   separateRunLine,
   wholeSessionLine,
   type FlagChoice,
@@ -37,10 +37,15 @@ import { NOTE_KIND_LABELS } from "../../lib/notes";
 import { groupByProject } from "../../lib/repoTargets";
 import { clock, clockWithDay } from "../../lib/timeline";
 import { ConfirmDialog, type ConfirmDialogProps } from "../ConfirmDialog";
+import { HintTip } from "../HintTip";
 import { ClaudeEstimateText, ESTIMATE_FAILED_TEXT, claudeModelName } from "./ClaudeRunDialog";
 import styles from "./FlagDialog.module.css";
 
 const EXCERPT_SHOWN = 400;
+const CANCEL_TIP = "Closes this without changing anything.";
+const ESTIMATE_AGAIN_TIP = "Shows the token estimate again. Nothing runs until you confirm.";
+const VIEW_TIP = "Opens the list, where this item is Waiting.";
+const RESTARTED = "The Ledger was restarted while Claude was writing.";
 const NOTHING_TO_HAND_OVER = "There is nothing in this session to write a handover from.";
 
 /** Where the dialog is. One value, so two steps can never show together. */
@@ -70,6 +75,14 @@ function notSaved(error: unknown): string {
 /** A 409 says why the server refuses (the status changed, the point is flagged); anything else did not reach Claude. */
 function estimateError(error: unknown): string {
   return error instanceof ApiError && error.status === 409 ? error.message : ESTIMATE_FAILED_TEXT;
+}
+
+function Tick() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M5 12.5l4.5 4.5L19 7.5" />
+    </svg>
+  );
 }
 
 export interface FlagDialogProps {
@@ -124,17 +137,17 @@ export function FlagDialog(props: FlagDialogProps) {
   const refreshAfterRun = useRefreshAfterClaudeRun();
 
   const running = step.name === "running" ? step.startedAt : null;
-  const run = useHandoverRun(sessionId, runMonths(source.type === "note" ? null : source.session.updatedAt, new Date()), running).data;
+  const followed = useHandoverRun(sessionId, running).data;
 
   useEffect(() => {
-    if (running === null || !run || run.action !== "handover" || run.state === "running") return;
+    if (running === null || !followed || followed.run?.state === "running") return;
     refreshAfterRun(sessionId);
-    finishRun(run);
-  }, [running, run, sessionId, refreshAfterRun]);
+    finishRun(followed.run);
+  }, [running, followed, sessionId, refreshAfterRun]);
 
-  function finishRun(ended: ClaudeRun) {
-    if (ended.state === "failed") {
-      setStep({ name: "failed", reason: claudeFailureReason(ended.error) });
+  function finishRun(ended: ClaudeRun | null) {
+    if (ended === null || ended.state === "failed") {
+      setStep({ name: "failed", reason: ended === null ? RESTARTED : `${claudeFailureReason(ended.error)} Nothing was saved.` });
       return;
     }
     const made = ended.result?.follow_up;
@@ -372,6 +385,8 @@ export function FlagDialog(props: FlagDialogProps) {
         children: chooseForm(step.error),
         confirmLabel: step.error ? "Try again" : saveLabel(choice, options, withIssue),
         confirmDisabled: reason !== null,
+        cancelTip: CANCEL_TIP,
+        confirmTip: reason !== null ? undefined : step.error ? "Saves again with the same choice and note." : saveTip(source, choice, withIssue),
         actionsNote: reason,
         pending: saving,
         onConfirm: () => {
@@ -405,6 +420,8 @@ export function FlagDialog(props: FlagDialogProps) {
         error: estimate.isError ? estimateError(estimate.error) : start.isError ? start.error.message : null,
         pending: start.isPending,
         onConfirm: estimate.isError ? openEstimate : confirmRun,
+        cancelTip: CANCEL_TIP,
+        confirmTip: estimate.isError ? ESTIMATE_AGAIN_TIP : "Starts the Claude run now. When it ends, the follow-up appears as Waiting.",
       };
     }
     if (step.name === "running") {
@@ -417,19 +434,22 @@ export function FlagDialog(props: FlagDialogProps) {
           </p>
         ),
         cancelLabel: "Close",
+        cancelTip: "Closes this. The run carries on and the follow-up appears when it finishes.",
         confirmLabel: null,
         onConfirm: () => {},
       };
     }
     if (step.name === "failed") {
       return {
-        title: "Not written",
+        title: "Not written.",
         children: (
           <p className={styles.alert} role="alert">
-            <b>The handover note was not written:</b> {step.reason} Nothing was saved.
+            <b>The handover note was not written:</b> {step.reason}
           </p>
         ),
         confirmLabel: "Try again",
+        cancelTip: CANCEL_TIP,
+        confirmTip: ESTIMATE_AGAIN_TIP,
         onConfirm: openEstimate,
       };
     }
@@ -438,7 +458,11 @@ export function FlagDialog(props: FlagDialogProps) {
     const number = issueUrl ? issueNumber(issueUrl) : null;
     const toList = step.followUpId;
     return {
-      title: SAVED_TITLES[step.kind],
+      title: (
+        <>
+          <Tick /> {SAVED_TITLES[step.kind]}
+        </>
+      ),
       children: (
         <div className={styles.form}>
           {step.followUpLost ? (
@@ -467,10 +491,16 @@ export function FlagDialog(props: FlagDialogProps) {
         </div>
       ),
       cancelLabel: "Close",
+      cancelTip: "Closes this. The follow-up stays in Follow-ups.",
+      confirmTip: issueError !== null ? "Tries to create the GitHub issue again. The follow-up is already saved." : VIEW_TIP,
       extraActions: issueError !== null && (
-        <button type="button" className="button" disabled={writeIssue.isPending} onClick={() => view(toList)}>
-          View in Follow-ups
-        </button>
+        <HintTip text={VIEW_TIP}>
+          {(tipId) => (
+            <button type="button" className="button" disabled={writeIssue.isPending} aria-describedby={tipId} onClick={() => view(toList)}>
+              View in Follow-ups
+            </button>
+          )}
+        </HintTip>
       ),
       confirmLabel: issueError !== null ? "Try again" : "View in Follow-ups",
       pending: writeIssue.isPending,

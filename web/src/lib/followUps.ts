@@ -30,8 +30,6 @@ export type FollowUpKindChoice = FollowUpKind | "all";
 
 export const FOLLOW_UP_KIND_CHOICES: readonly FollowUpKindChoice[] = ["all", "fix-later", "bookmark", "handover"];
 
-const SESSION_DELETED_REASON = "Session deleted. There is nothing to resume.";
-const NO_PROMPT_REASON = "No resume prompt can be built.";
 
 const MINUTE_MS = 60 * 1000;
 const HOUR_MINUTES = 60;
@@ -243,12 +241,10 @@ export function actionsFor(followUp: FollowUp): FollowUpActionId[] {
 }
 
 /** What a click does and what comes next, for the button's tooltip. */
-export function actionTooltip(action: FollowUpActionId, followUp: FollowUp): string {
+export function actionTooltip(action: FollowUpActionId): string {
   switch (action) {
     case "continue":
-      return followUp.kind === "handover"
-        ? "Copies the resume prompt. Nothing changes until you paste it in a session."
-        : "Copies the title and number. Nothing changes until you paste them in a session.";
+      return "Opens the continue dialog for this follow-up. Nothing changes until you copy a command or prompt.";
     case "link":
       return "Opens the session list for this follow-up. Pick the session where you did the work, then confirm.";
     case "done":
@@ -264,21 +260,6 @@ export function actionTooltip(action: FollowUpActionId, followUp: FollowUp): str
 export function handoverSessionDeleted(followUp: FollowUp): boolean {
   // The handover row goes with its session, so without one the flagged session answers.
   return followUp.handover ? followUp.handover.session_deleted : followUp.flagged_in?.deleted === true;
-}
-
-/** What Continue copies and says once copied, or why it is off. */
-export type ContinueCopy = { text: string; copied: string } | { reason: string };
-
-export function continueCopy(followUp: FollowUp): ContinueCopy {
-  if (followUp.kind !== "handover") {
-    // "Ledger follow-up FU-<n>" is what the Ledger looks for in a new session's first prompt.
-    const lines = [`${followUp.title} (Ledger follow-up FU-${followUp.id})`, followUp.note].filter(Boolean);
-    return { text: lines.join("\n"), copied: "Title and number copied. Paste them into Claude Code." };
-  }
-  const handover = followUp.handover;
-  if (handoverSessionDeleted(followUp)) return { reason: SESSION_DELETED_REASON };
-  if (!handover?.resume_prompt) return { reason: handover?.resume_prompt_reason || NO_PROMPT_REASON };
-  return { text: handover.resume_prompt, copied: "Resume prompt copied. Paste it into Claude Code." };
 }
 
 /** The line that says what an action did, worded from the server's answer. */

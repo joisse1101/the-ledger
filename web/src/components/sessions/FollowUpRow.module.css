@@ -14,13 +14,10 @@
 .note { margin: 0; line-height: 1.5; overflow-wrap: anywhere; }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; padding-top: 0.75rem; border-top: 1px solid var(--border-subtle); }
 .actions .quiet { border-color: transparent; background: transparent; color: var(--brand-text); font-weight: 600; }
-.reason, .copied { flex-basis: 100%; margin: 0; font-size: var(--font-xs); font-weight: 600; color: var(--text-muted); }
-.copied:empty { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
 @media (--wide-up) {
   /* The actions sit beside the text, centred on the row. */
   .row { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 1.5rem; row-gap: 0.25rem; }
   .row > * { grid-column: 1; }
   .row > .actions { grid-column: 2; grid-row: 1 / span 6; align-self: center; justify-content: flex-end; max-width: 24rem; padding: 0; border: 0; }
-  .row .reason, .row .copied { text-align: right; }
 }

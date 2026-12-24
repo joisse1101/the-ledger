@@ -49,7 +49,7 @@ describe("the Flag button of a card", () => {
     expect(onFlag).toHaveBeenCalledWith({
       type: "session",
       sessionId: "mock-1",
-      session: { title: "Mock session", project: "alpha", branch: "main", status: "your-turn", status_label: "Your turn", updatedAt: null },
+      session: { title: "Mock session", project: "alpha", branch: "main", status: "your-turn", status_label: "Your turn" },
     });
   });
 });
@@ -105,10 +105,10 @@ describe("what a card says as the boards draw it", () => {
     expect(screen.getByText("No resume command while this session is working.")).toBeInTheDocument();
   });
 
-  it("puts Read handover right after Copy resume prompt and words the handover line", () => {
+  it("puts Read handover right after Copy resume command and words the handover line", () => {
     show({ status: "handed-over", handover });
     const names = screen.getAllByRole("button").map((b) => b.textContent);
-    expect(names.indexOf("Read handover")).toBe(names.indexOf("Copy resume prompt") + 1);
+    expect(names.indexOf("Read handover")).toBe(names.indexOf("Copy resume command") + 1);
     expect(screen.getByText(/Handover written Tue 15 Dec 03:12/)).toBeInTheDocument();
     expect(screen.getByText("Result")).toBeInTheDocument();
   });

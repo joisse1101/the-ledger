@@ -41,19 +41,23 @@ The look is the ui-library's `.btn.btn-option`: joined segments with only the ou
 
 Files: `web/src/components/ConfirmDialog.tsx` and its `.module.css`.
 
-The selected `ButtonSelector` option is filled with the accent colour. `ConfirmDialog` is a small generic confirmation modal on a native `<dialog>`. It is kept mounted and synced to `open` (`showModal()`/`close()`), like `SessionDialog` but not full-screen on narrow viewports. The `sheet` prop draws it as a bottom sheet, pinned to the bottom edge at full width, instead of a centred card. Sessions' inline `DeleteControls` still confirms inline.
+`ConfirmDialog` is a small generic confirmation modal on a native `<dialog>`. It is kept mounted and synced to `open` (`showModal()`/`close()`), like `SessionDialog` but not full-screen on narrow viewports. The `sheet` prop draws it as a bottom sheet, pinned to the bottom edge at full width, instead of a centred card. Sessions' inline `DeleteControls` still confirms inline. The flag and Continue dialogs are built on it. When a dialog closes or is removed, focus goes back to what had it before.
 
 Its props are:
 
 - `open`
-- `title`
+- `title`, text or elements
 - `children`
-- `confirmLabel`
+- `confirmLabel`. Null draws no confirm button
 - `pending`
 - `error`
 - `onConfirm`
 - `onCancel`
-- `confirmTone`, `confirmDisabled` and `cancelLabel`, optional
+- `confirmTone` and `confirmDisabled`, optional
+- `cancelLabel`, optional. Null draws no dismiss button; Esc and the backdrop still call `onCancel`
+- `cancelTip` and `confirmTip`, optional: tooltips (`HintTip`) on the two buttons, drawn above the button row and no wider than it, so the dialog never cuts them off
+- `extraActions`, optional: more buttons, between the dismiss and the confirm button
+- `className`, optional: an extra class, for a wider dialog
 - `actionsNote`, optional: a short reason shown beside the buttons, which also describes the action button (`aria-describedby`)
 
 While `pending`, both buttons are disabled and Esc and backdrop clicks are ignored. Otherwise all three call `onCancel`.

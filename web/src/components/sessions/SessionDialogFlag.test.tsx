@@ -15,6 +15,10 @@ function stubApi(isLocal: boolean) {
         return respond({
           session_id: "mock-1", live: false, recap: null, readable: false, detail: null, parent: null, subagents: [], children: [],
           total_with_children: null, status: "needs-you", status_label: "Needs you",
+          handover: {
+            created_at: "2026-12-15T03:12:00Z", pointer: "h.md", follow_up: { id: 9, title: "Fix rounding", status: "waiting" },
+            follow_up_error: "",
+          },
         });
       }
       return respond({});
@@ -41,6 +45,15 @@ beforeEach(() => {
   };
 });
 afterEach(() => vi.unstubAllGlobals());
+
+describe("Continue on the session card", () => {
+  it("opens the continue dialog for the handover's follow-up", async () => {
+    stubApi(true);
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
+    expect(screen.getByRole("dialog", { name: "Continue: Fix rounding" })).toHaveTextContent("follow-up FU-9");
+  });
+});
 
 describe("Flag on the session card", () => {
   it("opens the flag dialog for the session and its status", async () => {

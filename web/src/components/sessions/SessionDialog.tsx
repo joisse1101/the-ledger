@@ -9,7 +9,8 @@ import { CostFigure } from "../CostFigure";
 import { CloseIcon } from "../icons";
 import { ContextBreakdownPanel } from "./ContextBreakdownPanel";
 import { useSessionNote } from "./QuickNote";
-import { CopyResumePrompt } from "./CopyResumePrompt";
+import { ContinueButton, handoverContinue } from "./ContinueButton";
+import { ContinueDialog } from "./ContinueDialog";
 import { StatusBadge } from "./StatusBadge";
 import { useReadHandover } from "./HandoverText";
 import { HandoverIssueLine, ResumesChip } from "./HandoverIssueLine";
@@ -426,7 +427,7 @@ function ResumeBlock({ sessionId, recap }: { sessionId: string; recap: SessionRe
 }
 
 /** The resume area of the card: Copy resume command (or why there is none while the session is working),
- *  Copy resume prompt and Read handover side by side, and the handover follow-up line with its trace. */
+ *  Continue and Read handover side by side, and the handover follow-up line with its trace. */
 function ResumeAndHandover({
   data,
   canAct,
@@ -440,6 +441,9 @@ function ResumeAndHandover({
 }) {
   const read = useReadHandover(data.session_id, data.handover, startOpen);
   const canResume = showsResumeCommand(data);
+  const [continuing, setContinuing] = useState(false);
+  const origin = useSessionOrigin(data.session_id);
+  const followUp = canAct ? handoverContinue(data.handover, origin?.project ?? "") : null;
   return (
     <>
       {data.recap && !canResume && (
@@ -450,7 +454,7 @@ function ResumeAndHandover({
         <div className="resume-block">
           {data.handover && (
             <div className="resume-actions">
-              <CopyResumePrompt handover={data.handover} />
+              {followUp && <ContinueButton onPress={() => setContinuing(true)} />}
               {read.button}
             </div>
           )}
@@ -466,6 +470,7 @@ function ResumeAndHandover({
           {read.text}
         </div>
       )}
+      {continuing && followUp && <ContinueDialog followUp={followUp} onClose={() => setContinuing(false)} />}
     </>
   );
 }
@@ -534,7 +539,7 @@ function DeleteControls({ sessionId, live, onDeleted }: { sessionId: string; liv
 
 /** What the flag dialog needs to know of the card's session. */
 function sessionState(data: SessionResponse) {
-  return { status: data.status, status_label: data.status_label, updatedAt: data.recap?.updated_at };
+  return { status: data.status, status_label: data.status_label };
 }
 
 /** The Flag button of the session card and its dialog. */

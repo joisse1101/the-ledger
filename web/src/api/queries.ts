@@ -59,6 +59,7 @@ import type {
   NoteFlagRequest,
   NoteFlagResult,
   ClaudeAction,
+  ContinuePrompt,
   ClaudeEstimate,
   ClaudeRun,
   Handover,
@@ -346,6 +347,20 @@ export function useDraftIssue() {
   return useMutation({
     mutationFn: (request: { note: string; session_id?: string; message_index?: number; checkpoint_id?: number; started?: boolean }) =>
       apiFetch<IssueDraft>("/api/follow-ups/draft", { method: "POST", headers: JSON_HEADERS, body: JSON.stringify(request) }),
+  });
+}
+
+/** The prompt and the session to carry one follow-up on with, asked once per opening of the Continue dialog
+ *  (`openedAt`). A POST because it writes the note file, so it needs a local request. */
+export function useContinuePrompt(id: number, openedAt: number) {
+  return useQuery({
+    queryKey: ["follow-up-prompt", id, openedAt],
+    queryFn: () => apiFetch<ContinuePrompt>(`/api/follow-ups/${id}/prompt`, { method: "POST" }),
+    staleTime: Infinity,
+    gcTime: 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   });
 }
 
@@ -989,13 +1004,12 @@ export function useStartClaudeRun() {
 }
 
 /** The report's range filters as the two Summarise missing notes routes take them, plus the ids Retry failed ones narrows to. */
-/** The handover run a flag dialog started, polled until it ends. Only the Timeline lists a session's run, so
- *  `months` names the months the session's card can be in. `startedAt` null means no run to follow. */
-export function useHandoverRun(sessionId: string, months: string[], startedAt: number | null) {
+/** The handover run a flag dialog started, asked until it ends. Null: the server knows none, which after a
+ *  start means it was restarted. `startedAt` null means no run to follow. */
+export function useHandoverRun(sessionId: string, startedAt: number | null) {
   return useQuery({
-    queryKey: [...keys.timeline, "handover-run", sessionId, startedAt],
-    queryFn: () => apiFetch<TimelineResponse>(withQuery("/api/timeline", { months })),
-    select: (data) => data.cards.find((card) => card.session_id === sessionId)?.claude?.run ?? null,
+    queryKey: ["handover-run", sessionId, startedAt],
+    queryFn: () => apiFetch<{ run: ClaudeRun | null }>(claudePath(sessionId, "handover/run")),
     enabled: startedAt !== null,
     gcTime: 0,
     refetchInterval: CLAUDE_RUN_POLL_MS,

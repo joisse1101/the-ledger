@@ -50,7 +50,7 @@ The **Actions** column holds one small button on each row, **Copy resume command
 
 The same button is on a Timeline card and under the title of an opened session, where the exact two lines are shown.
 
-A session with a handover also has **Copy resume prompt**, which copies a short prompt for a new session that points to the handover file instead of the session's folder.
+A handed-over session also has **Continue** on the PC that runs the Ledger, which offers a prompt for a new session or the command for the same one. See [Continue a follow-up](Follow-Ups.md#continue-a-follow-up).
 
 ## Summarise and write handovers on request
 
@@ -71,7 +71,7 @@ A follow-up is one thing you flagged to come back to. See them under **Manage Se
 
 ## What a handover creates
 
-When a handover is written, the Ledger also makes a Handover follow-up named after the session. It costs no extra Claude call. It starts as **Waiting** and becomes **Done** when the Ledger sees the work carried on, either in the same session (it took new messages) or in a new session whose first prompt carries the handover's file name or the follow-up's number. Press **Copy resume prompt** on a handed-over card or row, or **Continue** on the follow-up, and paste it into a new Claude Code session to start that new session from the handover. The Ledger looks every few seconds while it runs, even with no page open. More work in the same session is seen after its next rescan (up to ten minutes, or at once with **Refresh data**). If the Ledger does not notice, press **I continued this in…** on the follow-up and pick the session.
+When a handover is written, the Ledger also makes a Handover follow-up named after the session. It costs no extra Claude call. It starts as **Waiting** and becomes **Done** when the Ledger sees the work carried on, either in the same session (it took new messages) or in a new session whose first prompt carries the handover's file name or the follow-up's number. Press **Continue** on a handed-over card or row, or on the follow-up, and paste the prompt into a new Claude Code session to start that session from the handover. The Ledger looks every few seconds while it runs, even with no page open. More work in the same session is seen after its next rescan (up to ten minutes, or at once with **Refresh data**). If the Ledger does not notice, press **I continued this in…** on the follow-up and pick the session.
 
 Its [trail](Follow-Ups.md#read-the-trail) shows when it was handed over, where it was continued and when it was done, and reads the note. If the follow-up could not be created, the card says so and offers **Retry creating the follow-up**; the handover itself is kept.
 
@@ -95,27 +95,27 @@ When every finished session already has a summary, the button is off and says so
 5. Read "What filled the context" to see which tools added the most.
 6. Click **Close** (the X) when done. Click **Retry** if it says it couldn't load.
 
+## Flag a session
+
+Press **Flag** at the top of an opened session, or the flag on its Timeline card, to open the [flag dialog](Follow-Ups.md#flag-something). A session can be flagged more than once.
+
 ## Flag a message
 
 Open a session to see its **Messages**: your prompts, Claude's replies and tool results, 100 at a time (click **Load more** for the next ones). Each message has a flag. On a computer it shows when you point at a message or tab to it; on a touch screen it is always there. Only a browser on the PC that runs the Ledger can flag; another device sees the flags but cannot change them.
 
 1. Press the flag on the message.
-2. Read the message shown at the top, then write what you noticed.
-3. Choose a next step: **Copy a prompt**, **Write an issue** or **Just bookmark**.
-4. Press **Copy prompt**, **Create issue** or **Save bookmark**. Nothing is saved before this click, and **Cancel** keeps nothing.
+2. Choose **Fix later**, **Bookmark** or **Hand over** and finish in the [flag dialog](Follow-Ups.md#flag-something).
 
-The message then shows a filled flag and a chip such as "Bookmark · Waiting". **Write an issue** makes a Fix later and creates the GitHub issue; the other two steps make a Bookmark. If the GitHub issue cannot be created, the dialog stays open with what you typed and nothing is saved. Press a filled flag to **Show in Issues**, which opens the follow-up's trail, or **Mark done**; after **Mark done** you can **Undo**. A flag cannot be removed. The session header shows "N flagged messages" once any are flagged. On the Timeline, a session with any flag shows a tag "N flagged" beside its status, and a "Fix later" line when its latest flag is one.
+The message then shows a filled flag and a chip such as "Bookmark · Waiting". Press a filled flag to **View in Follow-ups**, which opens the follow-up's trail, or **Mark done**; after **Mark done** you can **Undo**. A flag cannot be removed. The session header shows "N flagged messages" once any are flagged. On the Timeline, a session with any flag shows a tag "N flagged" beside its status, and a "Fix later" line when its latest flag is one.
 
 ## Flag a checkpoint
 
-On the Timeline, press **Show checkpoints** on a session card. Every row has a flag on its right (point at it to read "Flag this checkpoint"). Only a browser on the PC that runs the Ledger can flag; another device sees the flagged rows but cannot change them.
+On the Timeline, press **Show checkpoints** on a session card. Every row has a flag on its right. Only a browser on the PC that runs the Ledger can flag; another device sees the flagged rows but cannot change them.
 
 1. Press the flag on the row where something went wrong.
-2. Choose **Fix later** or **Bookmark** (Bookmark is chosen at first).
-3. Write a short note if you like (one line, up to 140 characters). The note can stay empty. If it is too long the counter says how many characters to remove, and **Flag checkpoint** waits.
-4. Press **Flag checkpoint**. A message confirms it for five seconds.
+2. Choose **Fix later**, **Bookmark** or **Hand over** and finish in the [flag dialog](Follow-Ups.md#flag-something).
 
-A flagged row shows a filled flag, "Flagged" with the time and your note, and the follow-up's kind and status. **Flagged only** in the history header keeps just those rows ("Showing 2 of 9") and **Show all** brings the rest back. **Edit note** changes the note. **Mark done** closes the follow-up and a message offers **Undo**; the row stays flagged. If saving fails, the row says nothing changed and offers **Retry**.
+A flagged row shows a filled flag, "Flagged" with the time and your note, and the follow-up's kind and status with **View in Follow-ups**. A history with flagged rows opens at the first one. **Flagged only** in the history header keeps just those rows ("Showing 2 of 9") and **Show all** brings the rest back. **Edit note** changes the note. **Mark done** closes the follow-up and a message offers **Undo**; the row stays flagged. If saving a change fails, the row says nothing changed and offers **Retry**.
 
 ## Add a note
 
@@ -128,7 +128,7 @@ A note is a line of your own: a **Log** (a dated entry) or a **Thought** (a loos
 
 An empty note is never saved: the message says so under the field and nothing is lost. A reminder day must be today or later. A message confirms each save and offers **Show in Timeline** and **Undo**.
 
-Your notes sit in the Timeline among the sessions, in time order: a note about a running session is in Now, a newer one is in Since you left, and an older one is under its day. A note shows its text first and its next action on a tinted bar under it, so a reminder tells you what to do at a glance. Press **Edit** on a note to change it. Notes are hidden while you filter by status or show only flagged sessions. A reminder that reaches its day shows as a **Due today** card at the top of the Timeline until you press **Done**, **Snooze 1 hour** or **Snooze to tomorrow**. A note tagged to an issue before follow-ups shows on that follow-up's trail.
+Your notes sit in the Timeline among the sessions, in time order: a note about a running session is in Now, a newer one is in Since you left, and an older one is under its day. A note shows its text first and its next action on a tinted bar under it, so a reminder tells you what to do at a glance. Press **Edit** on a note to change it, or **Flag** to make it a Fix later or a Bookmark; a flagged note shows its kind and status, which open the follow-up. Notes are hidden while you filter by status or show only flagged sessions. A reminder that reaches its day shows as a **Due today** card at the top of the Timeline until you press **Done**, **Snooze 1 hour** or **Snooze to tomorrow**. A note tagged to an issue before follow-ups shows on that follow-up's trail.
 
 ## Delete a session
 
@@ -144,7 +144,7 @@ Only a browser on the PC that runs the Ledger shows this control. A live session
 - Checked: the Status row's options and rules against `StatusFilterRow.tsx`, `sessionFilters.ts` and `timeline.py`.
 - Checked: every name above against `SessionsPage.tsx`, `AllList.tsx`, `FilterMultiselect.tsx` and `SessionDialog.tsx`.
 - Checked: the two sections on Claude on request against `ClaudeActions.tsx`, `SummariseMissingNotes.tsx` and their tests.
-- Checked: the follow-up and flag sections against `MessagesSection.tsx`, `CheckpointHistory.tsx`, `FlagIssueDialog.tsx`, `HandoverIssueLine.tsx` and their tests.
+- Checked: the follow-up and flag sections against `MessagesSection.tsx`, `CheckpointHistory.tsx`, `NoteCard.tsx`, `FlagDialog.tsx`, `ContinueDialog.tsx`, `HandoverIssueLine.tsx` and their tests.
 - Unchecked: not clicked through in a running browser.
 - Unchecked: that a live session shows the note "This session is still live and can't be deleted." It is in the source and not seen running.
 

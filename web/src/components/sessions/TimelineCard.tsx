@@ -9,7 +9,8 @@ import { CopyResumeButton, ResumeStatusLine, showsResumeCommand, useCopyResume }
 import { CheckpointHistory } from "./CheckpointHistory";
 import { useReadHandover } from "./HandoverText";
 import { HandoverIssueLine, ResumesChip } from "./HandoverIssueLine";
-import { CopyResumePrompt } from "./CopyResumePrompt";
+import { ContinueButton, handoverContinue } from "./ContinueButton";
+import type { ContinueSource } from "../../lib/continueDialog";
 import { StatusBadge } from "./StatusBadge";
 import type { FlagSessionInfo, FlagSource } from "../../lib/flagDialog";
 import { useSessionNote } from "./QuickNote";
@@ -80,6 +81,8 @@ export interface TimelineCardProps {
   /** Opens the flag dialog, for the session or one of its checkpoint rows. Left out where that is not possible
    *  (a remote device). */
   onFlag?: (source: FlagSource) => void;
+  /** Opens the Continue dialog of the card's handover. Left out on a remote device. */
+  onContinue?: (followUp: ContinueSource) => void;
   /** A local request may flag checkpoint rows and mark them done; a remote device only sees the flags. */
   canFlagRows?: boolean;
   /** Opens one follow-up's trail. */
@@ -96,12 +99,11 @@ export function cardSession(card: Card): FlagSessionInfo {
     branch: card.git_branch,
     status: card.status,
     status_label: card.status_label,
-    updatedAt: card.updated_at,
   };
 }
 
 /** One session on the Timeline: status, why it started, the latest summary, and what to open. */
-export function TimelineCard({ card, now, onOpenSession, onFlag, canFlagRows = false, onShowIssue, focusCheckpoint = null }: TimelineCardProps) {
+export function TimelineCard({ card, now, onOpenSession, onFlag, onContinue, canFlagRows = false, onShowIssue, focusCheckpoint = null }: TimelineCardProps) {
   const [showCheckpoints, setShowCheckpoints] = useState(focusCheckpoint !== null);
   const claude = useClaudeActions(card);
   const note = useSessionNote({ id: card.session_id, title: card.title });
@@ -117,6 +119,7 @@ export function TimelineCard({ card, now, onOpenSession, onFlag, canFlagRows = f
   // A bookmark names nothing to fix, so the card shows no line for it.
   const followUp = card.latest_follow_up?.kind === "bookmark" ? null : card.latest_follow_up;
   const read = useReadHandover(card.session_id, card.handover);
+  const continuing = handoverContinue(card.handover, card.project);
   // The card's own summary could not be written: a chip beside the status, with the alert and Retry below.
   const summaryFailed = failed !== null;
   return (
@@ -279,7 +282,7 @@ export function TimelineCard({ card, now, onOpenSession, onFlag, canFlagRows = f
       )}
       <div className="lg-actions">
         {offersResume && <CopyResumeButton resume={resume} />}
-        {card.handover && <CopyResumePrompt handover={card.handover} />}
+        {onContinue && continuing && <ContinueButton onPress={() => onContinue(continuing)} />}
         {read.button}
         {claude.buttons}
         <button type="button" className="button" onClick={() => onOpenSession(card.session_id)}>

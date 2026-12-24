@@ -59,7 +59,7 @@ It turns every failure into one of three errors:
 
 `useCreateMcpKey` hands the new key's value to its caller only. It invalidates the key list but never writes the value into the query cache, so the value lives only in the component that shows it once.
 
-`useRepoTargets(enabled)` reads `GET /api/repo-targets`, the repos that Write an issue can file to (`id`, `label`, `path`, `kind`, `project_path`). It is asked for only while the Flag an issue dialog is open, and `web/src/lib/repoTargets.ts` groups the rows by project. `useSetAutoApprove` is a plain `apiFetch` call: only the PC may switch auto-approve, so no device credential is sent.
+`useRepoTargets(enabled)` reads `GET /api/repo-targets`, the repos that Write an issue can file to (`id`, `label`, `path`, `kind`, `project_path`). It is asked for only once the flag dialog is to create a GitHub issue, and `web/src/lib/repoTargets.ts` groups the rows by project. `useSetAutoApprove` is a plain `apiFetch` call: only the PC may switch auto-approve, so no device credential is sent.
 
 `useLive({auto})` sets `refetchInterval` to `2000` or `false`, and disables background polling so a hidden tab stops hitting the server.
 

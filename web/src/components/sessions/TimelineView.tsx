@@ -8,7 +8,9 @@ import { showFollowUpsSearch } from "../../lib/followUps";
 import { bandNotes, notesShown } from "../../lib/notes";
 import { STATUS_LABELS, summarizeFilters, toApiParams } from "../../lib/sessionFilters";
 import { buildTimeline, clockWithDay, readLastVisit, summaryTiles, writeLastVisit } from "../../lib/timeline";
+import { ContinueDialog } from "./ContinueDialog";
 import { FlagDialog } from "./FlagDialog";
+import type { ContinueSource } from "../../lib/continueDialog";
 import { SessionsFilterBar } from "./SessionsFilterBar";
 import { DueToday, NotesEmpty, TimelineNote } from "./NotesSection";
 import { TimelineNoteBar } from "./QuickNote";
@@ -32,6 +34,8 @@ export function TimelineView({
   const meta = useMeta();
   // What the flag dialog is open for. It is held here: a card that moves to another band is drawn anew.
   const [flagging, setFlagging] = useState<FlagSource | null>(null);
+  // Likewise the Continue dialog. Its prompt is the PC's too (the server refuses another device).
+  const [continuing, setContinuing] = useState<ContinueSource | null>(null);
   // Flagging is the PC's own business: a remote device gets no button (the server refuses it too).
   const isLocal = meta.data?.is_local === true;
   // `?checkpoint=<id|started>&checkpoint_session=<id>` is a follow-up's flagged-in link: that card
@@ -165,6 +169,7 @@ export function TimelineView({
                               now={now}
                               onOpenSession={onOpenSession}
                               onFlag={isLocal ? setFlagging : undefined}
+                              onContinue={isLocal ? setContinuing : undefined}
                               canFlagRows={isLocal}
                               onShowIssue={showIssue}
                               focusCheckpoint={entry.card.session_id === focusSession ? focusCheckpoint : null}
@@ -181,6 +186,7 @@ export function TimelineView({
         </>
       )}
       {flagging && <FlagDialog source={flagging} onClose={() => setFlagging(null)} />}
+      {continuing && <ContinueDialog followUp={continuing} onClose={() => setContinuing(null)} />}
     </section>
   );
 }

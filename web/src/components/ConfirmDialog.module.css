@@ -60,6 +60,7 @@
 }
 
 .actions {
+  position: relative; /* the buttons' tooltips are placed against the row, not against their button */
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
@@ -71,4 +72,22 @@
   text-align: right;
   font-size: var(--font-xs);
   color: var(--text-muted);
+}
+
+/* Above the row and inside its width: below it, or past a side, the dialog would cut a tooltip off. */
+.actions > span {
+  position: static;
+}
+
+.actions [role="tooltip"] {
+  top: auto;
+  bottom: calc(100% + 0.25rem);
+  left: auto;
+  right: 0;
+  max-width: min(100%, 20rem);
+}
+
+/* The bubbles share one spot: the pointed-at button wins over the focused one. */
+.actions:has(> span:hover) > span:not(:hover) [role="tooltip"] {
+  display: none;
 }

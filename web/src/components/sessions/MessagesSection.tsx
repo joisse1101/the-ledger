@@ -156,8 +156,8 @@ function MessageItem({ message, canChange, focused, onFlag, onShowIssue }: Messa
 export interface MessagesSectionProps {
   sessionId: string;
   sessionTitle: string;
-  /** The session's status and last change, for the flag dialog. */
-  session?: Pick<FlagSessionInfo, "status" | "status_label" | "updatedAt">;
+  /** The session's status, for the flag dialog. */
+  session?: Pick<FlagSessionInfo, "status" | "status_label">;
   /** The message a deep link asks for (`?message=<index>`); its page loads first and it is scrolled to. */
   focusIndex: number | null;
   /** False on a remote device: flags show, but nothing can be changed. */

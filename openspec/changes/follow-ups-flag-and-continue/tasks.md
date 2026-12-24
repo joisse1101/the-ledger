@@ -27,8 +27,8 @@ Satisfies: follow-ups-view (flag dialog requirements, Notes can be flagged from 
 
 Satisfies: follow-ups-view (The Continue dialog offers two ways to carry on, The same session is off when it cannot be reopened).
 
-- [ ] 4.1 Build `ContinueDialog.tsx` from `followups-continue-default-desktop.dc.html` and open it from the list, the trail and wherever Copy resume prompt is today, then remove `CopyResumePrompt.tsx`. Verify with `ContinueDialog.test.tsx`: each kind for a new and the same session, still open, deleted, folder gone, and a refused clipboard.
-- [ ] 4.2 Docs task: modified `wiki/user-guide/navigating-the-ledger/Follow-Ups.md`, modified `wiki/user-guide/navigating-the-ledger/All-Sessions.md`, modified `wiki/contributing/frontend/Follow-Ups-Page.md` and modified `wiki/contributing/frontend/Sessions-Page.md`. Verify with `python scripts/check_docs.py`.
+- [x] 4.1 Build `ContinueDialog.tsx` from `followups-continue-default-desktop.dc.html` and open it from the list, the trail and wherever Copy resume prompt is today, then remove `CopyResumePrompt.tsx`. Verify with `ContinueDialog.test.tsx`: each kind for a new and the same session, still open, deleted, folder gone, and a refused clipboard.
+- [x] 4.2 Docs task: modified `wiki/user-guide/navigating-the-ledger/Follow-Ups.md`, modified `wiki/user-guide/navigating-the-ledger/All-Sessions.md`, modified `wiki/contributing/frontend/Follow-Ups-Page.md` and modified `wiki/contributing/frontend/Sessions-Page.md`. Verify with `python scripts/check_docs.py`.
 
 ## 5. Integration checks
 

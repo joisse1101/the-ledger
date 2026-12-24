@@ -1,6 +1,6 @@
 # Frontend: follow-ups page
 
-This page explains how the Follow-ups view of Manage Sessions is built: the list, the trail of one follow-up and the actions they share. Read it before changing them. What the user sees is in [Guide: follow-ups](../../user-guide/navigating-the-ledger/Follow-Ups.md), and the routes are in [Backend: API routes](../backend/API-Routes.md#follow-ups).
+This page explains how the Follow-ups view of Manage Sessions is built (the list, the trail of one follow-up and the actions they share) and the two dialogs that make and continue follow-ups. Read it before changing them. What the user sees is in [Guide: follow-ups](../../user-guide/navigating-the-ledger/Follow-Ups.md), and the routes are in [Backend: API routes](../backend/API-Routes.md#follow-ups).
 
 > Requirements live in `openspec/specs/follow-ups/spec.md` and `openspec/specs/web-dashboard/spec.md`. This page describes how the code meets them, not what it must do.
 
@@ -11,9 +11,11 @@ This page explains how the Follow-ups view of Manage Sessions is built: the list
 | `web/src/components/sessions/FollowUpsView.tsx` | Reads the URL and the data; draws the list, or the trail when a follow-up is named |
 | `web/src/components/sessions/FollowUpRow.tsx` | One row, plus the kind and status badges, the session name and the action buttons the trail also uses |
 | `web/src/components/sessions/FollowUpTrail.tsx` | The steps of one follow-up and its handover note |
-| `web/src/components/sessions/useFollowUpActions.tsx` | The requests, the message with Undo, the failure text, its focus and the link dialog |
+| `web/src/components/sessions/useFollowUpActions.tsx` | The requests, the message with Undo, the failure text, its focus, the Continue dialog and the link dialog |
 | `web/src/components/sessions/LinkSessionDialog.tsx` | Picks the live session to link |
 | `web/src/lib/followUps.ts` | The pure rules: labels, wording, the URL, which actions a status allows and the trail's steps |
+| `web/src/components/sessions/FlagDialog.tsx` | The one dialog of Flag, with `web/src/lib/flagDialog.ts` for its choices and words |
+| `web/src/components/sessions/ContinueDialog.tsx` | Continue, with `web/src/lib/continueDialog.ts` for its words; `ContinueButton.tsx` is its button on cards and rows |
 
 ## URL
 
@@ -39,6 +41,29 @@ The server decides the new status. The mutation hooks put the answer's follow-up
 
 `useFollowUpActions` holds that for both places. After Undo the list focuses the row that came back, and the trail shows "Undone. It is <status> again." and focuses that line. The message is dropped when the status, the kind or the named follow-up changes.
 
-`actionsFor` gives the row and the trail the same buttons. `trailSteps` gives the steps: flagged or handed over (one per flag when an older follow-up has several), continued, and done. A Done follow-up that no session continued has no middle step. A Done one with no `done` step reads "because it was picked up".
+`actionsFor` gives the row and the trail the same buttons, and a note that equals the title is drawn once. `trailSteps` gives the steps: flagged or handed over (one per flag when an older follow-up has several), continued, and done. A Done follow-up that no session continued has no middle step. A Done one with no `done` step reads "because it was picked up".
 
 The note is read with `useHandover` from `GET /api/sessions/{id}/handover?file=`, only when Read handover is pressed. A deleted session takes its handover with it, so the trail then says the note is gone and offers no button. A remote device (`useMeta().is_local` false) gets no actions, and can still read the note.
+
+## Flag dialog
+
+`FlagDialog` takes a `FlagSource` (session, message, checkpoint row or note) and reads it once, so nothing the page does later can move the flag. Its step is one value: choose, estimate, running, saved or failed. `choicesFor` decides which of Fix later, Bookmark and Hand over are offered and why Hand over is off.
+
+| Source | Save route |
+|---|---|
+| Session | `POST /api/follow-ups` |
+| Message | `POST /api/sessions/{id}/message-flags` |
+| Checkpoint row | `POST /api/sessions/{id}/checkpoint-flags` |
+| Note | `POST /api/notes/{id}/flag` |
+
+A GitHub issue goes in the same request as `github_issue`, drafted by `POST /api/follow-ups/draft`. A title or body the user typed over is never replaced. After a refusal, Try again calls `POST /api/follow-ups/{id}/github-issue`.
+
+Hand over sends `{note, point}` to the estimate and write routes. The dialog then asks `GET /api/sessions/{id}/handover/run` every 2 s (`useHandoverRun`). A null run after a start means the server was restarted. The server keeps the run going when the dialog is closed; the card's own Retry then starts a plain handover, without the note and point.
+
+The dialog is held by the view that outlives the thing flagged: `TimelineView` for cards and checkpoint rows, since a card that changes band is drawn anew. View in Follow-ups opens the list and passes `{focusFollowUp: id}` as router state, so `FollowUpsView` focuses that row once it has loaded.
+
+## Continue dialog
+
+`ContinueDialog` asks `POST /api/follow-ups/{id}/prompt` once per opening (`useContinuePrompt`). That request writes the note file, so it is local only, and a remote device gets no Continue button anywhere. The answer gives the prompt, the folder and `same_session`; the resume command is built with `resumeCommandText`. Copying sends nothing to the server.
+
+A card or an All-list row offers Continue from `handover.follow_up`, so there is none while that follow-up could not be made or once it is Done. `handoverContinue` holds that rule.

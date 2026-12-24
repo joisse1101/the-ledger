@@ -10,8 +10,6 @@ export interface FlagSessionInfo {
   branch?: string | null;
   status?: LiveStatus | null;
   status_label?: string;
-  /** When the session last changed; it says which month its Timeline card is in. */
-  updatedAt?: string | null;
 }
 
 export type FlagSource =
@@ -109,6 +107,24 @@ export function separateRunLine(source: FlagSource): string {
     : "A separate Claude run writes the note.";
 }
 
+/** The tooltip of the save button, in the design's words; none while nothing is chosen. */
+export function saveTip(source: FlagSource, choice: FlagChoice | null, withIssue: boolean): string | undefined {
+  if (choice === "handover") return "Shows the token estimate first. Nothing runs until you confirm on the next step.";
+  if (choice === "bookmark") {
+    return source.type === "message" || source.type === "checkpoint"
+      ? "Adds it to Follow-ups so you can find it again. Mark it done whenever you like."
+      : "Saves it to Follow-ups as a bookmark.";
+  }
+  if (choice !== "fix-later") return undefined;
+  if (withIssue) {
+    return "Saves the follow-up and creates the GitHub issue in the chosen repo. The GitHub issue is visible to anyone who can see that repo.";
+  }
+  const saved = "Saves it to Follow-ups as Waiting.";
+  if (source.type === "session") return saved;
+  if (source.type === "note") return `${saved} The note stays in the Timeline.`;
+  return `${saved} Next, press Continue there when you want to fix it.`;
+}
+
 export const SAVED_TITLES: Record<FlagChoice, string> = {
   "fix-later": "Saved for later",
   bookmark: "Bookmark saved",
@@ -120,10 +136,3 @@ export const SAVED_NEXT: Record<FlagChoice, string> = {
   bookmark: "Nothing else to do. In Follow-ups, choose Bookmark under Kind.",
   handover: "When you are ready, press Continue in Follow-ups. It closes by itself when a new session starts from its prompt.",
 };
-
-/** The months (UTC, `YYYY-MM`) a session's Timeline card can be in: the one it last changed in, and this one. */
-export function runMonths(updatedAt: string | null | undefined, now: Date): string[] {
-  const month = (date: Date) => date.toISOString().slice(0, 7);
-  const changed = updatedAt ? new Date(updatedAt) : now;
-  return [...new Set([month(Number.isNaN(changed.getTime()) ? now : changed), month(now)])];
-}
