@@ -14,6 +14,8 @@ Satisfies: follow-ups-view (filters, row, actions, buttons, empty, failures), we
 - [x] 2.2 Add the `followups` view to `web/src/lib/sessionFilters.ts`, `useSessionFilters.ts`, `SessionsHeader.tsx` and `SessionsPage.tsx`, with the older address read as the new one. Verify with `SessionsPage.test.tsx` and `sessionFilters.test.ts`: the count of Waiting, an older link with an issue number, and no Filters bar on the view.
 - [x] 2.3 Build `FollowUpsView.tsx` and `FollowUpRow.tsx` from `SessionsIssues.dc.html` and the empty state from `followups-list-empty-desktop.dc.html`, without the parts design.md lists as later. Verify with `FollowUpsView.test.tsx`: each kind and status, counts per kind, Mark done with Undo, Undo link, Reopen, focus on the message after an action, nothing matches, empty, and both failures.
 
+- [ ] 2.4 Let Undo take back a Reopen and put an undone link back, as design D7 says [follow-ups: Undo restores what was there before, Undo link can be taken back], and offer Undo on both messages of the list; modified `wiki/contributing/backend/API-Routes.md`. Verify with `test_follow_up_service.py`, `test_follow_up_routes.py` (403 from another device), `FollowUpsView.test.tsx` and `python scripts/check_docs.py`.
+
 ## 3. Trail
 
 Satisfies: follow-ups-view (The trail shows where a follow-up went, The trail shows the handover note).

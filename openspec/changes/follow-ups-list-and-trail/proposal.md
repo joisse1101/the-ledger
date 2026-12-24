@@ -24,13 +24,14 @@ Continue copies the existing prompt and `I continued this in…` opens the exist
 - `follow-ups-view`: the Follow-ups list, its rows and actions, the trail, and the empty and failure states.
 
 ### Modified Capabilities
+- `follow-ups`: Undo also takes back Reopen, and an undone link can be put back.
 - `web-dashboard`: the third view is Follow-ups; the Issues view requirements go.
 - `mcp-server`: the trace tool is renamed.
 
 ## Impact
 
 - Frontend: new `FollowUpsView.tsx`, `FollowUpRow.tsx`, `FollowUpTrail.tsx` in `web/src/components/sessions/`; `web/src/lib/issues.ts` becomes `followUps.ts`; `SessionsHeader.tsx`, `SessionsPage.tsx`, `sessionFilters.ts`. `IssuesView.tsx`, `IssueEvidenceList.tsx`, `IssueStatusBadge.tsx`, `IssueStatusChips.tsx` and `HandoverIssueParts.tsx` are removed.
-- Backend: `api/app/mcp/tools.py`.
+- Backend: `api/app/mcp/tools.py`, and the undo and restore routes in `follow_ups.py`, `follow_up_service.py` and `session_log_store.py`.
 - MCP clients that call `get_issue_trace` must use the new name.
 
 Wiki pages:
@@ -41,5 +42,6 @@ Wiki pages:
 - modified CLAUDE.md
 - modified wiki/contributing/frontend/Sessions-Page.md
 - modified wiki/contributing/backend/MCP-Server.md
+- modified wiki/contributing/backend/API-Routes.md
 - modified wiki/user-guide/additional-services/MCP-Server.md
 - modified wiki/user-guide/navigating-the-ledger/All-Sessions.md
