@@ -91,7 +91,7 @@ def test_markdown_is_one_text_with_heading_counts_why_and_one_line_per_field(rep
     markdown = body["markdown"]
 
     assert markdown.startswith(f"# Progress report: {body['range_label']}\n")
-    assert "## alpha\n\n1 completed, 1 ongoing\n" in markdown
+    assert "## alpha\n\n1 finished, 1 still going\n" in markdown
     assert "  - Why: second task\n" in markdown
     assert "  - Why: build the thing" not in markdown  # the ongoing session is not a completed task
     assert "- build\nthe" not in markdown
@@ -101,7 +101,7 @@ def test_markdown_is_one_text_with_heading_counts_why_and_one_line_per_field(rep
 def test_report_follows_range_months_projects_and_filters(report):
     day = report.get("/api/progress-report?range=day&include_ongoing=true").json()
     assert [p["name"] for p in day["projects"]] == ["alpha", "beta"]
-    assert day["completed_count"] == 0 and "_No completed tasks in this range._" in day["markdown"]
+    assert day["completed_count"] == 0 and "_No finished sessions in this range._" in day["markdown"]
 
     only_beta = report.get("/api/progress-report?project=beta").json()
     assert [p["name"] for p in only_beta["projects"]] == ["beta"]
@@ -245,6 +245,16 @@ def test_each_task_carries_its_follow_up_links():
     assert {i["session_id"]: i["follow_up"] for i in section["completed"]} == {"mock-1": follow_up, "y": none}
     assert [i["follow_up"] for i in section["ongoing"]] == [follow_up]
     assert [i["flag_count"] for i in section["completed"] + section["ongoing"]] == [0, 0, 2]
+
+
+def test_the_copied_report_uses_the_words_of_the_page():
+    cards = [_card(status="needs-you", status_label="Needs you"), _card(session_id="x", project="bob-tools")]
+
+    text = rules.render_markdown(rules.build_report(cards, {}, {}, True, "project", UTC), "Past week", "project")
+
+    assert "## alice-app\n\n0 finished, 1 still going\n\n_No finished sessions in this range._\n\n### Still going" in text
+    assert "## bob-tools\n\n1 finished, 0 still going\n\n### Finished" in text
+    assert "completed" not in text.lower() and "ongoing" not in text
 
 
 def test_an_empty_report_says_so():

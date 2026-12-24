@@ -1,4 +1,4 @@
-"""The progress report: completed tasks per project, and optionally what is still going.
+"""The progress report: finished sessions per project, and optionally what is still going.
 
 Pure rules. One function builds the structure from Timeline cards and one writes it as Markdown, so the
 dashboard, the copied text and the MCP tool all say the same thing."""
@@ -131,7 +131,7 @@ def build_report(
 
 
 def _counts(section: Mapping[str, Any]) -> str:
-    return f"{len(section['completed'])} completed, {len(section['ongoing'])} ongoing"
+    return f"{len(section['completed'])} finished, {len(section['ongoing'])} still going"
 
 
 def render_markdown(report: Mapping[str, Any], label: str, group_by: str) -> str:
@@ -142,7 +142,7 @@ def render_markdown(report: Mapping[str, Any], label: str, group_by: str) -> str
     for section in report["projects"]:
         lines += [f"## {section['name']}", "", _counts(section), ""]
         if section["completed"]:
-            lines += ["### Completed", ""]
+            lines += ["### Finished", ""]
             for item in section["completed"]:
                 prefix = f"[{item['project']}] " if group_by == "time" and item["project"] else ""
                 outcome = f" ({item['outcome_text']})" if item["outcome_text"] else ""
@@ -151,7 +151,7 @@ def render_markdown(report: Mapping[str, Any], label: str, group_by: str) -> str
                     lines.append(f"  - Why: {item['why']}")
             lines.append("")
         else:
-            lines += ["_No completed tasks in this range._", ""]
+            lines += ["_No finished sessions in this range._", ""]
         if section["ongoing"]:
             lines += ["### Still going", ""]
             for item in section["ongoing"]:
