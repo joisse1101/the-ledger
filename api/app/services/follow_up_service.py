@@ -22,6 +22,7 @@ from app import deps
 from app.core import headless
 from app.core.log_context import log_event
 from app.domain import follow_up_trace as trace_rules, session_naming, timeline
+from app.domain.session_status import SessionStatus
 from app.repositories import (
     checkpoint_flag_store, claude_transcripts, message_flag_store, note_store, session_log_store as store,
 )
@@ -40,6 +41,9 @@ CANNOT_UNDO = "This can no longer be undone"
 AddPoint = Callable[[sqlite3.Connection, int, str], object]
 # The kinds a session can be flagged as by hand; a handover's follow-up comes only from a handover.
 FLAG_KINDS = (trace_rules.FIX_LATER, trace_rules.BOOKMARK)
+# A handover's `source` when the session saved it itself, and the statuses of a live session that runs no turn.
+SESSION_SOURCE = "session"
+_IDLE_STATUSES = (SessionStatus.YOUR_TURN.value, SessionStatus.HANDED_OVER.value)
 # A same-session pickup with no stored message count counts only when the transcript moved on this long after
 # the event the wait started at, so writing the handover never looks like a pickup.
 SAME_SESSION_SLACK = timedelta(seconds=60)
@@ -315,7 +319,11 @@ def _handover_message_counts(follow_up_ids: list[int]) -> dict[int, Optional[int
     """Per follow-up, how many messages the session of its latest handover has now; None when unknown. Reopen
     and Undo keep it, so only a later message counts as that session picking the work up."""
     handovers = store.latest_handovers_of_follow_ups(follow_up_ids)
-    writers = {follow_up_id: handover["session_id"] for follow_up_id, handover in handovers.items()}
+    # A handover still waiting for its turn to end has no count yet; one taken now would be mid-turn.
+    writers = {
+        follow_up_id: handover["session_id"]
+        for follow_up_id, handover in handovers.items() if not _awaits_count(handover)
+    }
     counts = {}  # per session, so a session that wrote several is read once
     if writers:
         for transcript in claude_transcripts.load_transcripts(sorted(set(writers.values()))):
@@ -554,8 +562,32 @@ def _wait_started(handover: dict[str, Any], events: list[dict[str, Any]]) -> tup
     return max(points, key=lambda point: (point[0], -1 if point[1] is None else point[1]))
 
 
+def _awaits_count(handover: dict[str, Any]) -> bool:
+    """A handover its session saved itself, during a turn that may still be running."""
+    return handover["source"] == SESSION_SOURCE and handover["message_count"] is None
+
+
+def _turn_running(live_item: Optional[dict[str, Any]]) -> bool:
+    """False when the session is gone or idle. A status that cannot be read counts as running."""
+    return live_item is not None and live_item.get("status") not in _IDLE_STATUSES
+
+
+def _fill_message_count(handover: dict[str, Any], transcript: Any) -> None:
+    """Count the session's messages after its turn: all of them belong to the turn that saved the handover.
+    An unreadable file leaves the count unknown, to be tried again."""
+    count = claude_transcripts.current_message_count(transcript)
+    if count is not None:
+        store.set_handover_message_count(handover["id"], count)
+        handover["message_count"] = count
+
+
 def _took_a_new_message(handover: dict[str, Any], events: list[dict[str, Any]], transcript: Any) -> bool:
+    if _awaits_count(handover):
+        return False
     since, count = _wait_started(handover, events)
+    if count is None and handover["source"] == SESSION_SOURCE:
+        # A reopen or undo during the turn recorded no count: the one taken after the turn holds.
+        count = handover["message_count"]
     if count is not None:
         return transcript.message_count > count
     updated = _instant(transcript.updated_at)
@@ -641,7 +673,8 @@ def reconcile(live_items: Optional[list[dict[str, Any]]] = None, *, force: bool 
     }
     writers = sorted({handover["session_id"] for handover in handovers.values() if handover})
     transcripts = {}
-    if writers and (scan or live):
+    pending = any(handover and _awaits_count(handover) for handover in handovers.values())
+    if writers and (scan or live or pending):
         transcripts = {t.session_id: t for t in claude_transcripts.load_transcripts(writers)}
     recorded = 0
     for follow_up in waiting:
@@ -656,6 +689,12 @@ def reconcile(live_items: Optional[list[dict[str, Any]]] = None, *, force: bool 
             continue
         handover = handovers.get(follow_up["id"])
         transcript = transcripts.get(handover["session_id"]) if handover else None
+        # Without a live list (`live_items` is None) nothing says whether the turn has ended.
+        if (
+            transcript is not None and live_items is not None and _awaits_count(handover)
+            and not _turn_running(live.get(handover["session_id"]))
+        ):
+            _fill_message_count(handover, transcript)
         if transcript is not None and _took_a_new_message(handover, own_events, transcript):
             session_id = handover["session_id"]
             _record_pickup(

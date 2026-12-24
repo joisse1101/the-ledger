@@ -94,14 +94,25 @@ def latest_ok_checkpoint_times(session_ids: list[str]) -> dict[str, str]:
 
 
 def add_handover(
-    session_id: str, created_at: str, pointer: str, text: str, message_count: Optional[int] = None
+    session_id: str, created_at: str, pointer: str, text: str, message_count: Optional[int] = None,
+    source: str = "ledger",
 ) -> dict[str, Any]:
     with connection.connect_history() as conn:
         cursor = conn.execute(
-            "INSERT INTO handovers (session_id, created_at, pointer, text, message_count) VALUES (?, ?, ?, ?, ?)",
-            (session_id, created_at, pointer, text, message_count),
+            "INSERT INTO handovers (session_id, created_at, pointer, text, message_count, source)"
+            " VALUES (?, ?, ?, ?, ?, ?)",
+            (session_id, created_at, pointer, text, message_count, source),
         )
         return dict(conn.execute("SELECT * FROM handovers WHERE id = ?", (cursor.lastrowid,)).fetchone())
+
+
+def set_handover_message_count(handover_id: int, message_count: int) -> None:
+    """Give a handover that has no message count yet its count. A count already there stays."""
+    with connection.connect_history() as conn:
+        conn.execute(
+            "UPDATE handovers SET message_count = ? WHERE id = ? AND message_count IS NULL",
+            (message_count, handover_id),
+        )
 
 
 def count_handovers(session_id: str) -> int:

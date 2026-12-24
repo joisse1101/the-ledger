@@ -409,3 +409,95 @@ def test_a_session_started_with_the_prompt_is_picked_up(world, kind):
 
     assert service.reconcile(force=True) == 1
     assert _pickups(follow_up_id) == [("prompt", "mock-new")]
+
+
+# ---- A handover the session saved itself, during its turn --------------------------------------------
+
+
+def _save_during_turn():
+    handover = session_log_service.save_handover("mock-a", "## Goal\nx", POINTER, source="session")
+    return service.create_for_handover("mock-a", handover)["id"]
+
+
+def _live(status):
+    return [{"session_id": "mock-a", "title": "t", "first_prompt": "", "status": status, "started_at": None}]
+
+
+def _count():
+    return store.latest_handover("mock-a")["message_count"]
+
+
+@pytest.mark.parametrize("status", ["working", "working-in-background", "needs-you", None])
+def test_a_handover_saved_during_a_turn_is_not_picked_up_while_the_turn_runs(world, status):
+    number = _save_during_turn()
+    world.message("mock-a", "the rest of the turn")
+
+    service.reconcile(_live(status), force=True)
+
+    assert _count() is None and _status(number) == "waiting"
+
+
+@pytest.mark.parametrize("status", ["your-turn", "handed-over"])
+def test_the_count_is_filled_when_the_turn_ends_and_a_later_message_picks_up(world, status):
+    number = _save_during_turn()
+    world.message("mock-a", "the rest of the turn")
+
+    service.reconcile(_live(status), force=True)
+    assert _count() == 2 and _status(number) == "waiting"
+
+    world.message("mock-a")
+    service.reconcile(_live(status), force=True)
+
+    assert _status(number) == "done" and _pickups(number) == [("session_id", "mock-a")]
+
+
+def test_a_session_gone_at_once_stays_waiting(world):
+    number = _save_during_turn()
+
+    service.reconcile([], force=True)
+    service.reconcile([], force=True)
+
+    assert _count() == 1 and _status(number) == "waiting"
+
+
+def test_a_pass_with_no_live_list_fills_no_count(world):
+    number = _save_during_turn()
+
+    service.reconcile(force=True)
+
+    assert _count() is None and _status(number) == "waiting"
+
+
+def test_a_prompt_used_during_the_turn_picks_up(world):
+    number = _save_during_turn()
+    world.session("mock-b", f"Continue (Ledger follow-up FU-{number})", _later(1))
+
+    service.reconcile(_live("working"), force=True)
+
+    assert _status(number) == "done" and _pickups(number) == [("prompt", "mock-b")]
+
+
+def test_a_reopen_during_the_turn_records_no_count_and_only_a_later_message_picks_up(world):
+    number = _save_during_turn()
+    service.mark_done(number)
+    service.reopen(number)
+    world.message("mock-a", "the rest of the turn")
+
+    service.reconcile(_live("your-turn"), force=True)
+    service.reconcile(_live("your-turn"), force=True)
+    assert _status(number) == "waiting"
+
+    world.message("mock-a")
+    service.reconcile(_live("your-turn"), force=True)
+
+    assert _status(number) == "done"
+
+
+def test_an_undo_during_the_turn_puts_no_count_in(world):
+    number = _save_during_turn()
+    action = service.mark_done(number)["action_id"]
+
+    service.undo(number, action)
+
+    assert [e["message_count"] for e in store.list_events([number])[number]] == [None, None]
+    assert _count() is None
