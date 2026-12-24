@@ -3,8 +3,8 @@
 ## 1. Groundwork
 
 - [x] 1.1 Download `follow-ups-design.zip` from GitHub issue #173 and unzip it into the git-ignored `.scratch/follow-ups-design/`, unless it is there. Read `SessionsIssues.dc.html`, `HandoverIssue.dc.html` and `followups-list-empty-desktop.dc.html`. Verify the three files exist and `git status` shows nothing new.
-- [ ] 1.2 Rename the MCP tool to `get_follow_up_trace` in `api/app/mcp/tools.py` [mcp-server: get_follow_up_trace tool]. Verify with `api/tests/test_mcp_tools.py`: the new name, an unknown number, and no `get_issue_trace` in the tool list.
-- [ ] 1.3 Docs task: modified `wiki/contributing/backend/MCP-Server.md` and modified `wiki/user-guide/additional-services/MCP-Server.md`. Verify with `python scripts/check_docs.py`.
+- [x] 1.2 Rename the MCP tool to `get_follow_up_trace` in `api/app/mcp/tools.py` [mcp-server: get_follow_up_trace tool]. Verify with `api/tests/test_mcp_tools.py`: the new name, an unknown number, and no `get_issue_trace` in the tool list.
+- [x] 1.3 Docs task: modified `wiki/contributing/backend/MCP-Server.md` and modified `wiki/user-guide/additional-services/MCP-Server.md`. Verify with `python scripts/check_docs.py`.
 
 ## 2. List
 

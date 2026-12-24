@@ -175,10 +175,10 @@ def get_progress_report(
     )
 
 
-def get_issue_trace(issue_id: int) -> dict[str, Any]:
-    if issue_id < 1:
-        raise ToolError(f"issue_id must be a positive number: {issue_id}")
-    return _as_tool_error(lambda: follow_up_service.trace(issue_id))
+def get_follow_up_trace(number: int) -> dict[str, Any]:
+    if number < 1:
+        raise ToolError(f"number must be a positive number: {number}")
+    return _as_tool_error(lambda: follow_up_service.trace(number))
 
 
 SESSION_HEADER = "x-ledger-session"
@@ -321,13 +321,13 @@ def register(server: MCPServer) -> None:
         "'handed-over' or 'ended' ('completed' is accepted as 'ended'). The "
         "'markdown' field is the same text the dashboard's Copy as text gives."
     ))
-    add(get_issue_trace, (
+    add(get_follow_up_trace, (
         "Follow where a follow-up went: one thing the user flagged to come back to (a Fix later, a Bookmark or a "
-        "Handover). It returns the follow-up (number, kind, title, status Waiting, Picked up or Done, project and "
-        "its GitHub issue link), the session that continues it, and its steps oldest first: flagged, handover "
+        "Handover). It returns the follow-up (number, kind, title, status Waiting, Picked up or Done and project), "
+        "the session that continues it, and its steps oldest first: flagged, handover "
         "written, picked up, linked by hand, marked done and reopened, each with its time, how it was found, "
         "session id, session title and handover file name; plus the same facts as text in 'markdown'. It returns no "
-        "handover text and changes nothing. Parameter issue_id: the follow-up's number, the <n> of FU-<n>. An "
+        "handover text and changes nothing. Parameter number: the follow-up's number, the <n> of FU-<n>. An "
         "unknown number is an error. Proposed tool: the shape may change."
     ))
     add(log_checkpoint, (

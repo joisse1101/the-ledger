@@ -19,7 +19,7 @@ from test_mcp_endpoint import HEADERS
 
 EXPECTED_TOOLS = {
     "list_projects", "list_sessions", "get_session", "get_overview", "list_live_sessions", "read_messages",
-    "log_checkpoint", "get_progress_report", "get_issue_trace",
+    "log_checkpoint", "get_progress_report", "get_follow_up_trace",
 }
 WRITE_TOOLS = {"log_checkpoint"}
 
@@ -217,9 +217,9 @@ def _stored_state(root):
 
 
 def test_calling_every_tool_changes_no_state(client, seeded):
-    issue_id = _handover_follow_up(client)
+    number = _handover_follow_up(client)
     calls = {
-        "get_issue_trace": {"issue_id": issue_id},
+        "get_follow_up_trace": {"number": number},
         "list_projects": {},
         "list_sessions": {"project": "alpha"},
         "get_session": {"session_id": "aaa-1"},
@@ -591,7 +591,7 @@ def test_log_checkpoint_from_a_remote_key_is_refused(monkeypatch, seeded):
         raise AssertionError("a remote caller wrote a checkpoint")
 
 
-# --- get_issue_trace: where a follow-up went --------------------------------------------------------------------
+# --- get_follow_up_trace: where a follow-up went --------------------------------------------------------------------
 
 
 def _handover_follow_up(seeded_client):
@@ -600,12 +600,12 @@ def _handover_follow_up(seeded_client):
     return follow_up_service.create_for_handover("aaa-1", handover)["id"]
 
 
-def test_get_issue_trace_returns_where_the_follow_up_went_and_no_handover_text(client):
+def test_get_follow_up_trace_returns_where_the_follow_up_went_and_no_handover_text(client):
     from app.services import follow_up_service
     number = _handover_follow_up(client)
     follow_up_service.link(number, "bbb-2")
 
-    body, error = call(client, "get_issue_trace", issue_id=number)
+    body, error = call(client, "get_follow_up_trace", number=number)
 
     assert error is None and body["follow_up"]["status"] == "done" and body["follow_up"]["number"] == number
     assert body["current_session"]["session_id"] == "bbb-2"
@@ -614,17 +614,17 @@ def test_get_issue_trace_returns_where_the_follow_up_went_and_no_handover_text(c
     assert "current session: bbb-2" in body["markdown"]
 
 
-def test_get_issue_trace_equals_the_route_and_records_nothing(client):
+def test_get_follow_up_trace_equals_the_route_and_records_nothing(client):
     from app.repositories import session_log_store as store
     number = _handover_follow_up(client)
 
-    body, _ = call(client, "get_issue_trace", issue_id=number)
+    body, _ = call(client, "get_follow_up_trace", number=number)
     route = client.get(f"/api/follow-ups/{number}/trace", headers={"X-Requested-With": "ledger"}).json()
 
     assert body == route and len(store.list_events([number])[number]) == 1
 
 
-@pytest.mark.parametrize("issue_id", [999, 0])
-def test_get_issue_trace_of_an_unknown_number_is_an_error(client, issue_id):
-    body, error = call(client, "get_issue_trace", issue_id=issue_id)
+@pytest.mark.parametrize("asked", [999, 0])
+def test_get_follow_up_trace_of_an_unknown_number_is_an_error(client, asked):
+    body, error = call(client, "get_follow_up_trace", number=asked)
     assert body is None and error

@@ -1,6 +1,6 @@
 # Backend: MCP server
 
-This page explains how the backend serves the Model Context Protocol (MCP), the protocol that lets a client such as Claude Code call tools on a server. It covers how the endpoint is mounted, the seven tools and the service each one calls, how the message reader filters and caps text, and how MCP keys are stored. For the user's side, see the [MCP guide](../../user-guide/additional-services/MCP-Server.md). The [MCP key](../../Glossary.md#mcp-key) is defined in the Glossary.
+This page explains how the backend serves the Model Context Protocol (MCP), the protocol that lets a client such as Claude Code call tools on a server. It covers how the endpoint is mounted, the nine tools and the service each one calls, how the message reader filters and caps text, and how MCP keys are stored. For the user's side, see the [MCP guide](../../user-guide/additional-services/MCP-Server.md). The [MCP key](../../Glossary.md#mcp-key) is defined in the Glossary.
 
 > Requirements live in `openspec/specs/mcp-server/spec.md`. This page describes how the code meets them, not what it must do.
 
@@ -30,9 +30,11 @@ Every tool is read-only and is registered with the read-only annotations (`readO
 | `read_messages` | `session_id`, `offset` (0), `limit` (50), `include_tool_results` (false) | `message_service.read_messages` | the tool's own dict |
 | `get_overview` | `time_range` (`All time`), `project`, `group_by` (`project`), `bucket_minutes` | `overview_service.get_overview` | the service's dict |
 | `list_live_sessions` | none | `prompt_service.live_with_prompts` | `{sessions: [...]}` |
-| `get_issue_trace` | `issue_id` (a follow-up's number, the `<n>` of `FU-<n>`) | `follow_up_service.trace` | where a follow-up went: `follow_up` (number, kind, title, status, project, `issue_url`), `current_session`, `events`, `markdown` (proposed; no handover text) |
+| `get_follow_up_trace` | `number` (a follow-up's number, the `<n>` of `FU-<n>`) | `follow_up_service.trace` | where a follow-up went: `follow_up` (number, kind, title, status, project, `issue_url`), `current_session`, `events`, `markdown` (proposed; no handover text) |
 | `get_progress_report` | `time_range` or `months`, `projects`, `include_ongoing`, `status` | `progress_report_service.get_report` | the report: `range_label`, `markdown`, `projects`, `completed_count`, `ongoing_count` |
 | `log_checkpoint` | `session_id`, `note` | `checkpoint_service.log_session_note` | `{id, session_id, created_at}` |
+
+`get_follow_up_trace` was called `get_issue_trace` (parameter `issue_id`) before follow-ups replaced issues. There is no alias, so a client that called the old name must use the new name and parameter.
 
 Rules shared by the tools:
 
