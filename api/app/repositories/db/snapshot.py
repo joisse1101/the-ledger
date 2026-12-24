@@ -18,6 +18,8 @@ def refresh() -> datetime:
         paths.sanitize_project_path(p["path"]): Path(p["path"]).name for p in project_rows
     }
     transcript_rows = scanner.scan_transcripts(project_by_folder)
+    # Kept in history.db, which the backup task fills only once a day: a suggestion needs them at once.
+    history.upsert_edited_files(transcript_rows)
     now = datetime.now()
 
     with connection.connect() as conn:

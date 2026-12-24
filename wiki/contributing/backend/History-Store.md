@@ -30,9 +30,17 @@ The parent id comes from `session-links.jsonl`, which sits in the `.history` fol
 
 A missing links file means no links.
 
+### Edited files
+
+`session_edited_files` holds one row per session and file: `session_id`, `path` (inside the repo) and `last_edited_at` (UTC, or NULL when the transcript line had no time). It is a read model of the transcripts while they exist, and the only record once Claude Code prunes them. `session_id` is not a foreign key, because a refresh writes these rows before the daily backup writes the session's `transcripts` row. Only `history.db` has the table. How the scan finds the files is in [Data layer](Data-Layer.md#edited-files).
+
+Both `refresh()` and the backup write it, so it does not wait for the daily task. Rows are added, or their time moved later, and are never removed while the session exists. A file keeps the letter case it was first stored with, in every session, so on Windows two spellings stay one row and a lookup by path is exact. A session whose transcript was pruned before this was recorded has no rows.
+
+`history.edited_paths(session_id)` returns a session's paths. `history.shared_edits(session_ids)` reads it for the [suggestion](API-Routes.md#the-suggestion): for each of those sessions, every other session that edited one of its files, with the files and when. A path is relative to its repo, so the caller checks the project.
+
 ### It is never wiped
 
-Unlike `ledger.db`, nothing ever wipes this file or its rows. There is no `atexit` hook. There is no delete-and-reinsert in `refresh()`.
+Unlike `ledger.db`, nothing wipes this file or its rows; only deleting a session or a project removes them. There is no `atexit` hook. There is no delete-and-reinsert in `refresh()`.
 
 ## Writing and reading
 
@@ -72,7 +80,9 @@ This merge is the only thing that changed for callers. `claude_transcripts.py`, 
 
 The status is a replay of the events that are not undone. The store is given the rule as a function and writes the result in the same transaction as each event. Undo never deletes a row: it sets `undone_at` on the events of one `action_id`, and undoing a link also marks a later `done`. A `reopened` event can be undone too, while no later reopen counts.
 
-Restore puts an undone link or pickup back, with the `done` the same undo took: it clears `undone_at` and the `message_count` the undo set. `is_restorable` says which events that is. It is 1 only on the events the newest undo marked, and recording an event or another undo clears it. A store made before the column gets it added on opening, with 0 everywhere, so its earlier undos cannot be restored. No route answers the column.
+A `dismissed` event is the user's no to a suggested session: it changes no status, and Undo and Restore work on it like on a link.
+
+Restore puts an undone link, pickup or `dismissed` back, with the `done` the same undo took: it clears `undone_at` and the `message_count` the undo set. `is_restorable` says which events that is. It is 1 only on the events the newest undo marked, and recording an event or another undo clears it. A store made before the column gets it added on opening, with 0 everywhere, so its earlier undos cannot be restored. No route answers the column.
 
 ### Flags and notes
 
@@ -134,7 +144,7 @@ A worktree row stays a worktree row when the scratch list changes, and the rever
 
 ## Deleting
 
-`delete_transcript_row()` and `delete_transcript_rows_by_project()` purge from both stores. So an explicitly deleted session or project does not reappear on a later merged read.
+`delete_transcript_row()` and `delete_transcript_rows_by_project()` purge from both stores, the edited files included. So an explicitly deleted session or project does not reappear on a later merged read.
 
 `transcript_path_for_session()` falls back to `history.db` when a session is not in `ledger.db`. So a history-only session, already pruned from disk and absent from `ledger.db`, is still recognized as known.
 
