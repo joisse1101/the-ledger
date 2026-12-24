@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ApiError, NetworkError } from "../../api/client";
 import { useDismissSuggestion, useMarkSeveralDone, useUndoFollowUp, useUndoSeveral } from "../../api/queries";
@@ -19,6 +19,8 @@ interface Removed {
 
 interface Result {
   actionId: string;
+  /** The ids of the checklist in its order, for the list after Undo. */
+  order: number[];
   done: number;
   linked: number;
   /** Titles of the old handovers that were not ticked. */
@@ -26,9 +28,13 @@ interface Result {
 }
 
 interface Undone {
-  restored: { id: number; title: string }[];
-  skipped: { id: number; title: string }[];
+  /** In the checklist's order. */
+  rows: { id: number; title: string; outcome: "Waiting again" | "unchanged" }[];
+  skipped: number;
 }
+
+/** How many titles the result names before it counts the rest. */
+const NAMED_AT_MOST = 3;
 
 type Failure = { conflicts: DoneConflict[] } | { lead: string; text: string };
 
@@ -41,6 +47,42 @@ function reason(error: Error): string {
 /** "A", "A and B", "A, B and C". */
 function named(titles: string[]): string {
   return titles.length < 2 ? titles.join("") : `${titles.slice(0, -1).join(", ")} and ${titles[titles.length - 1]}`;
+}
+
+function namedShort(titles: string[]): string {
+  const rest = titles.length - NAMED_AT_MOST;
+  return rest > 0 ? `${titles.slice(0, NAMED_AT_MOST).join(", ")} and ${rest} more` : named(titles);
+}
+
+/** What the line about ticked rows that left the checklist says. */
+function leftText(left: FollowUp[], waiting: FollowUp[]): string {
+  const still = (f: FollowUp) => waiting.some((w) => w.id === f.id);
+  const of = (titles: string[], one: string, many: string) =>
+    titles.length > 0 && `${named(titles)} ${titles.length === 1 ? one : many} the list.`;
+  return [
+    of(left.filter((f) => !still(f)).map((f) => f.title), "is no longer Waiting, so it left", "are no longer Waiting, so they left"),
+    of(left.filter(still).map((f) => f.title), "was handed over again, so it left", "were handed over again, so they left"),
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
+/** Which edges of a scrolling box hide rows, kept current as it scrolls, resizes or changes. */
+function useHiddenEdges() {
+  const ref = useRef<HTMLUListElement>(null);
+  const [edges, setEdges] = useState({ above: false, below: false });
+  const measure = useCallback(() => {
+    const box = ref.current;
+    const above = !!box && box.scrollTop > 1;
+    const below = !!box && box.scrollHeight - box.clientHeight - box.scrollTop > 1;
+    setEdges((prev) => (prev.above === above && prev.below === below ? prev : { above, below }));
+  }, []);
+  useEffect(measure);
+  useEffect(() => {
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [measure]);
+  return { ref, edges, measure };
 }
 
 function conflictText(conflicts: DoneConflict[]): string {
@@ -61,14 +103,26 @@ function resultText({ done, linked, stayed }: Result): string {
   if (linked === done) text = `${under}, ${done === 1 ? "" : "each "}linked to its likely session.`;
   else if (linked > 0) text = `${under}, ${linked} of them linked to ${linked === 1 ? "its likely session" : "their likely sessions"}.`;
   text += " No session or note was deleted.";
-  if (stayed.length > 0) text += ` ${named(stayed)} ${stayed.length === 1 ? "is" : "are"} still Waiting.`;
+  if (stayed.length > 0) text += ` ${namedShort(stayed)} ${stayed.length === 1 ? "is" : "are"} still Waiting.`;
   return text;
 }
 
 /** The checklist of the old handovers: tick those that are finished, mark them done in one action, and undo
  *  it. Those with a likely continuation are ticked at first. The ticks are the user's from then on: a later
  *  load of the list changes the rows, not the ticks. */
-export function ClearHandoversDialog({ handovers, now, onClose }: { handovers: FollowUp[]; now: Date; onClose: () => void }) {
+export function ClearHandoversDialog({
+  handovers,
+  waiting,
+  now,
+  onClose,
+}: {
+  /** The old handovers, newest first. */
+  handovers: FollowUp[];
+  /** Every Waiting follow-up, to say why a row left. */
+  waiting: FollowUp[];
+  now: Date;
+  onClose: () => void;
+}) {
   const [params] = useSearchParams();
   const markDone = useMarkSeveralDone();
   const undoAll = useUndoSeveral();
@@ -81,7 +135,10 @@ export function ClearHandoversDialog({ handovers, now, onClose }: { handovers: F
   const [failure, setFailure] = useState<Failure | null>(null);
   const [rowFocus, setRowFocus] = useState<{ id: number; on: "removed" | "box" } | null>(null);
   const failureRef = useRef<HTMLDivElement>(null);
-  const listRef = useRef<HTMLUListElement>(null);
+  const { ref: listRef, edges, measure } = useHiddenEdges();
+  const [left, setLeft] = useState<FollowUp[]>([]);
+  const leftRef = useRef<HTMLParagraphElement>(null);
+  const shown = useRef(handovers);
   const allRef = useRef<HTMLInputElement>(null);
 
   const ticked = handovers.filter((f) => ticks.has(f.id));
@@ -92,6 +149,18 @@ export function ClearHandoversDialog({ handovers, now, onClose }: { handovers: F
   const busy = saving || dismiss.isPending || undoOne.isPending || undoAll.isPending;
   const step = result === null ? "list" : undone ? "undone" : "result";
 
+  // A ticked row that goes while the checklist is open is named. Not while saving or after: those are the
+  // rows the user closes, and a conflict names its own.
+  useEffect(() => {
+    const before = shown.current;
+    shown.current = handovers;
+    const here = new Set(handovers.map((f) => f.id));
+    const gone = saving || result ? [] : before.filter((f) => !here.has(f.id) && ticks.has(f.id));
+    if (gone.length === 0 && !left.some((f) => here.has(f.id))) return;
+    setLeft([...left.filter((f) => !here.has(f.id)), ...gone]);
+    // The row may have held the focus.
+    if (gone.length > 0 && (document.activeElement === document.body || !document.activeElement?.isConnected)) leftRef.current?.focus();
+  }, [handovers, saving, result, ticks, left]);
   useEffect(() => {
     if (allRef.current) allRef.current.indeterminate = count > 0 && !allTicked;
   }, [count, allTicked, step]);
@@ -159,8 +228,9 @@ export function ClearHandoversDialog({ handovers, now, onClose }: { handovers: F
     const items = ticked.map((f) => (f.suggestion ? { id: f.id, link_session_id: f.suggestion.session_id } : { id: f.id }));
     const linked = ticked.filter((f) => f.suggestion).length;
     const stayed = handovers.filter((f) => !ticks.has(f.id)).map((f) => f.title);
+    const order = handovers.map((f) => f.id);
     markDone.mutate(items, {
-      onSuccess: (answer) => setResult({ actionId: answer.action_id, done: items.length, linked, stayed }),
+      onSuccess: (answer) => setResult({ actionId: answer.action_id, order, done: items.length, linked, stayed }),
       onError: (error) => {
         const conflicts = error instanceof ApiError ? (error.body.conflicts as DoneConflict[] | undefined) : undefined;
         if (conflicts?.length) {
@@ -173,11 +243,17 @@ export function ClearHandoversDialog({ handovers, now, onClose }: { handovers: F
     });
   }
 
-  function undo({ actionId }: Result) {
+  function undo({ actionId, order }: Result) {
     setFailure(null);
     undoAll.mutate(actionId, {
-      onSuccess: ({ follow_ups, skipped }) =>
-        setUndone({ restored: follow_ups.filter((f) => !skipped.some((s) => s.id === f.id)), skipped }),
+      onSuccess: ({ follow_ups, skipped }) => {
+        const kept = new Set(skipped.map((s) => s.id));
+        const rows: Undone["rows"] = [
+          ...follow_ups.filter((f) => !kept.has(f.id)).map(({ id, title }) => ({ id, title, outcome: "Waiting again" as const })),
+          ...skipped.map(({ id, title }) => ({ id, title, outcome: "unchanged" as const })),
+        ];
+        setUndone({ rows: rows.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id)), skipped: skipped.length });
+      },
       onError: (error) => setFailure({ lead: "Couldn't undo:", text: reason(error) }),
     });
   }
@@ -207,22 +283,21 @@ export function ClearHandoversDialog({ handovers, now, onClose }: { handovers: F
   };
 
   if (result && undone) {
-    const { restored, skipped } = undone;
+    const { rows, skipped } = undone;
     return (
       <ConfirmDialog open drawn className={styles.dialog} step={step} title={TITLE} {...back}>
         <p className={styles.said} role="status" data-step-focus>
-          {skipped.length > 0
+          {skipped > 0
             ? "Undone, except for what was changed since."
-            : restored.length === 1
+            : rows.length === 1
               ? "Undone. It is Waiting again."
               : "Undone. They are Waiting again."}
         </p>
         <ul className={styles.outcome}>
-          {restored.map((f) => (
-            <li key={f.id}>{f.title}: Waiting again</li>
-          ))}
-          {skipped.map((f) => (
-            <li key={f.id}>{f.title}: unchanged</li>
+          {rows.map((f) => (
+            <li key={f.id}>
+              {f.title}: {f.outcome}
+            </li>
           ))}
         </ul>
       </ConfirmDialog>
@@ -281,6 +356,9 @@ export function ClearHandoversDialog({ handovers, now, onClose }: { handovers: F
     >
       <p className={styles.note}>Tick the ones that are finished. This deletes no session and no note.</p>
       {alert}
+      <p ref={leftRef} className={left.length > 0 ? styles.left : undefined} role="status" tabIndex={-1}>
+        {left.length > 0 && leftText(left, waiting)}
+      </p>
       {empty ? (
         <p className={styles.note} role="status">
           No handover has waited more than 7 days now.
@@ -296,13 +374,14 @@ export function ClearHandoversDialog({ handovers, now, onClose }: { handovers: F
               onChange={() => setTicks(new Set(allTicked ? [] : handovers.map((f) => f.id)))}
             />
             <span>
-              <b>Select all {handovers.length}</b>
+              <b>{handovers.length === 1 ? "Select all" : `Select all ${handovers.length}`}</b>
               <small>
                 {count} ticked now{likelyOnes ? ": those with a likely continuation" : ""}
               </small>
             </span>
           </label>
-          <ul ref={listRef} className={styles.list}>
+          <div className={styles.scroller} data-above={edges.above || undefined} data-below={edges.below || undefined}>
+            <ul ref={listRef} className={styles.list} onScroll={measure}>
             {handovers.map((followUp) => {
               const { id, title, suggestion } = followUp;
               const gone = removed[id];
@@ -323,7 +402,7 @@ export function ClearHandoversDialog({ handovers, now, onClose }: { handovers: F
                   </label>
                   {suggestion && (
                     <div className={styles.rowActions}>
-                      <HintTip text={`Opens ${suggestion.title} so you can check it. Nothing changes.`}>
+                      <HintTip floating text={`Opens ${suggestion.title} so you can check it. Nothing changes.`}>
                         {(tipId) => (
                           // A new tab, so this checklist and its ticks stay as they are.
                           <Link
@@ -337,7 +416,7 @@ export function ClearHandoversDialog({ handovers, now, onClose }: { handovers: F
                           </Link>
                         )}
                       </HintTip>
-                      <HintTip text={`Removes the match with ${suggestion.title}. ${title} stays Waiting.`}>
+                      <HintTip floating text={`Removes the match with ${suggestion.title}. ${title} stays Waiting.`}>
                         {(tipId) => (
                           <button type="button" className={`button ${styles.quiet}`} disabled={busy} aria-describedby={tipId} onClick={() => notSameWork(followUp)}>
                             Not the same work
@@ -349,7 +428,7 @@ export function ClearHandoversDialog({ handovers, now, onClose }: { handovers: F
                   {gone && (
                     <div className={styles.removed} role="status" tabIndex={-1} data-focus="removed">
                       <span>Match removed. Still Waiting.</span>
-                      <HintTip text="Puts the match back." align="end">
+                      <HintTip floating text="Puts the match back.">
                         {(tipId) => (
                           <button type="button" className="button" disabled={busy} aria-describedby={tipId} onClick={() => putBack(id, gone)}>
                             Undo
@@ -362,6 +441,7 @@ export function ClearHandoversDialog({ handovers, now, onClose }: { handovers: F
               );
             })}
           </ul>
+          </div>
         </>
       )}
     </ConfirmDialog>

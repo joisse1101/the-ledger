@@ -64,6 +64,10 @@ The line "Suggestion removed. Still Waiting." stands where the suggestion was, n
 
 `oldHandovers` is the one rule: a Waiting handover whose `waiting_since` is over `OLD_HANDOVER_HOURS` (168) before the page's clock, which moves when the list is loaded. `FollowUpsView` passes the result to the banner and to `ClearHandoversDialog`, so they agree.
 
+`oldHandovers` also sorts them, the one that has waited least first, and the result and after-Undo lists keep that order. A result names at most three titles.
+
+A ticked row that leaves the list while the dialog is open is named in a status line, except while saving and after, when the rows are the ones the user closed. The list takes the height the window has left, and `useHiddenEdges` shades the edge past which rows are hidden. Its row tooltips are `HintTip floating`.
+
 The dialog takes its ticks from the suggestions once, when it opens. Later loads change the rows, not the ticks. It sends `link_session_id` only for a row that shows a suggestion. Not the same work is the single `dismiss` request, and its Undo is the single `undo` route.
 
 | Action | Request |

@@ -177,6 +177,7 @@ export function FollowUpsView() {
       {reviewing && (
         <ClearHandoversDialog
           handovers={old}
+          waiting={all.filter((followUp) => followUp.status === "waiting")}
           now={now}
           onClose={() => {
             setReviewing(false);

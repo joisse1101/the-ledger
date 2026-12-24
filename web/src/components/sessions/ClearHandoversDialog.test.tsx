@@ -88,13 +88,15 @@ function stubApi(api: Api = {}) {
 }
 
 function renderView() {
+  const client = createQueryClient();
   render(
-    <QueryClientProvider client={createQueryClient()}>
+    <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={["/sessions?view=followups"]}>
         <FollowUpsView />
       </MemoryRouter>
     </QueryClientProvider>,
   );
+  return client;
 }
 
 const review = () => screen.findByRole("button", { name: "Review old handovers" });
@@ -215,6 +217,61 @@ describe("the checklist", () => {
     await within(dialog).findByText("Undone, except for what was changed since.");
     expect(dialog).toHaveTextContent("Add tag search: unchanged");
     expect(dialog).toHaveTextContent("Document keys: Waiting again");
+  });
+
+  it("names a ticked row that leaves while it is open, and only a ticked one", async () => {
+    const list = [...LIST];
+    stubApi({ list });
+    const client = renderView();
+    fireEvent.click(await review());
+    const dialog = screen.getByRole("dialog");
+    box(dialog, "Add tag search").focus();
+
+    list.splice(1, 2);
+    await client.invalidateQueries({ queryKey: ["follow-ups"] });
+
+    const line = await within(dialog).findByText("Add tag search is no longer Waiting, so it left the list.");
+    expect(line).toHaveFocus();
+    expect(dialog).not.toHaveTextContent("Release notes");
+    expect(within(dialog).getByRole("button", { name: "Mark 2 done" })).toBeEnabled();
+    expect(box(dialog, "Rewrite the guide")).toBeChecked();
+  });
+
+  it("lists the newest first and keeps that order after Undo, naming three that stayed", async () => {
+    const list = [6, 2, 5, 1, 4, 3].map((n) => handover(n, `Task ${n}`, 7 + n, null));
+    stubApi({ list });
+    const dialog = await open();
+    const titles = within(dialog).getAllByRole("listitem").map((item) => item.querySelector("b")?.textContent);
+    expect(titles).toEqual(["Task 1", "Task 2", "Task 3", "Task 4", "Task 5", "Task 6"]);
+    fireEvent.click(box(dialog, "Task 5"));
+    fireEvent.click(box(dialog, "Task 2"));
+
+    press(dialog, "Mark 2 done");
+    expect(await within(dialog).findByText(/No session or note/)).toHaveTextContent("Task 1, Task 3, Task 4 and 1 more are still Waiting.");
+    press(dialog, "Undo");
+
+    await within(dialog).findByText("Undone. They are Waiting again.");
+    expect(within(dialog).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+      "Task 2: Waiting again",
+      "Task 5: Waiting again",
+    ]);
+  });
+
+  it("says Select all without a number for one row", async () => {
+    stubApi({ list: [LIST[0]] });
+    const dialog = await open();
+
+    expect(within(dialog).getByRole("checkbox", { name: /^Select all(?! \d)/ })).toBeChecked();
+  });
+
+  it("fixes a row button's tooltip to the window, so the list cannot cut it off", async () => {
+    stubApi();
+    const dialog = await open();
+    const button = within(dialog).getAllByRole("button", { name: "Not the same work" })[0];
+
+    fireEvent.focus(button);
+
+    expect(button.parentElement?.querySelector<HTMLElement>('[role="tooltip"]')?.style.position).toBe("fixed");
   });
 
   it("names what stopped a conflict, loads the list again and keeps the other ticks", async () => {

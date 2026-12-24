@@ -88,14 +88,14 @@ No suggestion does not mean that nobody carried on:
 
 A handover is old once it has waited more than 7 days, counted from its latest handover note. The **Waiting** list then says how many there are, under the kinds **All** and **Handover**. Another device sees the count without the button.
 
-1. Press **Review old handovers**. Opening the list changes nothing.
+1. Press **Review old handovers**. It lists the newest first, and opening it changes nothing.
 2. Check the ticks. Those with a likely continuation are ticked, the others are not. **Select all** ticks or unticks every row.
 3. Press **Open session** to check a likely session in a new tab. Your ticks stay.
 4. Press **Not the same work** if the match is wrong. It is saved at once, the row is unticked, and **Undo** puts the match back.
 5. Press **Mark N done**. Each ticked handover moves to Done, linked to the session shown on its row. No session or note is deleted.
 6. Read what was done, then press **Back to Follow-ups**, or **Undo** to put them back to Waiting without the links. Undo is offered only here, and it leaves alone a handover that you changed since.
 
-If a ticked handover stopped being Waiting, or its likely session changed, nothing is marked done. The dialog names them, loads the list again and keeps your other ticks. If saving fails, your ticks are kept.
+If a ticked handover stops being Waiting while the list is open, a line names it and it leaves the list. If you press the button just as one stopped being Waiting, or its likely session changed, nothing is marked done. The dialog names them, loads the list again and keeps your other ticks. If saving fails, your ticks are kept.
 
 ## Link the session yourself
 

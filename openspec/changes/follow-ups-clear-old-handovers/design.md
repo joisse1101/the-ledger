@@ -21,6 +21,14 @@ A handover that was handed over again last week is not old, although its number 
 ### D3. The match shown is the match sent
 The page sends the session it showed. A suggestion that changed meanwhile gives 409 with the handovers it concerns, and the checklist loads again. "Not the same work" is the same answer as `No, keep waiting` and is saved at once, so it holds on the list too.
 
+### D4. Rows run from the newest to the oldest, and the order stays
+The design's rows rise in age, so the checklist sorts by age. The result and the list after Undo keep the order of the checklist. A result names at most three titles, then a count.
+
+### D5. Differences from the design that stay
+- Open session opens a new tab, so that the ticks are not lost.
+- The texts for a conflict, a failed save and an empty checklist are the app's own. The design has none.
+- More than 500 handovers in one action are refused by the server. The page does not split them.
+
 ## Risks / Trade-offs
 
 - [A wrong suggestion is ticked at first] → the row names the session and opens it, and one Undo restores all. This is what the issue asks for.

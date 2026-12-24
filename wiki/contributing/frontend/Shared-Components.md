@@ -95,6 +95,7 @@ The parts below are in `web/src/components/sessions/`.
 - `FollowUpRetry`, in the same file, offers to create a handover's follow-up again.
 - `FlagTag` draws the "N flagged" tag.
 - `FlagPanel` is what a filled flag opens: the status, the continuing session, View in Follow-ups and Mark done with Undo. It exports `ViewInFollowUpsButton`, which checkpoint rows use too.
+- `HintTip floating` fixes the bubble to the window, for a control inside a scrolling box that would cut it off
 - `HintTip` keeps its bubble shut after a panel or menu closes with the focus on its button, until the focus leaves or the pointer returns. `focusWithoutTip` does the same for a focus moved in code.
 
 ## Formatting helpers

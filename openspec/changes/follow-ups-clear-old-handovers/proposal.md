@@ -31,4 +31,5 @@ None.
 Wiki pages:
 - modified wiki/user-guide/navigating-the-ledger/Follow-Ups.md
 - modified wiki/contributing/frontend/Follow-Ups-Page.md
+- modified wiki/contributing/frontend/Shared-Components.md
 - modified wiki/contributing/backend/API-Routes.md
