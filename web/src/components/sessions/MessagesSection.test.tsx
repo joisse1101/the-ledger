@@ -140,7 +140,7 @@ describe("the message flag button", () => {
     expect(button).toHaveAttribute("title", "Flag this message");
   });
 
-  it("shows a filled flag with a chip of its kind and status, which opens it in the Issues view", async () => {
+  it("shows a filled flag with a chip of its kind and status, which opens its trail", async () => {
     stubApi({ pages: { 0: page([flaggedFix, flaggedBookmark], 0, false) } });
     const { onShowIssue } = renderSection();
 

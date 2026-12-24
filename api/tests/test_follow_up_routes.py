@@ -110,6 +110,35 @@ def test_link_done_reopen_and_undo(world):
     assert client.post(f"{url}/reopen").status_code == 409  # not done
 
 
+def test_undo_a_reopen_and_restore_an_undone_link(world):
+    client = _client()
+    url = f"/api/follow-ups/{world}"
+    linked = client.post(f"{url}/link", json={"session_id": "mock-b"}).json()
+    action = {"action_id": linked["action_id"]}
+    reopened = client.post(f"{url}/reopen").json()
+
+    undone = client.post(f"{url}/undo", json={"action_id": reopened["action_id"]})
+
+    assert undone.status_code == 200 and undone.json()["follow_up"]["status"] == "done"
+    assert client.post(f"{url}/restore", json=action).status_code == 409  # not undone
+    client.post(f"{url}/undo", json=action)
+    restored = client.post(f"{url}/restore", json=action)
+    assert restored.status_code == 200 and restored.json()["follow_up"]["status"] == "done"
+    assert client.post(f"{url}/restore", json=action).status_code == 409  # twice
+
+
+def test_an_undo_from_before_restore_existed_cannot_be_put_back(world):
+    client = _client()
+    url = f"/api/follow-ups/{world}"
+    action = {"action_id": client.post(f"{url}/link", json={"session_id": "mock-b"}).json()["action_id"]}
+    undone = client.post(f"{url}/undo", json=action)
+    assert "is_restorable" not in undone.text
+    with connection.connect_history() as conn:
+        conn.execute("ALTER TABLE follow_up_events DROP COLUMN is_restorable")
+
+    assert client.post(f"{url}/restore", json=action).status_code == 409
+
+
 def test_link_errors(world):
     client = _client()
     url = f"/api/follow-ups/{world}/link"
@@ -126,6 +155,7 @@ def test_link_errors(world):
 @pytest.mark.parametrize("method, suffix, body", [
     ("get", "", None), ("get", "/trace", None), ("post", "/link", {"session_id": "mock-a"}),
     ("post", "/done", None), ("post", "/reopen", None), ("post", "/undo", {"action_id": "x"}),
+    ("post", "/restore", {"action_id": "x"}),
     ("post", "/github-issue", {"target_id": "x", "title": "T"}),
 ])
 def test_an_unknown_follow_up_is_404(world, method, suffix, body):
@@ -206,6 +236,7 @@ _WRITES = {
     ("POST", "/api/follow-ups/{follow_up_id}/done"): None,
     ("POST", "/api/follow-ups/{follow_up_id}/reopen"): None,
     ("POST", "/api/follow-ups/{follow_up_id}/undo"): {"action_id": "x"},
+    ("POST", "/api/follow-ups/{follow_up_id}/restore"): {"action_id": "x"},
     ("POST", "/api/follow-ups/{follow_up_id}/github-issue"): {"target_id": "x", "title": "T"},
     ("POST", "/api/sessions/{session_id}/handover"): {"text": "x"},
     ("POST", "/api/sessions/{session_id}/handover/follow-up"): None,

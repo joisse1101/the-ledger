@@ -78,7 +78,7 @@ describe("Copy resume prompt", () => {
 });
 
 describe("the card's handover follow-up lines", () => {
-  it("shows the follow-up and its status, and opens it in the Issues view", () => {
+  it("shows the follow-up and its status, and opens its trail", () => {
     const onShowIssue = show({ handover: HANDOVER, handover_follow_up: { id: 9, title: "A", status: "done", role: "origin" } });
 
     expect(screen.getByText(/· Done/)).toBeInTheDocument();

@@ -1,0 +1,153 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import { useFollowUps, useMeta } from "../../api/queries";
+import {
+  FOLLOW_UP_KIND_CHOICES,
+  FOLLOW_UP_KIND_LABELS,
+  FOLLOW_UP_STATUSES,
+  FOLLOW_UP_STATUS_LABELS,
+  countByStatus,
+  ofKind,
+  parseFollowUpKind,
+  parseFollowUpNumber,
+  parseFollowUpStatus,
+  withChoices,
+  type FollowUpKindChoice,
+} from "../../lib/followUps";
+import { ButtonSelector } from "../ButtonSelector";
+import { HintTip } from "../HintTip";
+import { FollowUpRow } from "./FollowUpRow";
+import { FollowUpTrail } from "./FollowUpTrail";
+import { useFollowUpActions, Warning } from "./useFollowUpActions";
+import styles from "./FollowUpsView.module.css";
+
+const LOAD_FAILED = "Check that the Ledger is running, then refresh the page.";
+
+/** The Follow-ups view of Manage Sessions: what the user flagged to come back to, under a Status and a
+ *  Kind row, or the trail of the follow-up the address names. The choices are kept in the URL. A remote
+ *  device only reads. */
+export function FollowUpsView() {
+  const [params, setParams] = useSearchParams();
+  const query = useFollowUps();
+  const canAct = useMeta().data?.is_local === true;
+  const [rowToFocus, setRowToFocus] = useState<number | null>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+  const now = useMemo(() => new Date(), [query.dataUpdatedAt]);
+
+  const all = query.data ?? [];
+  const named = parseFollowUpNumber(params);
+  const status = parseFollowUpStatus(params) ?? "waiting";
+  const kind = parseFollowUpKind(params);
+  const inKind = ofKind(all, kind);
+  const counts = countByStatus(inKind);
+  const rows = inKind.filter((followUp) => followUp.status === status);
+  const nothingWaiting = status === "waiting" && countByStatus(all).waiting === 0;
+  // After Undo the row is back, and takes the focus. The lines about an action go when the filters change.
+  const { busy, handlers, acted, messages, dialog } = useFollowUpActions(`${status} ${kind} ${named}`, (followUp) => {
+    setRowToFocus(followUp.id);
+    return null;
+  });
+
+  useEffect(() => {
+    if (rowToFocus === null) return;
+    listRef.current?.querySelector<HTMLElement>(`[data-item="${rowToFocus}"]`)?.focus();
+    setRowToFocus(null);
+  }, [rowToFocus]);
+
+  const choose = (nextStatus: typeof status, nextKind: FollowUpKindChoice) =>
+    setParams((prev) => withChoices(prev, nextStatus, nextKind));
+
+  const loadFailed = query.isError && (
+    <p className={styles.alert} role="alert">
+      <Warning />
+      <span>
+        <b>Couldn't load your follow-ups.</b> {LOAD_FAILED}
+      </span>
+    </p>
+  );
+  const loading = query.isPending && <p className="lg-empty">Loading the follow-ups…</p>;
+
+  if (named !== null) {
+    const followUp = all.find((item) => item.id === named);
+    const back = { search: withChoices(params, status, kind).toString() };
+    return (
+      <section aria-label="Follow-ups" className={styles.view}>
+        {followUp ? (
+          <FollowUpTrail key={followUp.id} followUp={followUp} canAct={canAct} back={back} />
+        ) : (
+          <>
+            {loadFailed}
+            {loading}
+            {query.data && (
+              <div className={styles.empty}>
+                <h3>There is no follow-up FU-{named}</h3>
+                <p>Check the number, or find it in the list.</p>
+                <Link className="button" to={back}>
+                  Back to Follow-ups
+                </Link>
+              </div>
+            )}
+          </>
+        )}
+      </section>
+    );
+  }
+
+  return (
+    <section aria-label="Follow-ups" className={styles.view}>
+      {!(query.data && nothingWaiting) && (
+        <p className={styles.lead}>Things you flagged to come back to: fix later, bookmarks and handovers. Select a title to see its trail.</p>
+      )}
+      <div className={styles.filters}>
+        <ButtonSelector
+          label="Status"
+          value={status}
+          onChange={(next) => choose(next, kind)}
+          options={FOLLOW_UP_STATUSES.map((value) => ({
+            value,
+            label: (
+              <>
+                {FOLLOW_UP_STATUS_LABELS[value]} {query.data && <span className="lgcount">{counts[value]}</span>}
+              </>
+            ),
+          }))}
+        />
+        <ButtonSelector
+          label="Kind"
+          value={kind}
+          onChange={(next) => choose(status, next)}
+          options={FOLLOW_UP_KIND_CHOICES.map((value) => ({ value, label: value === "all" ? "All" : FOLLOW_UP_KIND_LABELS[value] }))}
+        />
+      </div>
+      {loadFailed}
+      {loading}
+      {messages}
+      {query.data && nothingWaiting && (
+        <div className={styles.empty}>
+          <h3>No follow-ups waiting</h3>
+          <p>Press Flag on a session, message or checkpoint to save it for later, bookmark it or hand it over.</p>
+          <HintTip text="Shows your sessions. Then press Flag on a card, message or checkpoint.">
+            {(tipId) => (
+              <Link className="button button-primary" to={{ search: "?view=timeline" }} aria-describedby={tipId}>
+                Open Timeline
+              </Link>
+            )}
+          </HintTip>
+          <p className={styles.hint}>Next: find the session, then press Flag.</p>
+        </div>
+      )}
+      {query.data && !nothingWaiting && rows.length === 0 && !acted && (
+        <div className={styles.empty} role="status">
+          <h3>Nothing matches</h3>
+          <p>{kind === "all" ? "Nothing under this status." : "Choose All under Kind, or another status."}</p>
+        </div>
+      )}
+      <ul ref={listRef} className={styles.list}>
+        {rows.map((followUp) => (
+          <FollowUpRow key={followUp.id} followUp={followUp} now={now} canAct={canAct} busy={busy} handlers={handlers} />
+        ))}
+      </ul>
+      {dialog}
+    </section>
+  );
+}

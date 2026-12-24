@@ -717,18 +717,22 @@ A child session SHALL NOT have a top-level row in the All list. It SHALL appear 
 - **THEN** the child is shown as a top-level row
 
 ### Requirement: Manage Sessions has a shared header and three views
-The Manage Sessions page SHALL show a header with its title and a view switch: All sessions, Timeline and Issues, the last with the number of open flagged issues. The chosen view SHALL be kept in the URL, and All sessions SHALL be the default. Timeline and Issues SHALL show their own panel under the same header and filters.
+The Manage Sessions page SHALL show a header with its title and a view switch: All sessions, Timeline and Follow-ups, the last with the number of follow-ups that are Waiting. The chosen view SHALL be kept in the URL, and All sessions SHALL be the default. Timeline and Follow-ups SHALL show their own panel under the same header. An address of the older Issues view SHALL open Follow-ups, at the same item when it names one.
 
 #### Scenario: Switch view
 - **WHEN** the user chooses Timeline
 - **THEN** the Timeline panel shows under the header and the URL names the view
 
 #### Scenario: Open on a view
-- **WHEN** the page opens with the Issues view in its URL
-- **THEN** the Issues panel shows
+- **WHEN** the page opens with the Follow-ups view in its URL
+- **THEN** the Follow-ups panel shows
+
+#### Scenario: Older address
+- **WHEN** the page opens with the Issues view and issue 153 in its URL
+- **THEN** the trail of FU-153 shows
 
 ### Requirement: Manage Sessions has one collapsed Filters bar
-Every view SHALL show a Filters bar that starts collapsed: a Filters button with the number of filters set, a one-line summary of them, and Clear while any is set. The panel SHALL hold Range (past day, week, month or chosen months, on Timeline and Issues only), Project and Flagged only. Status SHALL NOT be in the panel: it is the row described in "One Status filter row beside the Filters bar". Group by (Time or Project) SHALL stay visible beside the bar on the Timeline while the panel is closed. The filters SHALL be kept in the URL and shared by the views, and Clear SHALL reset them, Status included, without changing the view or Group by. Chosen months SHALL replace the range. The Issues view's panel SHALL hold only Range and Project. A chosen Status SHALL count as a filter in the badge, SHALL be named in the summary ("All statuses" when none is chosen) and SHALL make Clear appear, on every view that has the Status row; the Issues view, which has its own chips, SHALL leave it out.
+All sessions and Timeline SHALL show a Filters bar that starts collapsed: a Filters button with the number of filters set, a one-line summary of them, and Clear while any is set. The panel SHALL hold Range (past day, week, month or chosen months, on the Timeline only), Project and Flagged only. Status SHALL NOT be in the panel: it is the row described in "One Status filter row beside the Filters bar". Group by (Time or Project) SHALL stay visible beside the bar on the Timeline while the panel is closed. The filters SHALL be kept in the URL and shared by the two views, and Clear SHALL reset them, Status included, without changing the view or Group by. Chosen months SHALL replace the range. A chosen Status SHALL count as a filter in the badge, SHALL be named in the summary ("All statuses" when none is chosen) and SHALL make Clear appear. The Follow-ups view, which has its own rows, SHALL show no Filters bar.
 
 #### Scenario: Summary and count
 - **WHEN** the user picks Past day and Flagged only
@@ -743,7 +747,7 @@ Every view SHALL show a Filters bar that starts collapsed: a Filters button with
 - **THEN** every filter returns to its default and Group by is unchanged
 
 #### Scenario: Filters follow the view
-- **WHEN** the user sets Status to Ongoing and switches view
+- **WHEN** the user sets Status to Ongoing and switches between All sessions and Timeline
 - **THEN** the other view shows the same Status
 
 ### Requirement: The All sessions list shows each session's status
@@ -846,32 +850,6 @@ The All sessions, Timeline and Progress report views SHALL show one Status row, 
 - **WHEN** the user chooses Handed over and switches from the Timeline to the All sessions list
 - **THEN** the list shows only Handed over sessions
 
-### Requirement: Issue status chips
-The Issues view SHALL show a Status row of chips instead of the session Status row: All, Waiting, Picked up and Done, each with its count. All SHALL count every follow-up including those that are Done. Below the list a legend SHALL explain the three statuses.
-
-#### Scenario: Counts
-- **WHEN** the list holds 3 Waiting, 1 Picked up and 4 Done follow-ups
-- **THEN** All shows 8 and each chip shows its own number
-
-#### Scenario: Legend
-- **WHEN** the user opens the Issues view
-- **THEN** the legend lists Waiting, Picked up and Done with their meanings
-
-### Requirement: Issues view lists flagged issues
-The Issues view SHALL list every follow-up under the shared Filters bar (Range and Project) and the status chips, with its kind, status, project, where it was flagged and the session that continues it. Selecting one SHALL show its steps. Mark done SHALL close it, Reopen SHALL set it back to Waiting, and a link SHALL offer Undo link. The header's count SHALL count follow-ups that are Waiting.
-
-#### Scenario: Nothing under a chip
-- **WHEN** no follow-up is Picked up and that chip is chosen
-- **THEN** the view says none has that status
-
-#### Scenario: Per-issue actions
-- **WHEN** a follow-up is not Done
-- **THEN** its row offers Mark done, and Write an issue while a Fix later has no GitHub link
-
-#### Scenario: Reopen
-- **WHEN** the user presses Reopen on a Done follow-up
-- **THEN** it is Waiting and its steps show Reopened
-
 ### Requirement: List rows say what they mean for resuming
 In the All sessions list, the Status cell of a row SHALL say what the status means for resuming: a Working or Working in background row SHALL read "In your terminal" and "No resume command while this session is working." and offer no Copy resume command; a row whose folder is gone SHALL read "Folder no longer exists"; a copied command SHALL read "Resume command copied. Paste it in a terminal." The text SHALL be visible, not only spoken. A Handed over row SHALL offer Copy resume prompt and a Read handover link that opens the session card with the handover showing. The list footer SHALL say "Showing N of M. Child sessions are listed under the session that started them." and, when a cost is estimated, that subagent costs are always estimates and already inside their session's cost.
 
@@ -965,21 +943,6 @@ Every row of a card's checkpoint history SHALL have a flag button at its right e
 - **WHEN** Flagged only is on and 2 of 9 rows are flagged
 - **THEN** two rows show and the header says "Showing 2 of 9"
 
-### Requirement: Evidence in the Issues view
-A follow-up in the Issues view SHALL list the flags it came from, oldest first, each with the session, kind and time, the note, and Open checkpoint or Open message. Open message SHALL open the session card at that message and SHALL be disabled with the words "Session deleted" when the session is gone.
-
-#### Scenario: Open message
-- **WHEN** the user presses Open message on a flag of a session that exists
-- **THEN** the session card opens with that message in view
-
-#### Scenario: Deleted session
-- **WHEN** the flag belongs to a deleted session
-- **THEN** its text shows and Open message is disabled
-
-#### Scenario: Older issue with several flags
-- **WHEN** the follow-up comes from an issue that had three flags
-- **THEN** all three are listed
-
 ### Requirement: Add a note
 The Timeline SHALL have a quick note field and an Add note button, and each card and the session card SHALL have an Add note button. Enter in the quick field SHALL save a Thought, or a note of the chosen type, and a line SHALL confirm it with Add details and Undo. The full form SHALL have Type (Log or Thought), text, optional session, next action and remind-me (Tomorrow, Next Monday or a date). Saving an empty text or a past reminder day SHALL show a message under the field and save nothing, keeping the other fields. A saved note SHALL show a toast saying what was saved and Show in Timeline. A note SHALL show as a dashed card marked "Note by you" with its type and time, with its next action on a tinted bar under its text, and an Edit button on this PC. Notes SHALL sit inside the Timeline bands (Now, Since you left and the day bands), mixed with the session cards in time order, newest first; a note tied to a session in Now goes in Now, any other note newer than the last visit goes in Since you left, and the rest go in the band of their day. Notes SHALL be hidden while a Status filter or Flagged only is on. Reminders due today SHALL show once, as a Due today card at the top of the Timeline with Done, Snooze 1 hour and Snooze to tomorrow.
 
@@ -1001,35 +964,6 @@ A Timeline card SHALL show a tag "N flagged", counting flagged checkpoints and m
 #### Scenario: Tag text
 - **WHEN** a session has one flagged checkpoint and one bookmarked message
 - **THEN** its card tag reads "2 flagged" and shows no issue line
-
-### Requirement: A handover issue shows its states
-A handover's view SHALL show, by its state: Waiting (Copy resume prompt, Copy resume command, Open session card, Link a live session, Mark done); Done with the session that continues it and Undo link; Done by the user with Undo; a deleted session (links and both Copy actions disabled with the reason, text kept); and a folder gone (Copy resume command disabled with "Folder no longer exists", Copy resume prompt still on).
-
-#### Scenario: Same session
-- **WHEN** the session that wrote the handover got a new message
-- **THEN** the view is Done and names that same session
-
-#### Scenario: Resolved
-- **WHEN** the handover is Done
-- **THEN** no resume action is shown, and Reopen is
-
-#### Scenario: Waiting
-- **WHEN** the handover is Waiting
-- **THEN** the resume actions are shown
-
-### Requirement: Handover evidence reads the handover
-A Handover evidence item SHALL show its session, when it was written and its file name, and SHALL offer Read handover (not a link to the issue itself). On a deleted session it SHALL keep its text and Read handover SHALL be unavailable.
-
-#### Scenario: Read handover
-- **WHEN** the user presses Read handover on a Handover item of a live session
-- **THEN** the handover text opens
-
-### Requirement: The For tools panel
-The handover issue view SHALL show a "For tools" panel marked proposed with the issue, its status, the current session and the events as text, a Copy as text button with the Copied pattern, and the name of the MCP tool `get_issue_trace`.
-
-#### Scenario: Copy as text
-- **WHEN** the user presses Copy as text
-- **THEN** the text is copied, the button shows Copied with a check icon and an inline status, and no toast appears
 
 ### Requirement: Link a live session
 Link a live session SHALL open a dialog listing the live sessions with their project and status, with Cancel and Link session. When the server answers that the session was not found the dialog SHALL say "Session not found. It may have ended or been deleted. Pick another one." with Cancel and Try again. A hand link SHALL show "Linked by hand" in the trace with a Remove link action.

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useOutcome } from "../../api/queries";
 import type { TimelineCard as Card } from "../../api/types";
 import { claudeFailureReason } from "../../lib/claudeFailure";
-import { FOLLOW_UP_KIND_LABELS, FOLLOW_UP_STATUS_LABELS } from "../../lib/issues";
+import { FOLLOW_UP_KIND_LABELS, FOLLOW_UP_STATUS_LABELS } from "../../lib/followUps";
 import { clock, dateWithClock, metaText } from "../../lib/timeline";
 import { useClaudeActions } from "./ClaudeActions";
 import { CopyResumeButton, ResumeStatusLine, showsResumeCommand, useCopyResume } from "./CopyResumeCommand";
@@ -80,7 +80,7 @@ export interface TimelineCardProps {
   onFlag?: (card: Card) => void;
   /** A local request may flag checkpoint rows and mark them done; a remote device only sees the flags. */
   canFlagRows?: boolean;
-  /** Opens the Issues view on one issue. */
+  /** Opens one follow-up's trail. */
   onShowIssue?: (issueId: number) => void;
   /** Opens the checkpoint history at this row (a checkpoint id, or "started"). */
   focusCheckpoint?: string | null;

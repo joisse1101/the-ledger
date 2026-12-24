@@ -383,12 +383,12 @@ describe("a card's flags", () => {
     expect(within(article).getByRole("button", { name: "Widget tests need port 8501" })).toBeInTheDocument();
   });
 
-  it("opens the Issues view on that follow-up when its name on the card is pressed", async () => {
+  it("opens the trail of that follow-up when its name on the card is pressed", async () => {
     stubApi([card({ flag_count: 2, latest_follow_up: { id: 4, title: "Widget tests need port 8501", status: "waiting", kind: "fix-later" } })], { working: 1 });
     renderTimeline();
     const article = await screen.findByRole("article", { name: "Mock session" });
     fireEvent.click(within(article).getByRole("button", { name: "Widget tests need port 8501" }));
-    await waitFor(() => expect(screen.getByTestId("search").textContent).toContain("view=issues&issue=4"));
+    await waitFor(() => expect(screen.getByTestId("search").textContent).toContain("view=followups&followup=4"));
   });
 
   it("says so, with a way to clear the filters, when an opened checkpoint's session is hidden", async () => {

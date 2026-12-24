@@ -39,15 +39,17 @@ _LOG_SCHEMA = (
     f"""CREATE TABLE IF NOT EXISTS follow_up_events (
         id            INTEGER PRIMARY KEY AUTOINCREMENT,
         follow_up_id  INTEGER NOT NULL REFERENCES follow_ups (id) ON DELETE RESTRICT,
-        action_id     TEXT NOT NULL,                    -- one user action or one detection; Undo takes back a whole action
+        action_id     TEXT NOT NULL,                    -- one user action or one detection; Undo takes back a whole action, Restore names it
         kind          TEXT NOT NULL CHECK (kind {_one_of(FOLLOW_UP_EVENT_KINDS)}),
         how           TEXT NOT NULL CHECK (how IN ('ledger', 'session_id', 'prompt', 'hand', 'you')),
         session_id    TEXT,                             -- no foreign key: the event outlives the session
         session_title TEXT NOT NULL DEFAULT '',         -- point in time: reads after the session is deleted
         pointer       TEXT NOT NULL DEFAULT '',         -- handover file name, point in time
-        message_count INTEGER,                          -- the handover session's messages at a reopen or an undo; null: unknown
-        undone_at     TEXT,                             -- set by Undo; an undone event no longer counts for the status
+        message_count INTEGER,                          -- the handover session's messages at a reopen, or at the undo that took the event back (Restore clears it); null: unknown
+        undone_at     TEXT,                             -- set by Undo, cleared by Restore; an undone event does not count for the status
         created_at    TEXT NOT NULL,
+        -- 1 only on the events the newest undo marked, while nothing else happened on the follow-up since
+        is_restorable INTEGER NOT NULL DEFAULT 0 CHECK (is_restorable IN (0, 1)),
         CHECK (kind IN ('flagged', 'done', 'reopened') OR session_id IS NOT NULL)
     ) STRICT""",
     "CREATE INDEX IF NOT EXISTS follow_up_events_by_follow_up ON follow_up_events (follow_up_id, id)",
@@ -219,6 +221,17 @@ def ensure_log_schema(conn: sqlite3.Connection) -> None:
     """
     follow_up_upgrade.upgrade_if_older(conn, _create_log_tables)
     _create_log_tables(conn)
+    # history.db is never recreated, so a store made before Restore lacks the column. Its undone events keep the
+    # default 0: they cannot be restored.
+    try:
+        conn.execute(
+            "ALTER TABLE follow_up_events ADD COLUMN"
+            " is_restorable INTEGER NOT NULL DEFAULT 0 CHECK (is_restorable IN (0, 1))"
+        )
+    except sqlite3.OperationalError as err:
+        # Only "already there" is expected; a locked or damaged database must not be hidden.
+        if "duplicate column name" not in str(err):
+            raise
 
 
 def _create_log_tables(conn: sqlite3.Connection) -> None:

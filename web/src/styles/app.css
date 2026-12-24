@@ -80,6 +80,10 @@ a {
   font-weight: 500;
 }
 
+a.button:hover {
+  text-decoration: none; /* a link styled as a button */
+}
+
 a:hover {
   color: var(--brand-text-hover);
   text-decoration: underline;

@@ -1,0 +1,26 @@
+.row { display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; padding: 0.875rem 1.25rem; border: 1px solid var(--border-subtle); border-radius: var(--radius); background: var(--bg-surface); box-shadow: var(--shadow-sm); }
+.row:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }
+.tags { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; }
+.kind, .badge { display: inline-flex; align-items: center; gap: 0.375rem; min-height: 1.5rem; padding: 0 0.625rem; border: 1px solid var(--border-color); border-radius: 62.4375rem; font-size: var(--font-xs); font-weight: 600; white-space: nowrap; }
+.kind { border-color: var(--brand-border-strong); background: var(--brand-border-muted); }
+.waiting { border-color: var(--color-warning); }
+.waiting svg { color: var(--color-warning); }
+.pickedUp { border-color: var(--color-info); }
+.pickedUp svg { color: var(--color-info); }
+.done { border-color: var(--color-success); }
+.done svg { color: var(--color-success); }
+.title { margin: 0; font-size: 1.0625rem; overflow-wrap: anywhere; }
+.meta { margin: 0; font-size: var(--font-sm); color: var(--text-muted); line-height: 1.5; overflow-wrap: anywhere; }
+.note { margin: 0; line-height: 1.5; overflow-wrap: anywhere; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; padding-top: 0.75rem; border-top: 1px solid var(--border-subtle); }
+.actions .quiet { border-color: transparent; background: transparent; color: var(--brand-text); font-weight: 600; }
+.reason, .copied { flex-basis: 100%; margin: 0; font-size: var(--font-xs); font-weight: 600; color: var(--text-muted); }
+.copied:empty { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+@media (--wide-up) {
+  /* The actions sit beside the text, centred on the row. */
+  .row { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 1.5rem; row-gap: 0.25rem; }
+  .row > * { grid-column: 1; }
+  .row > .actions { grid-column: 2; grid-row: 1 / span 6; align-self: center; justify-content: flex-end; max-width: 24rem; padding: 0; border: 0; }
+  .row .reason, .row .copied { text-align: right; }
+}

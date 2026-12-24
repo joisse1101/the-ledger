@@ -81,7 +81,13 @@ def test_a_step_of_a_deleted_session_keeps_the_title_it_had():
 def test_a_step_before_a_reopen_cannot_be_undone():
     events = _events("flagged", "done", "reopened", "linked")
 
-    assert [s["undoable"] for s in trace.steps(events, {})] == [False, False, False, True]
+    assert [s["undoable"] for s in trace.steps(events, {})] == [False, False, True, True]
+
+
+def test_only_the_newest_reopen_can_be_undone():
+    events = _events("flagged", "done", "reopened", "done", "reopened")
+
+    assert [s["undoable"] for s in trace.steps(events, {})] == [False, False, False, False, True]
 
 
 def test_the_tool_text_names_the_follow_up_its_current_session_and_the_steps_in_utc():

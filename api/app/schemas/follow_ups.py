@@ -29,7 +29,9 @@ class LinkBody(BaseModel):
     session_id: str = Field(pattern=SESSION_ID_PATTERN)
 
 
-class UndoBody(BaseModel):
+class ActionBody(BaseModel):
+    """The action to undo or to put back."""
+
     model_config = ConfigDict(extra="forbid")
 
     action_id: str = Field(min_length=1, max_length=64)

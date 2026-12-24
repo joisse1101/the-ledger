@@ -7,7 +7,7 @@ import {
   useUndoFollowUp,
 } from "../../api/queries";
 import type { MessageFlag, SessionMessage } from "../../api/types";
-import { FOLLOW_UP_KIND_LABELS, FOLLOW_UP_STATUS_LABELS } from "../../lib/issues";
+import { FOLLOW_UP_KIND_LABELS, FOLLOW_UP_STATUS_LABELS } from "../../lib/followUps";
 import { clock } from "../../lib/timeline";
 import { FlagIssueDialog } from "./FlagIssueDialog";
 import styles from "./MessagesSection.module.css";
@@ -159,7 +159,7 @@ export interface MessagesSectionProps {
   focusIndex: number | null;
   /** False on a remote device: flags show, but nothing can be changed. */
   canChange: boolean;
-  /** Opens the Issues view on one follow-up. */
+  /** Opens one follow-up's trail. */
   onShowIssue: (followUpId: number) => void;
   onShowIssues: () => void;
 }

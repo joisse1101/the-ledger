@@ -25,7 +25,7 @@ export interface SessionDialogProps {
   onOpenSession: (sessionId: string) => void;
   /** The message a deep link asks for (`?message=<index>`): its page loads and it is scrolled to. */
   focusMessage?: number | null;
-  /** Opens the Issues view, on one issue when an id is given. Closes the card. */
+  /** Opens a follow-up's trail, or the Follow-ups list without an id. Closes the card. */
   onShowIssues?: (issueId?: number) => void;
   /** Open with the handover text showing (`?handover=1`, the Read handover link of a list row). */
   showHandover?: boolean;

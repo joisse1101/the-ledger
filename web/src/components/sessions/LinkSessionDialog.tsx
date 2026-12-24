@@ -1,15 +1,24 @@
 import { useState } from "react";
 import { ApiError } from "../../api/client";
 import { useLinkSession, useLive } from "../../api/queries";
-import type { FollowUp } from "../../api/types";
+import type { FollowUp, FollowUpAction } from "../../api/types";
 import { ConfirmDialog } from "../ConfirmDialog";
-import styles from "./IssuesView.module.css";
+import styles from "./LinkSessionDialog.module.css";
 
 export const NOT_FOUND_MESSAGE = "Session not found. It may have ended or been deleted. Pick another one.";
 
 /** Link a live session: pick the live session that carries this follow-up now. When the server says
  *  the session is gone, the dialog says so and Try again goes back to the list. */
-export function LinkSessionDialog({ followUp, onClose }: { followUp: FollowUp; onClose: () => void }) {
+export function LinkSessionDialog({
+  followUp,
+  onClose,
+  onLinked,
+}: {
+  followUp: FollowUp;
+  onClose: () => void;
+  /** The server's answer, once the session is linked. */
+  onLinked?: (answer: FollowUpAction) => void;
+}) {
   const live = useLive({ auto: false });
   const link = useLinkSession();
   const [picked, setPicked] = useState("");
@@ -22,7 +31,10 @@ export function LinkSessionDialog({ followUp, onClose }: { followUp: FollowUp; o
     link.mutate(
       { id: followUp.id, sessionId: picked },
       {
-        onSuccess: onClose,
+        onSuccess: (answer) => {
+          onLinked?.(answer);
+          onClose();
+        },
         onError: (err) => {
           if (err instanceof ApiError && err.status === 404) setNotFound(true);
           else setError(err instanceof Error ? err.message : "The session could not be linked.");

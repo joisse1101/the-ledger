@@ -8,18 +8,17 @@ export interface SessionsHeaderProps {
 }
 
 /** The shared header of Manage Sessions: the page title and the view switch (All sessions, Timeline,
- *  Issues, with the count of Waiting follow-ups). Every view sits under it. */
+ *  Follow-ups, with the count of Waiting follow-ups). Every view sits under it. */
 export function SessionsHeader({ view, onViewChange }: SessionsHeaderProps) {
-  const waiting = useWaitingFollowUpCount().data ?? 0;
+  const waiting = useWaitingFollowUpCount().data;
   const options = [
     { value: "all" as const, label: "All sessions" },
     { value: "timeline" as const, label: "Timeline" },
     {
-      value: "issues" as const,
+      value: "followups" as const,
       label: (
         <>
-          Issues {waiting > 0 && <span className="lgcount">{waiting}</span>}
-          {view === "issues" && waiting > 0 && " waiting"}
+          Follow-ups {waiting !== undefined && <span className="lgcount">{waiting}</span>}
         </>
       ),
     },

@@ -36,7 +36,7 @@ Each copy answers only from its own data, so the stable copy and a dev copy can 
 
 1. In Claude Code, type `/mcp`.
 2. Find `ledger` (or `ledger-dev`) in the list. It should say connected.
-3. Open it to see its tools: `list_projects`, `list_sessions`, `get_session`, `read_messages`, `get_overview` and `list_live_sessions`.
+3. Open it to see its tools: `list_projects`, `list_sessions`, `get_session`, `read_messages`, `get_overview`, `list_live_sessions` and `get_follow_up_trace`.
 4. If it says failed, see [Troubleshooting](#troubleshooting).
 
 ## Connect Claude Code on another device
@@ -98,6 +98,9 @@ You do not call the tools yourself. Ask in plain words and Claude Code picks the
 - "Show that session again, including the tool calls and their results." uses `read_messages` with tool results turned on. Each call and result then appears in its place. A text, input or result longer than 20,000 characters is cut and marked as cut.
 - "How much did I spend in the past month, grouped by branch?" uses `get_overview`.
 - "Which sessions are running now, and is any waiting on me?" uses `list_live_sessions`.
+- "Where did follow-up FU-3 go?" uses `get_follow_up_trace`. It returns the follow-up's status, the session that continues it and its steps, without the handover text.
+
+The tool `get_follow_up_trace` replaces `get_issue_trace`, and the old name no longer works. If you have a script, prompt or permission rule that calls `get_issue_trace`, change it to the new name and pass `number` instead of `issue_id`.
 
 Long lists and long conversations come in pages of up to 200. Ask for "the next page" and Claude Code asks for the next offset.
 

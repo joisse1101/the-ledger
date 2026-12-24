@@ -212,11 +212,12 @@ A follow-up is `{id, kind, title, note, project, status, issue_url, created_at, 
 |---|---|---|
 | `GET /api/follow-ups?status=&kind=&session_id=` | | `{follow_ups}`, newest first; 422 for an unknown status or kind |
 | `GET /api/follow-ups/{id}` | | `{follow_up}`; 404 |
-| `GET /api/follow-ups/{id}/trace` | | `{follow_up, current_session, events, markdown}` with no handover text; `markdown` is the UTC text the MCP tool `get_issue_trace` returns |
+| `GET /api/follow-ups/{id}/trace` | | `{follow_up, current_session, events, markdown}` with no handover text; `markdown` is the UTC text the MCP tool `get_follow_up_trace` returns |
 | `POST /api/follow-ups` | `{session_id, kind, note, title}` | 201 `{follow_up, action_id}`: flags a session as Fix later or Bookmark; 404 for an unknown session |
 | `POST /api/follow-ups/{id}/link` | `{session_id}` | `{follow_up, action_id}`; 404 for an unknown session, 409 when done or already linked to it |
 | `POST /api/follow-ups/{id}/done` and `/reopen` | | `{follow_up, action_id}`; 409 when already done, or not done |
-| `POST /api/follow-ups/{id}/undo` | `{action_id}` | `{follow_up}`; 409 when that action can no longer be undone |
+| `POST /api/follow-ups/{id}/undo` | `{action_id}` | `{follow_up}`: takes back a link, a pickup, Mark done or Reopen (`undoable` on the step says which); undoing a link also takes a later Mark done; 409 when already undone, or older than a reopen that still counts |
+| `POST /api/follow-ups/{id}/restore` | `{action_id}` | `{follow_up}`: puts back an undone link or pickup, with the Mark done the same undo took; 409 once any other step was recorded or undone on the follow-up, or when the action is not an undone link or pickup |
 | `POST /api/follow-ups/{id}/github-issue` | `{target_id, title, body}` | `{follow_up}` |
 | `POST /api/follow-ups/draft` | `{note, session_id, message_index}` | `{title, prompt, issue_body}` |
 

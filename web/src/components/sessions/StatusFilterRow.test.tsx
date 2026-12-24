@@ -46,8 +46,8 @@ describe("the Status row in the Filters bar", () => {
     expect(screen.getByRole("region", { name: "Filters" }).querySelector('[role="radiogroup"][aria-label="Status"]')).toBeNull();
   });
 
-  it("is absent on the Issues view, which has its own chips", () => {
-    render(<SessionsFilterBar {...props} view="issues" />);
+  it("is absent on the Follow-ups view, which has its own rows", () => {
+    render(<SessionsFilterBar {...props} view="followups" />);
 
     expect(screen.queryByRole("radiogroup", { name: "Status" })).toBeNull();
   });

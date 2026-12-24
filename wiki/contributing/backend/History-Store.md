@@ -68,9 +68,11 @@ This merge is the only thing that changed for callers. `claude_transcripts.py`, 
 
 `follow_ups` holds one row per thing to come back to: `kind` (`fix-later`, `bookmark` or `handover`), `title`, `note`, `project` (the project name when it was flagged), `status` (`waiting`, `picked-up` or `done`), `issue_url` and the two timestamps. A `CHECK` refuses any other kind or status. The number shown as `FU-<id>` is never reused.
 
-`follow_up_events` holds what happened to each one: `action_id`, `kind` (`flagged`, `handover_written`, `picked_up`, `linked`, `dismissed`, `done` or `reopened`), `how` (`ledger`, `session_id`, `prompt`, `hand` or `you`), `session_id`, `session_title`, `pointer`, `message_count`, `undone_at` and `created_at`. A `CHECK` requires a session for every kind but `flagged`, `done` and `reopened`. `session_id` is not a foreign key, so an event outlives its session.
+`follow_up_events` holds what happened to each one: `action_id`, `kind` (`flagged`, `handover_written`, `picked_up`, `linked`, `dismissed`, `done` or `reopened`), `how` (`ledger`, `session_id`, `prompt`, `hand` or `you`), `session_id`, `session_title`, `pointer`, `message_count`, `undone_at`, `created_at` and `is_restorable`. A `CHECK` requires a session for every kind but `flagged`, `done` and `reopened`. `session_id` is not a foreign key, so an event outlives its session.
 
-The status is a replay of the events that are not undone. The store is given the rule as a function and writes the result in the same transaction as each event. Undo never deletes a row: it sets `undone_at` on the events of one `action_id`, and undoing a link also marks a later `done`.
+The status is a replay of the events that are not undone. The store is given the rule as a function and writes the result in the same transaction as each event. Undo never deletes a row: it sets `undone_at` on the events of one `action_id`, and undoing a link also marks a later `done`. A `reopened` event can be undone too, while no later reopen counts.
+
+Restore puts an undone link or pickup back, with the `done` the same undo took: it clears `undone_at` and the `message_count` the undo set. `is_restorable` says which events that is. It is 1 only on the events the newest undo marked, and recording an event or another undo clears it. A store made before the column gets it added on opening, with 0 everywhere, so its earlier undos cannot be restored. No route answers the column.
 
 ### Flags and notes
 

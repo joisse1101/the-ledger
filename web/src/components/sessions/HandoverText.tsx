@@ -2,18 +2,9 @@ import { useState, type ReactNode } from "react";
 import { useHandover } from "../../api/queries";
 import { clock } from "../../lib/timeline";
 
-/** Reads a handover: the latest of a session, or the one saved under `file`. Read-only. */
-export function HandoverText({
-  sessionId,
-  handover,
-  file = "",
-}: {
-  sessionId: string;
-  handover: { created_at?: string; pointer: string };
-  /** The handover's file name, to read an older one; empty reads the latest. */
-  file?: string;
-}) {
-  const query = useHandover(sessionId, true, file);
+/** Reads a session's latest handover. Read-only. */
+function HandoverText({ sessionId, handover }: { sessionId: string; handover: { created_at?: string; pointer: string } }) {
+  const query = useHandover(sessionId, true);
   if (query.isPending) return <p className="lg-hint">Loading the handover…</p>;
   if (query.isError) return <p className="lg-hint">The handover could not be loaded.</p>;
   const written = query.data.created_at ?? handover.created_at;

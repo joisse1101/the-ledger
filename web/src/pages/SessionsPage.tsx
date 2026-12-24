@@ -1,12 +1,13 @@
 import { useCallback } from "react";
 import { useSearchParams } from "react-router-dom";
-import { IssuesView } from "../components/sessions/IssuesView";
+import { FollowUpsView } from "../components/sessions/FollowUpsView";
 import { AllList } from "../components/sessions/AllList";
 import { SessionDialog } from "../components/sessions/SessionDialog";
 import { ReportView } from "../components/sessions/ReportView";
 import { SessionsHeader } from "../components/sessions/SessionsHeader";
 import { TimelineView } from "../components/sessions/TimelineView";
 import { useSessionFilters } from "../hooks/useSessionFilters";
+import { showFollowUpsSearch } from "../lib/followUps";
 import type { TranscriptItem } from "../api/types";
 
 // The open session lives in the URL (?session=<id>) rather than component state, so a reload or
@@ -17,7 +18,7 @@ export function SessionsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const sessionId = searchParams.get("session");
   const messageParam = Number(searchParams.get("message"));
-  // `?message=<index>` is the Issues view's Open message: the card opens with that message in view.
+  // `?message=<index>` is a follow-up's flagged-in link: the card opens with that message in view.
   const focusMessage = searchParams.get("message") !== null && Number.isInteger(messageParam) && messageParam >= 0 ? messageParam : null;
   const filterState = useSessionFilters();
 
@@ -56,19 +57,9 @@ export function SessionsPage() {
     });
   }, [setSearchParams]);
 
-  // Show issue and Show in Issues: leave the card and open the Issues view, on one issue when known.
-  const showIssues = useCallback(
-    (issueId?: number) => {
-      setSearchParams((prev) => {
-        const next = new URLSearchParams(prev);
-        next.delete("session");
-        next.delete("message");
-        next.set("view", "issues");
-        if (issueId === undefined) next.delete("issue");
-        else next.set("issue", String(issueId));
-        return next;
-      });
-    },
+  // Show issue and Show in Issues: leave the card for the follow-up's trail, or the list when none is named.
+  const showFollowUps = useCallback(
+    (followUpId?: number) => setSearchParams((prev) => showFollowUpsSearch(prev, followUpId)),
     [setSearchParams],
   );
 
@@ -84,7 +75,7 @@ export function SessionsPage() {
       ) : filterState.view === "timeline" ? (
         <TimelineView filterState={filterState} onOpenSession={openSession} />
       ) : (
-        <IssuesView filterState={filterState} onOpenSession={openSession} />
+        <FollowUpsView />
       )}
       <SessionDialog
         sessionId={sessionId}
@@ -92,7 +83,7 @@ export function SessionsPage() {
         onOpenSession={openSession}
         focusMessage={focusMessage}
         showHandover={searchParams.get("handover") === "1"}
-        onShowIssues={showIssues}
+        onShowIssues={showFollowUps}
       />
     </section>
   );
