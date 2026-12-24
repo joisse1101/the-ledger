@@ -67,7 +67,6 @@ def get_timeline(
     handovers = store.latest_handovers(ids)
     checkpoints = store.checkpoint_stats(ids)
     flags = store.open_flag_counts(ids)
-    follow_ups = store.latest_follow_ups(ids)
     failures = store.handover_failures(ids)
     ok_times = store.latest_ok_checkpoint_times(ids)
     links = session_links.session_links(ids)
@@ -79,7 +78,6 @@ def get_timeline(
             flags.get(t.session_id, 0),
             failures.get(t.session_id),
             ok_times.get(t.session_id),
-            follow_ups.get(t.session_id),
             handover_view(handovers[t.session_id], t.cwd, t.folder or t.cwd) if t.session_id in handovers else None,
             links[t.session_id],
         )

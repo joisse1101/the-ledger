@@ -497,34 +497,6 @@ def open_flag_counts(session_ids: list[str]) -> dict[str, int]:
     return {row["session_id"]: row["n"] for row in rows}
 
 
-# The follow-up a session's card names: the newest one a message or checkpoint flag of the session points at
-# (whatever its status, like the flag count), or one flagged on the session that is not Done.
-_LATEST_FOLLOW_UP_SOURCES = (
-    "SELECT m.session_id, m.follow_up_id, m.created_at AS at FROM message_flags m",
-    "SELECT c.session_id, c.follow_up_id, c.created_at AS at FROM checkpoint_flags c",
-    f"SELECT e.session_id, e.follow_up_id, e.created_at AS at{_FLAGGED_ON_SESSION}",
-)
-
-
-def latest_follow_ups(session_ids: list[str]) -> dict[str, dict[str, Any]]:
-    """Per session id, its newest flagged follow-up as `{id, title, status, kind}`. Ids with none are left out."""
-    if not session_ids:
-        return {}
-    marks = ",".join("?" * len(session_ids))
-    union = " UNION ALL ".join(_LATEST_FOLLOW_UP_SOURCES)
-    with connection.connect_history() as conn:
-        rows = conn.execute(
-            f"SELECT s.session_id, f.id, f.title, f.status, f.kind FROM ({union}) s"
-            f" JOIN follow_ups f ON f.id = s.follow_up_id WHERE s.session_id IN ({marks})"
-            " ORDER BY s.at ASC, f.id ASC",
-            session_ids,
-        ).fetchall()
-    return {
-        row["session_id"]: {"id": row["id"], "title": row["title"], "status": row["status"], "kind": row["kind"]}
-        for row in rows
-    }
-
-
 def purge_session(session_id: str) -> dict[str, int]:
     """Delete one session's log rows: its checkpoints, handovers and last handover failure.
 

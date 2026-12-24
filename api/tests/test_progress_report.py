@@ -237,13 +237,14 @@ def test_each_task_carries_its_follow_up_links():
     cards = [
         _card(status="handed-over", status_label="Handed over", follow_up=follow_up),
         _card(session_id="y"),
-        _card(session_id="z", status="your-turn", status_label="Your turn", follow_up=follow_up),
+        _card(session_id="z", status="your-turn", status_label="Your turn", follow_up=follow_up, flag_count=2),
     ]
 
     section = rules.build_report(cards, {}, {}, True, "project", UTC)["projects"][0]
 
     assert {i["session_id"]: i["follow_up"] for i in section["completed"]} == {"mock-1": follow_up, "y": none}
     assert [i["follow_up"] for i in section["ongoing"]] == [follow_up]
+    assert [i["flag_count"] for i in section["completed"] + section["ongoing"]] == [0, 0, 2]
 
 
 def test_an_empty_report_says_so():

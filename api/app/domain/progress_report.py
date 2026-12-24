@@ -73,6 +73,7 @@ def _completed_item(card: Mapping[str, Any], outcome: Optional[Mapping[str, Any]
         "when": _stamp(card["updated_at"], zone),
         "status": card["status"],
         "follow_up": card.get("follow_up") or no_links(),
+        "flag_count": card.get("flag_count", 0),
         "outcome": dict(outcome) if outcome else None,
         "outcome_text": outcome_text,
     }
@@ -91,6 +92,7 @@ def _going_item(card: Mapping[str, Any]) -> dict[str, Any]:
         "quiet_minutes": card["quiet_minutes"],
         "note": _one_line(note, _NOTE_LIMIT),
         "follow_up": card.get("follow_up") or no_links(),
+        "flag_count": card.get("flag_count", 0),
     }
 
 

@@ -369,16 +369,6 @@ def test_a_flag_counts_even_once_its_follow_up_is_done(isolated_db):
     assert store.open_flag_counts(["mock-s1"]) == {"mock-s1": 1}
 
 
-def test_the_latest_follow_up_of_a_session_is_the_newest_flagged(isolated_db):
-    _flag_message("mock-s1", 0)
-    newer = _follow_up("fix-later", "Newer", LATER)
-    _handed_over("mock-s2")
-
-    latest = store.latest_follow_ups(["mock-s1", "mock-s2"])
-
-    assert latest == {"mock-s1": {"id": newer["id"], "title": "Newer", "status": "waiting", "kind": "fix-later"}}
-
-
 def test_a_handover_failure_is_one_row_per_session_and_clears(isolated_db):
     store.record_handover_failure("mock-s1", "2024-01-01T10:00:00+00:00", "first")
     store.record_handover_failure("mock-s1", "2024-01-01T11:00:00+00:00", "second")

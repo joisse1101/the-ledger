@@ -175,7 +175,6 @@ def build_card(
     flag_count: int,
     handover_failure: Optional[dict[str, Any]] = None,
     ok_checkpoint_at: Optional[str] = None,
-    latest_follow_up: Optional[dict[str, Any]] = None,
     handover_view: Optional[dict[str, Any]] = None,
     follow_up: Optional[dict[str, Any]] = None,
 ) -> dict[str, Any]:
@@ -198,7 +197,6 @@ def build_card(
         "latest_checkpoint": _checkpoint(checkpoint),
         "checkpoint_count": checkpoint_count,
         "flag_count": flag_count,
-        "latest_follow_up": latest_follow_up,
         "follow_up": follow_up or no_links(),
         "handover_failure": _handover_failure(status, live_item, handover_failure),
         "claude": claude_field(
