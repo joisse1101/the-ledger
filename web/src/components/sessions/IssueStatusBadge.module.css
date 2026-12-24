@@ -1,4 +1,0 @@
-.badge { display: inline-flex; align-items: center; gap: 0.375rem; flex: none; padding: 0.125rem 0.625rem; border: 1px solid currentColor; border-radius: 1rem; background: var(--bg-surface); font-size: var(--font-xs); font-weight: 600; white-space: nowrap; }
-.bWaiting { color: var(--brand-text); }
-.bPicked { color: var(--color-warning); }
-.bDone { color: var(--color-success); }

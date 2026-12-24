@@ -75,7 +75,7 @@ function stubApi(api: Api) {
           return respond({ follow_up: change(Number(id), linked), action_id: "a-link" });
         }
         const body = JSON.parse(String(init?.body));
-        if (body.action_id === "a-done" || body.action_id === "a-link") {
+        if (action === "restore" || ["a-done", "a-re", "a-link"].includes(body.action_id)) {
           list = before;
           return respond({ follow_up: list.find((item) => item.id === Number(id)) });
         }
@@ -182,14 +182,6 @@ describe("the list", () => {
     expect(screen.queryByText("Nothing matches")).toBeNull();
   });
 
-  it("marks the follow-up the address names", async () => {
-    stubApi({ followUps: list });
-    renderView("/sessions?view=followups&followup=4");
-
-    const item = await row("Old fix");
-    expect(within(item).getByRole("link", { name: "Old fix" })).toHaveAttribute("aria-current", "true");
-  });
-
   it("says the list could not be loaded and what to check", async () => {
     stubApi({ followUps: [], listFails: true });
     renderView();
@@ -212,7 +204,7 @@ describe("a row", () => {
     expect(item).toHaveTextContent("alpha · flagged in Release lib, Tue 15 Dec 01:10");
     expect(within(item).getByRole("link", { name: "Release lib" })).toHaveAttribute("href", "/sessions?view=followups&session=mock-a");
     expect(within(item).getByRole("link", { name: "Focus ring missing" })).toHaveAttribute(
-      "href", "/sessions?view=followups&status=waiting&followup=12",
+      "href", "/sessions?view=followups&followup=12",
     );
   });
 
@@ -362,15 +354,7 @@ describe("an action", () => {
     expect(screen.queryByText(/^Marked done:/)).toBeNull();
   });
 
-  it("keeps the list on its status when the named row is marked done", async () => {
-    stubApi({ followUps: [followUp(), followUp({ id: 2, title: "Other" })] });
-    renderView("/sessions?view=followups&followup=1");
-    await markDone();
-
-    expect(chip(/^Waiting/)).toHaveAttribute("aria-checked", "true");
-  });
-
-  it("Undo link on a Done handover makes it Waiting with no session, with nothing to undo", async () => {
+  it("Undo link on a Done handover makes it Waiting with no session, and Undo puts the link back", async () => {
     const calls = stubApi({
       followUps: [followUp({ kind: "handover", status: "done", handover: HANDOVER, current_session: CONTINUING, steps: [step()] })],
     });
@@ -379,20 +363,28 @@ describe("an action", () => {
     fireEvent.click(await within(await row()).findByRole("button", { name: "Undo link" }));
 
     expect(await screen.findByText("Link removed: Focus ring missing is Waiting again.")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
     expect(calls.find((c) => c.url === "/api/follow-ups/1/undo")?.body).toEqual({ action_id: "a1" });
-    fireEvent.click(chip(/^Waiting/));
-    expect(await row()).not.toHaveTextContent("Day two");
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+
+    const back = await row();
+    await waitFor(() => expect(back).toHaveFocus());
+    expect(back).toHaveTextContent("Day two");
+    expect(calls.find((c) => c.url === "/api/follow-ups/1/restore")?.body).toEqual({ action_id: "a1" });
   });
 
-  it("Reopen moves a Done follow-up back to Waiting", async () => {
+  it("Reopen moves a Done follow-up back to Waiting, and Undo takes it back", async () => {
     const calls = stubApi({ followUps: [followUp({ status: "done" })] });
     renderView("/sessions?view=followups&status=done");
 
     fireEvent.click(await within(await row()).findByRole("button", { name: "Reopen" }));
 
     expect(await screen.findByText("Reopened: Focus ring missing. It is Waiting again.")).toBeInTheDocument();
-    expect(posts(calls)).toEqual(["/api/follow-ups/1/reopen"]);
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+
+    const back = await row();
+    await waitFor(() => expect(back).toHaveFocus());
+    expect(posts(calls)).toEqual(["/api/follow-ups/1/reopen", "/api/follow-ups/1/undo"]);
+    expect(calls.find((c) => c.url === "/api/follow-ups/1/undo")?.body).toEqual({ action_id: "a-re" });
   });
 
   it("links a session picked in the dialog, says so and offers Undo", async () => {

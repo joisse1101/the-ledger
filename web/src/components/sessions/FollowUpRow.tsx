@@ -48,8 +48,26 @@ function Mark({ path }: { path: string }) {
   );
 }
 
+export function FollowUpKindBadge({ kind }: { kind: FollowUpKind }) {
+  return (
+    <span className={styles.kind}>
+      <Mark path={KIND_PATHS[kind]} />
+      {FOLLOW_UP_KIND_LABELS[kind]}
+    </span>
+  );
+}
+
+export function FollowUpStatusBadge({ status }: { status: FollowUpStatus }) {
+  return (
+    <span className={`${styles.badge} ${STATUS_CLASSES[status]}`}>
+      <Mark path={STATUS_PATHS[status]} />
+      {FOLLOW_UP_STATUS_LABELS[status]}
+    </span>
+  );
+}
+
 /** A session a follow-up names: a link while it exists, its title and that it is gone once deleted. */
-function SessionName({ title, deleted, search }: { title: string; deleted: boolean; search: URLSearchParams }) {
+export function SessionName({ title, deleted, search }: { title: string; deleted: boolean; search: URLSearchParams }) {
   if (deleted) return <>{title} (session deleted)</>;
   return <Link to={{ search: search.toString() }}>{title}</Link>;
 }
@@ -66,10 +84,16 @@ export function FollowUpActions({
   followUp,
   busy,
   handlers,
+  only,
+  children,
 }: {
   followUp: FollowUp;
   busy: boolean;
   handlers: FollowUpActionHandlers;
+  /** Keeps only these of the allowed actions. */
+  only?: readonly FollowUpActionId[];
+  /** More buttons of the same bar, drawn after the actions. */
+  children?: ReactNode;
 }) {
   const { state, copy } = useCopiedText();
   const continuing = continueCopy(followUp);
@@ -111,10 +135,11 @@ export function FollowUpActions({
     );
   }
 
-  const actions = actionsFor(followUp);
+  const actions = actionsFor(followUp).filter((action) => !only || only.includes(action));
   return (
     <div className={styles.actions}>
       {actions.map(button)}
+      {children}
       {actions.includes("continue") && off && (
         <p id={reasonId} className={styles.reason}>
           {off}
@@ -133,32 +158,24 @@ export interface FollowUpRowProps {
   /** False on a remote device, which only reads. */
   canAct: boolean;
   busy: boolean;
-  /** The address names this follow-up. */
-  marked: boolean;
   handlers: FollowUpActionHandlers;
 }
 
-export function FollowUpRow({ followUp, now, canAct, busy, marked, handlers }: FollowUpRowProps) {
+export function FollowUpRow({ followUp, now, canAct, busy, handlers }: FollowUpRowProps) {
   const [params] = useSearchParams();
   const origin = originOf(followUp);
   const continuation = continuationOf(followUp);
   const hint = canAct ? hintText(followUp) : "";
   return (
-    <li className={marked ? `${styles.row} ${styles.marked}` : styles.row} data-item={followUp.id} tabIndex={-1} aria-label={followUp.title}>
+    <li className={styles.row} data-item={followUp.id} tabIndex={-1} aria-label={followUp.title}>
       <div className={styles.tags}>
-        <span className={styles.kind}>
-          <Mark path={KIND_PATHS[followUp.kind]} />
-          {FOLLOW_UP_KIND_LABELS[followUp.kind]}
-        </span>
-        <span className={`${styles.badge} ${STATUS_CLASSES[followUp.status]}`}>
-          <Mark path={STATUS_PATHS[followUp.status]} />
-          {FOLLOW_UP_STATUS_LABELS[followUp.status]}
-        </span>
+        <FollowUpKindBadge kind={followUp.kind} />
+        <FollowUpStatusBadge status={followUp.status} />
         <span className={styles.meta}>FU-{followUp.id}</span>
         <span className={styles.meta}>{ageText(followUp.created_at, now)} old</span>
       </div>
       <h3 className={styles.title}>
-        <Link to={{ search: followUpSearch(params, followUp.id, followUp.status).toString() }} aria-current={marked ? "true" : undefined}>
+        <Link to={{ search: followUpSearch(params, followUp.id).toString() }}>
           {followUp.title}
         </Link>
       </h3>

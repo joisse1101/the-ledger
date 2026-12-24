@@ -9,13 +9,15 @@ import {
   continuationOf,
   continueCopy,
   countByStatus,
+  followUpSearch,
   hintText,
   issueNumber,
   originOf,
   originSearch,
   parseFollowUpNumber,
   parseFollowUpStatus,
-  undoableDone,
+  showFollowUpsSearch,
+  trailSteps,
   undoableLink,
   withChoices,
 } from "./followUps";
@@ -87,6 +89,19 @@ describe("the URL", () => {
 
     expect(withChoices(prev, "waiting", "all").toString()).toBe("view=followups");
     expect(withChoices(prev, "done", "bookmark").toString()).toBe("view=followups&status=done&kind=bookmark");
+  });
+
+  it("names a follow-up's trail and keeps the chosen status and kind", () => {
+    const prev = new URLSearchParams("view=followups&issue=2&status=done&kind=handover");
+
+    expect(followUpSearch(prev, 4).toString()).toBe("view=followups&status=done&kind=handover&followup=4");
+  });
+
+  it("leaves a session card for the trail, or for the list", () => {
+    const prev = new URLSearchParams("view=timeline&session=mock-a&message=2&issue=1");
+
+    expect(showFollowUpsSearch(prev, 4).toString()).toBe("view=followups&followup=4");
+    expect(showFollowUpsSearch(prev).toString()).toBe("view=followups");
   });
 
   it("counts the follow-ups of each status", () => {
@@ -190,17 +205,10 @@ describe("actionsFor", () => {
 });
 
 describe("what can be undone", () => {
-  const done = step({ id: 3, action_id: "a3", kind: "done", session_id: null, undoable: true });
 
   it("offers the link of the continuing session", () => {
     expect(undoableLink(followUp({ current_session: CONTINUING, steps: [step(), LINKED] }))?.action_id).toBe("a2");
     expect(undoableLink(followUp({ steps: [step(), LINKED] }))).toBeNull();
-  });
-
-  it("offers Mark done only while it is the last step of a Done follow-up", () => {
-    expect(undoableDone(followUp({ status: "done", steps: [step(), done] }))?.action_id).toBe("a3");
-    const reopened = step({ id: 4, kind: "reopened", session_id: null });
-    expect(undoableDone(followUp({ status: "waiting", steps: [done, reopened] }))).toBeNull();
   });
 });
 
@@ -238,5 +246,38 @@ describe("actionMessage", () => {
     expect(actionMessage("link", followUp({ status: "picked-up", current_session: CONTINUING }))).toBe(
       "Linked to Day two. It is under Picked up now.",
     );
+  });
+});
+
+describe("trailSteps", () => {
+  const words = (over: Partial<FollowUp>) => trailSteps(followUp(over)).map((s) => [s.lead, s.session?.title ?? "", s.detail]);
+
+  it("shows the two steps that have not happened", () => {
+    expect(words({})).toEqual([
+      ["Flagged in", "Release lib", "Mon 14 Dec 08:00 · by you"],
+      ["Not continued yet", "", ""],
+      ["Not done yet", "", ""],
+    ]);
+  });
+
+  it("says a handover linked by hand is done because it was picked up", () => {
+    const current_session = { ...CONTINUING, how: "hand" as const, at: at(15, 7) };
+
+    expect(words({ kind: "handover", status: "done", current_session }).slice(1)).toEqual([
+      ["Continued in", "Day two", "Tue 15 Dec 07:00 · linked by you"],
+      ["Done", "", "Tue 15 Dec 07:00 · because it was picked up"],
+    ]);
+  });
+
+  it("leaves the middle step out of a Done follow-up no session continued", () => {
+    const steps = [step({ id: 3, kind: "done", at: at(15, 7), session_id: null })];
+
+    expect(words({ status: "done", steps }).slice(1)).toEqual([["Done", "", "Tue 15 Dec 07:00 · by you"]]);
+  });
+
+  it("does not count a Mark done that a Reopen took back", () => {
+    const steps = [step({ id: 3, kind: "done", session_id: null }), step({ id: 4, kind: "reopened", session_id: null })];
+
+    expect(words({ status: "waiting", steps }).map(([lead]) => lead)).toEqual(["Flagged in", "Not continued yet", "Not done yet"]);
   });
 });

@@ -17,6 +17,7 @@ It shows Overview, Sessions (Live and All), and Projects. It is an API-only Fast
 - [Overview](user-guide/navigating-the-ledger/Overview.md): counts, time, cost, tokens and working hours across projects
 - [Live sessions](user-guide/navigating-the-ledger/Live-Sessions.md): see running sessions, answer a prompt, auto-approve, compact badges
 - [All sessions](user-guide/navigating-the-ledger/All-Sessions.md): search, filter, sort, open and delete past sessions
+- [Follow-ups](user-guide/navigating-the-ledger/Follow-Ups.md): what you flagged to come back to, where it went and what to do next
 - [Projects](user-guide/navigating-the-ledger/Projects.md): browse projects, open their charts, delete one
 - [Files](user-guide/navigating-the-ledger/Files.md): move files between the PC and another device
 - [Settings](user-guide/navigating-the-ledger/Settings.md): worktree grouping and widget behavior
@@ -56,6 +57,7 @@ Start here to use the dashboard. Each page gives numbered steps for one task.
 - [Shared components](contributing/frontend/Shared-Components.md): responsive list, ButtonSelector, ConfirmDialog, formatting
 - [Overview page](contributing/frontend/Overview-Page.md): charts and summary stats
 - [Sessions page](contributing/frontend/Sessions-Page.md): Live and All pages, dialogs, prompts
+- [Follow-ups page](contributing/frontend/Follow-Ups-Page.md): the list, the trail and the actions they share
 - [Projects page](contributing/frontend/Projects-Page.md): project list, detail panel, delete
 - [Files page](contributing/frontend/Files-Page.md): file-drop page, upload, single-use download links
 

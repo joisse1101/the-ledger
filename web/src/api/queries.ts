@@ -328,7 +328,7 @@ export function useWaitingFollowUpCount() {
   });
 }
 
-// A follow-up shows in the Issues view, on Timeline and session cards, and on the flags it came from.
+// A follow-up shows in the Follow-ups view, on Timeline and session cards, and on the flags it came from.
 function refreshFollowUps(client: ReturnType<typeof useQueryClient>) {
   for (const key of [keys.followUps, keys.timeline, ["session"], ["session-messages"], ["checkpoint-flags"]]) {
     void client.invalidateQueries({ queryKey: key });
@@ -448,12 +448,27 @@ export function useReopenFollowUp() {
   });
 }
 
-/** Takes back a link, a pickup or Mark done; 409 when it can no longer be undone. */
+/** Takes back a link, a pickup, Mark done or Reopen; 409 when it can no longer be undone. */
 export function useUndoFollowUp() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: ({ id, actionId }: { id: number; actionId: string }) =>
       apiFetch<{ follow_up: FollowUp }>(`/api/follow-ups/${id}/undo`, {
+        method: "POST",
+        headers: JSON_HEADERS,
+        body: JSON.stringify({ action_id: actionId }),
+      }),
+    onSuccess: (answer) => putFollowUp(client, answer),
+    onSettled: () => refreshFollowUps(client),
+  });
+}
+
+/** Puts back a link or a pickup right after it was undone; 409 when something else happened since. */
+export function useRestoreFollowUp() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, actionId }: { id: number; actionId: string }) =>
+      apiFetch<{ follow_up: FollowUp }>(`/api/follow-ups/${id}/restore`, {
         method: "POST",
         headers: JSON_HEADERS,
         body: JSON.stringify({ action_id: actionId }),

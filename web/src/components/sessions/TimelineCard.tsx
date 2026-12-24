@@ -80,7 +80,7 @@ export interface TimelineCardProps {
   onFlag?: (card: Card) => void;
   /** A local request may flag checkpoint rows and mark them done; a remote device only sees the flags. */
   canFlagRows?: boolean;
-  /** Opens the Issues view on one issue. */
+  /** Opens one follow-up's trail. */
   onShowIssue?: (issueId: number) => void;
   /** Opens the checkpoint history at this row (a checkpoint id, or "started"). */
   focusCheckpoint?: string | null;

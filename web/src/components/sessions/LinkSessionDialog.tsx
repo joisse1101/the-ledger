@@ -3,7 +3,7 @@ import { ApiError } from "../../api/client";
 import { useLinkSession, useLive } from "../../api/queries";
 import type { FollowUp, FollowUpAction } from "../../api/types";
 import { ConfirmDialog } from "../ConfirmDialog";
-import styles from "./IssuesView.module.css";
+import styles from "./LinkSessionDialog.module.css";
 
 export const NOT_FOUND_MESSAGE = "Session not found. It may have ended or been deleted. Pick another one.";
 

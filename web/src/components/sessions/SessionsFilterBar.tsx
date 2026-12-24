@@ -134,7 +134,7 @@ export interface SessionsFilterBarProps {
   onClearExtras?: () => void;
   /** More multiselects for the filter panel, drawn after Project. */
   multiselects?: ReactNode;
-  /** Sessions per Status option for the Status row (All sessions, Timeline, Report); the Issues view has no such row. */
+  /** Sessions per Status option for the Status row (All sessions, Timeline, Report). */
   statusCounts?: StatusCounts;
   /** Sits at the right of the bar (the All sessions search box). */
   trailing?: ReactNode;

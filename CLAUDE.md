@@ -78,6 +78,7 @@ python scripts/check_docs.py    # docs check, from the repo root: links, code pa
 | `web/src/api/` (token, client, queries) | [Frontend: API layer](wiki/contributing/frontend/Api-Layer.md) |
 | App shell, nav, theme, tokens | [Frontend: shell and theme](wiki/contributing/frontend/Shell-And-Theme.md) |
 | Live and All session pages | [Frontend: sessions page](wiki/contributing/frontend/Sessions-Page.md) |
+| Follow-ups list and trail | [Frontend: follow-ups page](wiki/contributing/frontend/Follow-Ups-Page.md) |
 | Overview page and charts | [Frontend: overview page](wiki/contributing/frontend/Overview-Page.md) |
 | Projects page | [Frontend: projects page](wiki/contributing/frontend/Projects-Page.md) |
 | Files page, file-drop routes | [Frontend: files page](wiki/contributing/frontend/Files-Page.md), [Backend: API routes](wiki/contributing/backend/API-Routes.md) |

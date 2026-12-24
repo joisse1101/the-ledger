@@ -12,7 +12,7 @@ import type { Checkpoint, CheckpointFlag, FlagKind, TimelineCard as Card } from 
 import { FOLLOW_UP_KIND_LABELS } from "../../lib/followUps";
 import { clock, clockWithDay } from "../../lib/timeline";
 import { Toast, type ToastAction } from "../Toast";
-import { IssueStatusBadge } from "./IssueStatusBadge";
+import { FollowUpStatusBadge } from "./FollowUpRow";
 import { NoteCard } from "./NoteCard";
 import noteStyles from "./NoteCard.module.css";
 
@@ -156,7 +156,7 @@ export interface CheckpointHistoryProps {
   now: Date;
   /** A local request may flag and mark done; a remote device only sees what is flagged. */
   canFlag?: boolean;
-  /** Opens the Issues view on one follow-up. Left out, the follow-up is named but not linked. */
+  /** Opens one follow-up's trail. Left out, the follow-up is named but not linked. */
   onShowIssue?: (followUpId: number) => void;
   /** Opens the history at this row: a checkpoint id, or "started". */
   focusRow?: string | null;
@@ -365,7 +365,7 @@ export function CheckpointHistory({ card, now, canFlag = false, onShowIssue, foc
                   </p>
                   {flag.note && <p className="lg-flagnote">{flag.note}</p>}
                   <p className="lg-flagfollowup">
-                    {FOLLOW_UP_KIND_LABELS[flag.follow_up_kind]} <IssueStatusBadge status={flag.follow_up_status} />
+                    {FOLLOW_UP_KIND_LABELS[flag.follow_up_kind]} <FollowUpStatusBadge status={flag.follow_up_status} />
                     {onShowIssue && (
                       <>
                         {" "}

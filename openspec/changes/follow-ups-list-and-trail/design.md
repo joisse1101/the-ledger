@@ -33,7 +33,7 @@ Continue copies the handover prompt, or the follow-up's title and number for the
 The design marks the numbers as proposed. They exist since change 1, so the mark is not drawn.
 
 ### D7. Undo after every action
-The design offers Undo on the message after Reopen and Undo link too, which change 1 could not do. `reopened` becomes a step that Undo may take back. `POST /api/follow-ups/{id}/restore` with the `action_id` puts an undone link or pickup back: it clears `undone_at` on the events that one undo marked, and only while no newer event or undo exists on the follow-up. Alternative: link the session again. Rejected, because a pickup found by the Ledger would then read as linked by the user.
+The design offers Undo on the message after Reopen and Undo link too, which change 1 could not do. `reopened` becomes a step that Undo may take back. `POST /api/follow-ups/{id}/restore` with the `action_id` puts an undone link or pickup back: it clears `undone_at` on the events that one undo marked, and only while no newer event or undo exists on the follow-up. A new column `follow_up_events.is_restorable` says so: an undo sets it on its events, and any later event or undo clears it. Times cannot decide it, because two may be equal and a pickup is dated at its session's start. A store made by change 1 gets the column when it is opened. Alternative: link the session again. Rejected, because a pickup found by the Ledger would then read as linked by the user.
 
 ## Risks / Trade-offs
 

@@ -23,7 +23,7 @@ export type FollowUpKindChoice = FollowUpKind | "all";
 
 export const FOLLOW_UP_KIND_CHOICES: readonly FollowUpKindChoice[] = ["all", "fix-later", "bookmark", "handover"];
 
-export const SESSION_DELETED_REASON = "Session deleted. There is nothing to resume.";
+const SESSION_DELETED_REASON = "Session deleted. There is nothing to resume.";
 const NO_PROMPT_REASON = "No resume prompt can be built.";
 
 const MINUTE_MS = 60 * 1000;
@@ -41,12 +41,6 @@ export function undoableLink(followUp: FollowUp): FollowUpStep | null {
   if (!followUp.current_session) return null;
   const step = [...followUp.steps].reverse().find((s) => s.kind === "picked_up" || s.kind === "linked");
   return step?.undoable ? step : null;
-}
-
-/** The Mark done that made the follow-up Done, when Undo may take it back. */
-export function undoableDone(followUp: FollowUp): FollowUpStep | null {
-  const last = followUp.steps[followUp.steps.length - 1];
-  return followUp.status === "done" && last?.kind === "done" && last.undoable ? last : null;
 }
 
 // ---- the URL ----
@@ -70,17 +64,27 @@ export function parseFollowUpNumber(params: URLSearchParams): number | null {
 export function withChoices(params: URLSearchParams, status: FollowUpStatus, kind: FollowUpKindChoice): URLSearchParams {
   const next = new URLSearchParams(params);
   for (const key of ["followup", "issue", "status", "kind"]) next.delete(key);
+  next.set("view", "followups"); // an older address says view=issues
   if (status !== "waiting") next.set("status", status);
   if (kind !== "all") next.set("kind", kind);
   return next;
 }
 
-/** A copy of `params` that names one follow-up and keeps the status it is listed under. */
-export function followUpSearch(params: URLSearchParams, id: number, status: FollowUpStatus): URLSearchParams {
+/** A copy of `params` that shows one follow-up's trail. The chosen status and kind stay, for the way back. */
+export function followUpSearch(params: URLSearchParams, id: number): URLSearchParams {
   const next = new URLSearchParams(params);
   next.delete("issue");
-  next.set("status", status);
   next.set("followup", String(id));
+  return next;
+}
+
+/** A copy of `params` that leaves a session card or another view for Follow-ups: one follow-up's trail
+ *  when its number is known, else the list. */
+export function showFollowUpsSearch(params: URLSearchParams, id?: number): URLSearchParams {
+  const next = new URLSearchParams(params);
+  for (const key of ["session", "message", "issue", "followup", "kind"]) next.delete(key);
+  next.set("view", "followups");
+  if (id !== undefined) next.set("followup", String(id));
   return next;
 }
 
@@ -249,6 +253,12 @@ export function actionTooltip(action: FollowUpActionId, followUp: FollowUp): str
   }
 }
 
+/** True once the session that wrote the handover is deleted, and the note with it. */
+export function handoverSessionDeleted(followUp: FollowUp): boolean {
+  // The handover row goes with its session, so without one the flagged session answers.
+  return followUp.handover ? followUp.handover.session_deleted : followUp.flagged_in?.deleted === true;
+}
+
 /** What Continue copies and says once copied, or why it is off. */
 export type ContinueCopy = { text: string; copied: string } | { reason: string };
 
@@ -257,9 +267,7 @@ export function continueCopy(followUp: FollowUp): ContinueCopy {
     return { text: `FU-${followUp.id}: ${followUp.title}`, copied: "Title and number copied. Paste them into Claude Code." };
   }
   const handover = followUp.handover;
-  // The handover row goes with its session, so without one the flagged session answers.
-  const gone = handover ? handover.session_deleted : followUp.flagged_in?.deleted === true;
-  if (gone) return { reason: SESSION_DELETED_REASON };
+  if (handoverSessionDeleted(followUp)) return { reason: SESSION_DELETED_REASON };
   if (!handover?.resume_prompt) return { reason: handover?.resume_prompt_reason || NO_PROMPT_REASON };
   return { text: handover.resume_prompt, copied: "Resume prompt copied. Paste it into Claude Code." };
 }
@@ -281,4 +289,75 @@ export function actionMessage(action: "done" | "reopen" | "unlink" | "link", ans
       return `Linked to ${session}. Still Waiting.`;
     }
   }
+}
+
+// ---- the trail ----
+
+export interface TrailStep {
+  key: string;
+  /** False for a step that has not happened. */
+  happened: boolean;
+  /** The words before the session's name, or the whole headline without one. */
+  lead: string;
+  session: Origin["session"];
+  /** When and who: "Tue 15 Dec 01:10 · by you". Empty for a step that has not happened. */
+  detail: string;
+  /** The note of one flag, listed only when an older follow-up has several. */
+  note: string;
+}
+
+function trailStep(key: string, lead: string, over: Partial<TrailStep> = {}): TrailStep {
+  return { key, happened: true, lead, session: null, detail: "", note: "", ...over };
+}
+
+function capitalised(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/** Where it was flagged or handed over: one step, or one per flag of an older follow-up with several. */
+function originSteps(followUp: FollowUp): TrailStep[] {
+  if (followUp.kind !== "handover" && followUp.flags.length > 1) {
+    return followUp.flags.map((flag) => {
+      const known = followUp.flagged_in?.session_id === flag.session_id ? followUp.flagged_in.title : "";
+      return trailStep(`flag-${flag.type}-${flag.flag_id}`, capitalised(FLAG_LEADS[flag.type]), {
+        session: { title: flag.session_title || known || "a session", deleted: flag.session_deleted, target: flagTarget(flag) },
+        detail: `${dateWithClock(flag.flagged_at)} · by you`,
+        note: flag.note,
+      });
+    });
+  }
+  const origin = originOf(followUp);
+  const written = [...followUp.steps].reverse().find((s) => s.kind === "handover_written");
+  const who = followUp.kind === "handover" && written?.how === "ledger" ? "by the Ledger" : "by you";
+  const lead = origin.lead === "handed over" && origin.session ? "handed over in" : origin.lead;
+  return [trailStep("origin", capitalised(lead), { session: origin.session, detail: `${origin.when} · ${who}` })];
+}
+
+/** Flagged (or handed over), continued and done. A Done follow-up no session continued has no middle step. */
+export function trailSteps(followUp: FollowUp): TrailStep[] {
+  const steps = originSteps(followUp);
+  const session = followUp.current_session;
+  const done = followUp.status === "done";
+  if (session) {
+    const who = session.how === "hand" ? "linked by you" : "linked by the Ledger";
+    steps.push(
+      trailStep("continued", "Continued in", {
+        session: { title: session.title, deleted: session.deleted, target: { type: "session", sessionId: session.session_id } },
+        detail: `${dateWithClock(session.at)} · ${who}`,
+      }),
+    );
+  } else if (!done) {
+    steps.push(trailStep("continued", "Not continued yet", { happened: false }));
+  }
+  if (!done) {
+    steps.push(trailStep("done", "Not done yet", { happened: false }));
+    return steps;
+  }
+  // A Mark done that a later Reopen took back no longer counts.
+  const closed = [...followUp.steps].reverse().find((s) => s.kind === "done" || s.kind === "reopened");
+  let detail = "";
+  if (closed?.kind === "done") detail = `${dateWithClock(closed.at)} · by you`;
+  else if (session) detail = `${dateWithClock(session.at)} · because it was picked up`;
+  steps.push(trailStep("done", "Done", { detail }));
+  return steps;
 }

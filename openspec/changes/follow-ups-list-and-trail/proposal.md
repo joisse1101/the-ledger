@@ -43,5 +43,7 @@ Wiki pages:
 - modified wiki/contributing/frontend/Sessions-Page.md
 - modified wiki/contributing/backend/MCP-Server.md
 - modified wiki/contributing/backend/API-Routes.md
+- modified wiki/contributing/backend/History-Store.md
+- modified wiki/contributing/backend/Security.md
 - modified wiki/user-guide/additional-services/MCP-Server.md
 - modified wiki/user-guide/navigating-the-ledger/All-Sessions.md

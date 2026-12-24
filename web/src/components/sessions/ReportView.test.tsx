@@ -105,7 +105,7 @@ describe("the progress report (Group by Project)", () => {
     expect(screen.getByText("Finished means Ended or Handed over. Sessions still running are listed separately.")).toBeInTheDocument();
     expect(within(alpha).getAllByText("Handed over")).toHaveLength(1);
     fireEvent.click(within(alpha).getByRole("button", { name: "Flaky follow-up" }));
-    expect(screen.getByTestId("search").textContent).toContain("issue=7");
+    expect(screen.getByTestId("search").textContent).toContain("view=followups&followup=7");
   });
 
   it("copies the server's Markdown unchanged and shows it as a preview", async () => {

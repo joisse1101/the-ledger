@@ -1,0 +1,7 @@
+.none { color: var(--text-muted); font-size: var(--font-sm); }
+.pickList { display: flex; flex-direction: column; gap: 0.5rem; max-height: 16rem; overflow-y: auto; margin-top: 0.5rem; }
+.pickRow { display: flex; align-items: flex-start; gap: 0.75rem; padding: 0.625rem 0.75rem; border: 1px solid var(--border-color); border-radius: var(--radius-md); cursor: pointer; font-size: var(--font-sm); }
+.pickRow:hover { border-color: var(--border-hover); }
+.pickRow span { display: flex; flex-direction: column; min-width: 0; }
+.pickRow b { overflow-wrap: anywhere; }
+.pickRow small { color: var(--text-muted); font-size: var(--font-xs); }

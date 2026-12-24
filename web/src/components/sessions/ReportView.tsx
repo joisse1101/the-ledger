@@ -8,6 +8,7 @@ import type {
 } from "../../api/types";
 import { useProgressReport, useTranscripts } from "../../api/queries";
 import type { SessionFiltersState } from "../../hooks/useSessionFilters";
+import { showFollowUpsSearch } from "../../lib/followUps";
 import {
   RANGE_LABELS,
   toApiParams,
@@ -249,13 +250,11 @@ export function ReportView({
   const nextRange = filters.months.length ? null : NEXT_RANGE[filters.range];
   const rangePhrase = filters.months.length ? "the chosen months" : `the ${RANGE_LABELS[filters.range].toLowerCase()}`;
 
-  // Open follow-up: leave the report for the Issues view, on that issue.
+  // Open follow-up: leave the report for that follow-up's trail.
   const [, setSearchParams] = useSearchParams();
-  const showIssue = (issueId: number) =>
+  const showIssue = (followUpId: number) =>
     setSearchParams((prev) => {
-      const next = new URLSearchParams(prev);
-      next.set("view", "issues");
-      next.set("issue", String(issueId));
+      const next = showFollowUpsSearch(prev, followUpId);
       next.delete("group");
       return next;
     });

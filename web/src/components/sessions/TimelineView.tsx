@@ -3,6 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import type { TimelineCard as Card, TimelineResponse } from "../../api/types";
 import { useDueNotes, useMeta, useNotes, useTimeline, useTranscripts } from "../../api/queries";
 import type { SessionFiltersState } from "../../hooks/useSessionFilters";
+import { showFollowUpsSearch } from "../../lib/followUps";
 import { bandNotes, notesShown } from "../../lib/notes";
 import { STATUS_LABELS, summarizeFilters, toApiParams } from "../../lib/sessionFilters";
 import { buildTimeline, clockWithDay, readLastVisit, summaryTiles, writeLastVisit } from "../../lib/timeline";
@@ -32,17 +33,15 @@ export function TimelineView({
   const [flagging, setFlagging] = useState<Card | null>(null);
   // Flagging is the PC's own business: a remote device gets no button (the server refuses it too).
   const isLocal = meta.data?.is_local === true;
-  // `?checkpoint=<id|started>&checkpoint_session=<id>` is the Issues view's Open checkpoint: that card
+  // `?checkpoint=<id|started>&checkpoint_session=<id>` is a follow-up's flagged-in link: that card
   // opens its history at the row.
   const [searchParams, setSearchParams] = useSearchParams();
   const focusSession = searchParams.get("checkpoint_session");
   const focusCheckpoint = searchParams.get("checkpoint");
-  // Show issue on a flagged checkpoint: leave the Timeline for the Issues view, on that issue.
-  const showIssue = (issueId: number) =>
+  // Show issue on a flagged checkpoint: leave the Timeline for that follow-up's trail.
+  const showIssue = (followUpId: number) =>
     setSearchParams((prev) => {
-      const next = new URLSearchParams(prev);
-      next.set("view", "issues");
-      next.set("issue", String(issueId));
+      const next = showFollowUpsSearch(prev, followUpId);
       next.delete("checkpoint");
       next.delete("checkpoint_session");
       return next;
