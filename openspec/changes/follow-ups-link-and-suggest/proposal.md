@@ -34,5 +34,6 @@ Wiki pages:
 - modified wiki/contributing/backend/Data-Layer.md
 - modified wiki/contributing/backend/History-Store.md
 - modified wiki/contributing/backend/API-Routes.md
+- modified wiki/contributing/backend/Stats-And-Queries.md
 - modified wiki/contributing/frontend/Follow-Ups-Page.md
 - modified wiki/user-guide/navigating-the-ledger/Follow-Ups.md

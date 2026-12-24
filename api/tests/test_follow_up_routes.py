@@ -361,6 +361,14 @@ def test_every_view_of_a_follow_up_carries_the_suggestion_and_reading_records_no
     assert _stored() == before
 
 
+def test_a_fix_later_or_a_bookmark_of_the_same_session_gets_no_suggestion(suggesting):
+    client = _client()
+    for kind in ("fix-later", "bookmark"):
+        flagged = client.post("/api/follow-ups", json={"session_id": "mock-a", "kind": kind}).json()
+        assert flagged["follow_up"]["status"] == "waiting" and flagged["follow_up"]["suggestion"] is None
+    assert _suggestion(client, suggesting)["session_id"] == "mock-c"
+
+
 def test_yes_links_the_suggested_session(suggesting):
     answer = _client().post(f"/api/follow-ups/{suggesting}/link", json={"session_id": "mock-c"}).json()
     assert answer["follow_up"]["status"] == "done" and answer["follow_up"]["suggestion"] is None
