@@ -23,7 +23,7 @@ def _local_only(request: Request) -> None:
 def post_note(body: NoteBody, request: Request) -> dict:
     _local_only(request)
     return {"note": service.create_note(
-        body.kind, body.text, body.session_id, body.issue_id, body.repo, body.next_action, body.remind_on
+        body.kind, body.text, body.session_id, body.next_action, body.remind_on
     )}
 
 
@@ -35,9 +35,9 @@ def get_due_notes() -> dict:
 @router.get("/api/notes")
 def get_notes(
     session_id: Optional[str] = Query(default=None, pattern=r"^[A-Za-z0-9-]{1,64}$"),
-    issue_id: Optional[int] = Query(default=None, ge=1),
+    follow_up_id: Optional[int] = Query(default=None, ge=1),
 ) -> dict:
-    return {"notes": service.list_notes(session_id, issue_id)}
+    return {"notes": service.list_notes(session_id, follow_up_id)}
 
 
 @router.patch("/api/notes/{note_id}")

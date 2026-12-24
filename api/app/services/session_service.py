@@ -111,7 +111,7 @@ def delete_session(session_id: str) -> None:
             raise NotFound("unknown session")
         if not claude_transcripts.delete_transcript(session_id):
             raise OperationFailed("could not delete the transcript file")
-        session_log_store.purge_session(session_id)  # its checkpoints, handovers and issue links go too
+        session_log_store.purge_session(session_id)  # its checkpoints and handovers go too
     log_event(logger, logging.INFO, "session.delete", "A session's transcript was deleted", session=session_id, result="ok")
 
 

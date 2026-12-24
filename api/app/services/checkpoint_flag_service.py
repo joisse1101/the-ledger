@@ -80,8 +80,7 @@ def _row_to_flag(session_id: str, checkpoint_id: Optional[int]) -> flags.NewChec
 
 
 def flag_row(
-    session_id: str, checkpoint_id: Optional[int], started: bool, note: str = "",
-    kind: str = follow_up_trace.FIX_LATER,
+    session_id: str, checkpoint_id: Optional[int], started: bool, kind: str, note: str = "",
 ) -> dict[str, Any]:
     """Flag a checkpoint (or a note the session wrote), or the Started row, as Fix later or Bookmark, with an
     optional note."""

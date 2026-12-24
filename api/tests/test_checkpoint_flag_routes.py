@@ -38,7 +38,7 @@ def _checkpoint(summary="Fixed the parser. " * 30, source="ledger", state="ok", 
 
 
 def _flag(checkpoint_id=None, started=False, **extra):
-    body = {"started": started, **extra}
+    body = {"started": started, "kind": "fix-later", **extra}
     if checkpoint_id is not None:
         body["checkpoint_id"] = checkpoint_id
     return _client().post(f"/api/sessions/{SID}/checkpoint-flags", json=body)
@@ -96,7 +96,7 @@ def test_a_flag_needs_exactly_one_row_a_known_checkpoint_and_a_summary(world):
 
 
 def test_flagging_the_started_row_of_an_unknown_session_is_404(world):
-    resp = _client().post("/api/sessions/mock-nope/checkpoint-flags", json={"started": True})
+    resp = _client().post("/api/sessions/mock-nope/checkpoint-flags", json={"started": True, "kind": "bookmark"})
     assert resp.status_code == 404
 
 
@@ -105,10 +105,18 @@ def test_the_request_cannot_carry_the_text(world):
     assert _flag(cp["id"], excerpt="forged").status_code == 422
 
 
+def test_the_kind_is_required_over_http_and_a_handover_kind_is_refused(world):
+    url = f"/api/sessions/{SID}/checkpoint-flags"
+    assert _client().post(url, json={"started": True}).status_code == 422
+    assert _flag(started=True, kind="handover").status_code == 422
+    assert flags.list_flags(SID) == []
+    assert _flag(started=True, kind="bookmark").json()["flag"]["follow_up_kind"] == "bookmark"
+
+
 def test_a_row_can_be_flagged_as_a_bookmark_and_an_unknown_kind_is_refused(world):
     cp = _checkpoint()
     with pytest.raises(InvalidInput):
-        checkpoint_flag_service.flag_row(SID, cp["id"], False, kind="handover")
+        checkpoint_flag_service.flag_row(SID, cp["id"], False, "handover")
     assert flags.list_flags(SID) == [] and store.list_follow_ups() == []
 
     flag = checkpoint_flag_service.flag_row(SID, cp["id"], False, kind="bookmark")
@@ -144,7 +152,7 @@ def test_every_checkpoint_flag_write_refuses_a_remote_device_and_stores_nothing(
     cp = _checkpoint()
     stored = flags.create_flag(flags.NewCheckpointFlag(SID, None, NOW, "x"), store.NewFollowUp("fix-later", "x"), NOW)[1]
     remote = _remote_client()
-    assert remote.post(f"/api/sessions/{SID}/checkpoint-flags", json={"checkpoint_id": cp["id"]}).status_code == 403
+    assert remote.post(f"/api/sessions/{SID}/checkpoint-flags", json={"checkpoint_id": cp["id"], "kind": "bookmark"}).status_code == 403
     assert remote.patch(f"/api/checkpoint-flags/{stored['id']}", json={"note": "n"}).status_code == 403
     assert flags.list_flags(SID) == [stored] and len(store.list_follow_ups()) == 1
     assert remote.get(f"/api/sessions/{SID}/checkpoint-flags").status_code == 200
@@ -156,7 +164,7 @@ def test_the_flag_count_is_three_for_one_checkpoint_and_two_messages(world):
     cp = _checkpoint()
     _flag(cp["id"])
     for index in (0, 1):
-        assert _client().post(f"/api/sessions/{SID}/message-flags", json={"index": index, "ending": "bookmark"}).status_code == 201
+        assert _client().post(f"/api/sessions/{SID}/message-flags", json={"index": index, "kind": "bookmark"}).status_code == 201
     assert store.open_flag_counts([SID]) == {SID: 3}
     cards = {c["session_id"]: c for c in _client().get("/api/timeline").json()["cards"]}
     assert cards[SID]["flag_count"] == 3

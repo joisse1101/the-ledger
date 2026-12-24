@@ -60,8 +60,14 @@ def world(isolated_db, write_config, write_transcript, monkeypatch, tmp_path):
     return cli, target, isolated_db
 
 
-def _flag(index=0, ending="bookmark", **extra):
-    return _client().post(f"/api/sessions/{SID}/message-flags", json={"index": index, "ending": ending, **extra})
+def _flag(index=0, kind="bookmark", **extra):
+    return _client().post(f"/api/sessions/{SID}/message-flags", json={"index": index, "kind": kind, **extra})
+
+
+def _issue_flag(target_id, title="T", body="", **extra):
+    """Flag message 1 as Fix later with a GitHub issue."""
+    github_issue = {"target_id": target_id, "title": title, "body": body}
+    return _flag(1, kind="fix-later", github_issue=github_issue, **extra)
 
 
 def _rows():
@@ -152,14 +158,30 @@ def test_the_second_message_of_an_entry_has_block_position_one(world, write_tran
     assert (saved["entry_uuid"], saved["block_position"]) == ("mock-x", 1)
 
 
-def test_the_prompt_ending_makes_a_bookmark(world):
-    assert _flag(0, ending="prompt").status_code == 201
-    assert [f["kind"] for f in store.list_follow_ups()] == ["bookmark"]
+def test_a_fix_later_needs_no_github_issue(world):
+    resp = _flag(0, kind="fix-later")
+    assert resp.status_code == 201
+    follow_up = resp.json()["follow_up"]
+    assert (follow_up["kind"], follow_up["status"], follow_up["issue_url"]) == ("fix-later", "waiting", "")
+    assert world[0].calls == []
+
+
+def test_a_bookmark_with_a_github_issue_is_refused_before_the_cli(world):
+    cli, target, _ = world
+    resp = _flag(0, github_issue={"target_id": target.id, "title": "T"})
+    assert resp.status_code == 422 and cli.calls == [] and _rows() == ([], [])
+
+
+def test_the_kind_is_required_and_a_handover_kind_is_refused(world):
+    assert _client().post(f"/api/sessions/{SID}/message-flags", json={"index": 0}).status_code == 422
+    assert _flag(0, kind="handover").status_code == 422
+    assert _flag(0, ending="bookmark").status_code == 422
+    assert flags.list_flags(SID) == []
 
 
 def test_a_second_flag_on_a_message_is_a_conflict_and_changes_nothing(world):
     assert _flag(0).status_code == 201
-    assert _flag(0, ending="prompt", note="again").status_code == 409
+    assert _flag(0, kind="fix-later", note="again").status_code == 409
     assert [f["note"] for f in store.list_follow_ups()] == [""]
 
 
@@ -170,7 +192,7 @@ def test_an_unknown_or_tool_call_message_cannot_be_flagged(world):
 
 
 def test_flagging_an_unknown_session_is_404(world):
-    resp = _client().post("/api/sessions/mock-nope/message-flags", json={"index": 0, "ending": "bookmark"})
+    resp = _client().post("/api/sessions/mock-nope/message-flags", json={"index": 0, "kind": "bookmark"})
     assert resp.status_code == 404
 
 
@@ -182,9 +204,9 @@ def test_the_request_has_no_tag_because_a_message_flag_stores_none(world):
     assert _flag(0, tag="issue").status_code == 422
 
 
-def test_the_issue_ending_creates_the_repo_issue_then_saves_a_fix_later_with_its_link(world):
+def test_a_github_issue_is_created_first_then_saves_a_fix_later_with_its_link(world):
     cli, target, _ = world
-    resp = _flag(1, ending="issue", target_id=target.id, title=" Parser fails ", body="Body", note="n")
+    resp = _issue_flag(target.id, title=" Parser fails ", body="Body", note="n")
     assert resp.status_code == 201
     body = resp.json()
     assert cli.calls == [(target.path, "Parser fails", "Body")]
@@ -198,19 +220,19 @@ def test_the_issue_ending_creates_the_repo_issue_then_saves_a_fix_later_with_its
 def test_a_failed_cli_is_a_conflict_and_saves_nothing(world):
     cli, target, _ = world
     cli.url = None
-    resp = _flag(1, ending="issue", target_id=target.id, title="T")
+    resp = _issue_flag(target.id)
     assert resp.status_code == 409 and "GitHub CLI" in resp.json()["detail"]
     assert _rows() == ([], [])
     cli.url = URL  # the same request can be sent again
-    assert _flag(1, ending="issue", target_id=target.id, title="T").status_code == 201
+    assert _issue_flag(target.id).status_code == 201
 
 
-def test_the_issue_ending_refuses_a_blank_title_an_unknown_target_and_a_flagged_message_before_the_cli(world):
+def test_a_github_issue_refuses_a_blank_title_an_unknown_target_and_a_flagged_message_before_the_cli(world):
     cli, target, _ = world
-    assert _flag(1, ending="issue", target_id=target.id, title=" ").status_code == 422
-    assert _flag(1, ending="issue", target_id="nope", title="T").status_code == 404
+    assert _issue_flag(target.id, title=" ").status_code == 422
+    assert _issue_flag("nope").status_code == 404
     assert _flag(1).status_code == 201
-    assert _flag(1, ending="issue", target_id=target.id, title="T").status_code == 409
+    assert _issue_flag(target.id).status_code == 409
     assert cli.calls == [] and len(store.list_follow_ups()) == 1
 
 
@@ -221,7 +243,7 @@ def test_a_save_that_fails_after_the_repo_issue_was_created_is_a_conflict_not_an
         raise sqlite3.IntegrityError("duplicate")
 
     monkeypatch.setattr(flags, "create_flag", refuse)
-    assert _flag(1, ending="issue", target_id=target.id, title="T").status_code == 409
+    assert _issue_flag(target.id).status_code == 409
 
 
 # --- resolving a stored flag ----------------------------------------------------------------------
@@ -258,8 +280,8 @@ def test_a_flag_whose_message_is_gone_resolves_to_none(world, write_transcript):
 def test_every_flag_write_refuses_a_remote_device_and_stores_nothing(world):
     stored = _stored()
     remote = _remote_client()
-    assert remote.post(f"/api/sessions/{SID}/message-flags", json={"index": 0, "ending": "bookmark"}).status_code == 403
-    assert remote.post("/api/issues/draft", json={"note": "x", "session_id": SID, "message_index": 0}).status_code == 403
+    assert remote.post(f"/api/sessions/{SID}/message-flags", json={"index": 0, "kind": "bookmark"}).status_code == 403
+    assert remote.post("/api/follow-ups/draft", json={"note": "x", "session_id": SID, "message_index": 0}).status_code == 403
     assert flags.list_flags(SID) == [stored]
     assert remote.get(f"/api/sessions/{SID}/messages").status_code == 200
 
@@ -268,18 +290,18 @@ def test_every_flag_write_refuses_a_remote_device_and_stores_nothing(world):
 
 def test_the_draft_names_the_message_when_an_index_is_given(world):
     drafted = _client().post(
-        "/api/issues/draft", json={"note": "Loop is wrong.", "session_id": SID, "message_index": 0}
+        "/api/follow-ups/draft", json={"note": "Loop is wrong.", "session_id": SID, "message_index": 0}
     ).json()
     assert 'User message' in drafted["prompt"] and "why does the parser fail" in drafted["issue_body"]
 
 
 def test_the_draft_without_an_index_names_no_message_and_a_bad_index_is_refused(world):
-    drafted = _client().post("/api/issues/draft", json={"note": "Loop is wrong.", "session_id": SID}).json()
+    drafted = _client().post("/api/follow-ups/draft", json={"note": "Loop is wrong.", "session_id": SID}).json()
     assert "About the message" not in drafted["prompt"]
     body = {"note": "x", "session_id": SID, "message_index": 99}
-    assert _client().post("/api/issues/draft", json=body).status_code == 404
-    assert _client().post("/api/issues/draft", json={**body, "message_index": 2}).status_code == 404
-    assert _client().post("/api/issues/draft", json={"note": "x", "message_index": 0}).status_code == 422
+    assert _client().post("/api/follow-ups/draft", json=body).status_code == 404
+    assert _client().post("/api/follow-ups/draft", json={**body, "message_index": 2}).status_code == 404
+    assert _client().post("/api/follow-ups/draft", json={"note": "x", "message_index": 0}).status_code == 422
 
 
 # --- the flags a follow-up lists ------------------------------------------------------------------

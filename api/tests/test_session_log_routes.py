@@ -6,10 +6,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import main as app_main
-from app.repositories import message_flag_store
+from app.repositories import message_flag_store, session_log_store as store
 from app.repositories.claude_sessions import ClaudeSession
 from app.repositories.db import snapshot
-from app.services import session_log_service, session_service, transcript_service
+from app.services import follow_up_service, session_log_service, session_service, transcript_service
 from test_api_data import _add_session, _client, _use_live, TOKEN
 
 from app import deps
@@ -65,19 +65,19 @@ def test_project_filter(log):
 def test_card_carries_checkpoint_flag_and_handover(log):
     log.post("/api/sessions/mock-a/checkpoints", json={"summary": "one"})
     log.post("/api/sessions/mock-a/checkpoints", json={"summary": "two"})
-    issue = log.post("/api/issues", json={"kind": "issue", "title": "Bug", "session_id": "mock-a"}).json()
+    flagged = log.post("/api/follow-ups", json={"session_id": "mock-a", "kind": "fix-later", "title": "Bug"}).json()
     log.post("/api/sessions/mock-c/handover", json={"text": "goal: x", "pointer": "/m/h.md"})
     cards = {c["session_id"]: c for c in log.get("/api/timeline").json()["cards"]}
     assert cards["mock-a"]["latest_checkpoint"]["summary"] == "two"
     assert cards["mock-a"]["checkpoint_count"] == 2 and cards["mock-a"]["flag_count"] == 1
     assert cards["mock-c"]["status"] == "handed-over" and cards["mock-c"]["handover"]["pointer"] == "/m/h.md"
-    log.patch(f"/api/issues/{issue['id']}", json={"status": "closed"})
+    log.post(f"/api/follow-ups/{flagged['follow_up']['id']}/done")
     cards = {c["session_id"]: c for c in log.get("/api/timeline").json()["cards"]}
     assert cards["mock-a"]["flag_count"] == 0
 
 
 def test_status_and_flagged_filters_and_counts(log):
-    log.post("/api/issues", json={"kind": "bookmark", "title": "B", "session_id": "mock-b"})
+    log.post("/api/follow-ups", json={"session_id": "mock-b", "kind": "bookmark"})
     assert _ids(log.get("/api/timeline?status=ended")) == ["mock-b"]
     assert _ids(log.get("/api/timeline?status=completed")) == ["mock-b"]
     assert _ids(log.get("/api/timeline?status=ongoing")) == ["mock-a", "mock-c"]
@@ -88,15 +88,16 @@ def test_status_and_flagged_filters_and_counts(log):
     assert "unknown" not in counts
 
 
-def _flag_message(session_id, index=0, issue_id=None):
-    return message_flag_store.create_flag(
+def _flag_message(session_id, index=0, kind="bookmark", title="Saved words", at="2024-01-01T10:00:00+00:00"):
+    follow_up, _ = message_flag_store.create_flag(
         message_flag_store.NewMessageFlag(
             session_id=session_id, entry_uuid=f"mock-u{index}", block_position=0, message_index=index,
             role="user", kind="text", message_at=None, excerpt="saved words",
         ),
-        "2024-01-01T10:00:00+00:00",
-        issue_id=issue_id,
+        store.NewFollowUp(kind, title),
+        at,
     )
+    return follow_up
 
 
 def _list_transcripts_flagged_only():
@@ -115,33 +116,16 @@ def test_flagged_only_keeps_a_session_whose_only_flag_is_a_bookmarked_message(lo
     assert _ids(log.get("/api/timeline?flagged_only=true")) == ["mock-b"]
 
 
-def test_a_message_filed_as_an_issue_counts_once_on_the_card(log):
-    new_issue = message_flag_store.NewIssue("Bug", "", "example/repo", "https://example.com/issues/1")
-    flag = _flag_message("mock-a")
-    issue, _ = message_flag_store.create_issue_with_flag(
-        new_issue,
-        message_flag_store.NewMessageFlag(
-            session_id="mock-a", entry_uuid="mock-u9", block_position=0, message_index=9, role="user",
-            kind="text", message_at=None, excerpt="x",
-        ),
-        "2024-01-01T10:00:00+00:00",
-    )
+def test_each_flagged_message_counts_once_on_the_card(log):
+    _flag_message("mock-a")
+    _flag_message("mock-a", 9, kind="fix-later")
     cards = {c["session_id"]: c for c in session_log_service.get_timeline()["cards"]}
-    assert flag["issue_id"] is None and issue["status"] == "written"
-    assert cards["mock-a"]["flag_count"] == 2  # the bookmark, plus the message filed as an issue
+    assert cards["mock-a"]["flag_count"] == 2
 
 
-def test_a_resolved_issue_leaves_its_message_flag_counted_and_the_session_flagged_only(log):
-    new_issue = message_flag_store.NewIssue("Bug", "", "example/repo", "https://example.com/issues/1")
-    issue, _ = message_flag_store.create_issue_with_flag(
-        new_issue,
-        message_flag_store.NewMessageFlag(
-            session_id="mock-b", entry_uuid="mock-u1", block_position=0, message_index=1, role="user",
-            kind="text", message_at=None, excerpt="x",
-        ),
-        "2024-01-01T10:00:00+00:00",
-    )
-    log.patch(f"/api/issues/{issue['id']}", json={"status": "closed"})
+def test_a_done_follow_up_leaves_its_message_flag_counted_and_the_session_flagged_only(log):
+    follow_up = _flag_message("mock-b", 1, kind="fix-later")
+    follow_up_service.mark_done(follow_up["id"])
     timeline = session_log_service.get_timeline(status="all", flagged_only=True)
     assert [(c["session_id"], c["flag_count"]) for c in timeline["cards"]] == [("mock-b", 1)]
     assert _list_transcripts_flagged_only() == {"mock-b"}
@@ -193,36 +177,6 @@ def test_handover_routes(log):
     assert log.post("/api/sessions/mock-a/handover", json={"text": "  "}).status_code == 422
 
 
-def test_issue_routes(log):
-    issue = log.post(
-        "/api/issues", json={"kind": "issue", "title": " Bug ", "description": "d", "repo": "example/r",
-                              "session_id": "mock-a"},
-    ).json()
-    assert issue["title"] == "Bug" and issue["status"] == "open" and issue["found_in"] == "mock-a"
-    linked = log.post(f"/api/issues/{issue['id']}/sessions", json={"session_id": "mock-b"}).json()
-    assert [(s["session_id"], s["role"]) for s in linked["sessions"]] == [("mock-a", "found"), ("mock-b", "working")]
-    updated = log.patch(f"/api/issues/{issue['id']}", json={"status": "written", "issue_url": "https://example.com/9"})
-    assert updated.json()["status"] == "written" and updated.json()["issue_url"] == "https://example.com/9"
-    assert [i["id"] for i in log.get("/api/issues?session_id=mock-b").json()["issues"]] == [issue["id"]]
-    assert log.get("/api/issues?status=closed").json()["issues"] == []
-    assert log.get("/api/issues?status=weird").status_code == 422
-
-
-def test_issue_validation(log):
-    assert log.post("/api/issues", json={"kind": "task", "title": "x"}).status_code == 422
-    assert log.post("/api/issues", json={"kind": "issue", "title": " "}).status_code == 422
-    assert log.post("/api/issues", json={"kind": "issue", "title": "x", "session_id": "mock-nope"}).status_code == 404
-    assert log.patch("/api/issues/99", json={"status": "closed"}).status_code == 404
-    assert log.post("/api/issues/99/sessions", json={"session_id": "mock-a"}).status_code == 404
-    issue = log.post("/api/issues", json={"kind": "issue", "title": "x"}).json()
-    assert log.patch(f"/api/issues/{issue['id']}", json={"status": "bogus"}).status_code == 422
-    assert log.patch(f"/api/issues/{issue['id']}", json={"status": "started"}).status_code == 422
-    assert log.patch(f"/api/issues/{issue['id']}", json={"status": "resumed"}).status_code == 200
-    assert log.get("/api/issues?status=started").status_code == 422
-    assert log.post(f"/api/issues/{issue['id']}/sessions", json={"session_id": "mock-a", "role": "x"}).status_code == 422
-    assert log.post(f"/api/issues/{issue['id']}/sessions", json={"session_id": "mock-zzz"}).status_code == 404
-
-
 def test_writes_refuse_a_remote_device_even_with_a_token(log, monkeypatch):
     monkeypatch.setattr(deps, "access_token", TOKEN)
     remote = TestClient(
@@ -231,11 +185,12 @@ def test_writes_refuse_a_remote_device_even_with_a_token(log, monkeypatch):
     )
     assert remote.post("/api/sessions/mock-a/checkpoints", json={"summary": "x"}).status_code == 403
     assert remote.post("/api/sessions/mock-a/handover", json={"text": "x"}).status_code == 403
-    assert remote.post("/api/issues", json={"kind": "issue", "title": "x"}).status_code == 403
-    assert remote.patch("/api/issues/1", json={"status": "closed"}).status_code == 403
-    assert remote.post("/api/issues/1/sessions", json={"session_id": "mock-a"}).status_code == 403
+    assert remote.post("/api/follow-ups", json={"session_id": "mock-a", "kind": "bookmark"}).status_code == 403
+    assert remote.post("/api/follow-ups/1/link", json={"session_id": "mock-a"}).status_code == 403
+    assert remote.post("/api/follow-ups/1/reopen").status_code == 403
     assert remote.get("/api/timeline").status_code == 200
-    assert log.get("/api/issues").json()["issues"] == []
+    assert log.get("/api/follow-ups").json()["follow_ups"] == []
+    assert log.get("/api/sessions/mock-a/checkpoints").json()["checkpoints"] == []
 
 
 def test_service_functions_are_callable_without_http(log):
@@ -289,7 +244,7 @@ def test_transcript_counts_respect_the_other_filters(log):
 
 def test_transcripts_flagged_only_lists_sessions_with_an_open_flag(log):
     assert _rows(log.get("/api/transcripts?flagged_only=true")) == {}
-    session_log_service.create_issue("issue", "A flaw", "", "", "mock-b", "")
+    follow_up_service.flag_session("mock-b", "fix-later", title="A flaw")
     assert set(_rows(log.get("/api/transcripts?flagged_only=true"))) == {"mock-b"}
 
 
@@ -373,28 +328,17 @@ def test_the_old_checkpoint_retry_route_is_gone(log):
     assert log.post("/api/sessions/mock-c/checkpoints/retry").status_code in (404, 405)
 
 
-def test_the_card_names_the_issue_of_its_latest_flag_and_ignores_a_bookmark(log):
-    _flag_message("mock-b")
+def test_the_card_names_the_follow_up_of_its_latest_flag(log):
+    _flag_message("mock-a", 1, title="Older")
+    new = _flag_message("mock-a", 2, kind="fix-later", title="Newer", at="2024-01-03T10:00:00+00:00")
     cards = {c["session_id"]: c for c in session_log_service.get_timeline()["cards"]}
-    assert cards["mock-b"]["flag_count"] == 1 and cards["mock-b"]["latest_issue"] is None
-    old = session_log_service.store.create_issue("issue", "Older bug", "", "", "2024-01-01T10:00:00+00:00")
-    new = session_log_service.store.create_issue("issue", "Newer bug", "", "", "2024-01-02T10:00:00+00:00")
-    _flag_message("mock-a", 1, issue_id=old["id"])
-    message_flag_store.create_flag(
-        message_flag_store.NewMessageFlag(
-            session_id="mock-a", entry_uuid="mock-u2", block_position=0, message_index=2, role="user",
-            kind="text", message_at=None, excerpt="x",
-        ),
-        "2024-01-03T10:00:00+00:00",
-        issue_id=new["id"],
-    )
-    cards = {c["session_id"]: c for c in session_log_service.get_timeline()["cards"]}
-    assert cards["mock-a"]["latest_issue"] == {"id": new["id"], "title": "Newer bug", "status": "open"}
+    assert cards["mock-a"]["latest_follow_up"] == {
+        "id": new["id"], "title": "Newer", "status": "waiting", "kind": "fix-later"}
 
 
-def test_the_card_keeps_naming_a_resolved_issue_of_its_message_flag(log):
-    issue = session_log_service.store.create_issue("issue", "Done bug", "", "", "2024-01-01T10:00:00+00:00")
-    session_log_service.store.update_issue(issue["id"], "2024-01-02T10:00:00+00:00", "closed", None)
-    _flag_message("mock-a", 1, issue_id=issue["id"])
+def test_the_card_keeps_naming_a_done_follow_up_of_its_message_flag(log):
+    follow_up = _flag_message("mock-a", 1, kind="fix-later", title="Done bug")
+    follow_up_service.mark_done(follow_up["id"])
     cards = {c["session_id"]: c for c in session_log_service.get_timeline()["cards"]}
-    assert cards["mock-a"]["latest_issue"] == {"id": issue["id"], "title": "Done bug", "status": "closed"}
+    assert cards["mock-a"]["latest_follow_up"] == {
+        "id": follow_up["id"], "title": "Done bug", "status": "done", "kind": "fix-later"}

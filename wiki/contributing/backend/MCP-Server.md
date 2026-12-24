@@ -30,7 +30,7 @@ Every tool is read-only and is registered with the read-only annotations (`readO
 | `read_messages` | `session_id`, `offset` (0), `limit` (50), `include_tool_results` (false) | `message_service.read_messages` | the tool's own dict |
 | `get_overview` | `time_range` (`All time`), `project`, `group_by` (`project`), `bucket_minutes` | `overview_service.get_overview` | the service's dict |
 | `list_live_sessions` | none | `prompt_service.live_with_prompts` | `{sessions: [...]}` |
-| `get_issue_trace` | `issue_id` | `issue_trace_service.trace` | where a handover issue went: `issue`, `current_session`, `events`, `evidence_count`, `markdown` (proposed; no handover text) |
+| `get_issue_trace` | `issue_id` (a follow-up's number, the `<n>` of `FU-<n>`) | `follow_up_service.trace` | where a follow-up went: `follow_up` (number, kind, title, status, project, `issue_url`), `current_session`, `events`, `markdown` (proposed; no handover text) |
 | `get_progress_report` | `time_range` or `months`, `projects`, `include_ongoing`, `status` | `progress_report_service.get_report` | the report: `range_label`, `markdown`, `projects`, `completed_count`, `ongoing_count` |
 | `log_checkpoint` | `session_id`, `note` | `checkpoint_service.log_session_note` | `{id, session_id, created_at}` |
 

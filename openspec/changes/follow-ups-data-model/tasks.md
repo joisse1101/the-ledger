@@ -24,9 +24,9 @@ Satisfies: follow-ups (kinds and statuses, history, pickup, link, undo, reopen, 
 
 Satisfies: follow-ups (change only on this PC), session-log (Writes need a local request, Timeline read API), mcp-server.
 
-- [ ] 3.1 Add the routes of design D7 in a new `api/app/routers/follow_ups.py` with schemas in `api/app/schemas/`, and remove the old ones. Every write checks locality in the route. Verify with `api/tests/test_follow_up_routes.py`: 403 from another device for each write, 404, 409, invalid values, and reads that record nothing.
-- [ ] 3.2 Point `get_issue_trace` at the new service. Verify with `api/tests/test_mcp_tools.py`.
-- [ ] 3.3 Docs task: modified `wiki/contributing/backend/API-Routes.md`, modified `wiki/contributing/backend/Live-Sessions-And-Prompts.md`, modified `wiki/contributing/backend/MCP-Server.md` and modified `wiki/contributing/backend/Security.md`. Verify with `python scripts/check_docs.py`.
+- [x] 3.1 Add the routes of design D7 in a new `api/app/routers/follow_ups.py` with schemas in `api/app/schemas/`, and remove the old ones. Every write checks locality in the route. Verify with `api/tests/test_follow_up_routes.py`: 403 from another device for each write, 404, 409, invalid values, and reads that record nothing.
+- [x] 3.2 Point `get_issue_trace` at the new service. Verify with `api/tests/test_mcp_tools.py`.
+- [x] 3.3 Docs task: modified `wiki/contributing/backend/API-Routes.md`, modified `wiki/contributing/backend/Live-Sessions-And-Prompts.md`, modified `wiki/contributing/backend/MCP-Server.md` and modified `wiki/contributing/backend/Security.md`. Verify with `python scripts/check_docs.py`.
 
 ## 4. The page
 

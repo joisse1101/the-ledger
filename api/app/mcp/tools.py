@@ -322,13 +322,13 @@ def register(server: MCPServer) -> None:
         "'markdown' field is the same text the dashboard's Copy as text gives."
     ))
     add(get_issue_trace, (
-        "Follow where an issue went. For the 'Resume: <title>' issue a handover creates it returns the issue "
-        "(id, title, status Handed over, Resumed, Resolved and so on, repo), the session that carries it now or "
-        "last did, and the events oldest first: handover written, resumed (found from the session id or from the "
-        "resume prompt), linked by hand, handed over again, resolved and reopened, each with its time, how it was "
-        "found, session id, session title and handover file name; plus the evidence count and the same text as the "
-        "dashboard's For tools panel in 'markdown'. It returns no handover text and changes nothing. Parameter "
-        "issue_id: the issue's number. An unknown issue is an error. Proposed tool: the shape may change."
+        "Follow where a follow-up went: one thing the user flagged to come back to (a Fix later, a Bookmark or a "
+        "Handover). It returns the follow-up (number, kind, title, status Waiting, Picked up or Done, project and "
+        "its GitHub issue link), the session that continues it, and its steps oldest first: flagged, handover "
+        "written, picked up, linked by hand, marked done and reopened, each with its time, how it was found, "
+        "session id, session title and handover file name; plus the same facts as text in 'markdown'. It returns no "
+        "handover text and changes nothing. Parameter issue_id: the follow-up's number, the <n> of FU-<n>. An "
+        "unknown number is an error. Proposed tool: the shape may change."
     ))
     add(log_checkpoint, (
         "Add a short note about your own session's progress to its Timeline card, shown as 'Note from the "

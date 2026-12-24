@@ -128,6 +128,13 @@ def create_for_handover(session_id: str, handover: dict[str, Any]) -> dict[str, 
         return {"error": HANDOVER_FAILED}
 
 
+def save_handover(session_id: str, text: str, pointer: str = "") -> dict[str, Any]:
+    """Save a given handover text and make its follow-up, as every handover does. Returns `{handover, follow_up}`;
+    `follow_up` is what `create_for_handover` gave. The Claude run saves through its own path and hook."""
+    handover = session_log_service.save_handover(session_id, text, pointer)
+    return {"handover": handover, "follow_up": create_for_handover(session_id, handover)}
+
+
 def retry_handover_follow_up(session_id: str) -> dict[str, Any]:
     """Make the follow-up of a session's latest handover when it has none; return the existing one when it has.
     NotFound without a handover; Conflict when it cannot be made."""

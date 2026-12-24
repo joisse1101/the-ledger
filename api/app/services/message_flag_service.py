@@ -118,31 +118,36 @@ def _new_flag(session_id: str, found: AnchoredMessage) -> flags.NewMessageFlag:
 
 
 def flag_message(
-    session_id: str, index: int, ending: str, note: str = "", target_id: str = "", title: str = "", body: str = "",
+    session_id: str, index: int, kind: str, note: str = "", github_issue: Optional[dict[str, str]] = None,
 ) -> dict[str, Any]:
-    """Flag message `index` of the session. `bookmark` and `prompt` make a Bookmark. `issue` creates the GitHub
-    issue first and saves a Fix later with its link and the flag only when that worked.
+    """Flag message `index` of the session as Fix later or Bookmark. With `github_issue` (`target_id`, `title`,
+    `body`; a Fix later only) the GitHub issue is created first, and the flag and its follow-up are saved with
+    its link only when that worked.
 
     Returns `{"flag", "follow_up"}`."""
+    if kind not in follow_up_service.FLAG_KINDS:
+        raise InvalidInput(f"kind must be one of {', '.join(follow_up_service.FLAG_KINDS)}")
+    if github_issue is not None and kind != follow_up_trace.FIX_LATER:
+        raise InvalidInput("Only a Fix later can have a GitHub issue")
     found = _flaggable(session_id, index)
     if _already_flagged(session_id, found):
         raise Conflict("This message is already flagged")
     new_flag = _new_flag(session_id, found)
     note = note.strip()
     session_title, project = follow_up_service.session_facts_for_flag(session_id)
-    kind, url = follow_up_trace.BOOKMARK, ""
+    url = ""
     follow_up_title = follow_up_trace.title_from(note, new_flag.excerpt, session_title)
-    if ending == "issue":
-        url, _ = issue_service.create_in_repo(target_id, title, body)
-        kind, follow_up_title = follow_up_trace.FIX_LATER, title.strip()
+    if github_issue is not None:
+        url, _ = issue_service.create_in_repo(github_issue["target_id"], github_issue["title"], github_issue["body"])
+        follow_up_title = github_issue["title"].strip()
     new_follow_up = store.NewFollowUp(kind, follow_up_title, note=note, project=project, issue_url=url)
     try:
         follow_up, saved = flags.create_flag(new_flag, new_follow_up, _stamp(), session_title)
     except sqlite3.IntegrityError as err:
         if not url:
             raise Conflict("This message is already flagged") from err
-        log_event(logger, logging.WARNING, "message_flag.save_failed", "The repo issue was created but not saved")
-        raise Conflict("The issue was created but could not be saved. This message may already be flagged.") from err
+        log_event(logger, logging.WARNING, "message_flag.save_failed", "The GitHub issue was created but not saved")
+        raise Conflict("The GitHub issue was created but could not be saved. This message may already be flagged.") from err
     if url:
         log_event(logger, logging.INFO, "message_flag.issue_written", "A message was flagged and written as an issue",
                   follow_up=follow_up["id"], flag=saved["id"])

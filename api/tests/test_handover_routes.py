@@ -108,7 +108,7 @@ def test_the_after_save_hook_runs_once_with_the_saved_handover(world, monkeypatc
 
 def test_a_second_write_while_one_runs_is_409_already_running(world, monkeypatch):
     gate = threading.Event()
-    monkeypatch.setattr(handover_service, "run", lambda sid: gate.wait(5) and {"handover": {}, "issue": None})
+    monkeypatch.setattr(handover_service, "run", lambda sid: gate.wait(5) and {"handover": {}, "follow_up": None})
     from app.services import claude_actions_service
     monkeypatch.setitem(claude_actions_service.RUNNERS, "handover", ("sonnet", handover_service.run))
     assert _write().status_code == 202

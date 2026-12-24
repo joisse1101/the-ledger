@@ -217,7 +217,7 @@ def _stored_state(root):
 
 
 def test_calling_every_tool_changes_no_state(client, seeded):
-    issue_id = _handover_issue(client)
+    issue_id = _handover_follow_up(client)
     calls = {
         "get_issue_trace": {"issue_id": issue_id},
         "list_projects": {},
@@ -591,23 +591,23 @@ def test_log_checkpoint_from_a_remote_key_is_refused(monkeypatch, seeded):
         raise AssertionError("a remote caller wrote a checkpoint")
 
 
-# --- get_issue_trace: where a handover issue went ---------------------------------------------------------------
+# --- get_issue_trace: where a follow-up went --------------------------------------------------------------------
 
 
-def _handover_issue(seeded_client):
-    from app.services import issue_trace_service, session_log_service
+def _handover_follow_up(seeded_client):
+    from app.services import follow_up_service, session_log_service
     handover = session_log_service.save_handover("aaa-1", "## Goal\nsecret handover text", "handover-x.md", message_count=1)
-    return issue_trace_service.create_for_handover("aaa-1", handover)["id"]
+    return follow_up_service.create_for_handover("aaa-1", handover)["id"]
 
 
-def test_get_issue_trace_returns_where_the_issue_went_and_no_handover_text(client):
-    from app.services import issue_trace_service
-    issue_id = _handover_issue(client)
-    issue_trace_service.link_by_hand(issue_id, "bbb-2")
+def test_get_issue_trace_returns_where_the_follow_up_went_and_no_handover_text(client):
+    from app.services import follow_up_service
+    number = _handover_follow_up(client)
+    follow_up_service.link(number, "bbb-2")
 
-    body, error = call(client, "get_issue_trace", issue_id=issue_id)
+    body, error = call(client, "get_issue_trace", issue_id=number)
 
-    assert error is None and body["issue"]["status"] == "resumed"
+    assert error is None and body["follow_up"]["status"] == "done" and body["follow_up"]["number"] == number
     assert body["current_session"]["session_id"] == "bbb-2"
     assert [e["kind"] for e in body["events"]] == ["handover_written", "linked"]
     assert body["events"][0]["handover_file"] == "handover-x.md" and "secret handover text" not in json.dumps(body)
@@ -616,15 +616,15 @@ def test_get_issue_trace_returns_where_the_issue_went_and_no_handover_text(clien
 
 def test_get_issue_trace_equals_the_route_and_records_nothing(client):
     from app.repositories import session_log_store as store
-    issue_id = _handover_issue(client)
+    number = _handover_follow_up(client)
 
-    body, _ = call(client, "get_issue_trace", issue_id=issue_id)
-    route = client.get(f"/api/issues/{issue_id}/trace", headers={"X-Requested-With": "ledger"}).json()
+    body, _ = call(client, "get_issue_trace", issue_id=number)
+    route = client.get(f"/api/follow-ups/{number}/trace", headers={"X-Requested-With": "ledger"}).json()
 
-    assert body == route and len(store.list_events([issue_id])[issue_id]) == 1
+    assert body == route and len(store.list_events([number])[number]) == 1
 
 
 @pytest.mark.parametrize("issue_id", [999, 0])
-def test_get_issue_trace_of_an_unknown_issue_is_an_error(client, issue_id):
+def test_get_issue_trace_of_an_unknown_number_is_an_error(client, issue_id):
     body, error = call(client, "get_issue_trace", issue_id=issue_id)
     assert body is None and error

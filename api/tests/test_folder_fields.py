@@ -113,7 +113,7 @@ def test_a_follow_up_reports_the_start_folder_of_its_continuing_session(world, s
 
 
 def test_a_handover_resume_prompt_points_at_the_memory_folder_the_handover_was_saved_in(world, tmp_path):
-    handover = session_log_service.save_handover("mock-out", "## Goal\nx", "handover-mock.md", message_count=1)
+    handover = session_log_service.save_handover("mock-out", "## Goal\nx", "handover-mock.md", message_count=2)  # both lines, so no pickup
     follow_up_id = follow_up_service.create_for_handover("mock-out", handover)["id"]
 
     listed = follow_up_service.get_follow_up(follow_up_id)

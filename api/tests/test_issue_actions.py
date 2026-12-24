@@ -56,7 +56,7 @@ def _flag(note="Focus ring is missing."):
 
 
 def test_draft_is_made_from_the_note_and_the_session(world):
-    resp = _client().post("/api/issues/draft", json={"note": "Focus ring is missing. Bad.", "session_id": SID})
+    resp = _client().post("/api/follow-ups/draft", json={"note": "Focus ring is missing. Bad.", "session_id": SID})
     drafted = resp.json()
     assert resp.status_code == 200 and drafted["title"] == "Focus ring is missing"
     assert "(alpha" in drafted["prompt"] and "Focus ring is missing. Bad." in drafted["prompt"]
@@ -64,19 +64,19 @@ def test_draft_is_made_from_the_note_and_the_session(world):
 
 
 def test_draft_refuses_an_empty_note_and_an_unknown_session(world):
-    assert _client().post("/api/issues/draft", json={"note": " "}).status_code == 422
-    assert _client().post("/api/issues/draft", json={"note": "x", "session_id": "mock-nope"}).status_code == 404
+    assert _client().post("/api/follow-ups/draft", json={"note": " "}).status_code == 422
+    assert _client().post("/api/follow-ups/draft", json={"note": "x", "session_id": "mock-nope"}).status_code == 404
 
 
 def test_write_creates_the_issue_in_the_target_folder_and_keeps_its_link(world):
     gh, folder, target = world
     follow_up = _flag()
 
-    resp = _client().post(f"/api/issues/{follow_up['id']}/write",
+    resp = _client().post(f"/api/follow-ups/{follow_up['id']}/github-issue",
                           json={"target_id": target.id, "title": " Title ", "body": "Body"})
 
     assert resp.status_code == 200
-    assert (resp.json()["issue_url"], resp.json()["status"], resp.json()["project"]) == (URL, "waiting", "alpha")
+    assert tuple(resp.json()["follow_up"][key] for key in ("issue_url", "status", "project")) == (URL, "waiting", "alpha")
     assert gh.calls == [(str(folder), "Title", "Body")]
 
 
@@ -84,8 +84,8 @@ def test_write_twice_is_a_conflict_and_calls_gh_once(world):
     gh, _, target = world
     follow_up = _flag()
     body = {"target_id": target.id, "title": "T"}
-    assert _client().post(f"/api/issues/{follow_up['id']}/write", json=body).status_code == 200
-    assert _client().post(f"/api/issues/{follow_up['id']}/write", json=body).status_code == 409
+    assert _client().post(f"/api/follow-ups/{follow_up['id']}/github-issue", json=body).status_code == 200
+    assert _client().post(f"/api/follow-ups/{follow_up['id']}/github-issue", json=body).status_code == 409
     assert len(gh.calls) == 1
 
 
@@ -93,31 +93,31 @@ def test_a_failed_gh_is_a_conflict_and_keeps_no_link(world):
     gh, _, target = world
     gh.url = None
     follow_up = _flag()
-    resp = _client().post(f"/api/issues/{follow_up['id']}/write", json={"target_id": target.id, "title": "T"})
+    resp = _client().post(f"/api/follow-ups/{follow_up['id']}/github-issue", json={"target_id": target.id, "title": "T"})
     assert resp.status_code == 409 and "GitHub CLI" in resp.json()["detail"]
     assert store.get_follow_up(follow_up["id"])["issue_url"] == ""
 
 
 def test_write_refuses_an_unknown_target_a_path_and_a_blank_title(world):
     follow_up = _flag()
-    url = f"/api/issues/{follow_up['id']}/write"
+    url = f"/api/follow-ups/{follow_up['id']}/github-issue"
     assert _client().post(url, json={"target_id": "nope", "title": "T"}).status_code == 404
     assert _client().post(url, json={"target_id": "x", "title": "T", "path": "C:/x"}).status_code == 422
     assert _client().post(url, json={"target_id": world[2].id, "title": " "}).status_code == 422
-    assert _client().post("/api/issues/99/write", json={"target_id": world[2].id, "title": "T"}).status_code == 404
+    assert _client().post("/api/follow-ups/99/github-issue", json={"target_id": world[2].id, "title": "T"}).status_code == 404
 
 
 def test_the_new_routes_refuse_a_remote_device_even_with_a_token(world):
     remote = _remote_client()
-    assert remote.post("/api/issues/draft", json={"note": "x"}).status_code == 403
-    assert remote.post("/api/issues/1/write", json={"target_id": "x", "title": "x"}).status_code == 403
+    assert remote.post("/api/follow-ups/draft", json={"note": "x"}).status_code == 403
+    assert remote.post("/api/follow-ups/1/github-issue", json={"target_id": "x", "title": "x"}).status_code == 403
     no_csrf = _remote_client(csrf=False)
-    assert no_csrf.post("/api/issues/1/write", json={"target_id": "x", "title": "x"}).status_code == 403
+    assert no_csrf.post("/api/follow-ups/1/github-issue", json={"target_id": "x", "title": "x"}).status_code == 403
 
 
 def test_the_start_session_route_is_gone(world):
     follow_up = _flag()
 
-    resp = _client().post(f"/api/issues/{follow_up['id']}/start-session", json={"target_id": world[2].id, "prompt": "x"})
+    resp = _client().post(f"/api/follow-ups/{follow_up['id']}/start-session", json={"target_id": world[2].id, "prompt": "x"})
 
     assert resp.status_code in (404, 405)
