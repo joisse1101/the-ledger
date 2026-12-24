@@ -3,6 +3,20 @@
   margin: 0 0 1rem;
 }
 
+.links {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+.open {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+  text-decoration: none;
+}
+
 /* The way back is a real tap target on a touch screen. */
 .back {
   display: inline-flex;

@@ -300,11 +300,28 @@ describe("the trail", () => {
     expect(within(trail).getByRole("link", { name: "GitHub issue #12" })).toHaveAttribute("href", "https://example.com/acme/app/issues/12");
   });
 
-  it("gives a remote device no actions, and still lets it read the note", async () => {
-    stubApi(followUp(), { isLocal: false });
+  it("turns each action off on another device, with the reason, and still lets it read the note", async () => {
+    const calls = stubApi(followUp(), { isLocal: false });
     renderTrail();
 
-    expect(buttons(await card())).toEqual(["Read handover"]);
+    expect(await screen.findByText(/^Read only on this device/)).toBeInTheDocument();
+    const trail = await card();
+    expect(buttons(trail)).toEqual(["Continue", "I continued this in…", "Mark done", "Read handover"]);
+    for (const name of ["Continue", "I continued this in…", "Mark done"]) {
+      const off = within(trail).getByRole("button", { name });
+      expect(off).toBeDisabled();
+      expect(off).toHaveAccessibleDescription(expect.stringContaining("Only on the PC the Ledger runs on."));
+    }
+    expect(within(trail).getByText("Only on the PC the Ledger runs on.")).toBeVisible();
+
+    await press("Read handover");
+    expect(await screen.findByLabelText("Handover text")).toHaveTextContent("Where it stopped: retries work.");
+    expect(trail).toHaveTextContent("Written Mon 14 Dec 23:58 · h.md in the project memory folder");
+    expect(buttons(trail)).toEqual(["Back to the trail"]);
+    await press("Back to the trail");
+    expect(steps(await card())).toHaveLength(3);
+    // Only the read route was called: never a prompt, never a change.
+    expect(calls).toEqual([{ url: "/api/sessions/mock-a/handover?file=h.md", body: undefined }]);
   });
 
   it("says an unknown number does not exist and links to the list", async () => {
@@ -361,13 +378,12 @@ describe("a suggestion on the trail", () => {
     await waitFor(() => expect(undone.closest('[role="status"]')).toHaveFocus());
   });
 
-  it("shows another device the reason without buttons", async () => {
+  it("is not shown on another device", async () => {
     stubApi(followUp({ suggestion: SUGGESTION }), { isLocal: false });
     renderTrail();
 
-    const box = await group();
-    expect(box).toHaveTextContent("it edited 3 of the same files");
-    expect(within(box).queryAllByRole("button")).toEqual([]);
+    await screen.findByText(/^Read only on this device/);
+    expect(screen.queryByRole("group", { name: "Continued in this session?" })).toBeNull();
   });
 });
 

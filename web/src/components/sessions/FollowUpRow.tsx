@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import type { FollowUp, FollowUpKind, FollowUpStatus } from "../../api/types";
 import {
@@ -80,12 +80,32 @@ export interface FollowUpActionHandlers {
   onDismiss: (followUp: FollowUp) => void;
 }
 
+const OFF_REASON = "Only on the PC the Ledger runs on.";
+
+/** The actions a read-only device sees, turned off. Any other one is left out there. */
+const SHOWN_OFF: readonly FollowUpActionId[] = ["continue", "link", "done", "reopen"];
+
+/** The buttons of a follow-up that another device sees turned off. Empty when its status has none. */
+export function offActions(followUp: FollowUp): FollowUpActionId[] {
+  return actionsFor(followUp).filter((action) => SHOWN_OFF.includes(action));
+}
+
+/** The line that says why those buttons are off. */
+export function OffReason({ id }: { id: string }) {
+  return (
+    <p id={id} className={styles.meta}>
+      {OFF_REASON}
+    </p>
+  );
+}
+
 /** The buttons a follow-up's kind and status allow, each with what it does in a tooltip. */
 export function FollowUpActions({
   followUp,
   busy,
   handlers,
   only,
+  offReason,
   tipAlign = "wide-end",
   children,
 }: {
@@ -94,6 +114,8 @@ export function FollowUpActions({
   handlers: FollowUpActionHandlers;
   /** Keeps only these of the allowed actions. */
   only?: readonly FollowUpActionId[];
+  /** On a read-only device: the id of the line with the reason. The buttons of `offActions` are drawn off. */
+  offReason?: string;
   /** A row's buttons sit at its right end on a wide screen; the trail's always start at the left. */
   tipAlign?: "start" | "wide-end";
   /** More buttons of the same bar, drawn after the actions. */
@@ -115,8 +137,8 @@ export function FollowUpActions({
           <button
             type="button"
             className={`button${tone}`}
-            disabled={busy && action !== "link" && action !== "continue"}
-            aria-describedby={tipId}
+            disabled={offReason !== undefined || (busy && action !== "link" && action !== "continue")}
+            aria-describedby={offReason ? `${offReason} ${tipId}` : tipId}
             onClick={press[action]}
           >
             {ACTION_LABELS[action]}
@@ -126,7 +148,7 @@ export function FollowUpActions({
     );
   }
 
-  const actions = actionsFor(followUp).filter((action) => !only || only.includes(action));
+  const actions = (offReason ? offActions(followUp) : actionsFor(followUp)).filter((action) => !only || only.includes(action));
   return (
     <div className={styles.actions}>
       {actions.map(button)}
@@ -138,16 +160,19 @@ export function FollowUpActions({
 export interface FollowUpRowProps {
   followUp: FollowUp;
   now: Date;
-  /** False on a remote device, which only reads. */
-  canAct: boolean;
+  /** True on a device that only reads. Undefined until that is known: no action shows then. */
+  readOnly: boolean | undefined;
   busy: boolean;
   handlers: FollowUpActionHandlers;
   /** Says that the suggestion was removed, with its Undo. */
   removed?: ReactNode;
 }
 
-export function FollowUpRow({ followUp, now, canAct, busy, handlers, removed }: FollowUpRowProps) {
+export function FollowUpRow({ followUp, now, readOnly, busy, handlers, removed }: FollowUpRowProps) {
   const [params] = useSearchParams();
+  const canAct = readOnly === false;
+  const reasonId = useId();
+  const off = readOnly === true && offActions(followUp).length > 0;
   const origin = originOf(followUp);
   // A row's link to a message or checkpoint names it too: "a message in <title>".
   const target = origin.session?.target;
@@ -207,14 +232,15 @@ export function FollowUpRow({ followUp, now, canAct, busy, handlers, removed }: 
         </p>
       )}
       {!continuation && followUp.status === "done" && <p className={styles.meta}>Marked done by you.</p>}
-      {(removed || followUp.suggestion) && (
+      {(removed || (canAct && followUp.suggestion)) && (
         <div>
           {removed}
-          <FollowUpSuggestion followUp={followUp} canAct={canAct} busy={busy} handlers={handlers} />
+          {canAct && <FollowUpSuggestion followUp={followUp} busy={busy} handlers={handlers} />}
         </div>
       )}
       {hint && <p className={styles.meta}>{hint}</p>}
-      {canAct && <FollowUpActions followUp={followUp} busy={busy} handlers={handlers} />}
+      {off && <OffReason id={reasonId} />}
+      {(canAct || off) && <FollowUpActions followUp={followUp} busy={busy} handlers={handlers} offReason={off ? reasonId : undefined} />}
     </li>
   );
 }

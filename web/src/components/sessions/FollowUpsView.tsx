@@ -26,13 +26,25 @@ import styles from "./FollowUpsView.module.css";
 
 const LOAD_FAILED = "Check that the Ledger is running, then refresh the page.";
 
+function Info() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 11v6M12 7h.01" />
+    </svg>
+  );
+}
+
 /** The Follow-ups view of Manage Sessions: what the user flagged to come back to, under a Status and a
- *  Kind row, or the trail of the follow-up the address names. The choices are kept in the URL. A remote
- *  device only reads. */
+ *  Kind row, or the trail of the follow-up the address names. The choices are kept in the URL. A device other
+ *  than the PC the Ledger runs on only reads, at any width. */
 export function FollowUpsView() {
   const [params, setParams] = useSearchParams();
   const query = useFollowUps();
-  const canAct = useMeta().data?.is_local === true;
+  // Whether this device only reads: the server's answer about it, never the width. Undefined until known,
+  // and no action shows until then.
+  const isLocal = useMeta().data?.is_local;
+  const readOnly = isLocal === undefined ? undefined : !isLocal;
+  const canAct = readOnly === false;
   const [rowToFocus, setRowToFocus] = useState<number | null>(null);
   // The flag dialog's View in Follow-ups names the row to focus, which may not have loaded yet.
   const location = useLocation();
@@ -63,7 +75,7 @@ export function FollowUpsView() {
   const counts = countByStatus(inKind);
   const rows = inKind.filter((followUp) => followUp.status === status);
   const old = oldHandovers(all, now);
-  const banner = status === "waiting" && (kind === "all" || kind === "handover") && old.length > 0;
+  const banner = canAct && status === "waiting" && (kind === "all" || kind === "handover") && old.length > 0;
   const nothingWaiting = status === "waiting" && countByStatus(all).waiting === 0;
   // After Undo the row is back, and takes the focus. The lines about an action go when the filters change.
   const { busy, handlers, acted, messages, removedLine, dialog } = useFollowUpActions(`${status} ${kind} ${named}`, (followUp) => {
@@ -90,6 +102,12 @@ export function FollowUpsView() {
       </span>
     </p>
   );
+  const readOnlyLine = readOnly && (
+    <p className={styles.readOnly}>
+      <Info />
+      <span>Read only on this device. You can look here. To act, open the Ledger on the PC it runs on.</span>
+    </p>
+  );
   const loading = query.isPending && <p className="lg-empty">Loading the follow-ups…</p>;
 
   if (named !== null) {
@@ -97,8 +115,9 @@ export function FollowUpsView() {
     const back = { search: withChoices(params, status, kind).toString() };
     return (
       <section aria-label="Follow-ups" className={styles.view}>
+        {readOnlyLine}
         {followUp ? (
-          <FollowUpTrail key={followUp.id} followUp={followUp} canAct={canAct} back={back} />
+          <FollowUpTrail key={followUp.id} followUp={followUp} readOnly={readOnly} back={back} />
         ) : (
           <>
             {loadFailed}
@@ -120,7 +139,8 @@ export function FollowUpsView() {
 
   return (
     <section ref={viewRef} aria-label="Follow-ups" className={styles.view} tabIndex={-1}>
-      {!(query.data && nothingWaiting) && (
+      {readOnlyLine}
+      {!readOnly && !(query.data && nothingWaiting) && (
         <p className={styles.lead}>Things you flagged to come back to: fix later, bookmarks and handovers. Select a title to see its trail.</p>
       )}
       <div className={styles.filters}>
@@ -147,7 +167,7 @@ export function FollowUpsView() {
       {loadFailed}
       {loading}
       {messages}
-      {banner && <OldHandoversBanner count={old.length} canAct={canAct} buttonRef={reviewRef} onReview={() => setReviewing(true)} />}
+      {banner && <OldHandoversBanner count={old.length} buttonRef={reviewRef} onReview={() => setReviewing(true)} />}
       {query.data && nothingWaiting && (
         <div className={styles.empty}>
           <h3>No follow-ups waiting</h3>
@@ -170,11 +190,11 @@ export function FollowUpsView() {
       )}
       <ul ref={listRef} className={styles.list}>
         {rows.map((followUp) => (
-          <FollowUpRow key={followUp.id} followUp={followUp} now={now} canAct={canAct} busy={busy} handlers={handlers} removed={removedLine(followUp.id, true)} />
+          <FollowUpRow key={followUp.id} followUp={followUp} now={now} readOnly={readOnly} busy={busy} handlers={handlers} removed={removedLine(followUp.id, true)} />
         ))}
       </ul>
       {dialog}
-      {reviewing && (
+      {canAct && reviewing && (
         <ClearHandoversDialog
           handovers={old}
           waiting={all.filter((followUp) => followUp.status === "waiting")}

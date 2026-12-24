@@ -6,18 +6,16 @@ import { HintTip } from "../HintTip";
 import { SessionName, type FollowUpActionHandlers } from "./FollowUpRow";
 import styles from "./FollowUpSuggestion.module.css";
 
-/** "Continued in X?": the Ledger's guess, with Yes and No on this PC. A row links to the reason; the trail
- *  (`why`) says it. Draws nothing without a suggestion. */
+/** "Continued in X?": the Ledger's guess, with Yes and No. Shown on this PC only. A row links to the reason;
+ *  the trail (`why`) says it. Draws nothing without a suggestion. */
 export function FollowUpSuggestion({
   followUp,
-  canAct,
   busy,
   handlers,
   why = false,
   groupRef,
 }: {
   followUp: FollowUp;
-  canAct: boolean;
   busy: boolean;
   handlers: FollowUpActionHandlers;
   why?: boolean;
@@ -33,7 +31,7 @@ export function FollowUpSuggestion({
       <SessionName title={suggestion.title} deleted={false} search={originSearch(params, { type: "session", sessionId: suggestion.session_id })} />?
     </span>
   );
-  const buttons = canAct && (
+  const buttons = (
     <>
       <HintTip
         text={why ? "Links that session and moves this to Done. You can undo the link." : `Links ${suggestion.title} and moves this to Done. Undo link is then on the row under Done.`}
@@ -59,7 +57,7 @@ export function FollowUpSuggestion({
       <div ref={groupRef} className={styles.box} role="group" aria-label="Continued in this session?" tabIndex={-1}>
         <b>{question}</b>
         <span>{whyText(suggestion)}</span>
-        {buttons && <span className={styles.buttons}>{buttons}</span>}
+        <span className={styles.buttons}>{buttons}</span>
       </div>
     );
   }

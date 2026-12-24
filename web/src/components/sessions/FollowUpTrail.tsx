@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Link, useLocation, useSearchParams, type To } from "react-router-dom";
 import { ApiError } from "../../api/client";
 import { useHandover } from "../../api/queries";
@@ -14,7 +14,7 @@ import {
 } from "../../lib/followUps";
 import { dateWithClock } from "../../lib/timeline";
 import { HintTip } from "../HintTip";
-import { FollowUpActions, FollowUpKindBadge, FollowUpStatusBadge, SessionName } from "./FollowUpRow";
+import { FollowUpActions, FollowUpKindBadge, FollowUpStatusBadge, OffReason, SessionName, offActions } from "./FollowUpRow";
 import { FollowUpSuggestion } from "./FollowUpSuggestion";
 import { NoteCard } from "./NoteCard";
 import { useFollowUpActions } from "./useFollowUpActions";
@@ -88,15 +88,17 @@ function titleOf(followUp: FollowUp, note: Note): string | undefined {
 
 export interface FollowUpTrailProps {
   followUp: FollowUp;
-  /** False on a remote device, which only reads. */
-  canAct: boolean;
+  /** True on a device that only reads. Undefined until that is known: no action shows then. */
+  readOnly: boolean | undefined;
   /** The list, with the status and kind that were chosen. */
   back: To;
 }
 
 /** The trail of one follow-up: where it was flagged or handed over, where it was continued and when it was
  *  done, with the same actions as its row. A handover also shows its note here. */
-export function FollowUpTrail({ followUp, canAct, back }: FollowUpTrailProps) {
+export function FollowUpTrail({ followUp, readOnly, back }: FollowUpTrailProps) {
+  const canAct = readOnly === false;
+  const reasonId = useId();
   const [reading, setReading] = useState(false);
   const toggleRef = useRef<HTMLButtonElement>(null);
   const noteRef = useRef<HTMLDivElement>(null);
@@ -127,6 +129,7 @@ export function FollowUpTrail({ followUp, canAct, back }: FollowUpTrailProps) {
   const now = new Date();
 
   const noteShown = reading && readable !== null;
+  const off = readOnly === true && !noteShown && offActions(followUp).length > 0;
   const [params] = useSearchParams();
   const quoted = quotedMessage(followUp);
   const open = quoted && !quoted.session_deleted && (
@@ -183,7 +186,7 @@ export function FollowUpTrail({ followUp, canAct, back }: FollowUpTrailProps) {
             )}
             {quoted?.excerpt && <blockquote className={styles.quote}>“{quoted.excerpt}”</blockquote>}
             {removedLine(followUp.id, false)}
-            <FollowUpSuggestion followUp={followUp} canAct={canAct} busy={busy} handlers={handlers} why groupRef={whyRef} />
+            {canAct && <FollowUpSuggestion followUp={followUp} busy={busy} handlers={handlers} why groupRef={whyRef} />}
             <ol className={styles.trail} aria-label="Trail">
               {trailSteps(followUp).map((step) => (
                 <StepItem key={step.key} step={step} />
@@ -195,15 +198,23 @@ export function FollowUpTrail({ followUp, canAct, back }: FollowUpTrailProps) {
             {deleted && <p className={styles.meta}>The handover note was deleted with its session. There is nothing to read.</p>}
           </>
         )}
-        {canAct ? (
-          <FollowUpActions followUp={followUp} busy={busy} handlers={handlers} only={noteShown ? ["continue"] : undefined} tipAlign="start">
+        {off && <OffReason id={reasonId} />}
+        {canAct || off ? (
+          <FollowUpActions
+            followUp={followUp}
+            busy={busy}
+            handlers={handlers}
+            only={noteShown ? ["continue"] : undefined}
+            offReason={off ? reasonId : undefined}
+            tipAlign="start"
+          >
             {toggle}
             {open}
-            {!noteShown && removedUndo(followUp.id)}
+            {canAct && !noteShown && removedUndo(followUp.id)}
           </FollowUpActions>
         ) : (
           (toggle || open) && (
-            <div className={styles.readOnly}>
+            <div className={styles.plainActions}>
               {toggle}
               {open}
             </div>

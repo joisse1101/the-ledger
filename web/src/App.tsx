@@ -25,7 +25,7 @@ export function App() {
         <Route
           path="sessions"
           element={
-            <DesktopOnly title="Sessions">
+            <DesktopOnly title="Manage Sessions other than Follow-ups" followUps>
               <SessionsPage />
             </DesktopOnly>
           }

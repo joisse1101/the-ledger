@@ -24,6 +24,8 @@ The page area (`main.content`) is capped at 100rem and centred on every page. Th
 
 `AppShell` renders `Nav` as a top bar at medium and wide, or as a fixed bottom tab bar at narrow. At narrow, `viewport !== "narrow"` puts the nav in the header instead. Below wide, links use their short labels (`labelMobile`) and the refresh caption drops its label. The top links are plain tabs with no fill: the active one has a 2px accent underline and the hovered one a faint underline; the bottom bar is one row for any number of tabs. Manage Projects and Manage Sessions are `desktopOnly` entries, so the phone bar (narrow) leaves them out and shows only Live, Overview and, when allowed, Files and Settings (the bar never hides, since no page takes the whole screen); they stay in the top bar at medium and wide.
 
+`DesktopOnly` (`web/src/components/DesktopOnly.tsx`) guards those two pages at their routes: in a narrow window it draws a notice and mounts nothing, so nothing is fetched. For Sessions (`followUps`) it lets `view=followups` through, and its notice also links there. `SessionsPage` then draws only the Follow-ups view, headed "Follow-ups", with no view switch and no session card. The phone's way in is the Follow-ups row that `LiveList` draws above the live sessions, with the number that are Waiting from `useWaitingFollowUpCount`; the way out is the Live tab of the bottom bar.
+
 There is no Terminals entry. An address under `/terminals` falls through to the catch-all route and redirects to Live, as any unknown address does.
 
 ### Server banner

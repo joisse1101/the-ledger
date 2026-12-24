@@ -170,12 +170,15 @@ describe("the banner of old handovers", () => {
     expect(await screen.findByText("1 handover has waited more than 7 days.")).toBeInTheDocument();
   });
 
-  it("gives another device the count and no button", async () => {
+  it("is not shown on another device, nor is the checklist", async () => {
     stubApi({ followUps: [waited(1, 9 * DAY_MS)], isLocal: false });
     renderView();
 
-    expect(await screen.findByText("1 handover has waited more than 7 days.")).toBeInTheDocument();
+    await screen.findByText(/^Read only on this device/);
+    await row("Handover 1");
+    expect(screen.queryByText(/waited more than 7 days/)).toBeNull();
     expect(banner()).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });
 
@@ -376,13 +379,80 @@ describe("a row", () => {
     await waitFor(() => expect(posts(calls)).toEqual(["/api/follow-ups/1/prompt"]));
   });
 
-  it("gives a remote device the rows and no actions", async () => {
-    stubApi({ followUps: [followUp({ kind: "bookmark" })], isLocal: false });
+});
+
+describe("on another device", () => {
+  const TOP = "Read only on this device. You can look here. To act, open the Ledger on the PC it runs on.";
+  const REASON = "Only on the PC the Ledger runs on.";
+  const names = (item: HTMLElement) => within(item).queryAllByRole("button").map((b) => b.textContent);
+
+  it("says at the top that it is read only, and turns each action off with the reason", async () => {
+    const calls = stubApi({ followUps: [followUp()], isLocal: false });
+    renderView();
+
+    expect(await screen.findByText(TOP)).toBeInTheDocument();
+    const item = await row();
+    expect(names(item)).toEqual(["Continue", "I continued this in…", "Mark done"]);
+    for (const off of within(item).getAllByRole("button")) {
+      expect(off).toBeDisabled();
+      expect(off).toHaveAccessibleDescription(expect.stringContaining(REASON));
+      fireEvent.click(off);
+    }
+    expect(within(item).getByText(REASON)).toBeVisible();
+    expect(within(item).getByRole("button", { name: "Mark done" })).toHaveAccessibleDescription(`${REASON} Moves this to Done now. You can undo it.`);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(posts(calls)).toEqual([]);
+  });
+
+  it("turns Reopen off on a Done one, and can still be filtered", async () => {
+    stubApi({ followUps: [followUp({ status: "done" })], isLocal: false });
+    renderView();
+
+    await screen.findByText(TOP);
+    fireEvent.click(chip(/^Done/));
+    const item = await row();
+    expect(names(item)).toEqual(["Reopen"]);
+    expect(button(item, "Reopen")).toBeDisabled();
+  });
+
+  it("leaves out Undo link and the hint of what to do next", async () => {
+    stubApi({ followUps: [followUp({ status: "picked-up", current_session: { ...CONTINUING }, steps: [step()] })], isLocal: false });
+    renderView("/sessions?view=followups&status=picked-up");
+
+    await screen.findByText(TOP);
+    const item = await row();
+    expect(within(item).queryByRole("button", { name: "Undo link" })).toBeNull();
+    for (const off of within(item).queryAllByRole("button")) expect(off).toBeDisabled();
+    expect(item).not.toHaveTextContent("once the fix is finished");
+  });
+
+  it("keeps every action on in a narrow window on the PC", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: false, media: query, addEventListener: () => {}, removeEventListener: () => {} }));
+    stubApi({ followUps: [followUp()] });
     renderView();
 
     const item = await row();
-    expect(within(item).queryByRole("button")).toBeNull();
-    expect(item).not.toHaveTextContent("Mark done");
+    await waitFor(() => expect(names(item)).toEqual(["Continue", "I continued this in…", "Mark done"]));
+    for (const on of within(item).getAllByRole("button")) expect(on).toBeEnabled();
+    expect(screen.queryByText(TOP)).toBeNull();
+    expect(item).not.toHaveTextContent(REASON);
+  });
+
+  it("shows no action and no read-only line until it is known which device this is", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: string) =>
+        input === "/api/meta"
+          ? new Promise<Response>(() => {})
+          : Promise.resolve(new Response(JSON.stringify({ follow_ups: [followUp()] }), { status: 200 })),
+      ),
+    );
+    renderView();
+
+    const item = await row();
+    expect(names(item)).toEqual([]);
+    expect(item).not.toHaveTextContent(REASON);
+    expect(screen.queryByText(TOP)).toBeNull();
   });
 });
 
@@ -603,13 +673,11 @@ describe("a suggestion on a row", () => {
     expect(reason).toHaveFocus();
   });
 
-  it("shows another device the question and the way to the reason, without buttons", async () => {
+  it("is not shown on another device", async () => {
     stubApi({ followUps: [suggested()], isLocal: false });
     renderView();
 
-    const item = await row();
-    expect(within(item).getByRole("group", { name: "Continued in this session?" })).toHaveTextContent("Continued in Day two?");
-    expect(within(item).getByRole("link", { name: "Why this match" })).toBeInTheDocument();
-    expect(within(item).queryAllByRole("button")).toEqual([]);
+    await screen.findByText(/^Read only on this device/);
+    expect(screen.queryByRole("group", { name: "Continued in this session?" })).toBeNull();
   });
 });

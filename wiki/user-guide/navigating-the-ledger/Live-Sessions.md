@@ -12,6 +12,16 @@ A [live session](../../Glossary.md#live-session) is a session whose Claude Code 
 5. Check the "Last refreshed" time beside it.
 6. If nothing is running the page says "No live sessions. Start a Claude Code session to see it here."
 
+## Open Follow-ups from a phone
+
+In a narrow window the page has a **Follow-ups** row above the sessions.
+
+1. Read how many are Waiting, such as "Follow-ups · 7 waiting", or "Follow-ups · none waiting".
+2. Select the row to open the list. See [Follow-ups](Follow-Ups.md#on-a-phone).
+3. Select **Live** in the bottom bar to come back.
+
+Manage Projects and the rest of Manage Sessions stay desktop only. If you open one by its address on a phone, a notice says so and links back to Live sessions, and for Manage Sessions also to Follow-ups with **Open Follow-ups**.
+
 ## Read a session's status
 
 The **Status** column (a badge on a phone card) shows one of six statuses, each with an icon so colour is never the only cue:
@@ -71,6 +81,7 @@ The Remote mode switch and the **QR code** button sit above the list. See [Remot
 ## Checked and unchecked
 
 - Checked: the six statuses and the Quiet line against `session_status.py` and `StatusBadge.tsx`; the "Needs decision" and "Asking a question" labels against `session_status.py`.
+- Checked: the Follow-ups row and the desktop-only notice against `LiveList.tsx`, `DesktopOnly.tsx` and their tests.
 - Checked: column headers, badge texts, button names, switch labels and messages above against `LiveList.tsx`, `LiveSessionPanel.tsx`, `LiveControl.tsx`, `DecisionPrompt.tsx` and `AutoApproveControl.tsx`.
 - Unchecked: the panel opening by itself, read from `LiveSessionsPage.tsx` only and not seen running.
 - Unchecked: the thresholds for the two compact badges. Take them from [Glossary](../../Glossary.md#compact).

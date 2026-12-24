@@ -7,6 +7,7 @@ import { ReportView } from "../components/sessions/ReportView";
 import { SessionsHeader } from "../components/sessions/SessionsHeader";
 import { TimelineView } from "../components/sessions/TimelineView";
 import { useSessionFilters } from "../hooks/useSessionFilters";
+import { useViewportClass } from "../hooks/useViewportClass";
 import { showFollowUpsSearch } from "../lib/followUps";
 import type { TranscriptItem } from "../api/types";
 
@@ -21,6 +22,8 @@ export function SessionsPage() {
   // `?message=<index>` is a follow-up's flagged-in link: the card opens with that message in view.
   const focusMessage = searchParams.get("message") !== null && Number.isInteger(messageParam) && messageParam >= 0 ? messageParam : null;
   const filterState = useSessionFilters();
+  // Only Follow-ups is shown in a narrow window (DesktopOnly): without the view switch and the session card.
+  const narrow = useViewportClass() === "narrow";
 
   const openSession = useCallback(
     (id: string) => {
@@ -77,14 +80,16 @@ export function SessionsPage() {
       ) : (
         <FollowUpsView />
       )}
-      <SessionDialog
-        sessionId={sessionId}
-        onClose={closeSession}
-        onOpenSession={openSession}
-        focusMessage={focusMessage}
-        showHandover={searchParams.get("handover") === "1"}
-        onShowIssues={showFollowUps}
-      />
+      {!narrow && (
+        <SessionDialog
+          sessionId={sessionId}
+          onClose={closeSession}
+          onOpenSession={openSession}
+          focusMessage={focusMessage}
+          showHandover={searchParams.get("handover") === "1"}
+          onShowIssues={showFollowUps}
+        />
+      )}
     </section>
   );
 }
