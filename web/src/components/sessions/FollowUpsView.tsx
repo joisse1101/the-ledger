@@ -8,6 +8,7 @@ import {
   FOLLOW_UP_STATUS_LABELS,
   countByStatus,
   ofKind,
+  oldHandovers,
   parseFollowUpKind,
   parseFollowUpNumber,
   parseFollowUpStatus,
@@ -15,7 +16,9 @@ import {
   type FollowUpKindChoice,
 } from "../../lib/followUps";
 import { ButtonSelector } from "../ButtonSelector";
-import { HintTip } from "../HintTip";
+import { focusWithoutTip, HintTip } from "../HintTip";
+import { ClearHandoversDialog } from "./ClearHandoversDialog";
+import { OldHandoversBanner } from "./OldHandoversBanner";
 import { FollowUpRow } from "./FollowUpRow";
 import { FollowUpTrail } from "./FollowUpTrail";
 import { useFollowUpActions, Warning } from "./useFollowUpActions";
@@ -40,6 +43,18 @@ export function FollowUpsView() {
   const listRef = useRef<HTMLUListElement>(null);
   const now = useMemo(() => new Date(), [query.dataUpdatedAt]);
 
+  const [reviewing, setReviewing] = useState(false);
+  const [reviewed, setReviewed] = useState(false);
+  const viewRef = useRef<HTMLElement>(null);
+  const reviewRef = useRef<HTMLButtonElement>(null);
+  // Once the checklist closes, the focus goes back to the banner's button; when the banner is gone, to the
+  // first row, else to the view.
+  useEffect(() => {
+    if (!reviewed) return;
+    setReviewed(false);
+    focusWithoutTip(reviewRef.current ?? listRef.current?.querySelector<HTMLElement>("[data-item]") ?? viewRef.current);
+  }, [reviewed]);
+
   const all = query.data ?? [];
   const named = parseFollowUpNumber(params);
   const status = parseFollowUpStatus(params) ?? "waiting";
@@ -47,6 +62,8 @@ export function FollowUpsView() {
   const inKind = ofKind(all, kind);
   const counts = countByStatus(inKind);
   const rows = inKind.filter((followUp) => followUp.status === status);
+  const old = oldHandovers(all, now);
+  const banner = status === "waiting" && (kind === "all" || kind === "handover") && old.length > 0;
   const nothingWaiting = status === "waiting" && countByStatus(all).waiting === 0;
   // After Undo the row is back, and takes the focus. The lines about an action go when the filters change.
   const { busy, handlers, acted, messages, removedLine, dialog } = useFollowUpActions(`${status} ${kind} ${named}`, (followUp) => {
@@ -102,7 +119,7 @@ export function FollowUpsView() {
   }
 
   return (
-    <section aria-label="Follow-ups" className={styles.view}>
+    <section ref={viewRef} aria-label="Follow-ups" className={styles.view} tabIndex={-1}>
       {!(query.data && nothingWaiting) && (
         <p className={styles.lead}>Things you flagged to come back to: fix later, bookmarks and handovers. Select a title to see its trail.</p>
       )}
@@ -130,6 +147,7 @@ export function FollowUpsView() {
       {loadFailed}
       {loading}
       {messages}
+      {banner && <OldHandoversBanner count={old.length} canAct={canAct} buttonRef={reviewRef} onReview={() => setReviewing(true)} />}
       {query.data && nothingWaiting && (
         <div className={styles.empty}>
           <h3>No follow-ups waiting</h3>
@@ -156,6 +174,16 @@ export function FollowUpsView() {
         ))}
       </ul>
       {dialog}
+      {reviewing && (
+        <ClearHandoversDialog
+          handovers={old}
+          now={now}
+          onClose={() => {
+            setReviewing(false);
+            setReviewed(true);
+          }}
+        />
+      )}
     </section>
   );
 }

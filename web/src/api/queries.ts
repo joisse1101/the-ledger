@@ -41,6 +41,9 @@ import type {
   FollowUp,
   FollowUpAction,
   FollowUpRef,
+  DoneItem,
+  DoneSeveral,
+  UndoSeveral,
   IssueDraft,
   IssueWriteRequest,
   TimeRange,
@@ -493,6 +496,27 @@ export function useMarkDone() {
     },
     onSuccess: (answer) => putFollowUp(client, answer),
     onSettled: () => refreshFollowUps(client),
+  });
+}
+
+/** Marks several handovers done as one action, all or none. Settles once the list is loaded again, after a
+ *  refusal too. Local requests only. */
+export function useMarkSeveralDone() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (items: DoneItem[]) =>
+      apiFetch<DoneSeveral>("/api/follow-ups/done", { method: "POST", headers: JSON_HEADERS, body: JSON.stringify({ items }) }),
+    onSettled: () => reloadFollowUps(client),
+  });
+}
+
+/** Undoes such an action on each handover where nothing came after it. Local requests only. */
+export function useUndoSeveral() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (actionId: string) =>
+      apiFetch<UndoSeveral>("/api/follow-ups/undo", { method: "POST", headers: JSON_HEADERS, body: JSON.stringify({ action_id: actionId }) }),
+    onSettled: () => reloadFollowUps(client),
   });
 }
 

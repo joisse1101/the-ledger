@@ -130,6 +130,55 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe("the banner of old handovers", () => {
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  const HOUR_MS = 60 * 60 * 1000;
+  const waited = (id: number, ms: number) =>
+    followUp({ id, title: `Handover ${id}`, kind: "handover", handover: HANDOVER, waiting_since: new Date(Date.now() - ms).toISOString() });
+  const banner = () => screen.queryByRole("button", { name: "Review old handovers" });
+
+  it("counts the handovers that have waited more than 7 days, for the kinds All and Handover only", async () => {
+    stubApi({ followUps: [waited(1, 12 * DAY_MS), waited(2, 15 * DAY_MS), waited(3, 21 * DAY_MS), waited(4, 27 * DAY_MS), waited(5, DAY_MS)] });
+    renderView();
+
+    expect(await screen.findByText("4 handovers have waited more than 7 days.")).toBeInTheDocument();
+    expect(banner()).toHaveAccessibleDescription("Opens a checklist. Nothing is marked done until you press the button there.");
+    fireEvent.click(chip(/^Handover$/));
+    expect(banner()).toBeInTheDocument();
+    for (const name of [/^Bookmark$/, /^Fix later$/]) {
+      fireEvent.click(chip(name));
+      expect(banner()).toBeNull();
+    }
+    fireEvent.click(chip(/^All$/));
+    fireEvent.click(chip(/^Done/));
+    expect(banner()).toBeNull();
+  });
+
+  it("shows nothing at exactly 7 days", async () => {
+    stubApi({ followUps: [waited(1, 7 * DAY_MS)] });
+    renderView();
+
+    await row("Handover 1");
+    expect(banner()).toBeNull();
+    expect(screen.queryByText(/waited more than 7 days/)).toBeNull();
+  });
+
+  it("counts one that has waited an hour longer, in the singular", async () => {
+    stubApi({ followUps: [waited(1, 7 * DAY_MS + HOUR_MS)] });
+    renderView();
+
+    expect(await screen.findByText("1 handover has waited more than 7 days.")).toBeInTheDocument();
+  });
+
+  it("gives another device the count and no button", async () => {
+    stubApi({ followUps: [waited(1, 9 * DAY_MS)], isLocal: false });
+    renderView();
+
+    expect(await screen.findByText("1 handover has waited more than 7 days.")).toBeInTheDocument();
+    expect(banner()).toBeNull();
+  });
+});
+
 describe("the list", () => {
   const list = [
     followUp({ id: 3, title: "Newest", kind: "handover", handover: HANDOVER }),

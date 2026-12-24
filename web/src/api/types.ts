@@ -984,6 +984,8 @@ export interface FollowUp {
   handover: FollowUpHandover | null;
   /** A likely continuation of a Waiting handover; null or absent when there is none. */
   suggestion?: FollowUpSuggestion | null;
+  /** The time of a Waiting handover's newest handover note that counts; null or absent for the rest. */
+  waiting_since?: string | null;
 }
 
 /** A session that may have continued a handover: it edited files the handed-over session also edited. */
@@ -1021,6 +1023,30 @@ export interface ContinuePrompt {
 export interface FollowUpAction {
   follow_up: FollowUp;
   action_id: string;
+}
+
+/** One handover to mark done, with the suggested session the user saw on it, if any. */
+export interface DoneItem {
+  id: number;
+  link_session_id?: string;
+}
+
+/** The answer of `POST /api/follow-ups/done`. */
+export interface DoneSeveral {
+  follow_ups: FollowUp[];
+  action_id: string;
+}
+
+/** The answer of `POST /api/follow-ups/undo`: `skipped` names those changed since, which stay as they are. */
+export interface UndoSeveral extends DoneSeveral {
+  skipped: { id: number; title: string }[];
+}
+
+/** Why a 409 from `POST /api/follow-ups/done` changed nothing, one entry per handover. */
+export interface DoneConflict {
+  id: number;
+  title: string;
+  reason: "not-waiting" | "suggestion-changed";
 }
 
 /** The follow-up fields a message or checkpoint flag carries. */

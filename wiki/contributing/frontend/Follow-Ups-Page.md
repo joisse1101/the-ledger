@@ -14,6 +14,8 @@ This page explains how the Follow-ups view of Manage Sessions is built (the list
 | `web/src/components/sessions/useFollowUpActions.tsx` | The requests, the message with Undo, the failure text, its focus, the Continue dialog and the session picker |
 | `web/src/components/sessions/FollowUpSuggestion.tsx` | "Continued in X?" on a row and on the trail |
 | `web/src/components/sessions/SessionPickerDialog.tsx` | "I continued this in…": picks any session to link |
+| `web/src/components/sessions/OldHandoversBanner.tsx` | The count of old handovers above the Waiting list |
+| `web/src/components/sessions/ClearHandoversDialog.tsx` | The checklist that marks old handovers done, and its undo |
 | `web/src/lib/followUps.ts` | The pure rules: labels, wording, the URL, which actions a status allows and the trail's steps |
 | `web/src/components/sessions/FlagDialog.tsx` | The one dialog of Flag, with `web/src/lib/flagDialog.ts` for its choices and words |
 | `web/src/components/sessions/ContinueDialog.tsx` | Continue, with `web/src/lib/continueDialog.ts` for its words; `handoverContinue` there picks what a card or row continues |
@@ -57,6 +59,19 @@ A follow-up carries `suggestion` (the session, when it started, one shared file'
 | Mark done, while a suggestion shows | `POST .../done` with `link_session_id`, one action for Undo |
 
 The line "Suggestion removed. Still Waiting." stands where the suggestion was, not above the list: `removedLine` of `useFollowUpActions` draws it on the row and the trail, and the trail draws its Undo (`removedUndo`) with the other buttons. A 409 on a request that named the suggestion reads "The suggestion changed"; the mutation hooks load the list again after any answer. A failure line takes the focus. Why this match opens the trail with `{focusSuggestion: true}` as router state, and the trail focuses the reason (`whyText`). A remote device gets the question and the reason without buttons.
+
+## Old handovers
+
+`oldHandovers` is the one rule: a Waiting handover whose `waiting_since` is over `OLD_HANDOVER_HOURS` (168) before the page's clock, which moves when the list is loaded. `FollowUpsView` passes the result to the banner and to `ClearHandoversDialog`, so they agree.
+
+The dialog takes its ticks from the suggestions once, when it opens. Later loads change the rows, not the ticks. It sends `link_session_id` only for a row that shows a suggestion. Not the same work is the single `dismiss` request, and its Undo is the single `undo` route.
+
+| Action | Request |
+|---|---|
+| Mark N done | `POST /api/follow-ups/done` with `{items}` |
+| Undo on the result | `POST /api/follow-ups/undo` with the answer's `action_id` |
+
+Both hooks resolve once the follow-up views are loaded again, so the banner is current when the dialog closes. A 409 with `conflicts` unticks those named. Open session is a link with `target="_blank"`. On close the focus goes to the banner's button, else the first row, else the view.
 
 ## Session picker
 
