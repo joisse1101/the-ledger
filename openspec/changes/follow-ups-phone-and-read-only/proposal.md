@@ -35,3 +35,4 @@ Wiki pages:
 - modified wiki/user-guide/navigating-the-ledger/Remote-Access.md
 - modified wiki/contributing/frontend/Follow-Ups-Page.md
 - modified wiki/contributing/frontend/Shell-And-Theme.md
+- modified wiki/contributing/frontend/Shared-Components.md

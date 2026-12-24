@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams, useLocation } from "react-router-dom";
 import { useFollowUps, useMeta } from "../../api/queries";
+import { useViewportClass } from "../../hooks/useViewportClass";
 import {
   FOLLOW_UP_KIND_CHOICES,
   FOLLOW_UP_KIND_LABELS,
@@ -45,6 +46,7 @@ export function FollowUpsView() {
   const isLocal = useMeta().data?.is_local;
   const readOnly = isLocal === undefined ? undefined : !isLocal;
   const canAct = readOnly === false;
+  const narrow = useViewportClass() === "narrow";
   const [rowToFocus, setRowToFocus] = useState<number | null>(null);
   // The flag dialog's View in Follow-ups names the row to focus, which may not have loaded yet.
   const location = useLocation();
@@ -172,14 +174,20 @@ export function FollowUpsView() {
         <div className={styles.empty}>
           <h3>No follow-ups waiting</h3>
           <p>Press Flag on a session, message or checkpoint to save it for later, bookmark it or hand it over.</p>
-          <HintTip text="Shows your sessions. Then press Flag on a card, message or checkpoint.">
-            {(tipId) => (
-              <Link className="button button-primary" to={{ search: "?view=timeline" }} aria-describedby={tipId}>
-                Open Timeline
-              </Link>
-            )}
-          </HintTip>
-          <p className={styles.hint}>Next: find the session, then press Flag.</p>
+          {readOnly && <p className={styles.hint}>Flagging happens on the PC the Ledger runs on.</p>}
+          {canAct && narrow && <p className={styles.hint}>To flag something, widen this window and open Timeline.</p>}
+          {canAct && !narrow && (
+            <>
+              <HintTip text="Shows your sessions. Then press Flag on a card, message or checkpoint.">
+                {(tipId) => (
+                  <Link className="button button-primary" to={{ search: "?view=timeline" }} aria-describedby={tipId}>
+                    Open Timeline
+                  </Link>
+                )}
+              </HintTip>
+              <p className={styles.hint}>Next: find the session, then press Flag.</p>
+            </>
+          )}
         </div>
       )}
       {query.data && !nothingWaiting && rows.length === 0 && !acted && (

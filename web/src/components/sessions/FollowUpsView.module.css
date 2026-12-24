@@ -13,3 +13,9 @@
 .empty h3 { margin: 0; font-size: 1.17em; }
 .empty p { margin: 0; max-width: 52ch; line-height: 1.5; }
 .empty .hint { color: var(--text-muted); font-size: var(--font-sm); }
+.notice span, .alert span { min-width: 0; overflow-wrap: anywhere; }
+
+/* A touch screen has no hover: a tap would leave the bubble over the next control. It is still read. */
+@media (hover: none) {
+  .view [role="tooltip"] { display: none !important; }
+}

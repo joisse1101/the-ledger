@@ -492,3 +492,17 @@ describe("a dialog opened for a handover", () => {
     expect(screen.getByRole("radio", { name: /Hand over/ })).not.toBeChecked();
   });
 });
+
+describe("as a sheet on a narrow screen", () => {
+  beforeEach(() => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: false, media: query, addEventListener: () => {}, removeEventListener: () => {} }));
+  });
+
+  it("opens, closes with the header's close control and gives the focus back", () => {
+    stubApi();
+    const { opener } = open(NOTE);
+    press("Close dialog");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(opener).toHaveFocus();
+  });
+});

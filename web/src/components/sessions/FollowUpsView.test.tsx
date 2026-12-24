@@ -1,5 +1,5 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createQueryClient } from "../../api/queryClient";
@@ -679,5 +679,43 @@ describe("a suggestion on a row", () => {
 
     await screen.findByText(/^Read only on this device/);
     expect(screen.queryByRole("group", { name: "Continued in this session?" })).toBeNull();
+  });
+});
+
+describe("on a narrow screen", () => {
+  beforeEach(() => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: false, media: query, addEventListener: () => {}, removeEventListener: () => {} }));
+  });
+
+  it("shows the list with every action and names its sessions as text", async () => {
+    stubApi({ followUps: [followUp()] });
+    renderView();
+
+    const item = await row();
+    await waitFor(() => expect(within(item).getAllByRole("button").map((b) => b.textContent)).toEqual(["Continue", "I continued this in…", "Mark done"]));
+    expect(within(item).getAllByRole("link").map((link) => link.textContent)).toEqual(["Focus ring missing"]);
+  });
+
+  it("tells the PC to widen the window when nothing is waiting, with no Timeline link", async () => {
+    stubApi({ followUps: [] });
+    renderView();
+
+    expect(await screen.findByText("To flag something, widen this window and open Timeline.")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Open Timeline" })).toBeNull();
+  });
+});
+
+describe("the empty list on another device", () => {
+  it("says flagging happens on the PC and offers no button, on a wide and a narrow screen", async () => {
+    for (const narrow of [false, true]) {
+      if (narrow) vi.stubGlobal("matchMedia", (query: string) => ({ matches: false, media: query, addEventListener: () => {}, removeEventListener: () => {} }));
+      stubApi({ followUps: [], isLocal: false });
+      renderView();
+
+      expect(await screen.findByText("Flagging happens on the PC the Ledger runs on.")).toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: "Open Timeline" })).toBeNull();
+      expect(screen.queryByText(/widen this window/)).toBeNull();
+      cleanup();
+    }
   });
 });

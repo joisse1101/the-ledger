@@ -35,3 +35,11 @@
 .alert { display: flex; align-items: flex-start; gap: 0.5rem; margin: 0 0 0.75rem; padding: 0.625rem 0.75rem; border: 1px solid var(--color-warning); border-radius: var(--radius-md); font-size: var(--font-sm); line-height: 1.45; }
 .said + .alert { margin: 0.75rem 0 0; }
 .alert svg { flex: none; margin-top: 0.2rem; color: var(--color-warning); }
+
+/* A full-screen sheet scrolls as a whole, so the list has no box of its own. */
+@media (--narrow) {
+  .dialog > div > div:first-of-type > .scroller { flex: none; min-height: 0; }
+  .scroller::before, .scroller::after { display: none; }
+  .list { overflow: visible; }
+  .outcome { max-height: none; overflow: visible; }
+}

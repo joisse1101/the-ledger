@@ -293,3 +293,19 @@ describe("SessionPickerDialog's controls", () => {
   });
 });
 
+
+describe("as a sheet on a narrow screen", () => {
+  beforeEach(() => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: false, media: query, addEventListener: () => {}, removeEventListener: () => {} }));
+  });
+
+  it("opens, closes with the header's close control and gives the focus back", async () => {
+    stubApi(followUp("handover"));
+    const opener = openPicker();
+    await radio(/Day two/);
+    expect(searchBox()).toHaveFocus();
+    fireEvent.click(button("Close dialog"));
+    expect(screen.queryByRole("dialog", { hidden: true })).toBeNull();
+    expect(opener).toHaveFocus();
+  });
+});

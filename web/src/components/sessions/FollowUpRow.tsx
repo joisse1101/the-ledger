@@ -15,6 +15,7 @@ import {
   originSearch,
   type FollowUpActionId,
 } from "../../lib/followUps";
+import { useViewportClass } from "../../hooks/useViewportClass";
 import { HintTip } from "../HintTip";
 import { FollowUpSuggestion } from "./FollowUpSuggestion";
 import styles from "./FollowUpRow.module.css";
@@ -63,9 +64,12 @@ export function FollowUpStatusBadge({ status }: { status: FollowUpStatus }) {
   );
 }
 
-/** A session a follow-up names: a link while it exists, its title and that it is gone once deleted. */
+/** A session a follow-up names: a link while it exists, its title and that it is gone once deleted. A narrow
+ *  screen has no session card to open, so the name is text there. */
 export function SessionName({ title, deleted, search }: { title: string; deleted: boolean; search: URLSearchParams }) {
+  const narrow = useViewportClass() === "narrow";
   if (deleted) return <>{title} (session deleted)</>;
+  if (narrow) return <b>{title}</b>;
   return <Link to={{ search: search.toString() }}>{title}</Link>;
 }
 

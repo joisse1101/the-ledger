@@ -16,7 +16,7 @@ A [follow-up](../../Glossary.md#follow-up) is one such thing. A flag on a sessio
 
 ## On a phone
 
-In a narrow window, open Follow-ups from the **Follow-ups** row on the [Live sessions](Live-Sessions.md#open-follow-ups-from-a-phone) page. It shows without the view switch. A device other than the PC that runs the Ledger can only read it: see [On another device](#on-another-device).
+In a narrow window, open Follow-ups from the **Follow-ups** row on the [Live sessions](Live-Sessions.md#open-follow-ups-from-a-phone) page. It shows without the view switch. Session names are plain text there: open the Ledger on a wider screen to see a session. The dialogs fill the screen, with a close button at the top. A device other than the PC that runs the Ledger can only read it: see [On another device](#on-another-device).
 
 ## On another device
 
@@ -25,7 +25,7 @@ A phone, tablet or second PC that opens the Ledger through [Remote access](Remot
 1. Read the line at the top: "Read only on this device. You can look here. To act, open the Ledger on the PC it runs on."
 2. Choose a **Status** and a **Kind**, and select a title to read its trail.
 3. For a handover, press **Read handover** to read the note, when it was written and its file name, then **Back to the trail**.
-4. **Continue**, **I continued this in…**, **Mark done** and **Reopen** are shown but off, with "Only on the PC the Ledger runs on." above them.
+4. In the list, **Continue**, **I continued this in…**, **Mark done** and **Reopen** are shown but off, with "Only on the PC the Ledger runs on." above them. A trail shows no action buttons, only a line that says only the PC can act on it.
 
 There is no **Undo link**, suggestion, count of old handovers or checklist there.
 
@@ -71,7 +71,7 @@ The number on the **Follow-ups** tab counts the Waiting ones.
 5. Select the session's name to open it at the place you flagged.
 6. Read "Continued in" or "Linked to" for the session that carries it on, and whether the Ledger or you linked it.
 
-"Nothing matches" means other follow-ups exist, so choose another kind or status. "No follow-ups waiting" offers **Open Timeline**, where you can flag a session.
+"Nothing matches" means other follow-ups exist, so choose another kind or status. "No follow-ups waiting" offers **Open Timeline**, where you can flag a session. A narrow window says to widen it first, and another device says that flagging happens on the PC.
 
 ## Act on a follow-up
 

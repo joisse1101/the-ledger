@@ -55,13 +55,15 @@ The note is read with `useHandover` from `GET /api/sessions/{id}/handover?file=`
 | `readOnly` | What shows |
 |---|---|
 | false (this PC, at any width) | Every action |
-| true | The line at the top in place of the lead, and the reason with the buttons of `offActions` turned off |
+| true | The line at the top in place of the lead. A row shows the reason with the buttons of `offActions` turned off; the trail shows no action, only Read handover and one line that only the PC can act. The empty list says flagging happens on the PC and has no button |
 
-`offActions` keeps Continue, I continued this in…, Mark done and Reopen of what `actionsFor` allows; `FollowUpActions` draws them off when given `offReason`, the id of the `OffReason` line. Undo link and Undo are left out, as are the suggestion, the old-handovers banner, its checklist and a note's Flag button. The server refuses every write from another device regardless.
+On a row, `offActions` keeps Continue, I continued this in…, Mark done and Reopen of what `actionsFor` allows; `FollowUpActions` draws them off when given `offReason`, the id of the `OffReason` line. Undo link and Undo are left out, as are the suggestion, the old-handovers banner, its checklist and a note's Flag button. The server refuses every write from another device regardless.
 
 ## Narrow window
 
-A narrow window shows this view alone, without the view switch or the session card: see [Frontend: shell and theme](Shell-And-Theme.md).
+A narrow window shows this view alone, without the view switch or the session card: see [Frontend: shell and theme](Shell-And-Theme.md). The same components serve both widths: CSS does the layout, and the width class only changes content. `SessionName` draws text in place of a link, the trail and the checklist say once to open this on a wider screen, Open session does not show, and the empty list has no Timeline button.
+
+The flag, Continue, picker and checklist dialogs are full-screen sheets there: see [`ConfirmDialog`](Shared-Components.md#confirmdialog).
 
 ## Suggestion
 

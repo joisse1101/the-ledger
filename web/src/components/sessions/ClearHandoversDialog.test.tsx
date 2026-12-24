@@ -349,3 +349,20 @@ describe("the checklist", () => {
     await waitFor(() => expect(screen.getByRole("region", { name: "Follow-ups" })).toHaveFocus());
   });
 });
+
+describe("as a sheet on a narrow screen", () => {
+  beforeEach(() => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: false, media: query, addEventListener: () => {}, removeEventListener: () => {} }));
+  });
+
+  it("opens, closes with the header's close control and gives the focus back to the banner", async () => {
+    stubApi();
+    const dialog = await open();
+    expect(within(dialog).queryByRole("link", { name: "Open session" })).toBeNull();
+    expect(within(dialog).getAllByText("Open this on a wider screen to see the session.")).toHaveLength(1);
+    expect(within(dialog).getAllByRole("button", { name: "Not the same work" })).toHaveLength(3);
+    press(dialog, "Close dialog");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(await review()).toHaveFocus();
+  });
+});

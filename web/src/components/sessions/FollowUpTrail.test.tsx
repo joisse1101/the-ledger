@@ -300,19 +300,15 @@ describe("the trail", () => {
     expect(within(trail).getByRole("link", { name: "GitHub issue #12" })).toHaveAttribute("href", "https://example.com/acme/app/issues/12");
   });
 
-  it("turns each action off on another device, with the reason, and still lets it read the note", async () => {
+  it("on another device shows no action, says why, and still lets it read the note", async () => {
     const calls = stubApi(followUp(), { isLocal: false });
     renderTrail();
 
     expect(await screen.findByText(/^Read only on this device/)).toBeInTheDocument();
     const trail = await card();
-    expect(buttons(trail)).toEqual(["Continue", "I continued this in…", "Mark done", "Read handover"]);
-    for (const name of ["Continue", "I continued this in…", "Mark done"]) {
-      const off = within(trail).getByRole("button", { name });
-      expect(off).toBeDisabled();
-      expect(off).toHaveAccessibleDescription(expect.stringContaining("Only on the PC the Ledger runs on."));
-    }
-    expect(within(trail).getByText("Only on the PC the Ledger runs on.")).toBeVisible();
+    expect(buttons(trail)).toEqual(["Read handover"]);
+    expect(within(trail).getByText("Only on the PC the Ledger runs on can you act on this.")).toBeVisible();
+    expect(within(trail).queryByRole("link", { name: "Open session" })).toBeNull();
 
     await press("Read handover");
     expect(await screen.findByLabelText("Handover text")).toHaveTextContent("Where it stopped: retries work.");
@@ -410,3 +406,35 @@ describe("a link made by Mark done, and a linked bookmark", () => {
   });
 });
 
+
+describe("the trail on a narrow screen", () => {
+  const LINE = "Open this on a wider screen to see the session.";
+
+  beforeEach(() => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: false, media: query, addEventListener: () => {}, removeEventListener: () => {} }));
+  });
+
+  it("names its sessions as text, says where to open them once, and keeps every action", async () => {
+    stubApi(followUp());
+    renderTrail();
+
+    const trail = await card();
+    await within(trail).findByRole("button", { name: "Continue" });
+    expect(steps(trail)[0]).toBe("Handed over in Release libMon 14 Dec 23:58 · by you");
+    expect(within(trail).queryByRole("link", { name: "Release lib" })).toBeNull();
+    expect(within(trail).getAllByText(LINE)).toHaveLength(1);
+    expect(buttons(trail)).toEqual(["Continue", "I continued this in…", "Mark done", "Read handover"]);
+    expect(screen.queryByRole("radio")).toBeNull();
+  });
+
+  it("on another device says both lines and offers only the note", async () => {
+    stubApi(followUp(), { isLocal: false });
+    renderTrail();
+
+    expect(await screen.findByText(/^Read only on this device/)).toBeInTheDocument();
+    const trail = await card();
+    expect(within(trail).getByText(LINE)).toBeInTheDocument();
+    expect(within(trail).getByText("Only on the PC the Ledger runs on can you act on this.")).toBeInTheDocument();
+    expect(buttons(trail)).toEqual(["Read handover"]);
+  });
+});

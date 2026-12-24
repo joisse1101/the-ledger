@@ -12,8 +12,8 @@ Satisfies: responsive-layout (Projects and Sessions are desktop only), follow-up
 
 Satisfies: follow-ups-view (Follow-ups works on a phone).
 
-- [ ] 2.1 Lay out the list, the empty state and the trail for a narrow screen from their `-mobile` design files. Verify with the component tests at the narrow width class: session names as text on the trail, and no view switch.
-- [ ] 2.2 Show the flag, Continue, picker and checklist dialogs as sheets, from their `-mobile` design files where there is one. Verify with their tests at the narrow width class: open, close, and focus back on the opening button.
+- [x] 2.1 Lay out the list, the empty state and the trail for a narrow screen from their `-mobile` design files. Verify with the component tests at the narrow width class: session names as text on the trail, and no view switch.
+- [x] 2.2 Show the flag, Continue, picker and checklist dialogs as sheets, from their `-mobile` design files where there is one. Verify with their tests at the narrow width class: open, close, and focus back on the opening button.
 
 ## 3. Read only
 

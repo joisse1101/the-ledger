@@ -272,3 +272,18 @@ describe("the drawn details", () => {
     await waitFor(() => expect(screen.getByRole("heading", { name: "Continue: Backup retries" })).toHaveFocus());
   });
 });
+
+describe("as a sheet on a narrow screen", () => {
+  beforeEach(() => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: false, media: query, addEventListener: () => {}, removeEventListener: () => {} }));
+  });
+
+  it("opens, closes with the header's close control and gives the focus back", async () => {
+    stubApi();
+    const { opener } = await open();
+    expect(screen.getByRole("radio", { name: /In a new session/ })).toHaveFocus();
+    press("Close dialog");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(opener).toHaveFocus();
+  });
+});

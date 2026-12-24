@@ -126,3 +126,84 @@
   text-align: left;
   font-size: var(--font-sm);
 }
+
+.root .close {
+  display: none;
+}
+
+/* On a phone these dialogs are full-screen sheets, as the session card is: the title stays at the top, the
+   buttons at the bottom, and what is between them scrolls. */
+@media (--narrow) {
+  .root.drawn {
+    position: fixed;
+    inset: 0;
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 100%;
+    height: 100dvh;
+    max-height: 100dvh;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    overflow: hidden;
+  }
+
+  .drawn .body {
+    box-sizing: border-box;
+    height: 100%;
+    overflow-y: auto;
+    gap: 0;
+    padding: 0;
+    scroll-padding-block: 5rem 9rem;
+  }
+
+  .drawn .title {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    flex: none;
+    min-height: var(--tap);
+    max-height: 30dvh; /* a very long title must leave room for the content and the buttons */
+    overflow-y: auto;
+    padding: calc(0.75rem + env(safe-area-inset-top)) calc(var(--gutter) + var(--tap) + env(safe-area-inset-right)) 0.75rem
+      calc(var(--gutter) + env(safe-area-inset-left));
+    border-bottom: 1px solid var(--border-subtle);
+    background: var(--bg-surface);
+    overflow-wrap: anywhere;
+  }
+
+  .drawn .body .content {
+    flex: 1 0 auto;
+    padding: 0.75rem calc(var(--gutter) + env(safe-area-inset-right)) 0.75rem calc(var(--gutter) + env(safe-area-inset-left));
+  }
+
+  .drawn .error {
+    padding: 0 var(--gutter) 0.75rem;
+  }
+
+  .drawn .actions {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    flex: none;
+    padding: 0.75rem calc(var(--gutter) + env(safe-area-inset-right)) calc(0.75rem + env(safe-area-inset-bottom))
+      calc(var(--gutter) + env(safe-area-inset-left));
+    border-top: 1px solid var(--border-subtle);
+    background: var(--bg-surface);
+  }
+
+  .root.drawn .close {
+    display: inline-flex;
+    position: absolute;
+    z-index: 3;
+    top: calc(0.5rem + env(safe-area-inset-top));
+    right: calc(0.5rem + env(safe-area-inset-right));
+  }
+}
+
+/* A touch screen has no hover: a tap would leave the bubble over what it just opened. It is still read. */
+@media (hover: none) {
+  .drawn [role="tooltip"] {
+    display: none !important;
+  }
+}
