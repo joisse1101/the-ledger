@@ -80,6 +80,7 @@ def get_timeline(
             ok_times.get(t.session_id),
             handover_view(handovers[t.session_id], t.cwd, t.folder or t.cwd) if t.session_id in handovers else None,
             links[t.session_id],
+            (checkpoints.get(t.session_id) or {}).get("latest_ok"),
         )
         for t in transcripts
     ]

@@ -31,6 +31,17 @@ The page shows the reasons the API already sends for Claude actions (`claude` on
 ### D5. Try again keeps what the user typed
 The state of a handover run already lives in the running backend. It also keeps the request's note and point, and `GET /api/sessions/{id}/handover/run` returns them. The card's Try again opens the flag dialog with them. Alternative: columns in `handover_failures`. Rejected, because a table change is not worth a note that only matters until the next try.
 
+### D6. A failed summary does not hide the last good one
+A Timeline card carries `last_summary` (the newest summary that worked) beside `latest_checkpoint` (the newest attempt). The card shows the first and warns about the second.
+
+### D7. Differences from the design that stay
+- See the trail stands beside "Waiting in Follow-ups", and "Continues" is itself the link to the trail, so one link does not appear twice.
+- The estimate of a Claude action is a dialog, not a box on the card, as on every other surface.
+- The Live list says "Needs you" and shows what the session waits for in its own column. The other surfaces show the label "Needs decision: <tool>" of session-status.
+- The range button says "Months". The empty lists use the wording of the report's design file.
+- The copied report has no "Waiting in Follow-ups" lines, which the design only marks as proposed.
+- The failed refresh of All sessions shows in the header only, as before this change.
+
 ## Risks / Trade-offs
 
 - [Many design files in one change] → tasks go surface by surface, and the review runs in two passes.

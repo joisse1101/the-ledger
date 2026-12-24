@@ -348,3 +348,27 @@ def test_every_session_payload_carries_the_flag_count_and_flagged_only_agrees(lo
     assert log.get("/api/sessions/mock-a").json()["flag_count"] == 0
     assert log.get("/api/sessions/mock-b").json()["flag_count"] == 2
     assert "latest_follow_up" not in log.get("/api/timeline").json()["cards"][0]
+
+
+@pytest.mark.parametrize("attempts, latest, last", [
+    (["ok", "failed"], 1, 0),
+    (["failed"], 0, None),
+    (["failed", "ok"], 1, 1),
+    ([], None, None),
+])
+def test_a_card_keeps_the_last_summary_that_worked_beside_the_newest_attempt(log, attempts, latest, last):
+    saved = [
+        store.add_checkpoint(
+            "mock-b", f"2024-01-0{n + 1}T10:00:00+00:00", "words" if state == "ok" else "", "ledger", state,
+            None, "" if state == "ok" else "Claude did not answer.",
+        )["id"]
+        for n, state in enumerate(attempts)
+    ]
+
+    card = next(c for c in log.get("/api/timeline").json()["cards"] if c["session_id"] == "mock-b")
+
+    assert (card["latest_checkpoint"] or {}).get("id") == (None if latest is None else saved[latest])
+    assert (card["last_summary"] or {}).get("id") == (None if last is None else saved[last])
+    if last is not None:
+        assert card["last_summary"]["state"] == "ok" and "error" not in card["last_summary"]
+        assert set(card["last_summary"]) == {"id", "created_at", "summary", "state", "source"}

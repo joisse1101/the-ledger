@@ -59,7 +59,8 @@ def get_checkpoint(session_id: str, checkpoint_id: int) -> Optional[dict[str, An
 
 
 def checkpoint_stats(session_ids: list[str]) -> dict[str, dict[str, Any]]:
-    """Per session id with checkpoints: `count` and `latest` (the newest checkpoint row)."""
+    """Per session id with checkpoints: `count`, `latest` (the newest checkpoint row) and `latest_ok` (the newest
+    one that worked, or None)."""
     if not session_ids:
         return {}
     marks = ",".join("?" * len(session_ids))
@@ -70,9 +71,11 @@ def checkpoint_stats(session_ids: list[str]) -> dict[str, dict[str, Any]]:
         ).fetchall()
     stats: dict[str, dict[str, Any]] = {}
     for row in rows:
-        entry = stats.setdefault(row["session_id"], {"count": 0, "latest": None})
+        entry = stats.setdefault(row["session_id"], {"count": 0, "latest": None, "latest_ok": None})
         entry["count"] += 1
         entry["latest"] = dict(row)
+        if row["state"] == "ok":
+            entry["latest_ok"] = entry["latest"]
     return stats
 
 
