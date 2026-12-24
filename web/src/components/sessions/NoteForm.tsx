@@ -15,6 +15,7 @@ import {
   tomorrowDay,
 } from "../../lib/notes";
 import { ButtonSelector } from "../ButtonSelector";
+import { HintTip } from "../HintTip";
 import { Toast } from "../Toast";
 import styles from "./NoteForm.module.css";
 
@@ -171,6 +172,7 @@ export function NoteForm({ initial, editing, sessionTitle, onClose }: NoteFormPr
             <textarea
               id={textId}
               ref={textRef}
+              placeholder="Write it as you think it"
               className={textError ? styles.invalid : undefined}
               value={text}
               aria-invalid={textError}
@@ -192,7 +194,7 @@ export function NoteForm({ initial, editing, sessionTitle, onClose }: NoteFormPr
           </div>
           <div className={styles.field}>
             <label htmlFor={`${ids}-next`}>Next action (optional)</label>
-            <input id={`${ids}-next`} type="text" value={nextAction} onChange={(event) => setNextAction(event.target.value)} />
+            <input id={`${ids}-next`} type="text" placeholder="The next thing to do, in one line" value={nextAction} onChange={(event) => setNextAction(event.target.value)} />
           </div>
           <div className={styles.field}>
             <span className={styles.label} id={`${ids}-remind`}>
@@ -253,12 +255,20 @@ export function NoteForm({ initial, editing, sessionTitle, onClose }: NoteFormPr
             {dayError && <FieldError id={`${dayId}-error`}>{PAST_DAY_MESSAGE}</FieldError>}
           </div>
           <div className={styles.actions}>
-            <button type="button" className="button" onClick={() => dialogRef.current?.close()}>
-              Cancel
-            </button>
-            <button type="submit" className="button button-primary">
-              {create.isPending || update.isPending ? "Saving…" : "Save note"}
-            </button>
+            <HintTip text="Closes this without changing anything.">
+              {(tipId) => (
+                <button type="button" className="button" aria-describedby={tipId} onClick={() => dialogRef.current?.close()}>
+                  Cancel
+                </button>
+              )}
+            </HintTip>
+            <HintTip text="Saves your note. It then shows in the Timeline." align="end">
+              {(tipId) => (
+                <button type="submit" className="button button-primary" aria-describedby={tipId}>
+                  {create.isPending || update.isPending ? "Saving…" : "Save note"}
+                </button>
+              )}
+            </HintTip>
           </div>
         </form>
       </dialog>

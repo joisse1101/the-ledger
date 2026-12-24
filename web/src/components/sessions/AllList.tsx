@@ -11,7 +11,7 @@ import type { SessionFiltersState } from "../../hooks/useSessionFilters";
 import { toApiParams } from "../../lib/sessionFilters";
 import { sessionActions, showsResumeCommand } from "../../lib/sessionActions";
 import { ActionsMenu } from "../ActionsMenu";
-import { handoverContinue } from "./ContinueButton";
+import { handoverContinue } from "../../lib/continueDialog";
 import { ContinueDialog } from "./ContinueDialog";
 import { useCopyResume } from "./CopyResumeCommand";
 import { FlagDialog } from "./FlagDialog";

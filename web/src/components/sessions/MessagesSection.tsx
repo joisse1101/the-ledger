@@ -18,7 +18,7 @@ function followUpWords(flag: MessageFlag): string {
   return `${FOLLOW_UP_KIND_LABELS[flag.follow_up_kind]} · ${FOLLOW_UP_STATUS_LABELS[flag.follow_up_status]}`;
 }
 
-function roleLabel(message: SessionMessage): string {
+export function roleLabel(message: SessionMessage): string {
   return message.kind === "tool_result" ? "Tool result" : ROLE_LABELS[message.role];
 }
 

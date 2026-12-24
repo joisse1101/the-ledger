@@ -6,7 +6,7 @@ import { useSessionOrigin } from "../../api/queries";
 import type { SessionResponse } from "../../api/types";
 import { sessionActions, showsResumeCommand, type SessionAction, type SessionActionId } from "../../lib/sessionActions";
 import { HintTip } from "../HintTip";
-import { handoverContinue } from "./ContinueButton";
+import { handoverContinue } from "../../lib/continueDialog";
 import { ContinueDialog } from "./ContinueDialog";
 import { CopyResumeButton, ResumeStatusLine, resumeCommandText, useCopyResume } from "./CopyResumeCommand";
 import { FlagDialog } from "./FlagDialog";
@@ -32,7 +32,7 @@ function cardActions(data: SessionResponse, isLocal: boolean): SessionAction[] {
   ).main;
 }
 
-function ActionButton({
+export function ActionButton({
   action,
   primary,
   reasonId,

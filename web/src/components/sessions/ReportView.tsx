@@ -12,7 +12,9 @@ import {
   toApiParams,
   type RangeName,
 } from "../../lib/sessionFilters";
+import { HintTip } from "../HintTip";
 import { CloseIcon } from "../icons";
+import { FlagTag } from "./FlagTag";
 import { FollowUpLine } from "./FollowUpLine";
 import { SessionsFilterBar } from "./SessionsFilterBar";
 import { StatusBadge } from "./StatusBadge";
@@ -56,7 +58,7 @@ function CompletedLine({
         <button
           type="button"
           className="tl-tlink"
-          title="Open session card"
+          title="Opens the full session, with its messages. Nothing changes."
           onClick={() => onOpen(item.session_id)}
         >
           {item.title}
@@ -66,6 +68,9 @@ function CompletedLine({
             <StatusBadge session={{ status: "handed-over", status_label: "Handed over" }} />
           </span>
         )}
+        <span className="tl-gap">
+          <FlagTag count={item.flag_count} />
+        </span>
         {item.why && <span className="tl-note">Why: {item.why}</span>}
         <FollowUpLine links={item.follow_up} seeTrail />
         {noSummary && <span className="tl-note">No summary yet</span>}
@@ -89,12 +94,16 @@ function GoingLine({
         <button
           type="button"
           className="tl-tlink"
-          title="Open session card"
+          title="Opens the full session, with its messages. Nothing changes."
           onClick={() => onOpen(item.session_id)}
         >
           {item.title}
         </button>
+        <span className="tl-gap">
+          <FlagTag count={item.flag_count} />
+        </span>
         {item.note && <span className="tl-note">{item.note}</span>}
+        <FollowUpLine links={item.follow_up} seeTrail />
       </span>
       <span className="tl-end lg-path">{item.git_branch}</span>
     </li>
@@ -127,13 +136,17 @@ function EmptyCompleted({
           ` ${section.ongoing.length === 1 ? "One session is" : `${plural(section.ongoing.length, "session")} are`} still going.`}
       </p>
       {nextRange && (
-        <button
+        <HintTip text="Shows the report for the next wider range.">
+{(tipId) => (
+<button aria-describedby={tipId}
           type="button"
           className="lg-link"
           onClick={() => onTryRange(nextRange)}
         >
           Try {RANGE_LABELS[nextRange]}
         </button>
+)}
+</HintTip>
       )}
     </div>
   );
@@ -264,11 +277,13 @@ export function ReportView({
         </div>
         <div className="tl-copybox">
           <div className="tl-copyrow">
-            <button
+            <HintTip text="Copies the report as Markdown. Paste it where you need it.">
+{(tipId) => (
+<button
               type="button"
               className="button button-primary"
               disabled={!report || report.completed_count === 0}
-              aria-describedby="report-copy-why"
+              aria-describedby={report && report.completed_count === 0 ? `report-copy-why ${tipId}` : tipId}
               onClick={() => report && copy(report.markdown)}
             >
               <svg {...SVG}>
@@ -277,11 +292,13 @@ export function ReportView({
               </svg>
               {preview !== null ? "Copied" : "Copy as text"}
             </button>
+)}
+</HintTip>
             {missing.button}
           </div>
           {report && report.completed_count === 0 && (
             <p className="tl-mcp" id="report-copy-why">
-              Nothing to copy: no ended sessions in this range.
+              Nothing to copy: no finished sessions in this range.
             </p>
           )}
           {missing.notes}
@@ -323,7 +340,9 @@ export function ReportView({
                 {plural(report.completed_count, "line")} as Markdown. Preview:
               </span>
             </p>
-            <button
+            <HintTip text="Closes the preview. The text stays on the clipboard." align="end">
+{(tipId) => (
+<button aria-describedby={tipId}
               type="button"
               className="icon-button"
               aria-label="Close preview"
@@ -331,6 +350,8 @@ export function ReportView({
             >
               <CloseIcon />
             </button>
+)}
+</HintTip>
           </div>
           <pre className="tl-pre">{preview}</pre>
         </section>
@@ -338,9 +359,13 @@ export function ReportView({
       {report && report.projects.length === 0 && (
         <p className="lg-empty">
           No sessions match these filters.{" "}
-          <button type="button" className="lg-link" onClick={filterState.clear}>
+          <HintTip text="Returns to the default filters.">
+{(tipId) => (
+<button aria-describedby={tipId} type="button" className="lg-link" onClick={filterState.clear}>
             Show all sessions
           </button>
+)}
+</HintTip>
         </p>
       )}
       {report && report.projects.length > 0 && (

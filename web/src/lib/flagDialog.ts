@@ -38,6 +38,13 @@ export type FlagSource =
 
 export type FlagChoice = FlagKind | "handover";
 
+/** What the flag dialog opens with filled in, for Hand over… and Try again. */
+export interface FlagPrefill {
+  initialChoice?: FlagChoice;
+  initialNote?: string;
+  initialPoint?: HandoverPoint | null;
+}
+
 export interface ChoiceOption {
   choice: FlagChoice;
   label: string;

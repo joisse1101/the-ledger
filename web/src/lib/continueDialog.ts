@@ -1,6 +1,6 @@
 // The words of the Continue dialog: what the kind and the status make of a copy, and why the same session is off.
 
-import type { ContinuePrompt, FollowUpKind, FollowUpStatus } from "../api/types";
+import type { ContinuePrompt, FollowUpKind, FollowUpStatus, HandoverView } from "../api/types";
 import { FOLLOW_UP_STATUS_LABELS } from "./followUps";
 
 export type ContinueWhere = "new" | "same";
@@ -42,4 +42,12 @@ export function sameOff(answer: ContinuePrompt): string | null {
   if (!state) return "Off: there is no session to reopen.";
   if (state === "deleted") return "Off: the original session was deleted.";
   return state === "folder-gone" ? "Off: the folder it started in no longer exists." : null;
+}
+
+/** What Continue opens for a handed-over session: its handover's follow-up. Null when there is none yet (the
+ *  card offers to create it) or it is Done. */
+export function handoverContinue(handover: HandoverView | null | undefined, project: string): ContinueSource | null {
+  const followUp = handover?.follow_up;
+  if (!followUp || followUp.status === "done") return null;
+  return { id: followUp.id, title: followUp.title, status: followUp.status, kind: "handover", project };
 }

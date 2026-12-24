@@ -4,15 +4,14 @@ import {
   useCheckpoints,
   useNotes,
   useEditCheckpointNote,
-  useMarkDone,
-  useUndoFollowUp,
 } from "../../api/queries";
 import type { Checkpoint, CheckpointFlag, TimelineCard as Card } from "../../api/types";
 import type { FlagSessionInfo, FlagSource } from "../../lib/flagDialog";
 import { FOLLOW_UP_STATUS_LABELS } from "../../lib/followUps";
 import { clock, clockWithDay } from "../../lib/timeline";
 import { HintTip } from "../HintTip";
-import { Toast, type ToastAction } from "../Toast";
+import { Toast } from "../Toast";
+import { FlagPanel } from "./FlagPanel";
 import { FollowUpKindBadge, FollowUpStatusBadge } from "./FollowUpRow";
 import { NoteCard } from "./NoteCard";
 import noteStyles from "./NoteCard.module.css";
@@ -136,11 +135,6 @@ interface Failure {
   retry: () => void;
 }
 
-interface ToastState {
-  message: string;
-  actions: ToastAction[];
-}
-
 export interface CheckpointHistoryProps {
   card: Card;
   now: Date;
@@ -157,21 +151,21 @@ export interface CheckpointHistoryProps {
 }
 
 /** A session's checkpoint history, with a flag on every row that opens the flag dialog; on a flagged row, its
- *  note, its follow-up, Edit note and Mark done with Undo. */
+ *  note, its follow-up and Edit note, and a filled flag that opens the panel with Mark done. */
 export function CheckpointHistory({ card, now, canFlag = false, onShowIssue, onFlag, session, focusRow = null }: CheckpointHistoryProps) {
   const sessionId = card.session_id;
   const query = useCheckpoints(sessionId, true);
   const sessionNotes = useNotes({ sessionId }).data ?? [];
   const flagsQuery = useCheckpointFlags(sessionId, true);
   const editNote = useEditCheckpointNote();
-  const markDone = useMarkDone();
-  const undo = useUndoFollowUp();
   const [flaggedOnly, setFlaggedOnly] = useState(false);
   const [showEarlier, setShowEarlier] = useState(false);
   // The key of the row whose note is being edited.
   const [editing, setEditing] = useState<string | null>(null);
   const [failure, setFailure] = useState<Failure | null>(null);
-  const [toast, setToast] = useState<ToastState | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  // The key of the row whose follow-up panel is open.
+  const [panel, setPanel] = useState<string | null>(null);
   // Where a saved or failed note puts the focus: the box or its buttons are gone or were disabled.
   const [focusOn, setFocusOn] = useState<{ rowKey: string; part: "edit" | "failure" } | null>(null);
   const listRef = useRef<HTMLOListElement>(null);
@@ -239,15 +233,13 @@ export function CheckpointHistory({ card, now, canFlag = false, onShowIssue, onF
   const hiddenCount = flaggedOnly || showEarlier || (focusIndex >= 0 && focusIndex < collapsedFrom) ? 0 : collapsedFrom;
   const shown = flaggedOnly ? flaggedRows : allRows.slice(hiddenCount);
 
-  const notify = (message: string, actions: ToastAction[] = []) => setToast({ message, actions });
-
   async function submitNote(flag: CheckpointFlag, row: HistoryRow, note: string): Promise<void> {
     setFailure(null);
     try {
       await editNote.mutateAsync({ flagId: flag.id, note });
       setEditing(null);
       setFocusOn({ rowKey: row.key, part: "edit" });
-      notify("Note saved.");
+      setToast("Note saved.");
     } catch {
       setFailure({
         rowKey: row.key,
@@ -255,33 +247,6 @@ export function CheckpointHistory({ card, now, canFlag = false, onShowIssue, onF
         retry: () => void submitNote(flag, row, note),
       });
       setFocusOn({ rowKey: row.key, part: "failure" });
-    }
-  }
-
-  async function takeBack(flag: CheckpointFlag, row: HistoryRow, actionId: string): Promise<void> {
-    setFailure(null);
-    try {
-      await undo.mutateAsync({ id: flag.follow_up_id, actionId });
-    } catch {
-      setFailure({
-        rowKey: row.key,
-        message: `Couldn’t undo Mark done on ${rowTime(row)}. Nothing changed. Try again.`,
-        retry: () => void takeBack(flag, row, actionId),
-      });
-    }
-  }
-
-  async function close(flag: CheckpointFlag, row: HistoryRow): Promise<void> {
-    setFailure(null);
-    try {
-      const { action_id } = await markDone.mutateAsync(flag.follow_up_id);
-      notify(`Marked done: ${rowTime(row)}.`, [{ label: "Undo", onClick: () => void takeBack(flag, row, action_id) }]);
-    } catch {
-      setFailure({
-        rowKey: row.key,
-        message: `Couldn’t mark ${rowTime(row)} done. Nothing changed. Try again.`,
-        retry: () => void close(flag, row),
-      });
     }
   }
 
@@ -304,10 +269,14 @@ export function CheckpointHistory({ card, now, canFlag = false, onShowIssue, onF
           Checkpoint history · {allRows.length} {allRows.length === 1 ? "entry" : "entries"}
           {flaggedRows.length > 0 && ` · ${flaggedRows.length} flagged`}
         </h4>
-        <button type="button" className="button lg-toggle" aria-pressed={flaggedOnly} onClick={() => setFlaggedOnly((on) => !on)}>
+        <HintTip text="Keeps only the flagged checkpoints. Press again to show all.">
+{(tipId) => (
+<button type="button" aria-describedby={tipId} className="button lg-toggle" aria-pressed={flaggedOnly} onClick={() => setFlaggedOnly((on) => !on)}>
           <FlagIcon filled={flaggedOnly} />
           Flagged only
         </button>
+)}
+</HintTip>
       </div>
       {flaggedOnly && (
         <p className="lg-hint" role="status">
@@ -325,9 +294,13 @@ export function CheckpointHistory({ card, now, canFlag = false, onShowIssue, onF
       {hiddenCount > 0 && (
         <p className="lg-hint lg-earlier">
           {hiddenCount} earlier {hiddenCount === 1 ? "entry" : "entries"} hidden here{" "}
-          <button type="button" className="lg-link" onClick={() => setShowEarlier(true)}>
+          <HintTip text="Shows the older checkpoints too.">
+{(tipId) => (
+<button type="button" aria-describedby={tipId} className="lg-link" onClick={() => setShowEarlier(true)}>
             Show earlier
           </button>
+)}
+</HintTip>
         </p>
       )}
       <ol className="lg-tl" ref={listRef}>
@@ -336,7 +309,18 @@ export function CheckpointHistory({ card, now, canFlag = false, onShowIssue, onF
           const time = rowTime(row);
           const rowFailure = failure?.rowKey === row.key ? failure : null;
           return (
-            <li key={row.key} data-row={row.key} className={`lg-cp ${cls}`.trim()}>
+            <li
+              key={row.key}
+              data-row={row.key}
+              className={`lg-cp ${cls}`.trim()}
+              onKeyDown={(event) => {
+                if (event.key !== "Escape" || panel !== row.key) return;
+                event.preventDefault();
+                event.stopPropagation();
+                setPanel(null);
+                event.currentTarget.querySelector<HTMLElement>('[data-focus="flag"]')?.focus();
+              }}
+            >
               <time className="lg-t" dateTime={row.time ?? undefined}>
                 {row.time ? clockWithDay(new Date(row.time), now) : "--"}
               </time>
@@ -379,14 +363,12 @@ export function CheckpointHistory({ card, now, canFlag = false, onShowIssue, onF
                             </button>
                           )}
                         </HintTip>
-                        {flag.follow_up_status !== "done" && (
-                          <button type="button" className="button lg-quiet" disabled={markDone.isPending} onClick={() => void close(flag, row)}>
-                            Mark done
-                          </button>
-                        )}
                       </>
                     )}
                   </div>
+                )}
+                {canFlag && flag && panel === row.key && (
+                  <FlagPanel label="Follow-up of this flag" followUpId={flag.follow_up_id} status={flag.follow_up_status} />
                 )}
                 {canFlag && flag && editing === row.key && (
                   <NoteBox
@@ -428,6 +410,25 @@ export function CheckpointHistory({ card, now, canFlag = false, onShowIssue, onF
                 </span>
               )}
               {canFlag && flag && (
+                <span className="lg-flagcell">
+                  <HintTip text="Shows the follow-up this flag made. Next, view it or mark it done." align="end">
+                    {(tipId) => (
+                      <button
+                        type="button"
+                        className="icon-button lg-flagbtn is-on"
+                        data-focus="flag"
+                        aria-label={`Flagged ${time}. Show its follow-up`}
+                        aria-describedby={tipId}
+                        aria-expanded={panel === row.key}
+                        onClick={() => setPanel(panel === row.key ? null : row.key)}
+                      >
+                        <FlagIcon filled />
+                      </button>
+                    )}
+                  </HintTip>
+                </span>
+              )}
+              {!canFlag && flag && (
                 <span className="icon-button lg-flagbtn is-on" role="img" aria-label={`Flagged checkpoint at ${time}`}>
                   <FlagIcon filled />
                 </span>
@@ -435,9 +436,13 @@ export function CheckpointHistory({ card, now, canFlag = false, onShowIssue, onF
               {rowFailure && (
                 <div className="lg-flagged-row lg-flagfail" role="alert" tabIndex={-1} data-focus="failure">
                   <span>{rowFailure.message}</span>
-                  <button type="button" className="button" onClick={rowFailure.retry}>
+                  <HintTip text="Tries the same step again.">
+{(tipId) => (
+<button type="button" aria-describedby={tipId} className="button" onClick={rowFailure.retry}>
                     Retry
                   </button>
+)}
+</HintTip>
                 </div>
               )}
             </li>
@@ -453,7 +458,7 @@ export function CheckpointHistory({ card, now, canFlag = false, onShowIssue, onF
           ))}
         </ul>
       )}
-      {toast && <Toast message={toast.message} actions={toast.actions} onClose={() => setToast(null)} />}
+      {toast && <Toast message={toast} actions={[]} onClose={() => setToast(null)} />}
     </div>
   );
 }

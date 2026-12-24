@@ -110,6 +110,20 @@ describe("the progress report (Group by Project)", () => {
     expect(screen.getByTestId("search").textContent).toContain("followup=7");
   });
 
+  it("says where a finished line was continued, and counts the flags of each line", async () => {
+    const continued = {
+      ...REPORT.projects[0].completed[0], flag_count: 2,
+      follow_up: { waiting: null, continued_in: { id: 7, session_id: "mock-8", title: "Mock day two", deleted: false }, continues: null },
+    };
+    stubApi({ ...REPORT, projects: [{ ...REPORT.projects[0], completed: [continued] }] });
+    renderReport();
+
+    const alpha = await screen.findByRole("region", { name: "alpha" });
+    expect(within(alpha).getByRole("link", { name: "Mock day two" })).toBeInTheDocument();
+    expect(within(alpha).getByText("Continued in", { exact: false, selector: "span" })).toBeInTheDocument();
+    expect(within(alpha).getByText("2 flagged")).toBeInTheDocument();
+  });
+
   it("copies the server's Markdown unchanged and shows it as a preview", async () => {
     stubApi(REPORT);
     renderReport();
@@ -142,7 +156,7 @@ describe("the progress report (Group by Project)", () => {
     renderReport();
 
     expect(await screen.findByRole("button", { name: "Copy as text" })).toBeDisabled();
-    expect(await screen.findByText("Nothing to copy: no ended sessions in this range.")).toBeInTheDocument();
+    expect(await screen.findByText("Nothing to copy: no finished sessions in this range.")).toBeInTheDocument();
   });
 
   it("shows an empty state with a way back when no session matches", async () => {

@@ -15,7 +15,7 @@ This page explains how the Follow-ups view of Manage Sessions is built (the list
 | `web/src/components/sessions/LinkSessionDialog.tsx` | Picks the live session to link |
 | `web/src/lib/followUps.ts` | The pure rules: labels, wording, the URL, which actions a status allows and the trail's steps |
 | `web/src/components/sessions/FlagDialog.tsx` | The one dialog of Flag, with `web/src/lib/flagDialog.ts` for its choices and words |
-| `web/src/components/sessions/ContinueDialog.tsx` | Continue, with `web/src/lib/continueDialog.ts` for its words; `ContinueButton.tsx` is its button on cards and rows |
+| `web/src/components/sessions/ContinueDialog.tsx` | Continue, with `web/src/lib/continueDialog.ts` for its words; `handoverContinue` there picks what a card or row continues |
 
 ## URL
 

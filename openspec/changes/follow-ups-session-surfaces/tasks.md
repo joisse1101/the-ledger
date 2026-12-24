@@ -19,10 +19,10 @@ Satisfies: web-dashboard (The list explains its rows and costs, The session card
 
 Satisfies: web-dashboard (Cards offer Summarise on request, Rows and cards keep their flag count, The Timeline card words, The progress report uses the follow-up words).
 
-- [ ] 3.1 Rework `TimelineCard.tsx` and `CheckpointHistory.tsx` from `TimelineCard.dc.html`, `SessionsTimeline.dc.html`, `TimelineStates.dc.html` and `CheckpointFlag.dc.html`, and remove `HandoverIssueLine.tsx`. Verify with `TimelineCard.test.tsx`, `TimelineView.test.tsx` and `CheckpointHistory.test.tsx`: each status, each reason, the folder gone, and a run that works, fails and is retried with its note and point (A failed handover can be tried again as it was).
-- [ ] 3.2 Rework `ReportView.tsx` from `SessionsReport.dc.html`. Verify with `ReportView.test.tsx`: waiting, continued, nothing finished and the copied preview.
-- [ ] 3.3 Match the wording of the note form and of the status texts to `AddNote.dc.html`, `SessionStatuses.dc.html`, `States.dc.html` and `Main.dc.html`, except the parts design.md leaves for later. Verify with the tests of `NoteForm`, `LiveList` and `sessionStatus`.
-- [ ] 3.4 Docs task: modified `wiki/user-guide/navigating-the-ledger/All-Sessions.md`, modified `wiki/user-guide/navigating-the-ledger/Live-Sessions.md` and modified `wiki/contributing/frontend/Sessions-Page.md`. Verify with `python scripts/check_docs.py`.
+- [x] 3.1 Rework `TimelineCard.tsx` and `CheckpointHistory.tsx` from `TimelineCard.dc.html`, `SessionsTimeline.dc.html`, `TimelineStates.dc.html` and `CheckpointFlag.dc.html`, and remove `HandoverIssueLine.tsx`. Verify with `TimelineCard.test.tsx`, `TimelineView.test.tsx` and `CheckpointHistory.test.tsx`: each status, each reason, the folder gone, and a run that works, fails and is retried with its note and point (A failed handover can be tried again as it was).
+- [x] 3.2 Rework `ReportView.tsx` from `SessionsReport.dc.html`. Verify with `ReportView.test.tsx`: waiting, continued, nothing finished and the copied preview.
+- [x] 3.3 Match the wording of the note form and of the status texts to `AddNote.dc.html`, `SessionStatuses.dc.html`, `States.dc.html` and `Main.dc.html`, except the parts design.md leaves for later. Verify with the tests of `NoteForm`, `LiveList` and `sessionStatus`.
+- [x] 3.4 Docs task: modified `wiki/user-guide/navigating-the-ledger/All-Sessions.md`, modified `wiki/user-guide/navigating-the-ledger/Live-Sessions.md` and modified `wiki/contributing/frontend/Sessions-Page.md`. Verify with `python scripts/check_docs.py`.
 
 ## 4. Integration checks
 

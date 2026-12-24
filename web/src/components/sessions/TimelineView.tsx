@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import type { TimelineResponse } from "../../api/types";
-import type { FlagSource } from "../../lib/flagDialog";
+import type { TimelineCard as Card, TimelineResponse } from "../../api/types";
+import type { FlagPrefill, FlagSource } from "../../lib/flagDialog";
 import { useDueNotes, useMeta, useNotes, useTimeline, useTranscripts } from "../../api/queries";
 import type { SessionFiltersState } from "../../hooks/useSessionFilters";
 import { showFollowUpsSearch } from "../../lib/followUps";
@@ -9,7 +9,9 @@ import { bandNotes, notesShown } from "../../lib/notes";
 import { STATUS_LABELS, summarizeFilters, toApiParams } from "../../lib/sessionFilters";
 import { buildTimeline, clockWithDay, readLastVisit, summaryTiles, writeLastVisit } from "../../lib/timeline";
 import { ContinueDialog } from "./ContinueDialog";
+import { SummariseDialog } from "./ClaudeActions";
 import { FlagDialog } from "./FlagDialog";
+import { LinkSessionDialog } from "./LinkSessionDialog";
 import type { ContinueSource } from "../../lib/continueDialog";
 import { SessionsFilterBar } from "./SessionsFilterBar";
 import { DueToday, NotesEmpty, TimelineNote } from "./NotesSection";
@@ -33,7 +35,12 @@ export function TimelineView({
   const query = useTimeline(toApiParams(filters, view));
   const meta = useMeta();
   // What the flag dialog is open for. It is held here: a card that moves to another band is drawn anew.
-  const [flagging, setFlagging] = useState<FlagSource | null>(null);
+  const [flagging, setFlagging] = useState<(FlagPrefill & { source: FlagSource }) | null>(null);
+  const flag = (source: FlagSource, prefill?: FlagPrefill) => setFlagging({ ...prefill, source });
+  // The same for "I continued this in…" and the Summarise confirmation.
+  const [linking, setLinking] = useState<{ id: number } | null>(null);
+  const [summarising, setSummarising] = useState<Card | null>(null);
+  const [nothingNew, setNothingNew] = useState<Record<string, string>>({});
   // Likewise the Continue dialog. Its prompt is the PC's too (the server refuses another device).
   const [continuing, setContinuing] = useState<ContinueSource | null>(null);
   // Flagging is the PC's own business: a remote device gets no button (the server refuses it too).
@@ -168,8 +175,11 @@ export function TimelineView({
                               card={entry.card}
                               now={now}
                               onOpenSession={onOpenSession}
-                              onFlag={isLocal ? setFlagging : undefined}
+                              onFlag={isLocal ? flag : undefined}
                               onContinue={isLocal ? setContinuing : undefined}
+                              onLink={setLinking}
+                              onSummarise={setSummarising}
+                              nothingNew={nothingNew[entry.card.session_id]}
                               canFlagRows={isLocal}
                               onShowIssue={showIssue}
                               focusCheckpoint={entry.card.session_id === focusSession ? focusCheckpoint : null}
@@ -185,7 +195,15 @@ export function TimelineView({
           </div>
         </>
       )}
-      {flagging && <FlagDialog source={flagging} onClose={() => setFlagging(null)} />}
+      {flagging && <FlagDialog {...flagging} onClose={() => setFlagging(null)} />}
+      {linking && <LinkSessionDialog followUp={linking} onClose={() => setLinking(null)} />}
+      {summarising && (
+        <SummariseDialog
+          card={summarising}
+          onNothingNew={(text) => setNothingNew((was) => ({ ...was, [summarising.session_id]: text }))}
+          onClose={() => setSummarising(null)}
+        />
+      )}
       {continuing && <ContinueDialog followUp={continuing} onClose={() => setContinuing(null)} />}
     </section>
   );

@@ -727,8 +727,6 @@ export interface TimelineCard {
   latest_checkpoint: CardCheckpoint | null;
   checkpoint_count: number;
   flag_count: number;
-  /** The newest follow-up flagged in the session; null when it has none. */
-  latest_follow_up?: (FollowUpRef & { kind: FollowUpKind }) | null;
   handover: HandoverView | null;
   /** Where the session's work went. */
   follow_up?: SessionFollowUp;

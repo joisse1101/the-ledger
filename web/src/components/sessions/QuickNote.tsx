@@ -144,13 +144,15 @@ export function TimelineNoteBar() {
 
 /** The Add note button of a card or the session card, and the quick field it opens under the actions. Both
  *  are null on a remote device. */
-export function useSessionNote(session: NoteSession): { button: ReactElement | null; field: ReactElement | null } {
+export function useSessionNote(session: NoteSession): { button: ReactElement | null; field: ReactElement | null; toggle: () => void } {
   const isLocal = useMeta().data?.is_local === true;
   const [open, setOpen] = useState(false);
-  if (!isLocal) return { button: null, field: null };
+  const toggle = () => setOpen((value) => !value);
+  if (!isLocal) return { button: null, field: null, toggle };
   return {
+    toggle,
     button: (
-      <button type="button" className="button" aria-expanded={open} aria-label={`Add note on ${session.title}`} onClick={() => setOpen((value) => !value)}>
+      <button type="button" className="button" aria-expanded={open} aria-label={`Add note on ${session.title}`} onClick={toggle}>
         Add note
       </button>
     ),

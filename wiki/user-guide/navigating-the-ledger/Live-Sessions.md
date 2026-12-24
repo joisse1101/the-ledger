@@ -20,7 +20,7 @@ The **Status** column (a badge on a phone card) shows one of six statuses, each 
 - **Working in background**: a shell command or monitor is still running.
 - **Needs you**: the session waits for your answer. The Decision column says "Needs decision" with the tool name, or "Asking a question".
 - **Your turn**: Claude finished and waits for your next prompt.
-- **Handed over**: a handover was written for the session and is still open. It stays Handed over after a turn runs or a question is answered, until a newer handover replaces it. A running session shows Handed over here when it is idle with an open handover.
+- **Handed over**: a handover was written for the session and nobody has continued it yet. Once a session carries it on, or its follow-up is marked done, it goes back to Your turn or Ended. A running session shows Handed over here when it is idle with an open handover.
 - **Ended**: the session's process has stopped.
 
 Quiet is not a status. A Working or Working in background session whose transcript has been silent past the Quiet threshold (30 minutes until you change it in Settings) shows an amber "Quiet for 32 min" line under its badge. If Claude Code reports a state the Ledger does not know, the row shows no badge.

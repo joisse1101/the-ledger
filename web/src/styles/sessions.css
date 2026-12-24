@@ -1792,30 +1792,24 @@
   border-top: 1px solid var(--border-subtle);
 }
 
-.lg-actions .lg-quiet {
+.lg-actions > :has(> .lg-quiet) {
   margin-left: auto;
 }
 
-.lg-fact {
+.lg-next {
   display: flex;
   align-items: flex-start;
   gap: 0.5rem;
   margin: 0;
   padding: 0.625rem 0.75rem;
-  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
-  background: var(--bg-main);
+  background: var(--brand-border-muted);
+  line-height: 1.45;
 }
 
-.lg-fact svg {
+.lg-next svg {
   flex: none;
-  margin-top: 0.125rem;
-  color: var(--text-muted);
-}
-
-.lg-fact code {
-  font-size: var(--font-xs);
-  overflow-wrap: anywhere;
+  margin-top: 0.2rem;
 }
 
 .lg-hosec {
@@ -1952,23 +1946,6 @@
 
 .lg-claude-run.is-failed p {
   color: var(--danger-text);
-}
-
-.lg-issue {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.5rem;
-  margin: 0;
-  padding: 0.5rem 0.75rem;
-  border-radius: var(--radius-md);
-  background: var(--bg-main);
-  font-size: var(--font-sm);
-}
-
-.lg-issue svg {
-  flex: none;
-  margin-top: 0.125rem;
-  color: var(--brand-text);
 }
 
 .lg-flagtag {
