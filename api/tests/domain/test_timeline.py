@@ -178,7 +178,7 @@ def test_summarise_is_off_when_nothing_changed_since_the_last_good_summary():
     ]["enabled"] is True
 
 
-def test_a_handover_whose_issue_is_resolved_no_longer_holds_the_session_handed_over():
+def test_a_handover_whose_follow_up_is_done_no_longer_holds_the_session_handed_over():
     from app.domain import timeline as t
 
     open_handover = {"created_at": "2026-12-15T03:12:00+00:00", "open": True}
@@ -189,4 +189,4 @@ def test_a_handover_whose_issue_is_resolved_no_longer_holds_the_session_handed_o
     assert t.session_status(None, resolved)[0] == "ended"
     assert t.session_status(idle, open_handover)[0] == "handed-over"
     assert t.session_status(idle, resolved)[0] == "your-turn"
-    assert t.session_status(None, {"created_at": "2026-12-15T03:12:00+00:00"})[0] == "handed-over"  # no issue field: open
+    assert t.session_status(None, {"created_at": "2026-12-15T03:12:00+00:00"})[0] == "handed-over"  # no open field: open

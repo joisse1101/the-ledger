@@ -70,7 +70,7 @@ def test_write_answers_202_then_saves_a_handover_and_the_card_becomes_handed_ove
     assert card["handover"] is not None and card["handover_failure"] is None
     run = card["claude"]["run"]
     assert (run["action"], run["state"], run["model"]) == ("handover", "done", "sonnet")
-    assert run["result"]["handover"]["text"] == ANSWER and run["result"]["issue"]["status"] == "handed-over"
+    assert run["result"]["handover"]["text"] == ANSWER and run["result"]["follow_up"]["status"] == "waiting"
 
 
 def test_a_write_without_the_confirmed_flag_is_refused_and_runs_nothing(world):
@@ -175,9 +175,9 @@ def test_the_session_card_carries_its_status_flag_count_and_handover_trace(world
     claude_run_service.wait(SID)
     card = _client().get(f"/api/sessions/{SID}").json()
     assert card["status"] == "handed-over" and card["status_label"] == "Handed over"
-    assert card["handover_issue"]["role"] == "origin"
+    assert card["handover_follow_up"]["role"] == "origin"
     trace = card["handover_trace"]
-    assert trace["written_at"] and trace["resumed_in"] is None and trace["resumed_at"] is None
+    assert trace["written_at"] and trace["picked_up_in"] is None and trace["picked_up_at"] is None
 
 
 def test_write_handover_reaches_the_real_command_line_with_model_sonnet(world, monkeypatch):

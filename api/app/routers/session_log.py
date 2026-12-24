@@ -13,7 +13,7 @@ from app.schemas.common import SessionId
 from app.schemas.session_log import CheckpointBody, ConfirmedBody, SummariseMissingBody, HandoverBody, ReportRangeBody, IssueBody, IssueDraftBody, IssueLinkBody, IssueUpdateBody, IssueWriteBody
 from app.services.errors import EstimateFailed
 from app.services import (
-    claude_actions_service, issue_service, issue_trace_service, outcome_service,
+    claude_actions_service, follow_up_service, issue_service, outcome_service,
     progress_report_service, report_summary_service,
     session_log_service as service,
 )
@@ -141,7 +141,7 @@ def post_handover(session_id: SessionId, body: HandoverBody, request: Request) -
 def post_handover_issue(session_id: SessionId, request: Request) -> dict:
     """Create the issue of the latest handover (the Retry after "the issue could not be created"). No Claude call."""
     _local_only(request)
-    return {"issue": issue_trace_service.retry_issue(session_id)}
+    return {"issue": follow_up_service.retry_handover_follow_up(session_id)}
 
 
 @router.post("/api/sessions/{session_id}/handover/write", status_code=202)
@@ -193,14 +193,7 @@ def patch_issue(issue_id: int, body: IssueUpdateBody, request: Request) -> dict:
 @router.post("/api/issues/{issue_id}/sessions")
 def post_issue_session(issue_id: int, body: IssueLinkBody, request: Request) -> dict:
     _local_only(request)
-    return issue_trace_service.link_by_hand(issue_id, body.session_id, body.role)
-
-
-@router.delete("/api/issues/{issue_id}/events/{event_id}")
-def delete_issue_event(issue_id: int, event_id: int, request: Request) -> dict:
-    """Remove a link made by hand from a handover issue's trace."""
-    _local_only(request)
-    return issue_trace_service.remove_link(issue_id, event_id)
+    return follow_up_service.link(issue_id, body.session_id)
 
 
 @router.post("/api/issues/{issue_id}/reopen")
@@ -211,7 +204,7 @@ def post_issue_reopen(issue_id: int, request: Request) -> dict:
 
 @router.get("/api/issues/{issue_id}/trace")
 async def get_issue_trace(issue_id: int) -> dict:
-    return await run_in_threadpool(issue_trace_service.trace, issue_id)
+    return await run_in_threadpool(follow_up_service.trace, issue_id)
 
 
 @router.post("/api/issues/{issue_id}/write")

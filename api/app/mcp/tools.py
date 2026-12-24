@@ -27,7 +27,7 @@ from app.schemas.sessions import session_json
 from app.schemas.transcripts import SortField, transcript_page_json
 from app.services import (
     checkpoint_service,
-    issue_trace_service,
+    follow_up_service,
     message_service,
     overview_service,
     progress_report_service,
@@ -178,7 +178,7 @@ def get_progress_report(
 def get_issue_trace(issue_id: int) -> dict[str, Any]:
     if issue_id < 1:
         raise ToolError(f"issue_id must be a positive number: {issue_id}")
-    return _as_tool_error(lambda: issue_trace_service.trace(issue_id))
+    return _as_tool_error(lambda: follow_up_service.trace(issue_id))
 
 
 SESSION_HEADER = "x-ledger-session"

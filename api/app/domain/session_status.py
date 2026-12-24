@@ -95,7 +95,8 @@ def resolve_status(
     """The one status every surface shows.
 
     `running_status` is the status read from the registry (with a pending prompt folded in) and means
-    nothing when `running` is False. `handover_open` is "a handover exists for the session". Precedence:
+    nothing when `running` is False. `handover_open` is "the session's handover follow-up is
+    Waiting or missing". Precedence:
     needs-you, working, working-in-background, then an open handover over your-turn and ended. A running
     session whose status cannot be read has none.
     """

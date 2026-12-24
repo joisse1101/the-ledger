@@ -1,0 +1,496 @@
+"""Follow-ups: making a handover's or a session's, finding a pickup, linking a session by hand, Mark done,
+Reopen, Undo, and reading them.
+
+Everything that writes here is for this PC: the routes check locality, and the only automatic writer is
+`reconcile`, which the live snapshot's refresh calls. Reading a follow-up or its trace never records anything.
+Nothing in this module calls Claude.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+import sqlite3
+import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any, Iterable, Optional
+
+from app import deps
+from app.core import headless
+from app.core.log_context import log_event
+from app.domain import follow_up_trace as trace_rules, timeline
+from app.repositories import (
+    checkpoint_flag_store, claude_transcripts, message_flag_store, note_store, session_log_store as store,
+)
+from app.repositories.db import queries
+from app.services import session_log_service
+from app.services.errors import Conflict, InvalidInput, NotFound, ServiceError
+
+logger = logging.getLogger(__name__)
+
+SESSION_NOT_FOUND = "Session not found. It may have ended or been deleted."
+HANDOVER_FAILED = "The follow-up could not be created."
+# The kinds a session can be flagged as by hand; a handover's follow-up comes only from a handover.
+FLAG_KINDS = (trace_rules.FIX_LATER, trace_rules.BOOKMARK)
+# A same-session pickup with no stored message count counts only when the transcript moved on this long after
+# the event the wait started at, so writing the handover never looks like a pickup.
+SAME_SESSION_SLACK = timedelta(seconds=60)
+# Transcripts are scanned for a new session at most this often; live sessions are checked on every call.
+TRANSCRIPT_SCAN_SECONDS = 30
+
+_last_scan = 0.0
+
+
+def _stamp() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _status_of(follow_up: dict[str, Any], events: list[dict[str, Any]]) -> str:
+    return trace_rules.status_after(follow_up["kind"], events)
+
+
+def _events_of(follow_up_id: int) -> list[dict[str, Any]]:
+    """Every event of one follow-up, undone ones included, oldest first."""
+    return store.list_events([follow_up_id]).get(follow_up_id, [])
+
+
+def _brief(follow_up: dict[str, Any]) -> dict[str, Any]:
+    return {"id": follow_up["id"], "title": follow_up["title"], "status": follow_up["status"]}
+
+
+def require(follow_up_id: int) -> dict[str, Any]:
+    """The stored follow-up row; NotFound when there is none."""
+    follow_up = store.get_follow_up(follow_up_id)
+    if follow_up is None:
+        raise NotFound(f"Unknown follow-up {follow_up_id}")
+    return follow_up
+
+
+def _transcript(session_id: str) -> Any:
+    return next(iter(claude_transcripts.load_transcripts([session_id])), None)
+
+
+def session_facts_for_flag(session_id: str) -> tuple[str, str]:
+    """`(title, project)` of a session, as a follow-up and its events keep them. A live session with no
+    transcript yet answers from the live list."""
+    transcript = _transcript(session_id)
+    if transcript is not None:
+        return session_log_service.title_of(transcript, session_id), transcript.project
+    item = next((i for i in deps.live.get() if i["session_id"] == session_id), None) or {}
+    return item.get("title") or session_id, item.get("project") or ""
+
+
+# ---- Making follow-ups ----
+
+
+def _waiting_handover_written_by(session_id: str) -> Optional[dict[str, Any]]:
+    """The Waiting handover follow-up this session wrote the handover of. A session that only continued
+    someone else's handover has none."""
+    for follow_up in store.list_follow_ups(trace_rules.WAITING, trace_rules.HANDOVER, session_id):
+        written = [
+            e for e in trace_rules.counting(_events_of(follow_up["id"]))
+            if e["kind"] == trace_rules.HANDOVER_WRITTEN
+        ]
+        if written and written[-1]["session_id"] == session_id:
+            return follow_up
+    return None
+
+
+def _make_or_update(session_id: str, handover: dict[str, Any]) -> dict[str, Any]:
+    if handover.get("follow_up_id"):
+        return require(handover["follow_up_id"])
+    title, project = session_facts_for_flag(session_id)
+    # Dated at the handover, not now, so a retry still finds a session that started in between.
+    written_at = handover["created_at"]
+    event = store.NewEvent(
+        trace_rules.HANDOVER_WRITTEN, "ledger", session_id, title, pointer=handover["pointer"]
+    )
+    waiting = _waiting_handover_written_by(session_id)
+    if waiting is None:
+        new = store.NewFollowUp(trace_rules.HANDOVER, title, project=project)
+        return store.create_handover_follow_up(new, handover["id"], event, written_at)
+    store.add_event(
+        waiting["id"], store.new_action_id(), event, written_at, _status_of, handover_id=handover["id"]
+    )
+    return store.update_follow_up(waiting["id"], _stamp(), title=title)
+
+
+def create_for_handover(session_id: str, handover: dict[str, Any]) -> dict[str, Any]:
+    """The hook after a handover is saved: makes the session's handover follow-up, or updates the Waiting one it
+    wrote before. Returns `{id, title, status}`, or `{"error": reason}`. Never raises, so a failed follow-up
+    never undoes the handover."""
+    try:
+        return _brief(_make_or_update(session_id, handover))
+    except (sqlite3.Error, ServiceError) as err:
+        log_event(logger, logging.WARNING, "follow_up.handover_failed", "A handover follow-up could not be created",
+                  error_type=type(err).__name__)
+        return {"error": HANDOVER_FAILED}
+
+
+def retry_handover_follow_up(session_id: str) -> dict[str, Any]:
+    """Make the follow-up of a session's latest handover when it has none; return the existing one when it has.
+    NotFound without a handover; Conflict when it cannot be made."""
+    handover = store.latest_handover(session_id)
+    if handover is None:
+        raise NotFound(f"Session {session_id} has no handover")
+    result = create_for_handover(session_id, handover)
+    if "error" in result:
+        raise Conflict(result["error"])
+    return result
+
+
+def flag_session(session_id: str, kind: str, note: str = "", title: str = "") -> dict[str, Any]:
+    """Flag a session itself as Fix later or Bookmark. Returns `{"follow_up", "action_id"}`."""
+    if kind not in FLAG_KINDS:
+        raise InvalidInput(f"kind must be one of {', '.join(FLAG_KINDS)}")
+    session_log_service.require_session(session_id)
+    session_title, project = session_facts_for_flag(session_id)
+    action_id = store.new_action_id()
+    new = store.NewFollowUp(
+        kind, trace_rules.title_from(title, note, session_title), note=note.strip(), project=project
+    )
+    event = store.NewEvent(trace_rules.FLAGGED, "you", session_id, session_title)
+    saved = store.create_follow_up(new, event, _stamp(), action_id)
+    log_event(logger, logging.INFO, "follow_up.flagged", "A session was flagged", follow_up=saved["id"], kind=kind)
+    return {"follow_up": get_follow_up(saved["id"]), "action_id": action_id}
+
+
+# ---- What the user does ----
+
+
+def _record(follow_up_id: int, event: store.NewEvent) -> dict[str, Any]:
+    """Store one user action and answer with the follow-up and the id Undo takes."""
+    action_id = store.new_action_id()
+    store.add_event(follow_up_id, action_id, event, _stamp(), _status_of)
+    return {"follow_up": get_follow_up(follow_up_id), "action_id": action_id}
+
+
+def link(follow_up_id: int, session_id: str) -> dict[str, Any]:
+    """Link a session to a follow-up by hand. Returns `{"follow_up", "action_id"}`."""
+    follow_up = require(follow_up_id)
+    if follow_up["status"] == trace_rules.DONE_STATUS:
+        raise Conflict("This follow-up is done. Reopen it first.")
+    try:
+        session_log_service.require_session(session_id)
+    except NotFound as err:
+        raise NotFound(SESSION_NOT_FOUND) from err
+    current = trace_rules.continuing_event(_events_of(follow_up_id))
+    if current is not None and current["session_id"] == session_id:
+        raise Conflict("Already linked")
+    title, _ = session_facts_for_flag(session_id)
+    return _record(follow_up_id, store.NewEvent(trace_rules.LINKED, "hand", session_id, title))
+
+
+def mark_done(follow_up_id: int) -> dict[str, Any]:
+    """Close a follow-up that is not Done. Returns `{"follow_up", "action_id"}`."""
+    if require(follow_up_id)["status"] == trace_rules.DONE_STATUS:
+        raise Conflict("This follow-up is already done")
+    return _record(follow_up_id, store.NewEvent(trace_rules.DONE, "you"))
+
+
+def _handover_message_count(follow_up_id: int) -> Optional[int]:
+    """How many messages the session of the follow-up's latest handover has now; None when unknown. Reopen and
+    Undo keep it, so only a later message counts as that session picking the work up."""
+    handover = store.latest_handover_of_follow_up(follow_up_id)
+    if handover is None:
+        return None
+    transcript = _transcript(handover["session_id"])
+    return transcript.message_count if transcript is not None else None
+
+
+def reopen(follow_up_id: int) -> dict[str, Any]:
+    """Set a Done follow-up back to Waiting. Returns `{"follow_up", "action_id"}`."""
+    if require(follow_up_id)["status"] != trace_rules.DONE_STATUS:
+        raise Conflict("Only a done follow-up can be reopened")
+    event = store.NewEvent(trace_rules.REOPENED, "you", message_count=_handover_message_count(follow_up_id))
+    return _record(follow_up_id, event)
+
+
+def undo(follow_up_id: int, action_id: str) -> dict[str, Any]:
+    """Take back a link, a pickup or Mark done. Returns `{"follow_up"}`."""
+    require(follow_up_id)
+    undone = store.undo_action(
+        follow_up_id, action_id, _stamp(), _status_of, message_count=_handover_message_count(follow_up_id)
+    )
+    if undone is None:
+        raise Conflict("This can no longer be undone")
+    return {"follow_up": get_follow_up(follow_up_id)}
+
+
+# ---- Reading ----
+
+
+def _session_facts(session_ids: list[str]) -> dict[str, dict[str, Any]]:
+    """The title and status of each session, as its Timeline card shows them. A deleted session is left out."""
+    if not session_ids:
+        return {}
+    live = {item["session_id"]: item for item in deps.live.get()}
+    handovers = store.latest_handovers(session_ids)
+    facts = {}
+    for transcript in claude_transcripts.load_transcripts(session_ids):
+        session_id = transcript.session_id
+        status, label, _ = timeline.session_status(live.get(session_id), handovers.get(session_id))
+        facts[session_id] = {
+            "title": session_log_service.title_of(transcript, session_id), "status": status, "status_label": label,
+            "folder": transcript.folder, "folder_exists": transcript.folder_exists,
+        }
+    for session_id in session_ids:  # a session with no transcript yet is still there while it is live
+        if session_id not in facts and session_id in live:
+            item = live[session_id]
+            cwd = item.get("cwd")
+            facts[session_id] = {
+                "title": item.get("title") or session_id, "status": item["status"],
+                "status_label": item["status_label"], "folder": cwd or "",
+                "folder_exists": bool(cwd) and Path(cwd).is_dir(),
+            }
+    return facts
+
+
+def _flag_item(flag: dict[str, Any], facts: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    """What a follow-up lists of one flag: where it was and the text kept from it."""
+    fact = facts.get(flag["session_id"])
+    item = {
+        "flag_id": flag["id"], "session_id": flag["session_id"], "session_title": (fact or {}).get("title"),
+        "session_deleted": fact is None, "excerpt": flag["excerpt"], "note": flag["note"],
+        "flagged_at": flag["created_at"],
+    }
+    if "message_index" in flag:
+        return {
+            "type": "message", **item, "message_index": flag["message_index"], "role": flag["role"],
+            "kind": flag["kind"], "message_at": flag["message_at"],
+        }
+    return {
+        "type": "checkpoint", **item, "checkpoint_id": flag["checkpoint_id"],
+        "row_kind": checkpoint_flag_store.row_kind(flag), "row_at": flag["row_at"],
+    }
+
+
+def _handover_of(follow_up: dict[str, Any], facts: dict[str, dict[str, Any]]) -> Optional[dict[str, Any]]:
+    """The latest handover of a handover follow-up as a card shows it, with the session that wrote it. None
+    for another kind, and when the handover row is gone with its session."""
+    if follow_up["kind"] != trace_rules.HANDOVER:
+        return None
+    handover = store.latest_handover_of_follow_up(follow_up["id"])
+    if handover is None:
+        return None
+    session_id = handover["session_id"]
+    fact = facts.get(session_id)
+    return {
+        "session_id": session_id, "session_deleted": fact is None,
+        "session_status": (fact or {}).get("status"), "session_status_label": (fact or {}).get("status_label"),
+        "folder": (fact or {}).get("folder", ""), "folder_exists": bool((fact or {}).get("folder_exists", False)),
+        # The last cwd, not the start folder: the handover file was saved in that folder's project memory.
+        **session_log_service.handover_view(handover, session_log_service.cwd_of(session_id)),
+    }
+
+
+def _views(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    ids = [row["id"] for row in rows]
+    events = store.list_events(ids)
+    message_flags = message_flag_store.list_by_follow_ups(ids)
+    checkpoint_flags = checkpoint_flag_store.list_by_follow_ups(ids)
+    notes = note_store.list_by_follow_ups(ids)
+    session_ids = {
+        item["session_id"]
+        for group in (events, message_flags, checkpoint_flags)
+        for items in group.values() for item in items if item["session_id"]
+    }
+    facts = _session_facts(sorted(session_ids))
+    views = []
+    for row in rows:
+        row_events = events.get(row["id"], [])
+        flags = [*message_flags.get(row["id"], []), *checkpoint_flags.get(row["id"], [])]
+        flags.sort(key=lambda flag: flag["created_at"])
+        views.append({
+            **row,
+            "flagged_in": trace_rules.session_of(trace_rules.origin_event(row_events), facts),
+            "current_session": trace_rules.session_of(trace_rules.continuing_event(row_events), facts),
+            "steps": trace_rules.steps(row_events, facts),
+            "flags": [_flag_item(flag, facts) for flag in flags],
+            "notes": notes.get(row["id"], []),
+            "handover": _handover_of(row, facts),
+        })
+    return views
+
+
+def get_follow_up(follow_up_id: int) -> dict[str, Any]:
+    return _views([require(follow_up_id)])[0]
+
+
+def list_follow_ups(
+    status: Optional[str] = None, kind: Optional[str] = None, session_id: Optional[str] = None
+) -> list[dict[str, Any]]:
+    """Follow-ups newest first, optionally of one status, one kind or one session."""
+    if status is not None and status not in store.FOLLOW_UP_STATUSES:
+        raise InvalidInput(f"status must be one of {', '.join(store.FOLLOW_UP_STATUSES)}")
+    if kind is not None and kind not in store.FOLLOW_UP_KINDS:
+        raise InvalidInput(f"kind must be one of {', '.join(store.FOLLOW_UP_KINDS)}")
+    return _views(store.list_follow_ups(status, kind, session_id))
+
+
+def trace(follow_up_id: int) -> dict[str, Any]:
+    """A follow-up for tools: what it is, the session that continues it, its steps oldest first and the same
+    facts as text. Reads only, and carries no handover text."""
+    follow_up = get_follow_up(follow_up_id)
+    return {
+        "follow_up": {
+            "number": follow_up["id"], "kind": follow_up["kind"], "title": follow_up["title"],
+            "status": follow_up["status"], "project": follow_up["project"], "issue_url": follow_up["issue_url"],
+        },
+        "current_session": follow_up["current_session"],
+        "events": [
+            {
+                "kind": step["kind"], "at": step["at"], "how": step["how"], "session_id": step["session_id"],
+                "session_title": step["session_title"], "handover_file": step["pointer"],
+            }
+            for step in follow_up["steps"]
+        ],
+        "markdown": trace_rules.trace_text(follow_up, follow_up["current_session"], follow_up["steps"]),
+    }
+
+
+# ---- Finding a pickup ----
+
+
+def _instant(value: Any) -> Optional[datetime]:
+    if isinstance(value, datetime):
+        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    if not isinstance(value, str):
+        return None
+    try:
+        moment = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
+
+
+def _names_follow_up(first_prompt: str, follow_up_id: int, pointer: str) -> bool:
+    # "Ledger issue #n" is the wording of prompts copied before follow-ups.
+    if re.search(rf"Ledger (follow-up FU-|issue #){follow_up_id}\b", first_prompt):
+        return True
+    return bool(pointer) and pointer in first_prompt
+
+
+def _wait_started(handover: dict[str, Any], events: list[dict[str, Any]]) -> tuple[datetime, Optional[int]]:
+    """When the handover's session was last known not to have continued, and how many messages it had then:
+    the latest of the handover, a reopen and an undo. A count of None is unknown."""
+    points = [(_instant(handover["created_at"]), handover["message_count"])]
+    for event in events:
+        if event["undone_at"]:
+            points.append((_instant(event["undone_at"]), event["message_count"]))
+        elif event["kind"] == trace_rules.REOPENED:
+            points.append((_instant(event["created_at"]), event["message_count"]))
+    return max(points, key=lambda point: point[0])
+
+
+def _took_a_new_message(handover: dict[str, Any], events: list[dict[str, Any]], transcript: Any) -> bool:
+    since, count = _wait_started(handover, events)
+    if count is not None:
+        return transcript.message_count > count
+    updated = _instant(transcript.updated_at)
+    return updated is not None and updated > since + SAME_SESSION_SLACK
+
+
+def _prompt_pickup(
+    follow_up: dict[str, Any], events: list[dict[str, Any]], candidates: Iterable[dict[str, Any]]
+) -> Optional[dict[str, Any]]:
+    """The first session that started after the last handover or flag with a first prompt that names the
+    follow-up, as `{session_id, title, started_at}`."""
+    kept = trace_rules.counting(events)
+    sources = [e for e in kept if e["kind"] in (trace_rules.HANDOVER_WRITTEN, trace_rules.FLAGGED)]
+    since = _instant(sources[-1]["created_at"]) if sources else None
+    pointer = next((e["pointer"] for e in reversed(sources) if e["kind"] == trace_rules.HANDOVER_WRITTEN), "")
+    # A session found by its prompt before, even if the user undid it, is never found again.
+    passed_over = {e["session_id"] for e in events if e["how"] == "prompt"}
+    passed_over |= {e["session_id"] for e in sources}
+    current = trace_rules.continuing_event(kept)
+    if current is not None:
+        passed_over.add(current["session_id"])
+    found = []
+    for candidate in candidates:
+        started = _instant(candidate["started_at"])
+        if candidate["session_id"] in passed_over or started is None or (since and started < since):
+            continue
+        if _names_follow_up(candidate["first_prompt"], follow_up["id"], pointer):
+            found.append((started, candidate))
+    return min(found, key=lambda pair: pair[0])[1] if found else None
+
+
+def _candidates(live_items: Iterable[dict[str, Any]], scan_transcripts: bool) -> list[dict[str, Any]]:
+    """Sessions that could pick a follow-up up: the live ones, and (when asked) every stored transcript that is
+    not one of the Ledger's own headless runs."""
+    found: dict[str, dict[str, Any]] = {}
+    if scan_transcripts:
+        for row in queries.fetch_transcripts():
+            if headless.is_headless_cwd(row["cwd"]):
+                continue
+            found[row["session_id"]] = {
+                "session_id": row["session_id"], "title": row["title"], "first_prompt": row["first_prompt"],
+                "started_at": row["started_at"],
+            }
+    for item in live_items:
+        if headless.is_headless_cwd(item.get("cwd")):
+            continue
+        found[item["session_id"]] = {
+            "session_id": item["session_id"], "title": item.get("title") or "",
+            "first_prompt": item.get("first_prompt") or "", "started_at": item.get("started_at"),
+        }
+    return list(found.values())
+
+
+def _record_pickup(follow_up_id: int, how: str, session_id: str, title: str, at: str) -> None:
+    event = store.NewEvent(trace_rules.PICKED_UP, how, session_id, title)
+    store.add_event(follow_up_id, store.new_action_id(), event, at, _status_of)
+    log_event(logger, logging.INFO, "follow_up.picked_up", "A follow-up was picked up",
+              follow_up=follow_up_id, how=how)
+
+
+def reconcile(live_items: Optional[list[dict[str, Any]]] = None, *, force: bool = False) -> int:
+    """Record the pickups of Waiting follow-ups. Returns how many were recorded.
+
+    A follow-up of any kind is picked up by a new session whose first prompt names it; a handover also by its
+    own session taking a new message. `live_items` are the live snapshot's items (they carry the first prompt
+    the moment a session starts). Stored transcripts are scanned at most every `TRANSCRIPT_SCAN_SECONDS`
+    (always with `force`).
+    """
+    global _last_scan
+    waiting = store.list_follow_ups(status=trace_rules.WAITING)
+    if not waiting:
+        return 0
+    events = store.list_events([follow_up["id"] for follow_up in waiting])
+    live = {item["session_id"]: item for item in live_items or []}
+    now = time.monotonic()
+    scan = force or now - _last_scan >= TRANSCRIPT_SCAN_SECONDS
+    if scan:
+        _last_scan = now
+    candidates = _candidates(live.values(), scan)
+    handovers = {
+        follow_up["id"]: store.latest_handover_of_follow_up(follow_up["id"])
+        for follow_up in waiting if follow_up["kind"] == trace_rules.HANDOVER
+    }
+    writers = sorted({handover["session_id"] for handover in handovers.values() if handover})
+    transcripts = {}
+    if writers and (scan or live):
+        transcripts = {t.session_id: t for t in claude_transcripts.load_transcripts(writers)}
+    recorded = 0
+    for follow_up in waiting:
+        own_events = events.get(follow_up["id"], [])
+        other = _prompt_pickup(follow_up, own_events, candidates)
+        if other is not None:
+            _record_pickup(
+                follow_up["id"], "prompt", other["session_id"], other["title"] or other["session_id"],
+                _instant(other["started_at"]).isoformat(),
+            )
+            recorded += 1
+            continue
+        handover = handovers.get(follow_up["id"])
+        transcript = transcripts.get(handover["session_id"]) if handover else None
+        if transcript is not None and _took_a_new_message(handover, own_events, transcript):
+            session_id = handover["session_id"]
+            _record_pickup(
+                follow_up["id"], "session_id", session_id,
+                session_log_service.title_of(transcript, session_id), _stamp(),
+            )
+            recorded += 1
+    return recorded

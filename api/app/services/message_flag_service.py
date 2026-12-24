@@ -1,4 +1,4 @@
-"""Message flags: read a session's messages with their flags, flag a message, tag a flag to an issue.
+"""Message flags: read a session's messages with their flags, and flag a message.
 
 Every write here is for this PC only: the routes check locality. The text a flag keeps is read from the
 transcript by the server, never taken from the request."""
@@ -11,9 +11,10 @@ from datetime import datetime, timezone
 from typing import Any, Optional
 
 from app.core.log_context import log_event
+from app.domain import follow_up_trace
 from app.domain.transcript_messages import AnchoredMessage, excerpt_of
 from app.repositories import message_flag_store as flags, session_log_store as store
-from app.services import issue_service, message_service, session_log_service
+from app.services import follow_up_service, issue_service, message_service
 from app.services.errors import Conflict, InvalidInput, NotFound
 
 logger = logging.getLogger(__name__)
@@ -27,20 +28,23 @@ def _stamp() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def _flag_view(flag: dict[str, Any], issue: Optional[dict[str, Any]]) -> dict[str, Any]:
+def _flag_view(flag: dict[str, Any], follow_up: dict[str, Any]) -> dict[str, Any]:
     return {
         "id": flag["id"], "session_id": flag["session_id"], "message_index": flag["message_index"],
-        "issue_id": flag["issue_id"], "issue_title": issue["title"] if issue else None, "note": flag["note"],
-        "evidence_note": flag["evidence_note"], "flagged_at": flag["created_at"],
-        "issue_status": issue["status"] if issue else None, "issue_repo": issue["repo"] if issue else None,
+        "flagged_at": flag["created_at"],
+        # A flag of an older issue with several flags keeps a note of its own; any other note is the follow-up's.
+        "note": flag["note"] or follow_up["note"],
+        "follow_up_id": follow_up["id"], "follow_up_title": follow_up["title"],
+        "follow_up_kind": follow_up["kind"], "follow_up_status": follow_up["status"],
+        "issue_url": follow_up["issue_url"],
     }
 
 
 def _view_all(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    issues = {}
-    for issue_id in {row["issue_id"] for row in rows if row["issue_id"] is not None}:
-        issues[issue_id] = store.get_issue(issue_id)
-    return [_flag_view(row, issues.get(row["issue_id"])) for row in rows]
+    follow_ups = {
+        follow_up_id: store.get_follow_up(follow_up_id) for follow_up_id in {row["follow_up_id"] for row in rows}
+    }
+    return [_flag_view(row, follow_ups[row["follow_up_id"]]) for row in rows]
 
 
 def _matches(flag: dict[str, Any], found: AnchoredMessage) -> bool:
@@ -105,64 +109,41 @@ def _already_flagged(session_id: str, found: AnchoredMessage) -> bool:
     return flags.get_by_index(session_id, found.index) is not None
 
 
-def _new_flag(session_id: str, found: AnchoredMessage, note: str) -> flags.NewMessageFlag:
+def _new_flag(session_id: str, found: AnchoredMessage) -> flags.NewMessageFlag:
     return flags.NewMessageFlag(
         session_id=session_id, entry_uuid=found.message.uuid, block_position=found.block_position,
         message_index=found.index, role=found.message.role, kind=found.message.kind,
-        message_at=found.message.timestamp, excerpt=excerpt_of(found.message.text), note=note.strip(),
+        message_at=found.message.timestamp, excerpt=excerpt_of(found.message.text),
     )
 
 
 def flag_message(
     session_id: str, index: int, ending: str, note: str = "", target_id: str = "", title: str = "", body: str = "",
 ) -> dict[str, Any]:
-    """Flag message `index` of the session. `issue` creates the repo issue first and saves the issue, its
-    link and the flag together only when that worked; `bookmark` and `prompt` save only the flag."""
+    """Flag message `index` of the session. `bookmark` and `prompt` make a Bookmark. `issue` creates the GitHub
+    issue first and saves a Fix later with its link and the flag only when that worked.
+
+    Returns `{"flag", "follow_up"}`."""
     found = _flaggable(session_id, index)
     if _already_flagged(session_id, found):
         raise Conflict("This message is already flagged")
-    new_flag = _new_flag(session_id, found, note)
-    created = _stamp()
-    if ending != "issue":
-        saved = flags.create_flag(new_flag, created)
-        return {"flag": _view_all([saved])[0], "issue": None}
-    url, label = issue_service.create_in_repo(target_id, title, body)
-    issue = flags.NewIssue(title=title.strip(), description=body.strip(), repo=label, issue_url=url)
+    new_flag = _new_flag(session_id, found)
+    note = note.strip()
+    session_title, project = follow_up_service.session_facts_for_flag(session_id)
+    kind, url = follow_up_trace.BOOKMARK, ""
+    follow_up_title = follow_up_trace.title_from(note, new_flag.excerpt, session_title)
+    if ending == "issue":
+        url, _ = issue_service.create_in_repo(target_id, title, body)
+        kind, follow_up_title = follow_up_trace.FIX_LATER, title.strip()
+    new_follow_up = store.NewFollowUp(kind, follow_up_title, note=note, project=project, issue_url=url)
     try:
-        issue_row, saved = flags.create_issue_with_flag(issue, new_flag, created)
+        follow_up, saved = flags.create_flag(new_flag, new_follow_up, _stamp(), session_title)
     except sqlite3.IntegrityError as err:
+        if not url:
+            raise Conflict("This message is already flagged") from err
         log_event(logger, logging.WARNING, "message_flag.save_failed", "The repo issue was created but not saved")
         raise Conflict("The issue was created but could not be saved. This message may already be flagged.") from err
-    log_event(logger, logging.INFO, "message_flag.issue_written", "A message was flagged and written as an issue",
-              issue=issue_row["id"], flag=saved["id"])
-    return {"flag": _view_all([saved])[0], "issue": session_log_service.get_issue(issue_row["id"])}
-
-
-def _require_flag(flag_id: int) -> dict[str, Any]:
-    flag = flags.get_flag(flag_id)
-    if flag is None:
-        raise NotFound(f"Unknown flag {flag_id}")
-    return flag
-
-
-def remove_flag(flag_id: int) -> None:
-    """Remove a flag. Its issue, if any, stays."""
-    _require_flag(flag_id)
-    flags.delete_flag(flag_id)
-
-
-def tag_to_issue(flag_id: int, issue_id: int, evidence_note: Optional[str]) -> dict[str, Any]:
-    """Make the flag evidence for an existing issue (a Resolved one too), or move it to another issue.
-    The evidence note starts as the flag's own note when none is given."""
-    flag = _require_flag(flag_id)
-    if store.get_issue(issue_id) is None:
-        raise NotFound(f"Unknown issue {issue_id}")
-    note = flag["note"] if evidence_note is None else evidence_note.strip()
-    saved = flags.set_issue(flag_id, issue_id, note, _stamp())
-    return _view_all([saved])[0]
-
-
-def untag(flag_id: int) -> dict[str, Any]:
-    """Take the flag out of its issue; the flag stays."""
-    _require_flag(flag_id)
-    return _view_all([flags.clear_issue(flag_id, _stamp())])[0]
+    if url:
+        log_event(logger, logging.INFO, "message_flag.issue_written", "A message was flagged and written as an issue",
+                  follow_up=follow_up["id"], flag=saved["id"])
+    return {"flag": _view_all([saved])[0], "follow_up": follow_up_service.get_follow_up(follow_up["id"])}

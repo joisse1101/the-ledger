@@ -33,7 +33,7 @@ def _iso(value) -> Optional[str]:
 
 
 def _stored_handover_times(session_ids: list[str]) -> dict[str, str]:
-    # Only an open handover (its issue not resolved) keeps a session Handed over.
+    # Only an open handover (its follow-up Waiting, or missing) keeps a session Handed over.
     return {sid: row["created_at"] for sid, row in session_log_store.latest_handovers(session_ids).items() if row["open"]}
 
 

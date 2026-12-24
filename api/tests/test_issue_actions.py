@@ -1,4 +1,4 @@
-"""Drafting and writing a flagged issue, over HTTP with a fake `gh`."""
+"""Drafting and writing a GitHub issue, over HTTP with a fake `gh`."""
 
 from datetime import datetime, timedelta, timezone
 
@@ -10,7 +10,7 @@ from app.domain.repo_targets import RepoTarget
 from app.repositories import session_log_store as store
 from app.repositories.claude_sessions import ClaudeSession
 from app.repositories.db import snapshot
-from app.services import issue_service, repo_target_service
+from app.services import follow_up_service, issue_service, repo_target_service
 from test_api_data import TOKEN, _add_session, _client, _remote_client
 
 SID = "mock-a"
@@ -52,8 +52,7 @@ def world(isolated_db, write_config, write_transcript, monkeypatch, tmp_path):
 
 
 def _flag(note="Focus ring is missing."):
-    return _client().post("/api/issues", json={"kind": "issue", "title": "Focus ring", "description": note,
-                                               "session_id": SID}).json()
+    return follow_up_service.flag_session(SID, "fix-later", note=note, title="Focus ring")["follow_up"]
 
 
 def test_draft_is_made_from_the_note_and_the_session(world):
@@ -69,49 +68,43 @@ def test_draft_refuses_an_empty_note_and_an_unknown_session(world):
     assert _client().post("/api/issues/draft", json={"note": "x", "session_id": "mock-nope"}).status_code == 404
 
 
-def test_write_creates_the_issue_in_the_target_folder_and_marks_it_written(world):
+def test_write_creates_the_issue_in_the_target_folder_and_keeps_its_link(world):
     gh, folder, target = world
-    issue = _flag()
+    follow_up = _flag()
 
-    resp = _client().post(f"/api/issues/{issue['id']}/write",
+    resp = _client().post(f"/api/issues/{follow_up['id']}/write",
                           json={"target_id": target.id, "title": " Title ", "body": "Body"})
 
     assert resp.status_code == 200
-    assert resp.json()["status"] == "written" and resp.json()["issue_url"] == URL and resp.json()["repo"] == "alpha"
+    assert (resp.json()["issue_url"], resp.json()["status"], resp.json()["project"]) == (URL, "waiting", "alpha")
     assert gh.calls == [(str(folder), "Title", "Body")]
 
 
 def test_write_twice_is_a_conflict_and_calls_gh_once(world):
     gh, _, target = world
-    issue = _flag()
+    follow_up = _flag()
     body = {"target_id": target.id, "title": "T"}
-    assert _client().post(f"/api/issues/{issue['id']}/write", json=body).status_code == 200
-    assert _client().post(f"/api/issues/{issue['id']}/write", json=body).status_code == 409
+    assert _client().post(f"/api/issues/{follow_up['id']}/write", json=body).status_code == 200
+    assert _client().post(f"/api/issues/{follow_up['id']}/write", json=body).status_code == 409
     assert len(gh.calls) == 1
 
 
-def test_a_failed_gh_is_a_conflict_and_leaves_the_issue_open(world):
+def test_a_failed_gh_is_a_conflict_and_keeps_no_link(world):
     gh, _, target = world
     gh.url = None
-    issue = _flag()
-    resp = _client().post(f"/api/issues/{issue['id']}/write", json={"target_id": target.id, "title": "T"})
+    follow_up = _flag()
+    resp = _client().post(f"/api/issues/{follow_up['id']}/write", json={"target_id": target.id, "title": "T"})
     assert resp.status_code == 409 and "GitHub CLI" in resp.json()["detail"]
-    assert store.get_issue(issue["id"])["status"] == "open"
+    assert store.get_follow_up(follow_up["id"])["issue_url"] == ""
 
 
 def test_write_refuses_an_unknown_target_a_path_and_a_blank_title(world):
-    issue = _flag()
-    url = f"/api/issues/{issue['id']}/write"
+    follow_up = _flag()
+    url = f"/api/issues/{follow_up['id']}/write"
     assert _client().post(url, json={"target_id": "nope", "title": "T"}).status_code == 404
     assert _client().post(url, json={"target_id": "x", "title": "T", "path": "C:/x"}).status_code == 422
     assert _client().post(url, json={"target_id": world[2].id, "title": " "}).status_code == 422
     assert _client().post("/api/issues/99/write", json={"target_id": world[2].id, "title": "T"}).status_code == 404
-
-
-def test_issue_rows_carry_the_title_and_status_of_each_linked_session(world):
-    _flag()
-    session = _client().get("/api/issues").json()["issues"][0]["sessions"][0]
-    assert session["status"] == "your-turn" and session["title"]
 
 
 def test_the_new_routes_refuse_a_remote_device_even_with_a_token(world):
@@ -123,8 +116,8 @@ def test_the_new_routes_refuse_a_remote_device_even_with_a_token(world):
 
 
 def test_the_start_session_route_is_gone(world):
-    issue = _flag()
+    follow_up = _flag()
 
-    resp = _client().post(f"/api/issues/{issue['id']}/start-session", json={"target_id": world[2].id, "prompt": "x"})
+    resp = _client().post(f"/api/issues/{follow_up['id']}/start-session", json={"target_id": world[2].id, "prompt": "x"})
 
     assert resp.status_code in (404, 405)

@@ -2,6 +2,7 @@
 and none touches the real ~/.claude."""
 
 import math
+import sqlite3
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -202,18 +203,18 @@ def test_an_unwritable_memory_folder_still_saves_the_handover(world, monkeypatch
     assert store.latest_handover("mock-a")["pointer"] == ""
 
 
-def test_a_handover_creates_its_resume_issue_and_the_run_result_carries_it(world):
+def test_a_handover_creates_its_follow_up_and_the_run_result_carries_it(world):
     fake, use, add, _ = world
     add("mock-a")
     use()
 
     result = handover_service.run("mock-a")
 
-    issue = result["issue"]
-    assert issue["status"] == "handed-over" and issue["title"].startswith("Resume: ")
+    follow_up = result["follow_up"]
+    assert (follow_up["status"], follow_up["title"]) == ("waiting", "build the parser")
     saved = store.latest_handover("mock-a")
-    assert saved["issue_id"] == issue["id"] and saved["message_count"] == 1
-    assert len(fake.calls) == 1  # the issue made no Claude call
+    assert saved["follow_up_id"] == follow_up["id"] and saved["message_count"] == 1
+    assert len(fake.calls) == 1  # the follow-up made no Claude call
 
 
 def test_each_handover_gets_its_own_file(world):
@@ -231,21 +232,27 @@ def test_each_handover_gets_its_own_file(world):
     assert all(f"({name})" in index for name in (first, second, third))
 
 
-def test_a_failed_issue_keeps_the_handover_and_says_why(world, monkeypatch):
+def test_a_failed_follow_up_keeps_the_handover_and_says_why(world, monkeypatch):
+    from app.services import session_log_service
     _, use, add, _ = world
     add("mock-a")
     use()
-    monkeypatch.setattr(
-        "app.services.issue_trace_service._create_or_join", lambda *a: (_ for _ in ()).throw(__import__("sqlite3").OperationalError("locked"))
-    )
+
+    def locked(*args, **kwargs):
+        raise sqlite3.OperationalError("locked")
+
+    monkeypatch.setattr(store, "create_handover_follow_up", locked)
 
     result = handover_service.run("mock-a")
 
-    assert result["issue"] == {"error": "The issue could not be created."}
+    assert result["follow_up"] == {"error": "The follow-up could not be created."}
     assert store.latest_handover("mock-a")["text"] == ANSWER
+    view = session_log_service.get_handover("mock-a")
+    assert view["follow_up"] is None and view["follow_up_error"] == "The follow-up could not be created."
+    assert session_log_service.status_of("mock-a") == "handed-over"  # a missing follow-up counts as Waiting
 
 
-def test_the_resume_prompt_names_the_file_with_the_home_as_tilde_and_the_issue(world, monkeypatch, tmp_path):
+def test_the_resume_prompt_names_the_file_with_the_home_as_tilde_and_the_follow_up(world, monkeypatch, tmp_path):
     from app.services import handover_files, session_log_service
     _, use, add, _ = world
     add("mock-a")
@@ -258,13 +265,13 @@ def test_the_resume_prompt_names_the_file_with_the_home_as_tilde_and_the_issue(w
     lines = view["resume_prompt"].splitlines()
     assert lines[0] == "Resume the work from the handover in my project memory:"
     assert lines[1].startswith("~/") and lines[1].endswith(view["pointer"]) and "alice" not in lines[1]
-    issue = view["issue"]
-    assert lines[2] == f"Issue: {issue['title']} (Ledger issue #{issue['id']}). Read the handover, then continue where it stops."
+    number = view["follow_up"]["id"]
+    assert lines[2] == f"Read the handover, then continue where it stops (Ledger follow-up FU-{number})."
     assert ANSWER.splitlines()[0] not in view["resume_prompt"]
 
 
-def test_no_resume_prompt_without_a_saved_file_or_after_the_issue_is_resolved(world):
-    from app.services import session_log_service
+def test_no_resume_prompt_without_a_saved_file_or_once_the_follow_up_is_done(world):
+    from app.services import follow_up_service, session_log_service
     _, use, add, memory = world
     add("mock-a")
     use()
@@ -275,7 +282,26 @@ def test_no_resume_prompt_without_a_saved_file_or_after_the_issue_is_resolved(wo
 
     memory.unlink()
     handover_service.run("mock-a")
-    issue_id = session_log_service.get_handover("mock-a")["issue"]["id"]
+    follow_up_id = session_log_service.get_handover("mock-a")["follow_up"]["id"]
     assert session_log_service.get_handover("mock-a")["resume_prompt"]
-    session_log_service.update_issue(issue_id, status="closed")
+    follow_up_service.mark_done(follow_up_id)
     assert session_log_service.get_handover("mock-a")["resume_prompt"] is None
+
+
+def test_the_session_card_summary_names_the_follow_up_and_who_picked_it_up(world):
+    from app.services import follow_up_service, session_log_service
+    _, use, add, _ = world
+    add("mock-a"), add("mock-b")
+    use()
+    follow_up_id = handover_service.run("mock-a")["follow_up"]["id"]
+    assert session_log_service.handover_summary("mock-a")["status"] == "handed-over"
+
+    follow_up_service.link(follow_up_id, "mock-b")
+
+    summary = session_log_service.handover_summary("mock-a")
+    assert summary["status"] == "ended"
+    assert (summary["handover_follow_up"]["id"], summary["handover_follow_up"]["role"]) == (follow_up_id, "origin")
+    assert summary["handover_trace"]["picked_up_in"]["session_id"] == "mock-b"
+    assert summary["handover_trace"]["written_at"] and summary["handover_trace"]["picked_up_at"]
+    card = {c["session_id"]: c for c in session_log_service.get_timeline(months=["2024-01"])["cards"]}["mock-b"]
+    assert card["handover_follow_up"]["role"] == "carrier"

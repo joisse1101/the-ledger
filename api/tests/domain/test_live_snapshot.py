@@ -474,7 +474,13 @@ def test_only_an_open_handover_makes_a_live_session_handed_over(isolated_db):
 
     store.add_handover("mock-open", "2026-12-15T03:12:00+00:00", "h.md", "t")
     handover = store.add_handover("mock-done", "2026-12-15T03:12:00+00:00", "h.md", "t")
-    issue = store.create_handover_issue("Resume: x", "d", "r", "2026-12-15T03:12:00+00:00", handover["id"], "mock-done", "x", "h.md")
-    store.add_event(issue["id"], "resolved", "you", None, "", "", "2026-12-15T04:00:00+00:00", lambda i, e: "closed")
+    follow_up = store.create_handover_follow_up(
+        store.NewFollowUp("handover", "x"), handover["id"],
+        store.NewEvent("handover_written", "ledger", "mock-done"), "2026-12-15T03:12:00+00:00",
+    )
+    store.add_event(
+        follow_up["id"], store.new_action_id(), store.NewEvent("done", "you"), "2026-12-15T04:00:00+00:00",
+        lambda row, events: "done",
+    )
 
     assert set(live_snapshot._stored_handover_times(["mock-open", "mock-done"])) == {"mock-open"}

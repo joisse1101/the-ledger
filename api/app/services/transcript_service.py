@@ -32,16 +32,16 @@ class TranscriptPage:
 def _statuses(session_ids: Sequence[str], cwds: Optional[dict[str, str]] = None) -> dict[str, dict[str, Any]]:
     live = {item["session_id"]: item for item in deps.live.get()}
     handovers = session_log_store.latest_handovers(list(session_ids))
-    handover_issues = session_log_store.handover_issues_of(list(session_ids))
+    handover_follow_ups = session_log_store.handover_follow_ups_of(list(session_ids))
     out = {}
     for session_id in session_ids:
         status, label, quiet = timeline.session_status(live.get(session_id), handovers.get(session_id))
         handover = handovers.get(session_id)
         out[session_id] = {
             "status": status, "status_label": label, "quiet_minutes": quiet,
-            # The row's handover (its file, issue and resume prompt) for the handed-over row actions.
+            # The row's handover (its file, follow-up and resume prompt) for the handed-over row actions.
             "handover": session_log_service.handover_view(handover, (cwds or {}).get(session_id, "")) if handover else None,
-            "handover_issue": handover_issues.get(session_id),
+            "handover_follow_up": handover_follow_ups.get(session_id),
         }
     return out
 
