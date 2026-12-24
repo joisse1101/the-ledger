@@ -1,5 +1,5 @@
 """Follow-ups: making a handover's or a session's, finding a pickup, linking a session by hand, Mark done,
-Reopen, Undo, and reading them.
+Reopen, Undo, Restore, and reading them.
 
 Everything that writes here is for this PC: the routes check locality, and the only automatic writer is
 `reconcile`, which `pickup_loop` calls while the backend runs. Reading a follow-up or its trace never records
@@ -221,13 +221,21 @@ def reopen(follow_up_id: int) -> dict[str, Any]:
 
 
 def undo(follow_up_id: int, action_id: str) -> dict[str, Any]:
-    """Take back a link, a pickup or Mark done. Returns `{"follow_up"}`."""
+    """Take back a link, a pickup, Mark done or Reopen. Returns `{"follow_up"}`."""
     require(follow_up_id)
     undone = store.undo_action(
         follow_up_id, action_id, _stamp(), _status_of, message_count=_handover_message_count(follow_up_id)
     )
     if undone is None:
         raise Conflict("This can no longer be undone")
+    return {"follow_up": get_follow_up(follow_up_id)}
+
+
+def restore(follow_up_id: int, action_id: str) -> dict[str, Any]:
+    """Put back a link or a pickup right after it was undone. Returns `{"follow_up"}`."""
+    require(follow_up_id)
+    if store.restore_action(follow_up_id, action_id, _stamp(), _status_of) is None:
+        raise Conflict("This can no longer be put back")
     return {"follow_up": get_follow_up(follow_up_id)}
 
 
@@ -394,7 +402,8 @@ def _wait_started(handover: dict[str, Any], events: list[dict[str, Any]]) -> tup
             points.append((_instant(event["undone_at"]), event["message_count"]))
         elif event["kind"] == trace_rules.REOPENED:
             points.append((_instant(event["created_at"]), event["message_count"]))
-    return max(points, key=lambda point: point[0])
+    # Among equal stamps the highest count is the newest knowledge.
+    return max(points, key=lambda point: (point[0], -1 if point[1] is None else point[1]))
 
 
 def _took_a_new_message(handover: dict[str, Any], events: list[dict[str, Any]], transcript: Any) -> bool:

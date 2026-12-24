@@ -1,6 +1,7 @@
 """The session-log tables in history.db and the follow-up functions of the session log store."""
 
 import sqlite3
+import threading
 
 import pytest
 
@@ -195,7 +196,7 @@ def test_undo_of_done_keeps_the_link(isolated_db):
     assert store.undo_action(row["id"], "mock-done", LATER, _status_of)["status"] == "picked-up"
 
 
-@pytest.mark.parametrize("action_id", ["mock-old", "mock-unknown", "mock-reopen"])
+@pytest.mark.parametrize("action_id", ["mock-old", "mock-unknown"])
 def test_undo_refuses_what_cannot_be_undone_and_changes_nothing(isolated_db, action_id):
     row = _follow_up()
     store.add_event(row["id"], "mock-old", _event("done", None), NOW, _status_of)
@@ -204,6 +205,103 @@ def test_undo_refuses_what_cannot_be_undone_and_changes_nothing(isolated_db, act
 
     assert store.undo_action(row["id"], action_id, LATER, _status_of) is None
     assert (store.get_follow_up(row["id"]), _events(row["id"])) == before
+
+
+def test_undo_of_the_newest_reopen_takes_it_back(isolated_db):
+    row = _follow_up()
+    store.add_event(row["id"], "mock-done", _event("done", None), NOW, _status_of)
+    store.add_event(row["id"], "mock-reopen", _event("reopened", None), NOW, _status_of)
+
+    assert store.undo_action(row["id"], "mock-reopen", LATER, _status_of)["status"] == "done"
+
+
+def _undone_link():
+    row = _follow_up()
+    store.add_event(row["id"], "mock-link", _event("linked", "mock-s2", "hand"), NOW, _status_of)
+    store.add_event(row["id"], "mock-done", _event("done", None), NOW, _status_of)
+    store.undo_action(row["id"], "mock-link", NOW, _status_of, message_count=9)
+    return row
+
+
+def test_restore_puts_back_the_link_and_the_done_the_undo_took(isolated_db):
+    row = _undone_link()
+
+    after = store.restore_action(row["id"], "mock-link", LATER, _status_of)
+
+    assert (after["status"], after["updated_at"]) == ("done", LATER)
+    assert [(e["undone_at"], e["message_count"]) for e in _events(row["id"])] == [(None, None)] * 3
+    assert store.restore_action(row["id"], "mock-link", LATER, _status_of) is None  # not undone
+    assert store.undo_action(row["id"], "mock-link", LATER, _status_of)["status"] == "waiting"
+
+
+def test_restore_is_refused_after_a_newer_step_with_the_same_timestamp(isolated_db):
+    row = _undone_link()
+    store.add_event(row["id"], "mock-other", _event("linked", "mock-s3", "hand"), NOW, _status_of)
+    before = (store.get_follow_up(row["id"]), _events(row["id"]))
+
+    assert store.restore_action(row["id"], "mock-link", NOW, _status_of) is None
+    assert (store.get_follow_up(row["id"]), _events(row["id"])) == before
+
+
+def test_restore_is_refused_after_a_newer_undo_with_the_same_timestamp(isolated_db):
+    row = _follow_up()
+    store.add_event(row["id"], "mock-link", _event("linked", "mock-s2", "hand"), NOW, _status_of)
+    store.add_event(row["id"], "mock-done", _event("done", None), NOW, _status_of)
+    store.undo_action(row["id"], "mock-done", NOW, _status_of)
+    store.undo_action(row["id"], "mock-link", NOW, _status_of)
+    assert store.restore_action(row["id"], "mock-link", NOW, _status_of)["status"] == "picked-up"
+    assert [e["kind"] for e in _events(row["id"]) if not e["undone_at"]] == ["flagged", "linked"]
+    store.undo_action(row["id"], "mock-link", NOW, _status_of)
+    store.add_event(row["id"], "mock-done-2", _event("done", None), NOW, _status_of)
+    store.undo_action(row["id"], "mock-done-2", NOW, _status_of)
+
+    assert store.restore_action(row["id"], "mock-link", NOW, _status_of) is None
+
+
+@pytest.mark.parametrize("action_id", ["mock-done", "mock-unknown"])
+def test_restore_refuses_what_is_not_an_undone_link_or_pickup(isolated_db, action_id):
+    row = _undone_link()
+
+    assert store.restore_action(row["id"], action_id, LATER, _status_of) is None
+
+
+def _drop_restorable_column():
+    """Leaves the store as the change before Restore made it."""
+    conn = sqlite3.connect(paths.history_db_path())
+    with conn:
+        conn.execute("ALTER TABLE follow_up_events DROP COLUMN is_restorable")
+    conn.close()
+
+
+def test_an_older_store_gets_the_column_and_its_undone_events_cannot_be_restored(isolated_db):
+    row = _undone_link()
+    _drop_restorable_column()
+
+    for _ in range(2):
+        assert [e["is_restorable"] for e in _events(row["id"])] == [0, 0, 0]
+
+    assert store.restore_action(row["id"], "mock-link", LATER, _status_of) is None
+
+
+def test_two_connections_can_add_the_column_at_once(isolated_db):
+    row = _follow_up()
+    _drop_restorable_column()
+    start, failures = threading.Barrier(2), []
+
+    def open_store():
+        start.wait()
+        try:
+            store.get_follow_up(row["id"])
+        except sqlite3.Error as err:
+            failures.append(err)
+
+    threads = [threading.Thread(target=open_store) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert failures == [] and [e["is_restorable"] for e in _events(row["id"])] == [0]
 
 
 def test_update_keeps_unset_fields(isolated_db):

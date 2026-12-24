@@ -30,7 +30,7 @@ CONTINUING_KINDS = (PICKED_UP, LINKED)
 # The events that start the wait again, so an earlier pickup no longer says who continues.
 RESTART_KINDS = (HANDOVER_WRITTEN, REOPENED)
 # The events Undo may take back.
-UNDOABLE_KINDS = (PICKED_UP, LINKED, DONE)
+UNDOABLE_KINDS = (PICKED_UP, LINKED, DONE, REOPENED)
 
 KIND_LABELS = {FIX_LATER: "Fix later", BOOKMARK: "Bookmark", HANDOVER: "Handover"}
 STATUS_LABELS = {WAITING: "Waiting", PICKED_UP_STATUS: "Picked up", DONE_STATUS: "Done"}
@@ -121,7 +121,7 @@ def session_of(event: Optional[dict[str, Any]], facts: dict[str, dict[str, Any]]
 
 def steps(events: Sequence[dict[str, Any]], facts: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
     """The events that count, oldest first, each with its session as it is now and whether Undo may take it
-    back (not once the follow-up was reopened after it)."""
+    back (not once the follow-up was reopened after it; the newest reopen itself may be)."""
     kept = counting(events)
     last_reopen = max((i for i, e in enumerate(kept) if e["kind"] == REOPENED), default=-1)
     out = []
@@ -139,7 +139,7 @@ def steps(events: Sequence[dict[str, Any]], facts: dict[str, dict[str, Any]]) ->
             "session_status": session["status"] if session else None,
             "session_status_label": session["status_label"] if session else None,
             "pointer": event["pointer"],
-            "undoable": event["kind"] in UNDOABLE_KINDS and position > last_reopen,
+            "undoable": event["kind"] in UNDOABLE_KINDS and position >= last_reopen,
         })
     return out
 

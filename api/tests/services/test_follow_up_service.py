@@ -237,6 +237,62 @@ def test_undoing_an_action_twice_or_before_a_reopen_is_a_conflict(world):
         service.undo(999, first)
 
 
+def test_undoing_a_reopen_makes_it_done_again_with_the_same_session(world):
+    world("mock-a", "mock-b")
+    follow_up_id = _hand_over("mock-a")
+    service.link(follow_up_id, "mock-b")
+    reopened = service.reopen(follow_up_id)["action_id"]
+
+    undone = service.undo(follow_up_id, reopened)["follow_up"]
+
+    assert undone["status"] == "done" and undone["current_session"]["session_id"] == "mock-b"
+    assert [s["undoable"] for s in undone["steps"]] == [False, True]
+
+
+@pytest.mark.parametrize("kind, status", [("handover", "done"), ("fix-later", "picked-up")])
+def test_a_link_made_after_a_reopen_still_counts_when_the_reopen_is_undone(world, kind, status):
+    world("mock-a", "mock-b", "mock-c")
+    follow_up_id = _hand_over("mock-a") if kind == "handover" else (
+        service.flag_session("mock-a", kind)["follow_up"]["id"])
+    service.link(follow_up_id, "mock-b")
+    if kind != "handover":
+        service.mark_done(follow_up_id)
+    reopened = service.reopen(follow_up_id)["action_id"]
+    service.link(follow_up_id, "mock-c")
+
+    undone = service.undo(follow_up_id, reopened)["follow_up"]
+
+    assert undone["status"] == status and undone["current_session"]["session_id"] == "mock-c"
+    assert [s["session_id"] for s in undone["steps"] if s["kind"] == "linked"] == ["mock-b", "mock-c"]
+
+
+def test_an_undone_link_is_put_back_with_who_made_it_and_when(world):
+    world("mock-a", "mock-b")
+    follow_up_id = _hand_over("mock-a")
+    linked = service.link(follow_up_id, "mock-b")
+    service.undo(follow_up_id, linked["action_id"])
+
+    restored = service.restore(follow_up_id, linked["action_id"])["follow_up"]
+
+    assert restored["status"] == "done" and restored["steps"] == linked["follow_up"]["steps"]
+    assert service.undo(follow_up_id, linked["action_id"])["follow_up"]["status"] == "waiting"
+
+
+def test_putting_a_link_back_after_another_one_was_made_is_a_conflict(world):
+    world("mock-a", "mock-b", "mock-c")
+    follow_up_id = _hand_over("mock-a")
+    first = service.link(follow_up_id, "mock-b")["action_id"]
+    service.undo(follow_up_id, first)
+    service.link(follow_up_id, "mock-c")
+
+    with pytest.raises(Conflict):
+        service.restore(follow_up_id, first)
+
+    assert service.get_follow_up(follow_up_id)["current_session"]["session_id"] == "mock-c"
+    with pytest.raises(NotFound):
+        service.restore(999, first)
+
+
 def test_undo_and_reopen_keep_the_message_count_of_the_handover_session(world):
     world("mock-a")
     follow_up_id = _hand_over("mock-a")

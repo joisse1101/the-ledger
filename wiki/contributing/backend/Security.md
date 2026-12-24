@@ -37,7 +37,7 @@ These routes call it and refuse a non-local request with 403, regardless of any 
 - both `/api/settings` routes (read and save)
 - the message flag write: `POST /api/sessions/{id}/message-flags`
 - every checkpoint flag write: `POST /api/sessions/{id}/checkpoint-flags` and `PATCH /api/checkpoint-flags/{id}`
-- every follow-up write: `POST /api/follow-ups`, `POST /api/follow-ups/draft`, and the `link`, `done`, `reopen`, `undo` and `github-issue` routes under `/api/follow-ups/{id}`
+- every follow-up write: `POST /api/follow-ups`, `POST /api/follow-ups/draft`, and the `link`, `done`, `reopen`, `undo`, `restore` and `github-issue` routes under `/api/follow-ups/{id}`
 - the handover writes: `POST /api/sessions/{id}/handover` and `POST /api/sessions/{id}/handover/follow-up`
 - every note write: `POST /api/notes`, `PATCH` or `DELETE /api/notes/{id}`, and `POST /api/notes/{id}/done` and `/snooze`
 - every estimate and run route of a Claude action: the `estimate` and `summarise` routes under `/api/sessions/{id}/checkpoints`, the `estimate` and `write` routes under `/api/sessions/{id}/handover`, and `/api/progress-report/summarise-missing` with its `/estimate`. They answer 403 "Only on the PC the Ledger runs on." and start nothing, because a run spends the user's Claude plan

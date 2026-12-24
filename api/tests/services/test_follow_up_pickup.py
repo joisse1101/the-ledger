@@ -12,6 +12,7 @@ from app.domain.live_snapshot import LiveSnapshot
 from app.repositories import session_log_store as store
 from app.repositories.db import paths, scanner, snapshot
 from app.services import follow_up_service as service, session_log_service
+from app.services.errors import Conflict
 from test_api_data import _add_session
 
 CWD = "/h/alpha"
@@ -280,6 +281,63 @@ def test_messages_sent_while_it_was_done_do_not_count_after_an_undo(world):
     service.undo(follow_up_id, done)
 
     assert _refresh(2) == [0, 0] and _status(follow_up_id) == "waiting"
+
+
+def test_an_undone_reopen_is_done_and_not_picked_up_again(world):
+    follow_up_id = _hand_over()
+    world.message("mock-a")
+    _refresh()
+    reopened = service.reopen(follow_up_id)["action_id"]
+
+    service.undo(follow_up_id, reopened)
+    world.message("mock-a", "and again")
+
+    assert _refresh(2) == [0, 0] and _status(follow_up_id) == "done"
+
+
+def test_reopening_again_after_an_undone_reopen_waits_for_a_new_message(world, monkeypatch):
+    follow_up_id = _hand_over()
+    world.message("mock-a")
+    _refresh()
+    stamp = _later(2)
+    monkeypatch.setattr(service, "_stamp", lambda: stamp)  # every action in the same instant
+    service.undo(follow_up_id, service.reopen(follow_up_id)["action_id"])
+    world.message("mock-a", "while done")
+
+    service.reopen(follow_up_id)
+
+    assert _refresh(2) == [0, 0] and _status(follow_up_id) == "waiting"
+
+
+def test_an_undone_pickup_put_back_is_still_the_ledgers_and_can_be_undone_again(world):
+    follow_up_id = _hand_over()
+    world.message("mock-a")
+    _refresh()
+    action_id = service.get_follow_up(follow_up_id)["steps"][-1]["action_id"]
+    service.undo(follow_up_id, action_id)
+
+    restored = service.restore(follow_up_id, action_id)["follow_up"]
+
+    assert restored["status"] == "done" and restored["current_session"]["how"] == "session_id"
+    assert _refresh() == [0]
+    service.undo(follow_up_id, action_id)
+    assert _refresh(2) == [0, 0] and _status(follow_up_id) == "waiting"
+
+
+def test_restore_after_the_session_got_a_message_is_allowed_until_the_pickup_is_recorded(world):
+    follow_up_id = _hand_over()
+    world.message("mock-a")
+    _refresh()
+    action_id = service.get_follow_up(follow_up_id)["steps"][-1]["action_id"]
+    service.undo(follow_up_id, action_id)
+    world.message("mock-a", "and again")
+
+    assert service.restore(follow_up_id, action_id)["follow_up"]["status"] == "done"
+    service.undo(follow_up_id, action_id)
+    world.message("mock-a", "once more")
+    assert _refresh() == [1]
+    with pytest.raises(Conflict):
+        service.restore(follow_up_id, action_id)
 
 
 def test_a_new_handover_starts_the_wait_from_its_own_count(world):

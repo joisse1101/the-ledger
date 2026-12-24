@@ -19,7 +19,9 @@ FOLLOW_UP_KINDS = connection.FOLLOW_UP_KINDS
 FOLLOW_UP_STATUSES = connection.FOLLOW_UP_STATUSES
 FOLLOW_UP_EVENT_KINDS = connection.FOLLOW_UP_EVENT_KINDS
 # The events Undo may take back.
-UNDOABLE_EVENT_KINDS = ("picked_up", "linked", "done")
+UNDOABLE_EVENT_KINDS = ("picked_up", "linked", "done", "reopened")
+# The undone events Restore may put back, with the Mark done that the same undo took.
+RESTORABLE_EVENT_KINDS = ("picked_up", "linked")
 
 
 def _dict(row: Optional[sqlite3.Row]) -> Optional[dict[str, Any]]:
@@ -223,9 +225,18 @@ def _get_follow_up(conn: sqlite3.Connection, follow_up_id: int) -> Optional[dict
     return _dict(conn.execute("SELECT * FROM follow_ups WHERE id = ?", (follow_up_id,)).fetchone())
 
 
+def _end_restore(conn: sqlite3.Connection, follow_up_id: int) -> None:
+    """Something else happened on the follow-up: its earlier undo can no longer be restored."""
+    conn.execute(
+        "UPDATE follow_up_events SET is_restorable = 0 WHERE follow_up_id = ? AND is_restorable = 1",
+        (follow_up_id,),
+    )
+
+
 def _insert_event(
     conn: sqlite3.Connection, follow_up_id: int, action_id: str, event: NewEvent, created_at: str
 ) -> None:
+    _end_restore(conn, follow_up_id)
     conn.execute(
         "INSERT INTO follow_up_events (follow_up_id, action_id, kind, how, session_id, session_title, pointer,"
         " message_count, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -352,7 +363,8 @@ def undo_action(
     follow_up_id: int, action_id: str, undone_at: str, status_of: StatusOf, message_count: Optional[int] = None
 ) -> Optional[dict[str, Any]]:
     """Mark one action's events as undone and store the status the other events give. Undoing a link also marks
-    a later Mark done. `message_count` is kept on the marked events (the handover session's messages now).
+    a later Mark done. `message_count` is kept on the marked events (the handover session's messages now). An
+    earlier undo can no longer be restored after this.
 
     Returns the follow-up row, or None with nothing changed when the follow-up has no such action that can
     still be undone: unknown, already undone, not an undoable step, or older than a reopen.
@@ -369,11 +381,40 @@ def undo_action(
         ids = {e["id"] for e in action}
         if any(e["kind"] == "linked" for e in action):
             ids.update(e["id"] for e in later if e["kind"] == "done")
+        _end_restore(conn, follow_up_id)
         conn.executemany(
-            "UPDATE follow_up_events SET undone_at = ?, message_count = ? WHERE id = ?",
+            "UPDATE follow_up_events SET undone_at = ?, message_count = ?, is_restorable = 1 WHERE id = ?",
             [(undone_at, message_count, event_id) for event_id in sorted(ids)],
         )
         return _restate(conn, follow_up_id, undone_at, status_of)
+
+
+def restore_action(
+    follow_up_id: int, action_id: str, restored_at: str, status_of: StatusOf
+) -> Optional[dict[str, Any]]:
+    """Put back the undone link or pickup of `action_id`, with everything the same undo took, and store the
+    status the events give. The message count Undo kept on them is cleared: a link, a pickup and Mark done
+    carry none of their own.
+
+    Returns the follow-up row, or None with nothing changed when that undo is not the newest thing that happened
+    on the follow-up, or the action is no undone link or pickup of it.
+    """
+    with connection.connect_history() as conn:
+        conn.execute("BEGIN IMMEDIATE")  # so no step can be recorded between the check and the write
+        marks = ",".join("?" * len(RESTORABLE_EVENT_KINDS))
+        found = conn.execute(
+            "SELECT 1 FROM follow_up_events WHERE follow_up_id = ? AND action_id = ? AND is_restorable = 1"
+            f" AND kind IN ({marks})",
+            (follow_up_id, action_id, *RESTORABLE_EVENT_KINDS),
+        ).fetchone()
+        if found is None:
+            return None
+        conn.execute(
+            "UPDATE follow_up_events SET undone_at = NULL, message_count = NULL, is_restorable = 0"
+            " WHERE follow_up_id = ? AND is_restorable = 1",
+            (follow_up_id,),
+        )
+        return _restate(conn, follow_up_id, restored_at, status_of)
 
 
 def list_events(follow_up_ids: list[int]) -> dict[int, list[dict[str, Any]]]:
