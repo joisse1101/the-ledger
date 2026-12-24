@@ -6,3 +6,5 @@
 - take-it-away: Hand over on a Working session before /handover exists | hide it, off with a reason | off with a reason | the user sees why, and the last change turns it on
 - run: A long note in a prompt could push the follow-up number out of what the Ledger stores | quote all, shorten | shorten | the file holds the full note, and the pickup needs the number
 - run: The text after copying a Fix later's resume command | as drawn, what really happens | what really happens | messages in the flagged session do not count as a pickup
+- archive: Which change to archive | the active changes | follow-ups-flag-and-continue | named by the run
+- archive: Sync the delta specs into the main specs | sync, archive without syncing | sync | run mode syncs without asking

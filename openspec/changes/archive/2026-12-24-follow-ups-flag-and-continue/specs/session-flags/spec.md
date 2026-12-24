@@ -50,6 +50,27 @@ Creating a GitHub issue for a Fix later SHALL happen only when the user asks for
 - **WHEN** a follow-up with a link asks for another issue
 - **THEN** the request is refused as a conflict
 
+## MODIFIED Requirements
+
+### Requirement: Flag a message
+The Ledger SHALL let the user flag one message of a session, once, from this PC only, as Fix later or Bookmark. A flag SHALL keep the message's role, kind, time, a capped text excerpt and an optional note, so that it still reads after the transcript is gone. The excerpt SHALL be read by the server from the transcript, never taken from the request. Flagging a message that is already flagged SHALL be refused.
+
+#### Scenario: Bookmark
+- **WHEN** a message is flagged as a bookmark
+- **THEN** a flag exists on it with a Waiting Bookmark follow-up
+
+#### Scenario: Copy a prompt
+- **WHEN** the user presses Continue on a bookmarked message and copies the prompt
+- **THEN** the prompt names the message's text, its session and its time
+
+#### Scenario: Already flagged
+- **WHEN** a flagged message is flagged again
+- **THEN** the request is refused as a conflict and nothing changes
+
+#### Scenario: Remote device
+- **WHEN** a request from another device flags a message
+- **THEN** the answer is 403 and nothing is stored
+
 ## REMOVED Requirements
 
 ### Requirement: Flag a checkpoint

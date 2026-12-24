@@ -29,8 +29,8 @@ The Ledger SHALL let the user flag one message of a session, once, from this PC 
 - **THEN** a flag exists on it with a Waiting Bookmark follow-up
 
 #### Scenario: Copy a prompt
-- **WHEN** a message is flagged with Copy a prompt
-- **THEN** a Waiting Bookmark follow-up exists and the drafted prompt names the message, its role and its time
+- **WHEN** the user presses Continue on a bookmarked message and copies the prompt
+- **THEN** the prompt names the message's text, its session and its time
 
 #### Scenario: Already flagged
 - **WHEN** a flagged message is flagged again
@@ -40,17 +40,6 @@ The Ledger SHALL let the user flag one message of a session, once, from this PC 
 - **WHEN** a request from another device flags a message
 - **THEN** the answer is 403 and nothing is stored
 
-### Requirement: Write an issue from a message
-Write an issue from a message SHALL create the GitHub issue in the chosen repo first, and SHALL save the flag and its Fix later follow-up, with the GitHub link, only when that succeeds. When the GitHub issue cannot be created, nothing SHALL be saved and the message SHALL stay unflagged.
-
-#### Scenario: Created
-- **WHEN** the GitHub issue is created
-- **THEN** a Waiting Fix later follow-up with its link exists and the message is flagged
-
-#### Scenario: Creation fails
-- **WHEN** the GitHub CLI fails
-- **THEN** the answer is a conflict, no follow-up and no flag exist, and the user's note and title can be sent again
-
 ### Requirement: Flags survive the session
 A message flag SHALL NOT be deleted when its session is deleted. A flagged message of a deleted session SHALL stay on its follow-up with its saved text, marked as of a deleted session, and its Open message action SHALL be unavailable.
 
@@ -58,13 +47,50 @@ A message flag SHALL NOT be deleted when its session is deleted. A flagged messa
 - **WHEN** a session with a flagged message is deleted
 - **THEN** the flag and its text remain and the follow-up says the session is deleted
 
-### Requirement: Flag a checkpoint
-The Ledger SHALL let the user flag any row of a session's checkpoint history (a checkpoint, a note written by the session, or the Started row), as Fix later or Bookmark, with an optional note of at most 140 characters, from this PC only. A longer note SHALL be refused. A flag SHALL keep the row's time and text so that it survives the session's deletion, like a message flag. A row can carry one flag.
+### Requirement: Flag a checkpoint row
+The Ledger SHALL let the user flag any row of a session's checkpoint history (a checkpoint, a note written by the session, or the Started row), once, from this PC only, as Fix later or Bookmark, with an optional note of any length. The flag SHALL keep the row's time and text, so that it survives the session's deletion.
 
-#### Scenario: Flag with no note
-- **WHEN** a checkpoint is flagged with an empty note
-- **THEN** the flag and its Waiting follow-up are saved
+#### Scenario: Long note
+- **WHEN** a checkpoint is flagged with a note of 500 characters
+- **THEN** the whole note is saved on its follow-up
 
-#### Scenario: Note too long
-- **WHEN** a note of 141 characters is sent
-- **THEN** the request is refused as invalid and nothing is saved
+#### Scenario: Flagged twice
+- **WHEN** a flagged row is flagged again
+- **THEN** the request is refused as a conflict and nothing changes
+
+### Requirement: Flag a session
+The Ledger SHALL let the user flag a whole session as Fix later or Bookmark, from this PC only, as often as the user wants. Each flag SHALL make its own follow-up.
+
+#### Scenario: Two flags
+- **WHEN** one session is flagged as Fix later and then as Bookmark
+- **THEN** two follow-ups name that session
+
+#### Scenario: Unknown session
+- **WHEN** the session does not exist
+- **THEN** the request is refused as not found and nothing is saved
+
+### Requirement: Flag a note
+The Ledger SHALL let the user flag a note once, from this PC only, as Fix later or Bookmark. A handover of a note SHALL be refused. The note SHALL stay as it is.
+
+#### Scenario: Flag
+- **WHEN** a note is flagged as Fix later
+- **THEN** a Waiting follow-up holds the note's text and the note is unchanged
+
+#### Scenario: Hand over a note
+- **WHEN** a handover is asked for a note
+- **THEN** the request is refused as invalid
+
+### Requirement: A GitHub issue comes after the follow-up
+Creating a GitHub issue for a Fix later SHALL happen only when the user asks for it, after the follow-up is saved. When GitHub refuses, the follow-up SHALL stay without a link and the answer SHALL carry the reason. A follow-up that already has a link SHALL refuse a second issue.
+
+#### Scenario: GitHub refuses
+- **WHEN** a message is flagged with a GitHub issue and the GitHub CLI fails
+- **THEN** the flag and its follow-up exist, there is no link, and the reason is returned
+
+#### Scenario: Retry
+- **WHEN** the issue is asked for again and GitHub accepts
+- **THEN** the same follow-up gets the link
+
+#### Scenario: Second issue
+- **WHEN** a follow-up with a link asks for another issue
+- **THEN** the request is refused as a conflict
