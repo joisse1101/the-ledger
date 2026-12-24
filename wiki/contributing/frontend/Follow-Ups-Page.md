@@ -108,7 +108,7 @@ A link reads "linked when you marked it done" on the trail when it shares its `a
 
 ## Flag dialog
 
-`FlagDialog` takes a `FlagSource` (session, message, checkpoint row or note) and reads it once, so nothing the page does later can move the flag. Its step is one value: choose, estimate, running, saved or failed. `choicesFor` decides which of Fix later, Bookmark and Hand over are offered and why Hand over is off. `FlagDialog.tsx` holds the state and the calls; `FlagForm.tsx` draws the first step, `FlagIssueFields.tsx` the GitHub issue and `FlagResult.tsx` the running, failed and saved steps. `dialogIcons.tsx` has the alert and status icons of this dialog and Continue.
+`FlagDialog` takes a `FlagSource` (session, message, checkpoint row or note) and reads it once, so nothing the page does later can move the flag. Its step is one value: choose, copied, estimate, running, saved or failed. `choicesFor` decides which of Fix later, Bookmark and Hand over are offered and why Hand over is off. `FlagDialog.tsx` holds the state and the calls; `FlagForm.tsx` draws the first step, `FlagIssueFields.tsx` the GitHub issue, `HandoverCommand.tsx` the `/handover` parts and `FlagResult.tsx` the running, failed and saved steps. `dialogIcons.tsx` has the alert and status icons of this dialog and Continue.
 
 | Source | Save route |
 |---|---|
@@ -120,6 +120,8 @@ A link reads "linked when you marked it done" on the trail when it shares its `a
 A GitHub issue goes in the same request as `github_issue`, drafted by `POST /api/follow-ups/draft`. A title or body the user typed over is never replaced. After a refusal, Try again calls `POST /api/follow-ups/{id}/github-issue`.
 
 Hand over sends `{note, point}` to the estimate and write routes. The dialog then asks `GET /api/sessions/{id}/handover/run` every 2 s (`useHandoverRun`). A null run after a start means the server was restarted. The server keeps the run going when the dialog is closed; the card's own Retry then starts a plain handover, without the note and point.
+
+`handoverWay` picks how Hand over gets the note. A session in Your turn, Working or Working in background takes `/handover` when `handover_command_installed` of `GET /api/meta` is true: the first step shows `handoverCommand(note)`, and its button copies it and sends nothing to the server. Your turn also keeps Review estimate. When it is false, the dialog says how to install it. Any other status uses the run. No run can start during a turn, so a Working session then has no button. For the same reason `sessionActions` keeps Hand over… on for a Working session, over the server's `write_handover` reason. `FollowUpsView` names `/handover` in the empty list, on the PC only.
 
 The dialog is held by the view that outlives the thing flagged: `TimelineView` for cards and checkpoint rows, since a card that changes band is drawn anew. View in Follow-ups opens the list and passes `{focusFollowUp: id}` as router state, so `FollowUpsView` focuses that row once it has loaded.
 

@@ -238,6 +238,7 @@ describe("the session control hooks", () => {
       is_local: true,
       remote_mode: { enabled: false, expires_at: null, state: "off", step: null, reason: null },
       relay_hook_seen: false,
+      handover_command_installed: false,
     };
     client.setQueryData(keys.meta, cached);
 

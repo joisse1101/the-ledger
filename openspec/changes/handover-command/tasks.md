@@ -4,10 +4,10 @@
 
 Satisfies: mcp-server (every requirement in this change's delta), follow-ups (A handover saved during a turn does not close itself).
 
-- [ ] 1.1 Load `jois-data-model-principles` with its SQLite reference and add `handovers.source` as design D4 says. Verify with `api/tests/repositories/test_session_log_store.py`: an existing store keeps its rows with source `ledger`, a bad value is refused, and a second start changes nothing. Then dispatch the `data-model-reviewer` agent in the foreground (`run_in_background: false`) and fix or answer each finding in design.md.
-- [ ] 1.2 Fill the message count after the turn in `reconcile`. Verify with `api/tests/services/test_follow_up_pickup.py`: saved while working, the turn ends, a later message, the process gone at once, and a prompt used during the turn.
-- [ ] 1.3 Add `save_handover` to `api/app/mcp/tools.py` with its service function in `handover_service.py`, sharing the caller checks with `log_checkpoint`. Verify with `api/tests/test_mcp_tools.py` in a temp home: saved, saved again, remote, another session, not live, a path, `..`, a link that leads out, missing, empty and too long files, and that no Claude run starts.
-- [ ] 1.4 Docs task: modified `wiki/contributing/backend/MCP-Server.md`, modified `wiki/contributing/backend/Live-Sessions-And-Prompts.md` and modified `wiki/user-guide/additional-services/MCP-Server.md`. Verify with `python scripts/check_docs.py`.
+- [x] 1.1 Load `jois-data-model-principles` with its SQLite reference and add `handovers.source` as design D4 says. Verify with `api/tests/repositories/test_session_log_store.py`: an existing store keeps its rows with source `ledger`, a bad value is refused, and a second start changes nothing. Then dispatch the `data-model-reviewer` agent in the foreground (`run_in_background: false`) and fix or answer each finding in design.md.
+- [x] 1.2 Fill the message count after the turn in `reconcile`. Verify with `api/tests/services/test_follow_up_pickup.py`: saved while working, the turn ends, a later message, the process gone at once, and a prompt used during the turn.
+- [x] 1.3 Add `save_handover` to `api/app/mcp/tools.py` with its service function in `handover_service.py`, sharing the caller checks with `log_checkpoint`. Verify with `api/tests/test_mcp_tools.py` in a temp home: saved, saved again, remote, another session, not live, a path, `..`, a link that leads out, missing, empty and too long files, and that no Claude run starts.
+- [x] 1.4 Docs task: modified `wiki/contributing/backend/MCP-Server.md`, modified `wiki/contributing/backend/Live-Sessions-And-Prompts.md` and modified `wiki/user-guide/additional-services/MCP-Server.md`. Verify with `python scripts/check_docs.py`.
 
 ## 2. The command and its install
 
@@ -21,9 +21,9 @@ Satisfies: handover-command (every requirement), installer.
 
 Satisfies: follow-ups-view (every requirement in this change's delta).
 
-- [ ] 3.1 Say in `GET /api/meta` whether the command is installed. Verify with its route test in a temp home: the Ledger's file, no file, and a file that is not the Ledger's.
-- [ ] 3.2 Make sure `.scratch/follow-ups-design/` holds the design files of GitHub issue #173. Add frames 19, 20, 30 and 31 of `FlagIssue.dc.html` to `FlagDialog.tsx` and the `/handover` line to the empty list. Verify with `FlagDialog.test.tsx` and `FollowUpsView.test.tsx`: open, Working, Ended, needs an answer, not installed, and copied.
-- [ ] 3.3 Docs task: modified `wiki/user-guide/navigating-the-ledger/Follow-Ups.md`. Verify with `python scripts/check_docs.py`.
+- [x] 3.1 Say in `GET /api/meta` whether the command is installed. Verify with its route test in a temp home: the Ledger's file, no file, and a file that is not the Ledger's.
+- [x] 3.2 Make sure `.scratch/follow-ups-design/` holds the design files of GitHub issue #173. Add frames 19, 20, 30 and 31 of `FlagIssue.dc.html` to `FlagDialog.tsx` and the `/handover` line to the empty list. Verify with `FlagDialog.test.tsx` and `FollowUpsView.test.tsx`: open, Working, Ended, needs an answer, not installed, and copied.
+- [x] 3.3 Docs task: modified `wiki/user-guide/navigating-the-ledger/Follow-Ups.md`. Verify with `python scripts/check_docs.py`.
 
 ## 4. Integration checks
 

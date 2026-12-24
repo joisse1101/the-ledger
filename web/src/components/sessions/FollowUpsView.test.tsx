@@ -38,6 +38,7 @@ const HANDOVER = {
 interface Api {
   followUps: FollowUp[];
   isLocal?: boolean;
+  installed?: boolean;
   listFails?: boolean;
   saveFails?: boolean;
   /** Every write is refused: the suggestion changed. */
@@ -61,7 +62,7 @@ function stubApi(api: Api) {
       calls.push({ url: input, method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
       const respond = (data: unknown, status = 200) =>
         new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
-      if (input === "/api/meta") return respond({ refreshed_at: null, is_local: api.isLocal ?? true, remote_mode: { enabled: false } });
+      if (input === "/api/meta") return respond({ refreshed_at: null, is_local: api.isLocal ?? true, handover_command_installed: api.installed ?? false, remote_mode: { enabled: false } });
       if (input.startsWith("/api/transcripts")) {
         return respond({ items: [{ session_id: "mock-c", title: "Live one", project: "alpha", updated_at: iso(15, 8, 25) }], total: 1 });
       }
@@ -754,5 +755,30 @@ describe("the focus between the list and a trail", () => {
       expect(/\boff\b|_off_/.test(bar.className)).toBe(!isLocal);
       cleanup();
     }
+  });
+});
+
+describe("the empty list and /handover", () => {
+  const LINE = /In an open session you can also type/;
+
+  async function empty(api: Partial<Api>) {
+    stubApi({ followUps: [], ...api });
+    renderView();
+    await screen.findByRole("heading", { name: "No follow-ups waiting" });
+    // The meta answer comes apart from the list.
+    await screen.findByText(api.isLocal === false ? /Flagging happens on the PC/ : /Next: find the session/);
+  }
+
+  it("names the command when it is installed", async () => {
+    await empty({ installed: true });
+    expect(screen.getByText(LINE)).toHaveTextContent("/handover");
+  });
+
+  it.each([
+    ["it is not installed", { installed: false }],
+    ["this is another device", { installed: true, isLocal: false }],
+  ])("does not name it when %s", async (_, api) => {
+    await empty(api);
+    expect(screen.queryByText(LINE)).toBeNull();
   });
 });

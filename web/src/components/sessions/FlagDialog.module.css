@@ -153,3 +153,20 @@
   font-size: var(--font-sm);
   color: var(--text-muted);
 }
+
+.line {
+  line-height: 1.5;
+}
+
+.command {
+  margin: 0;
+  padding: 0.625rem 0.875rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-overlay);
+  font-family: var(--font-family-mono);
+  font-size: var(--font-xs);
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

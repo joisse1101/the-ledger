@@ -54,9 +54,11 @@ There is no `CORSMiddleware` at all. The frontend only ever calls relative `/api
 
 #### `GET /api/meta`
 
-Returns `{refreshed_at, is_local, remote_mode: {enabled, expires_at, state, step, reason}, relay_hook_seen}`. `state` is `off`, `starting`, `ready` or `failed`.
+Returns `{refreshed_at, is_local, remote_mode: {enabled, expires_at, state, step, reason}, relay_hook_seen, handover_command_installed}`. `state` is `off`, `starting`, `ready` or `failed`.
 
 `relay_hook_seen` is true once any prompt has been registered since the backend started. Auto-approve controls wait for `relay_hook_seen`.
+
+`handover_command_installed` is true when `<Claude home>/skills/handover/SKILL.md` holds the line `<!-- ledger-skill: handover -->`, which marks the Ledger's `/handover` skill. It is false for a missing or unreadable file, for the user's own skill and for every request from another device.
 
 `is_local` is `security.is_local(request)` for this request. So the frontend can hide controls a remote device cannot use.
 
@@ -417,7 +419,7 @@ When the settings file exists but cannot be read, nothing is saved and the route
 
 #### `/api/mcp`
 
-The Model Context Protocol endpoint, for MCP clients such as Claude Code. It takes JSON `POST`s only in practice (the SDK runs stateless, with JSON responses and no redirects). It serves six read-only tools: `list_projects`, `list_sessions`, `get_session`, `read_messages`, `get_overview` and `list_live_sessions`. The code is `api/app/mcp/`.
+The Model Context Protocol endpoint, for MCP clients such as Claude Code. It takes JSON `POST`s only in practice (the SDK runs stateless, with JSON responses and no redirects). It serves read-only tools and two that write for the calling session, `log_checkpoint` and `save_handover`. The code is `api/app/mcp/`.
 
 Who may call it is decided by the middleware, not the routes. A local request needs no key. Another device needs Remote mode on and an MCP key as the bearer value, and any request with an `Origin` header or a non-JSON `POST` body is a 403. See [Security](Security.md#the-mcp-endpoint). The tools themselves are on the [MCP server](MCP-Server.md) page.
 

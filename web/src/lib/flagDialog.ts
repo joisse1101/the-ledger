@@ -53,7 +53,6 @@ export interface ChoiceOption {
   off?: string;
 }
 
-const TURN_RUNNING = "A turn is running. Wait until it ends.";
 const QUESTION_WAITING = "Answer the question first.";
 const STATUS_UNREADABLE = "Status could not be read.";
 
@@ -63,13 +62,17 @@ const FIX_LATER: ChoiceOption = { choice: "fix-later", label: "Fix later", hint:
 const BOOKMARK: ChoiceOption = { choice: "bookmark", label: "Bookmark", hint: "A place you want to find again. Nothing to fix." };
 const HAND_OVER: ChoiceOption = { choice: "handover", label: "Hand over", hint: "Stop here and continue this work in another session." };
 
+/** A session in a turn. `/handover` can be pasted into it, and runs when the turn ends. */
+export function isTurnRunning(status: LiveStatus | null | undefined): boolean {
+  return status === "working" || status === "working-in-background";
+}
+
 function blockReason(status: LiveStatus | null | undefined): string | undefined {
   if (!status) return STATUS_UNREADABLE;
-  if (status === "working" || status === "working-in-background") return TURN_RUNNING;
   return status === "needs-you" ? QUESTION_WAITING : undefined;
 }
 
-/** A note and a Handed over session are not offered Hand over; a busy session is offered it as off. */
+/** A note and a Handed over session are not offered Hand over; a session that needs an answer is offered it as off. */
 export function choicesFor(source: FlagSource): ChoiceOption[] {
   const choices = [FIX_LATER, BOOKMARK];
   if (source.type === "note" || source.session.status === "handed-over") return choices;
@@ -102,14 +105,43 @@ export function handoverPoint(source: FlagSource): HandoverPoint | undefined {
   return source.checkpointId === null ? { started: true } : { checkpoint_id: source.checkpointId };
 }
 
+/** How Hand over gets the note written: the session writes it itself (`command`), it could once `/handover`
+ *  is installed (`install`), or only a separate Claude run can (`run`). `unknown` while the Ledger has not yet
+ *  said whether the command is installed. */
+export type HandoverWay = "command" | "install" | "run" | "unknown";
+
+/** Only a session open in a terminal can take the command; `installed` is undefined while unknown. */
+export function handoverWay(source: FlagSource, installed: boolean | undefined): HandoverWay {
+  if (source.type === "note") return "run";
+  const { status } = source.session;
+  if (status !== "your-turn" && !isTurnRunning(status)) return "run";
+  if (installed === undefined) return "unknown";
+  return installed ? "command" : "install";
+}
+
+/** What Copy /handover copies: the command, with the note on its line when there is one. */
+export function handoverCommand(note: string): string {
+  const oneLine = note.replace(/\r\n|\r|\n/g, " ").trim();
+  return oneLine ? `/handover ${oneLine}` : "/handover";
+}
+
+/** In place of `wholeSessionLine` when the command is copied: it carries the note, never the point. */
+export function lostPointLine(source: FlagSource, point?: HandoverPoint): string | null {
+  const kind = pointKind(source, point);
+  return kind && `The command carries only your note, so this ${kind} is not noted as where you stopped.`;
+}
+
+function pointKind(source: FlagSource, point?: HandoverPoint): string | null {
+  if (source.type === "message" || source.type === "checkpoint") return source.type;
+  if (source.type !== "session" || !point) return null;
+  return "message_index" in point ? "message" : "checkpoint";
+}
+
 /** The line that says a handover from a point takes the whole session; null for a whole session. `point` is
  *  one sent with a whole-session source. */
 export function wholeSessionLine(source: FlagSource, point?: HandoverPoint): string | null {
-  let kind: string;
-  if (source.type === "message" || source.type === "checkpoint") kind = source.type;
-  else if (source.type === "session" && point) kind = "message_index" in point ? "message" : "checkpoint";
-  else return null;
-  return `, not only this ${kind}. The ${kind} is noted as where you stopped.`;
+  const kind = pointKind(source, point);
+  return kind && `, not only this ${kind}. The ${kind} is noted as where you stopped.`;
 }
 
 export function separateRunLine(source: FlagSource): string {

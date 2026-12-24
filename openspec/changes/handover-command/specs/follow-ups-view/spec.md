@@ -34,3 +34,35 @@ When the command is installed, the empty Follow-ups list SHALL also say that `/h
 #### Scenario: Installed
 - **WHEN** no follow-up is Waiting and the command is installed
 - **THEN** the empty list names `/handover`
+
+## MODIFIED Requirements
+
+### Requirement: Hand over is offered only where it can work
+The dialog SHALL NOT offer Hand over for a note or for a session that is already Handed over. For a session that needs an answer it SHALL show Hand over as off with the reason as text. For a Working session it SHALL offer only the `/handover` command, never a separate Claude run.
+
+#### Scenario: Note
+- **WHEN** the dialog opens from a note
+- **THEN** only Fix later and Bookmark are offered, and a line says a note has no work to pause
+
+#### Scenario: Needs you
+- **WHEN** the session waits for an answer
+- **THEN** Hand over is off with "Answer the question first."
+
+#### Scenario: Working session
+- **WHEN** a turn is running
+- **THEN** Hand over can be chosen and no estimate is offered
+
+### Requirement: Hand over shows an estimate before Claude runs
+A handover that the Ledger writes with its own Claude run SHALL lead to the token estimate, and Claude SHALL run only after the user confirms it. While it runs the dialog SHALL say the page can be left. Afterwards it SHALL say the handover was saved, or why it was not written and offer Try again, which shows the estimate again.
+
+#### Scenario: Confirmed
+- **WHEN** the user confirms the estimate of an Ended session
+- **THEN** the run starts, and a Waiting handover exists when it ends
+
+#### Scenario: Estimate cancelled
+- **WHEN** the user cancels at the estimate
+- **THEN** nothing runs and nothing is saved
+
+#### Scenario: Run fails
+- **WHEN** Claude does not answer
+- **THEN** "Not written" is shown with the reason and no follow-up is made

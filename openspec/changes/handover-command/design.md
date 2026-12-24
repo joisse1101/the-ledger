@@ -6,6 +6,8 @@ See proposal.md for why. The user chose an MCP tool over a local script for savi
 
 From the Claude Code docs, checked on 2026-12-24: a skill file supports `${CLAUDE_SESSION_ID}` and `$ARGUMENTS`; `disable-model-invocation: true` keeps Claude from starting it; a command typed during a turn waits for the turn to end. The docs do not say that a custom skill waits like a built-in command, so a task checks it.
 
+Shared names between backend, skill and page are fixed by `api/tests` (the marker line, the tool name).
+
 Design files: `followups-command-default-desktop.dc.html`, its `-mobile` version, and frames 19, 20, 30 and 31 of `FlagIssue.dc.html`.
 
 ## Goals / Non-Goals
@@ -30,7 +32,11 @@ The server takes the folder from the session's own transcript path, never from t
 ### D4. The baseline after the turn
 `handovers` gets `source TEXT NOT NULL DEFAULT 'ledger' CHECK (source IN ('ledger', 'session'))`. A handover with source `session` is saved with no message count. `reconcile` fills the count at the first refresh where the session no longer runs a turn, or is gone, and only then compares it. Until then it cannot be picked up by its own session; a prompt or a hand link still works.
 
+The data-model review found nothing in the schema; one sentence of the docs was corrected. `POST /api/sessions/{id}/handover` keeps saving as `ledger`, with its count at once: it is the page's route, not the session's.
+
 Alternative: ignore messages for a fixed time. Rejected, because a turn can take minutes after the save.
+
+The server does not write the memory index; the skill does, as part of the file step. A memory folder that is itself a link is refused, because the server cannot tell where it leads. When the session's folder changed since, Continue finds the file by its name.
 
 ### D5. How the page knows the command is there
 `GET /api/meta` says whether the marked file is installed. Only the page on the PC uses it. The dialog cannot know whether a session is connected to MCP; the command itself says so when it is not.

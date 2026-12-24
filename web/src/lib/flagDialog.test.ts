@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { LiveStatus } from "../api/types";
 import {
+  handoverCommand,
+  handoverWay,
   choicesFor,
   chooseReason,
   handoverPoint,
@@ -15,15 +17,34 @@ const NOTE: FlagSource = { type: "note", noteId: 1, noteKind: "thought", text: "
 const names = (source: FlagSource) => choicesFor(source).map((o) => o.label);
 const handOver = (source: FlagSource) => choicesFor(source).find((o) => o.choice === "handover");
 
+describe("handing over an open session", () => {
+  it.each<[LiveStatus, boolean | undefined, string]>([
+    ["your-turn", true, "command"],
+    ["working", true, "command"],
+    ["working-in-background", false, "install"],
+    ["your-turn", undefined, "unknown"],
+    ["ended", true, "run"],
+    ["needs-you", true, "run"],
+  ])("for a %s session with installed %s is %s", (status, installed, way) => {
+    expect(handoverWay(session(status), installed)).toBe(way);
+  });
+
+  it.each([
+    ["", "/handover"],
+    ["  \n ", "/handover"],
+    [" one\r\ntwo\nthree ", "/handover one two three"],
+  ])("copies the note %j as %s", (note, command) => {
+    expect(handoverCommand(note)).toBe(command);
+  });
+});
+
 describe("the choices of the flag dialog", () => {
-  it.each<LiveStatus>(["your-turn", "ended"])("offers Hand over for a %s session", (status) => {
+  it.each<LiveStatus>(["your-turn", "working", "working-in-background", "ended"])("offers Hand over for a %s session", (status) => {
     expect(names(session(status))).toEqual(["Fix later", "Bookmark", "Hand over"]);
     expect(handOver(session(status))?.off).toBeUndefined();
   });
 
   it.each<[LiveStatus | null | undefined, string]>([
-    ["working", "A turn is running. Wait until it ends."],
-    ["working-in-background", "A turn is running. Wait until it ends."],
     ["needs-you", "Answer the question first."],
     [null, "Status could not be read."],
     [undefined, "Status could not be read."],
