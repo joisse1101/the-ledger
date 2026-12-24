@@ -124,6 +124,49 @@ describe("the trail", () => {
     expect(screen.queryByRole("radio")).toBeNull();
   });
 
+  it("marks each step with its own icon, happened or not", async () => {
+    stubApi(followUp());
+    renderTrail();
+
+    const items = within(within(await card()).getByRole("list", { name: "Trail" })).getAllByRole("listitem");
+    expect(items.map((li) => li.querySelector("path")?.getAttribute("d"))).toEqual([
+      "M5 21V4M5 4h11l-2 4 2 4H5", "M5 12h14M13 6l6 6-6 6", "M5 12.5l4.5 4.5L19 7.5",
+    ]);
+  });
+
+  it("starts the tooltips at the button, and hides Continue's once it has copied", async () => {
+    vi.stubGlobal("navigator", { clipboard: { writeText: vi.fn(async () => {}) } });
+    stubApi(followUp());
+    renderTrail();
+
+    const trail = await card();
+    await within(trail).findByRole("button", { name: "Continue" });
+    const tips = () => within(trail).getAllByRole("tooltip", { hidden: true });
+    expect(tips().filter((tip) => /end/i.test(tip.className))).toEqual([]);
+    expect(tips()[0].className).not.toMatch(/hidden/);
+
+    await press("Continue");
+
+    expect(await within(trail).findByText("Resume prompt copied. Paste it into Claude Code.")).toBeInTheDocument();
+    expect(tips()[0].className).toMatch(/hidden/);
+  });
+
+  it("a bookmark from a message: quotes it and opens the session there", async () => {
+    const flag: FollowUpFlag = {
+      type: "message", flag_id: 1, session_id: "mock-a", session_title: "Release lib", session_deleted: false,
+      excerpt: "Address already in use", note: "", flagged_at: iso(14, 2), message_index: 7, role: "assistant",
+      kind: "text", message_at: null,
+    };
+    stubApi(followUp({ kind: "bookmark", handover: null, flags: [flag] }));
+    renderTrail();
+
+    const trail = await card();
+    expect(within(trail).getByText("“Address already in use”").tagName).toBe("BLOCKQUOTE");
+    const open = within(trail).getByRole("link", { name: "Open session" });
+    expect(open).toHaveAttribute("href", "/sessions?view=followups&followup=14&session=mock-a&message=7");
+    expect(open).toHaveAccessibleDescription("Opens Release lib at the bookmarked message. Nothing changes.");
+  });
+
   it("goes back to the list with the chosen status and kind", async () => {
     stubApi(followUp({ status: "done", current_session: BY_HAND }));
     renderTrail("/sessions?view=followups&status=done&kind=handover&followup=14");
@@ -203,7 +246,7 @@ describe("the trail", () => {
 
     expect(await screen.findByLabelText("Handover text")).toHaveTextContent("Where it stopped: retries work.");
     const trail = await card();
-    expect(trail).toHaveTextContent("Written Mon 14 Dec 23:58 · h.md");
+    expect(trail).toHaveTextContent("Written Mon 14 Dec 23:58 · h.md in the project memory folder");
     expect(within(trail).queryByRole("list", { name: "Trail" })).toBeNull();
     expect(buttons(trail)).toEqual(["Continue", "Back to the trail"]);
     expect(calls).toEqual([{ url: "/api/sessions/mock-a/handover?file=h.md", body: undefined }]);

@@ -218,8 +218,11 @@ describe("continueCopy", () => {
     session_deleted: false, session_status: null, session_status_label: null, folder: "", folder_exists: true,
   };
 
-  it("copies the number and title of a follow-up that is not a handover", () => {
-    expect(continueCopy(followUp({ id: 12 }))).toMatchObject({ text: "FU-12: Focus ring" });
+  it("copies the title and number as the Ledger reads them, for a follow-up that is not a handover", () => {
+    expect(continueCopy(followUp({ id: 12 }))).toMatchObject({ text: "Focus ring (Ledger follow-up FU-12)" });
+    expect(continueCopy(followUp({ id: 12, kind: "bookmark", note: "Compare the error." }))).toMatchObject({
+      text: "Focus ring (Ledger follow-up FU-12)\nCompare the error.",
+    });
   });
 
   it("copies the handover's resume prompt", () => {

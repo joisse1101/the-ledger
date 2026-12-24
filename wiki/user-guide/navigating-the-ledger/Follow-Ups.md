@@ -45,7 +45,7 @@ The number on the **Follow-ups** tab counts the Waiting ones.
 
 Point at a button, or tab to it, to read what it does. Only a browser on the PC that runs the Ledger shows these buttons; another device can read the list and the trail.
 
-1. Press **Continue**. For a handover it copies the resume prompt, and for the others it copies the number and title. Nothing changes until you paste it in a session. When it is off, the reason is written beside it.
+1. Press **Continue**. For a handover it copies the resume prompt, and for the others it copies the title and number, with the note under them. The Ledger reads the number in the new session's first prompt. Nothing changes until you paste it in a session. When it is off, the reason is written beside it.
 2. Press **I continued this in…** to pick the live session where you did the work, then **Link session**.
 3. Press **Mark done** to close it, or **Reopen** to set a Done one back to Waiting.
 4. Press **Undo link** to take the continuing session off.

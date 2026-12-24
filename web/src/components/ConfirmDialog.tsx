@@ -50,12 +50,29 @@ export function ConfirmDialog({
   const titleId = useId();
   const noteId = useId();
 
+  // What had the focus when the dialog opened, to give it back once it closes.
+  const openerRef = useRef<HTMLElement | null>(null);
+
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
-    if (open && !dialog.open) dialog.showModal();
-    else if (!open && dialog.open) dialog.close();
+    if (open && !dialog.open) {
+      openerRef.current = document.activeElement as HTMLElement | null;
+      dialog.showModal();
+    } else if (!open && dialog.open) {
+      dialog.close();
+      openerRef.current?.focus();
+    }
   }, [open]);
+
+  // A parent may close it by removing it, and the browser then leaves the focus on the body.
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    return () => {
+      // Still in the page means React is only re-running the effect, not removing the dialog.
+      if (dialog && !dialog.isConnected && openerRef.current?.isConnected) openerRef.current.focus();
+    };
+  }, []);
 
   return (
     <dialog

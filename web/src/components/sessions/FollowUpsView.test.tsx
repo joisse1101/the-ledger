@@ -219,9 +219,35 @@ describe("a row", () => {
 
     const item = await row();
     expect(item).toHaveTextContent("flagged in a message in Release lib");
-    expect(within(item).getByRole("link", { name: "Release lib" })).toHaveAttribute(
+    expect(within(item).getByRole("link", { name: "a message in Release lib" })).toHaveAttribute(
       "href", "/sessions?view=followups&session=mock-a&message=2",
     );
+  });
+
+  it("names the checkpoint in the link to a flagged checkpoint", async () => {
+    const flag = {
+      type: "checkpoint" as const, flag_id: 1, session_id: "mock-a", session_title: "Release lib", session_deleted: false,
+      excerpt: "", note: "", flagged_at: iso(15, 1), checkpoint_id: 3, row_kind: "checkpoint" as const, row_at: null,
+    };
+    stubApi({ followUps: [followUp({ flags: [flag] })] });
+    renderView();
+
+    const item = await row();
+    expect(item).toHaveTextContent("flagged in a checkpoint in Release lib, Tue 15 Dec 01:10");
+    expect(within(item).getByRole("link", { name: "a checkpoint in Release lib" })).toBeInTheDocument();
+  });
+
+  it("gives the focus back to the button when the link dialog is cancelled", async () => {
+    stubApi({ followUps: [followUp()] });
+    renderView();
+    const opener = await within(await row()).findByRole("button", { name: "I continued this in…" });
+    opener.focus();
+    fireEvent.click(opener);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(opener).toHaveFocus();
   });
 
   it("says when a handover was handed over", async () => {

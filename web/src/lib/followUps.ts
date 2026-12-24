@@ -1,7 +1,14 @@
 // The pure rules of the Follow-ups view: labels, age and row wording, what the URL says, and which
 // actions a follow-up's kind and status allow. The row and the trail share the action list.
 
-import type { FollowUp, FollowUpFlag, FollowUpKind, FollowUpStatus, FollowUpStep } from "../api/types";
+import type {
+  FollowUp,
+  FollowUpFlag,
+  FollowUpKind,
+  FollowUpStatus,
+  FollowUpStep,
+  MessageFollowUpFlag,
+} from "../api/types";
 import { dateWithClock } from "./timeline";
 
 export const FOLLOW_UP_STATUS_LABELS: Record<FollowUpStatus, string> = {
@@ -264,7 +271,9 @@ export type ContinueCopy = { text: string; copied: string } | { reason: string }
 
 export function continueCopy(followUp: FollowUp): ContinueCopy {
   if (followUp.kind !== "handover") {
-    return { text: `FU-${followUp.id}: ${followUp.title}`, copied: "Title and number copied. Paste them into Claude Code." };
+    // "Ledger follow-up FU-<n>" is what the Ledger looks for in a new session's first prompt.
+    const lines = [`${followUp.title} (Ledger follow-up FU-${followUp.id})`, followUp.note].filter(Boolean);
+    return { text: lines.join("\n"), copied: "Title and number copied. Paste them into Claude Code." };
   }
   const handover = followUp.handover;
   if (handoverSessionDeleted(followUp)) return { reason: SESSION_DELETED_REASON };
@@ -299,6 +308,8 @@ export interface TrailStep {
   happened: boolean;
   /** The words before the session's name, or the whole headline without one. */
   lead: string;
+  /** Which of the three steps it is, happened or not. */
+  stage: "flagged" | "continued" | "done";
   session: Origin["session"];
   /** When and who: "Tue 15 Dec 01:10 · by you". Empty for a step that has not happened. */
   detail: string;
@@ -306,8 +317,8 @@ export interface TrailStep {
   note: string;
 }
 
-function trailStep(key: string, lead: string, over: Partial<TrailStep> = {}): TrailStep {
-  return { key, happened: true, lead, session: null, detail: "", note: "", ...over };
+function trailStep(key: string, stage: TrailStep["stage"], lead: string, over: Partial<TrailStep> = {}): TrailStep {
+  return { key, stage, happened: true, lead, session: null, detail: "", note: "", ...over };
 }
 
 function capitalised(text: string): string {
@@ -319,7 +330,7 @@ function originSteps(followUp: FollowUp): TrailStep[] {
   if (followUp.kind !== "handover" && followUp.flags.length > 1) {
     return followUp.flags.map((flag) => {
       const known = followUp.flagged_in?.session_id === flag.session_id ? followUp.flagged_in.title : "";
-      return trailStep(`flag-${flag.type}-${flag.flag_id}`, capitalised(FLAG_LEADS[flag.type]), {
+      return trailStep(`flag-${flag.type}-${flag.flag_id}`, "flagged", capitalised(FLAG_LEADS[flag.type]), {
         session: { title: flag.session_title || known || "a session", deleted: flag.session_deleted, target: flagTarget(flag) },
         detail: `${dateWithClock(flag.flagged_at)} · by you`,
         note: flag.note,
@@ -330,7 +341,7 @@ function originSteps(followUp: FollowUp): TrailStep[] {
   const written = [...followUp.steps].reverse().find((s) => s.kind === "handover_written");
   const who = followUp.kind === "handover" && written?.how === "ledger" ? "by the Ledger" : "by you";
   const lead = origin.lead === "handed over" && origin.session ? "handed over in" : origin.lead;
-  return [trailStep("origin", capitalised(lead), { session: origin.session, detail: `${origin.when} · ${who}` })];
+  return [trailStep("origin", "flagged", capitalised(lead), { session: origin.session, detail: `${origin.when} · ${who}` })];
 }
 
 /** Flagged (or handed over), continued and done. A Done follow-up no session continued has no middle step. */
@@ -341,16 +352,16 @@ export function trailSteps(followUp: FollowUp): TrailStep[] {
   if (session) {
     const who = session.how === "hand" ? "linked by you" : "linked by the Ledger";
     steps.push(
-      trailStep("continued", "Continued in", {
+      trailStep("continued", "continued", "Continued in", {
         session: { title: session.title, deleted: session.deleted, target: { type: "session", sessionId: session.session_id } },
         detail: `${dateWithClock(session.at)} · ${who}`,
       }),
     );
   } else if (!done) {
-    steps.push(trailStep("continued", "Not continued yet", { happened: false }));
+    steps.push(trailStep("continued", "continued", "Not continued yet", { happened: false }));
   }
   if (!done) {
-    steps.push(trailStep("done", "Not done yet", { happened: false }));
+    steps.push(trailStep("done", "done", "Not done yet", { happened: false }));
     return steps;
   }
   // A Mark done that a later Reopen took back no longer counts.
@@ -358,6 +369,12 @@ export function trailSteps(followUp: FollowUp): TrailStep[] {
   let detail = "";
   if (closed?.kind === "done") detail = `${dateWithClock(closed.at)} · by you`;
   else if (session) detail = `${dateWithClock(session.at)} · because it was picked up`;
-  steps.push(trailStep("done", "Done", { detail }));
+  steps.push(trailStep("done", "done", "Done", { detail }));
   return steps;
+}
+
+/** The one flagged message a bookmark came from, whose text the trail quotes; null for anything else. */
+export function quotedMessage(followUp: FollowUp): MessageFollowUpFlag | null {
+  const [flag, ...more] = followUp.flags;
+  return followUp.kind === "bookmark" && !more.length && flag?.type === "message" ? flag : null;
 }

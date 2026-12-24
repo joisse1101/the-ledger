@@ -85,6 +85,7 @@ export function FollowUpActions({
   busy,
   handlers,
   only,
+  tipAlign = "wide-end",
   children,
 }: {
   followUp: FollowUp;
@@ -92,6 +93,8 @@ export function FollowUpActions({
   handlers: FollowUpActionHandlers;
   /** Keeps only these of the allowed actions. */
   only?: readonly FollowUpActionId[];
+  /** A row's buttons sit at its right end on a wide screen; the trail's always start at the left. */
+  tipAlign?: "start" | "wide-end";
   /** More buttons of the same bar, drawn after the actions. */
   children?: ReactNode;
 }) {
@@ -119,7 +122,7 @@ export function FollowUpActions({
     const isContinue = action === "continue";
     const tone = isContinue ? " button-primary" : action === "done" ? ` ${styles.quiet}` : "";
     return (
-      <HintTip key={action} text={actionTooltip(action, followUp)} align="end">
+      <HintTip key={action} text={actionTooltip(action, followUp)} align={tipAlign} hidden={isContinue && copyLine !== ""}>
         {(tipId) => (
           <button
             type="button"
@@ -164,6 +167,9 @@ export interface FollowUpRowProps {
 export function FollowUpRow({ followUp, now, canAct, busy, handlers }: FollowUpRowProps) {
   const [params] = useSearchParams();
   const origin = originOf(followUp);
+  // A row's link to a message or checkpoint names it too: "a message in <title>".
+  const target = origin.session?.target;
+  const place = origin.lead !== "handed over" && target && target.type !== "session" ? `a ${target.type} in ` : "";
   const continuation = continuationOf(followUp);
   const hint = canAct ? hintText(followUp) : "";
   return (
@@ -180,7 +186,7 @@ export function FollowUpRow({ followUp, now, canAct, busy, handlers }: FollowUpR
         </Link>
       </h3>
       <p className={styles.meta}>
-        {followUp.project || "Unknown"} · {origin.lead}
+        {followUp.project || "Unknown"} · {place ? "flagged in" : origin.lead}
         {origin.lead === "handed over" ? (
           <>
             {" "}
@@ -197,7 +203,7 @@ export function FollowUpRow({ followUp, now, canAct, busy, handlers }: FollowUpR
             {" "}
             {origin.session && (
               <>
-                <SessionName title={origin.session.title} deleted={origin.session.deleted} search={originSearch(params, origin.session.target)} />
+                <SessionName title={place + origin.session.title} deleted={origin.session.deleted} search={originSearch(params, origin.session.target)} />
                 {", "}
               </>
             )}

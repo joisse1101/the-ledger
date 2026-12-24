@@ -8,6 +8,7 @@ import {
   handoverSessionDeleted,
   issueNumber,
   originSearch,
+  quotedMessage,
   trailSteps,
   type TrailStep,
 } from "../../lib/followUps";
@@ -18,12 +19,18 @@ import { NoteCard } from "./NoteCard";
 import { useFollowUpActions } from "./useFollowUpActions";
 import styles from "./FollowUpTrail.module.css";
 
+const STEP_PATHS: Record<TrailStep["stage"], string> = {
+  flagged: "M5 21V4M5 4h11l-2 4 2 4H5",
+  continued: "M5 12h14M13 6l6 6-6 6",
+  done: "M5 12.5l4.5 4.5L19 7.5",
+};
+
 function StepItem({ step }: { step: TrailStep }) {
   const [params] = useSearchParams();
   return (
     <li className={step.happened ? styles.step : `${styles.step} ${styles.todo}`}>
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d={step.happened ? "M5 12.5l4.5 4.5L19 7.5" : "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z"} />
+        <path d={STEP_PATHS[step.stage]} />
       </svg>
       <span className={styles.words}>
         <b>
@@ -61,7 +68,7 @@ function NoteText({ handover }: { handover: FollowUpHandover }) {
         {query.data.pointer && (
           <>
             {" · "}
-            <code>{query.data.pointer}</code>
+            <code>{query.data.pointer}</code> in the project memory folder
           </>
         )}
       </p>
@@ -112,14 +119,25 @@ export function FollowUpTrail({ followUp, canAct, back }: FollowUpTrailProps) {
   const now = new Date();
 
   const noteShown = reading && readable !== null;
+  const [params] = useSearchParams();
+  const quoted = quotedMessage(followUp);
+  const open = quoted && !quoted.session_deleted && (
+    <HintTip key="open" text={`Opens ${quoted.session_title || "the session"} at the bookmarked message. Nothing changes.`}>
+      {(tipId) => (
+        <Link
+          className="button"
+          aria-describedby={tipId}
+          to={{ search: originSearch(params, { type: "message", sessionId: quoted.session_id, index: quoted.message_index }).toString() }}
+        >
+          Open session
+        </Link>
+      )}
+    </HintTip>
+  );
 
   // The one button of the trail that is not an action: it opens the note, and the note has the way back.
   const toggle = readable && (
-    <HintTip
-      key="note"
-      text={noteShown ? "Returns to the steps of this follow-up. Nothing changes." : "Shows the note of this handover. Nothing changes."}
-      align="end"
-    >
+    <HintTip key="note" text={noteShown ? "Returns to the steps of this follow-up. Nothing changes." : "Shows the note of this handover. Nothing changes."}>
       {(tipId) => (
         <button ref={toggleRef} type="button" className={`button ${styles.quiet}`} aria-describedby={tipId} onClick={() => setReading(!noteShown)}>
           {noteShown ? "Back to the trail" : "Read handover"}
@@ -155,6 +173,7 @@ export function FollowUpTrail({ followUp, canAct, back }: FollowUpTrailProps) {
                 </a>
               </p>
             )}
+            {quoted?.excerpt && <blockquote className={styles.quote}>“{quoted.excerpt}”</blockquote>}
             <ol className={styles.trail} aria-label="Trail">
               {trailSteps(followUp).map((step) => (
                 <StepItem key={step.key} step={step} />
@@ -167,11 +186,17 @@ export function FollowUpTrail({ followUp, canAct, back }: FollowUpTrailProps) {
           </>
         )}
         {canAct ? (
-          <FollowUpActions followUp={followUp} busy={busy} handlers={handlers} only={noteShown ? ["continue"] : undefined}>
+          <FollowUpActions followUp={followUp} busy={busy} handlers={handlers} only={noteShown ? ["continue"] : undefined} tipAlign="start">
             {toggle}
+            {open}
           </FollowUpActions>
         ) : (
-          toggle && <div className={styles.readOnly}>{toggle}</div>
+          (toggle || open) && (
+            <div className={styles.readOnly}>
+              {toggle}
+              {open}
+            </div>
+          )
         )}
       </article>
       {dialog}

@@ -29,5 +29,10 @@
   .end { left: auto; right: 0; }
 }
 
+@media (--wide-up) {
+  .wideEnd { left: auto; right: 0; }
+}
+
 .wrap:hover .bubble,
 .wrap:focus-within .bubble { display: block; }
+.wrap .bubble.hidden { display: none; }

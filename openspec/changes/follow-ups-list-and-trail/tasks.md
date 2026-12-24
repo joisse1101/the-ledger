@@ -26,5 +26,5 @@ Satisfies: follow-ups-view (The trail shows where a follow-up went, The trail sh
 
 ## 4. Integration checks
 
-- [ ] 4.1 Hand the test task to the `test-runner` agent with the files this change touched, each suite in full: `cd api; pytest` (default temp folder), `cd api; pytest ../scripts/tests`, `cd web; npm test`, `cd web; npm run build`. Verify every command it reports has exit code 0.
-- [ ] 4.2 Run the app on mock data under `.scratch/` and dispatch the `ui-reviewer` agent against `SessionsIssues.dc.html`, `HandoverIssue.dc.html` and `followups-list-empty-desktop.dc.html` at 1440 px, naming the parts design.md leaves for later. Verify each reported difference is fixed or recorded in design.md.
+- [x] 4.1 Hand the test task to the `test-runner` agent with the files this change touched, each suite in full: `cd api; pytest` (default temp folder), `cd api; pytest ../scripts/tests`, `cd web; npm test`, `cd web; npm run build`. Verify every command it reports has exit code 0.
+- [x] 4.2 Run the app on mock data under `.scratch/` and dispatch the `ui-reviewer` agent against `SessionsIssues.dc.html`, `HandoverIssue.dc.html` and `followups-list-empty-desktop.dc.html` at 1440 px, naming the parts design.md leaves for later. Verify each reported difference is fixed or recorded in design.md.
