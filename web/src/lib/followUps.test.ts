@@ -217,10 +217,10 @@ describe("actionMessage", () => {
     expect(actionMessage("reopen", followUp())).toBe("Reopened: Focus ring. It is Waiting again.");
     expect(actionMessage("unlink", followUp())).toBe("Link removed: Focus ring is Waiting again.");
     expect(actionMessage("link", followUp({ status: "done", current_session: CONTINUING }))).toBe(
-      "Linked to Day two and moved to Done.",
+      "Linked to Day two and marked done.",
     );
     expect(actionMessage("link", followUp({ status: "picked-up", current_session: CONTINUING }))).toBe(
-      "Linked to Day two. It is under Picked up now.",
+      "Linked to Day two. Now Picked up.",
     );
   });
 });
@@ -257,3 +257,31 @@ describe("trailSteps", () => {
     expect(words({ status: "waiting", steps }).map(([lead]) => lead)).toEqual(["Flagged in", "Not continued yet", "Not done yet"]);
   });
 });
+
+describe("a linked bookmark, which stays Waiting", () => {
+  const linked = () =>
+    followUp({
+      kind: "bookmark",
+      current_session: CONTINUING,
+      steps: [
+        { id: 1, action_id: "a1", kind: "linked", how: "hand", at: CONTINUING.at, session_id: CONTINUING.session_id, session_title: "Day two",
+          session_deleted: false, session_status: null, session_status_label: null, pointer: "", undoable: true },
+      ],
+    });
+
+  it("says so, and offers Undo link", () => {
+    expect(actionMessage("link", linked())).toBe("Linked to Day two. The bookmark stays Waiting until you press Mark done.");
+    expect(actionMessage("unlink", followUp({ kind: "bookmark" }))).toBe("Link removed: Focus ring is still Waiting.");
+    expect(actionsFor(linked())).toEqual(["continue", "link", "done", "unlink"]);
+  });
+
+  it("offers no Undo link without a session or without a link that can be taken back", () => {
+    expect(actionsFor(followUp({ kind: "bookmark" }))).toEqual(["continue", "link", "done"]);
+    const old = linked();
+    old.steps[0].undoable = false;
+    expect(actionsFor(old)).toEqual(["continue", "link", "done"]);
+    // A reopened or newly handed over follow-up has no continuing session, whatever its steps say.
+    expect(actionsFor({ ...linked(), current_session: null })).toEqual(["continue", "link", "done"]);
+  });
+});
+

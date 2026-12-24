@@ -25,7 +25,12 @@ function focusCardAction(root: HTMLElement, sessionId: string | null) {
   if (document.activeElement && document.activeElement !== document.body) return;
   const card = [...root.querySelectorAll<HTMLElement>("[data-session]")].find((item) => item.dataset.session === sessionId);
   const main = card?.querySelector<HTMLElement>('[data-action="continue"]:enabled, [data-action="hand-over"]:enabled');
-  (main ?? card?.querySelector<HTMLElement>('[aria-haspopup="menu"]'))?.focus();
+  const target = main ?? card?.querySelector<HTMLElement>('[aria-haspopup="menu"]');
+  if (target) return target.focus();
+  // The filters leave the card out now: the first band's heading, else the view, takes the focus.
+  const nearest = root.querySelector<HTMLElement>("h2") ?? root;
+  nearest.tabIndex = -1;
+  nearest.focus();
 }
 
 /** The Timeline view of Manage Sessions: the shared Filters bar, a summary of statuses, and the

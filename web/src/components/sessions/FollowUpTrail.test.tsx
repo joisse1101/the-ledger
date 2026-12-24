@@ -341,7 +341,7 @@ describe("a suggestion on the trail", () => {
     renderTrail();
     await press("Yes, link it");
 
-    const line = (await screen.findByText("Linked to Day two and moved to Done.")).closest('[role="status"]');
+    const line = (await screen.findByText("Linked to Day two and marked done.")).closest('[role="status"]');
     await waitFor(() => expect(line).toHaveFocus());
     expect(calls.find((c) => c.url === "/api/follow-ups/14/link")?.body).toEqual({ session_id: "mock-b" });
   });
@@ -370,3 +370,27 @@ describe("a suggestion on the trail", () => {
     expect(within(box).queryAllByRole("button")).toEqual([]);
   });
 });
+
+describe("a link made by Mark done, and a linked bookmark", () => {
+  it("says the session was linked when you marked it done", async () => {
+    const steps_ = [step({ action_id: "a-done" }), step({ id: 2, action_id: "a-done", kind: "done", how: "you", session_id: null })];
+    stubApi(followUp({ status: "done", current_session: BY_HAND, steps: steps_ }));
+    renderTrail();
+
+    expect(steps(await card()).slice(1)).toEqual([
+      "Continued in Day twoTue 15 Dec 08:00 · linked when you marked it done", "DoneTue 15 Dec 08:00 · by you",
+    ]);
+  });
+
+  it("has Undo link among its buttons while the bookmark is Waiting", async () => {
+    stubApi(followUp({ kind: "bookmark", handover: null, current_session: BY_HAND, steps: [step()] }));
+    renderTrail();
+
+    const trail = await card();
+    expect(await within(trail).findByRole("button", { name: "Undo link" })).toHaveAccessibleDescription(
+      "Removes this link. The bookmark keeps its place in the list, and both sessions stay.",
+    );
+    expect(buttons(trail)).toContain("Mark done");
+  });
+});
+

@@ -1,9 +1,10 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { ApiError } from "../../api/client";
-import { useFollowUps, useLinkSession, useTranscripts } from "../../api/queries";
+import { useFollowUps, useLinkSession, useTranscripts, useUndoFollowUp } from "../../api/queries";
 import type { FollowUpAction } from "../../api/types";
 import { useDebouncedValue } from "../../hooks/useDebouncedValue";
-import { linkEffect, originOf, sessionWhen } from "../../lib/followUps";
+import { actionMessage, linkEffect, linkNext, originOf, sessionWhen, showFollowUpsSearch, withChoices } from "../../lib/followUps";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { HintTip } from "../HintTip";
 import { WarningIcon } from "./dialogIcons";
@@ -14,7 +15,9 @@ const SEARCH_DELAY_MS = 300;
 const CANCEL_TIP = "Closes this without changing anything.";
 
 /** "I continued this in…": pick the session that carries this follow-up now, among all sessions, those of
- *  its project first. The follow-up is loaded by its number, as not every caller has its kind. */
+ *  its project first. The follow-up is loaded by its number, as not every caller has its kind.
+ *  A caller with `onLinked` says what happened itself. Without it the dialog stays open and says so, with
+ *  Undo and View in Follow-ups. */
 export function SessionPickerDialog({
   followUpId,
   onClose,
@@ -22,13 +25,20 @@ export function SessionPickerDialog({
 }: {
   followUpId: number;
   onClose: () => void;
-  /** The server's answer, once the session is linked. */
+  /** The server's answer, once the session is linked; the dialog then closes. */
   onLinked?: (answer: FollowUpAction) => void;
 }) {
   const id = useId();
   const followUps = useFollowUps();
   const followUp = followUps.data?.find((item) => item.id === followUpId);
   const link = useLinkSession();
+  const undo = useUndoFollowUp();
+  const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const [result, setResult] = useState<FollowUpAction | null>(null);
+  const [undone, setUndone] = useState(false);
+  const resultRef = useRef<HTMLDivElement>(null);
+  const undoneRef = useRef<HTMLParagraphElement>(null);
   const [search, setSearch] = useState("");
   const term = useDebouncedValue(search.trim(), SEARCH_DELAY_MS);
   const [picked, setPicked] = useState("");
@@ -71,6 +81,13 @@ export function SessionPickerDialog({
     wasGone.current = gone;
   }, [gone]);
 
+  // The pressed button is gone on the next step, so the line that says what happened takes the focus. This
+  // runs after the effect above and wins over it.
+  useEffect(() => {
+    if (result) resultRef.current?.focus();
+    else if (undone) undoneRef.current?.focus();
+  }, [result, undone]);
+
   // The first of the new rows takes the focus: Load more may be gone by now.
   useEffect(() => {
     if (moreFrom === null || sessions.length <= moreFrom) return;
@@ -85,7 +102,12 @@ export function SessionPickerDialog({
       { id: followUpId, sessionId: chosen.session_id },
       {
         onSuccess: (answer) => {
-          onLinked?.(answer);
+          if (!onLinked) {
+            setUndone(false);
+            setResult(answer);
+            return;
+          }
+          onLinked(answer);
           onClose();
         },
         onError: (err) => {
@@ -94,6 +116,27 @@ export function SessionPickerDialog({
         },
       },
     );
+  }
+
+  function takeBack({ follow_up, action_id }: FollowUpAction) {
+    undo.mutate(
+      { id: follow_up.id, actionId: action_id },
+      {
+        onSuccess: () => {
+          setResult(null);
+          setPicked("");
+          setUndone(true);
+        },
+      },
+    );
+  }
+
+  /** Leaves for the Follow-ups list under the new status, where the follow-up takes the focus. */
+  function view({ follow_up }: FollowUpAction) {
+    const next = withChoices(showFollowUpsSearch(params), follow_up.status, "all");
+    for (const key of ["checkpoint", "checkpoint_session", "handover", "note"]) next.delete(key);
+    onClose();
+    navigate({ search: next.toString() }, { state: { focusFollowUp: follow_up.id } });
   }
 
   function type(text: string) {
@@ -146,6 +189,48 @@ export function SessionPickerDialog({
   }
 
   const canLink = !gone && !failed && !missing && !nothing;
+  if (result) {
+    return (
+      <ConfirmDialog
+        open
+        drawn
+        title="Linked"
+        confirmLabel="View in Follow-ups"
+        confirmTone="primary"
+        confirmTip="Opens Follow-ups at this follow-up. Nothing changes."
+        cancelLabel="Close"
+        cancelTip="Closes this. The link stays."
+        extraActions={
+          <HintTip text="Takes the link back and shows the sessions again.">
+            {(tipId) => (
+              <button type="button" className="button" disabled={undo.isPending} aria-describedby={tipId} onClick={() => takeBack(result)}>
+                Undo
+              </button>
+            )}
+          </HintTip>
+        }
+        pending={undo.isPending}
+        onConfirm={() => view(result)}
+        onCancel={onClose}
+      >
+        <p className={styles.meta}>
+          {result.follow_up.title} · FU-{result.follow_up.id}
+        </p>
+        <div ref={resultRef} className={styles.result} role="status" tabIndex={-1}>
+          <p>{actionMessage("link", result.follow_up)}</p>
+          <p>{linkNext(result.follow_up)}</p>
+        </div>
+        {undo.isError && (
+          <p className={styles.alert} role="alert">
+            <WarningIcon />
+            <span>
+              <b>Couldn't undo the link.</b> It is unchanged. Try again.
+            </span>
+          </p>
+        )}
+      </ConfirmDialog>
+    );
+  }
   return (
     <ConfirmDialog
       open
@@ -173,6 +258,11 @@ export function SessionPickerDialog({
           {followUp.title} · FU-{followUp.id}
         </p>
       )}
+      {undone && !gone && (
+        <p ref={undoneRef} className={styles.result} role="status" tabIndex={-1}>
+          The link was undone. Choose a session, or press Cancel.
+        </p>
+      )}
       {gone ? (
         <p ref={goneRef} className={styles.alert} role="alert" tabIndex={-1}>
           <WarningIcon />
@@ -185,7 +275,7 @@ export function SessionPickerDialog({
           <label className={styles.label} htmlFor={`${id}-q`}>
             Search sessions
           </label>
-          <input ref={searchRef} id={`${id}-q`} className={styles.search} type="search" value={search} onChange={(event) => type(event.target.value)} />
+          <input ref={searchRef} id={`${id}-q`} className={`field ${styles.search}`} type="search" value={search} onChange={(event) => type(event.target.value)} />
           {loading && <p className={styles.meta} role="status">Loading the sessions…</p>}
           {failed && (
             <p className={styles.alert} role="alert">

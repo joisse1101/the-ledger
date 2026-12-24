@@ -89,6 +89,10 @@ No suggestion does not mean that nobody carried on:
 2. Choose one, or type a title or project under **Search sessions**. **Load more** shows the next ones. **Clear search** empties the box.
 3. Press **Link this session**. It is off until you choose, and its tooltip says what happens to the follow-up.
 
+From the list or the trail the dialog closes and a message offers **Undo**. From a session card or a "…" menu it stays open, says what was linked and what comes next, and offers **Undo**, **View in Follow-ups** and **Close**.
+
+A linked bookmark stays Waiting until you press **Mark done**, and **Undo link** takes the link off.
+
 The session that wrote a handover is not listed for that handover. If the chosen session was deleted meanwhile, the dialog says "Not linked." and **Back to the sessions** shows the list again.
 
 ## Continue a follow-up

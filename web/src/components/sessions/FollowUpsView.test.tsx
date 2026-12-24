@@ -418,7 +418,7 @@ describe("an action", () => {
     fireEvent.click(await screen.findByRole("radio", { name: /Live one/ }));
     fireEvent.click(screen.getByRole("button", { name: "Link this session" }));
 
-    expect(await screen.findByText("Linked to Live one and moved to Done.")).toBeInTheDocument();
+    expect(await screen.findByText("Linked to Live one and marked done.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
 
     expect(await row()).toBeInTheDocument();
@@ -491,7 +491,7 @@ describe("a suggestion on a row", () => {
     renderView();
     fireEvent.click(await within(await row()).findByRole("button", { name: "Yes, link it" }));
 
-    const line = (await screen.findByText("Linked to Live one and moved to Done.")).closest('[role="status"]');
+    const line = (await screen.findByText("Linked to Live one and marked done.")).closest('[role="status"]');
     await waitFor(() => expect(line).toHaveFocus());
     expect(writes(calls)).toEqual([["/api/follow-ups/1/link", { session_id: "mock-b" }]]);
   });
@@ -520,7 +520,9 @@ describe("a suggestion on a row", () => {
     renderView();
     fireEvent.click(await within(await row()).findByRole("button", { name: "Mark done" }));
 
-    expect(await screen.findByText("Linked to Day two and moved to Done.")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Marked done. Focus ring missing is under Done, and no session or note was deleted. Linked to Day two."),
+    ).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
 
     expect(await within(await row()).findByRole("button", { name: "Yes, link it" })).toBeInTheDocument();

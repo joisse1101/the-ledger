@@ -58,6 +58,13 @@ Suggestions are worked out when the list is read and are not stored, so reading 
 ### D6. The picker
 It searches the existing transcripts route, which already filters by text and pages, with a new parameter `first_project` that puts the same project first over all pages. `search_names` lets the search find titles and projects too; the All sessions search stays as it is. It does not load every session.
 
+Opened from the follow-ups list or trail, the picker closes after linking, because those show the result and Undo themselves. Opened from a session card or a "…" menu, it stays open and says what was linked, with Undo, View in Follow-ups and Close. The design draws no confirmation there, and without one a wrong pick could only be undone in Follow-ups.
+
+### D7. Differences from the design that stay
+- Each session in the picker shows its project and time, where the design sometimes says "other project" or "started today".
+- The picker adds Load more and its loading and error states.
+- Child sessions are not listed, as in the All sessions list.
+
 ## Risks / Trade-offs
 
 - [A file that many sessions edit, such as a changelog, gives a wrong suggestion] → it is only a question, it names the file, and a no is remembered.

@@ -1,6 +1,8 @@
+import { readFileSync } from "node:fs";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createQueryClient } from "../../api/queryClient";
 import type { FollowUp, FollowUpKind, FollowUpStatus } from "../../api/types";
@@ -36,8 +38,11 @@ function stubApi(item: FollowUp, { sessions = [SOURCE, NEXT, OTHER], linkStatus 
         new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
       calls.push({ url: input, body: init?.body ? JSON.parse(String(init.body)) : undefined });
       if (init?.method === "POST") {
+        if (input.endsWith("/undo")) return respond({ follow_up: item });
+        const status = item.kind === "handover" ? "done" : item.kind === "bookmark" ? "waiting" : "picked-up";
+        const linked = { ...item, status, current_session: { ...item.flagged_in, session_id: "mock-b", title: "Day two", how: "hand" } };
         return linkStatus === 200
-          ? respond({ follow_up: item, action_id: "a-link" })
+          ? respond({ follow_up: linked, action_id: "a-link" })
           : respond({ detail: "Session not found." }, linkStatus);
       }
       if (input.startsWith("/api/transcripts")) {
@@ -56,22 +61,29 @@ function stubApi(item: FollowUp, { sessions = [SOURCE, NEXT, OTHER], linkStatus 
 
 const onLinked = vi.fn();
 
-function Opener() {
+function Search() {
+  return <output data-testid="search">{useLocation().search}</output>;
+}
+
+function Opener({ reports = true }: { reports?: boolean }) {
   const [open, setOpen] = useState(false);
   return (
     <>
       <button type="button" onClick={() => setOpen(true)}>
         Open picker
       </button>
-      {open && <SessionPickerDialog followUpId={14} onClose={() => setOpen(false)} onLinked={onLinked} />}
+      {open && <SessionPickerDialog followUpId={14} onClose={() => setOpen(false)} onLinked={reports ? onLinked : undefined} />}
     </>
   );
 }
 
-function openPicker() {
+function openPicker({ reports = true } = {}) {
   render(
     <QueryClientProvider client={createQueryClient()}>
-      <Opener />
+      <MemoryRouter initialEntries={["/sessions?view=timeline&session=mock-a"]}>
+        <Opener reports={reports} />
+        <Search />
+      </MemoryRouter>
     </QueryClientProvider>,
   );
   const opener = screen.getByRole("button", { name: "Open picker" });
@@ -215,3 +227,69 @@ describe("SessionPickerDialog", () => {
     expect(opener).toHaveFocus();
   });
 });
+
+describe("SessionPickerDialog on a surface with no message of its own", () => {
+  async function linkOne(kind: FollowUpKind) {
+    const stub = stubApi(followUp(kind));
+    const opener = openPicker({ reports: false });
+    fireEvent.click(await radio(/Day two/));
+    fireEvent.click(button("Link this session"));
+    await within(dialog()).findByRole("button", { name: "View in Follow-ups", hidden: true });
+    return { ...stub, opener };
+  }
+
+  const result = () => within(dialog()).getByRole("status", { hidden: true });
+
+  it.each([
+    ["handover", "Linked to Day two and marked done.", "Reopen it in Follow-ups"],
+    ["fix-later", "Linked to Day two. Now Picked up.", "press Mark done in Follow-ups"],
+    ["bookmark", "Linked to Day two. The bookmark stays Waiting until you press Mark done.", "find it in Follow-ups"],
+  ] as [FollowUpKind, string, string][])("stays open and says what became of a %s, with the focus there", async (kind, line, next) => {
+    await linkOne(kind);
+
+    expect(result()).toHaveTextContent(line);
+    expect(result()).toHaveTextContent(next);
+    expect(result()).toHaveFocus();
+    expect(button("Undo")).toHaveAccessibleDescription("Takes the link back and shows the sessions again.");
+  });
+
+  it("Undo takes the link back and shows the list again, saying so", async () => {
+    const { calls } = await linkOne("handover");
+    fireEvent.click(button("Undo"));
+
+    const line = await screen.findByText("The link was undone. Choose a session, or press Cancel.");
+    expect(line).toHaveFocus();
+    expect(calls.find((c) => c.url === "/api/follow-ups/14/undo")?.body).toEqual({ action_id: "a-link" });
+    expect(await radio(/Day two/)).not.toBeChecked();
+    expect(button("Link this session")).toBeDisabled();
+  });
+
+  it("Close gives the focus back to the opener", async () => {
+    const { opener } = await linkOne("handover");
+    fireEvent.click(button("Close"));
+
+    expect(screen.queryByRole("dialog", { hidden: true })).toBeNull();
+    expect(opener).toHaveFocus();
+  });
+
+  it("View in Follow-ups opens the list under the new status", async () => {
+    await linkOne("handover");
+    fireEvent.click(button("View in Follow-ups"));
+
+    expect(screen.queryByRole("dialog", { hidden: true })).toBeNull();
+    expect(screen.getByTestId("search")).toHaveTextContent("?view=followups&status=done");
+  });
+});
+
+describe("SessionPickerDialog's controls", () => {
+  it("draws the search box as the app's field, and the radios in the brand accent", async () => {
+    stubApi(followUp("fix-later"));
+    openPicker();
+
+    await radio(/Day two/);
+    expect(searchBox()).toHaveClass("field");
+    const css = readFileSync("src/components/sessions/SessionPickerDialog.module.css", "utf8");
+    expect(css).toMatch(/\.row input \{[^}]*accent-color: var\(--brand-accent\)/);
+  });
+});
+

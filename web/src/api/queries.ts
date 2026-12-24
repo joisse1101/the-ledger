@@ -339,10 +339,13 @@ export function useWaitingFollowUpCount() {
 
 // A follow-up shows in the Follow-ups view, on the All list, the Timeline, session cards and the report, and on
 // the flags it came from.
+function reloadFollowUps(client: ReturnType<typeof useQueryClient>) {
+  const shown = [keys.followUps, keys.transcripts, keys.timeline, ["session"], ["session-messages"], ["checkpoint-flags"], ["progress-report"]];
+  return Promise.all(shown.map((key) => client.invalidateQueries({ queryKey: key })));
+}
+
 function refreshFollowUps(client: ReturnType<typeof useQueryClient>) {
-  for (const key of [keys.followUps, keys.transcripts, keys.timeline, ["session"], ["session-messages"], ["checkpoint-flags"], ["progress-report"]]) {
-    void client.invalidateQueries({ queryKey: key });
-  }
+  void reloadFollowUps(client);
 }
 
 /** Drafts the session prompt and the GitHub issue from a note, or from the flagged point when the note is
@@ -514,7 +517,7 @@ export function useUndoFollowUp() {
         body: JSON.stringify({ action_id: actionId }),
       }),
     onSuccess: (answer) => putFollowUp(client, answer),
-    onSettled: () => refreshFollowUps(client),
+    onSettled: () => reloadFollowUps(client),
   });
 }
 
@@ -534,6 +537,7 @@ export function useRestoreFollowUp() {
 }
 
 /** Links a session to a follow-up by hand; 404 when it was deleted meanwhile, 409 when already linked. */
+// Resolves once what shows follow-ups is loaded again, so the focus can be placed on what is really there.
 export function useLinkSession() {
   const client = useQueryClient();
   return useMutation({
@@ -544,7 +548,7 @@ export function useLinkSession() {
         body: JSON.stringify({ session_id: sessionId }),
       }),
     onSuccess: (answer) => putFollowUp(client, answer),
-    onSettled: () => refreshFollowUps(client),
+    onSettled: () => reloadFollowUps(client),
   });
 }
 

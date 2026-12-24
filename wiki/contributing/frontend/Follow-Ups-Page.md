@@ -62,6 +62,12 @@ The line "Suggestion removed. Still Waiting." stands where the suggestion was, n
 
 `SessionPickerDialog` takes only the follow-up's number and finds it in `useFollowUps`, since a card or an All-list row does not know its kind. It asks `GET /api/transcripts` with `first_project`, `search_names`, `sort=updated_at` and the search, 20 rows at a time, 300 ms after the last keystroke; Load more asks for the next 20. It leaves out the handed-over session of a handover. `linkEffect` words what linking does for each kind and status. A 404 on linking shows "Not linked." with Back to the sessions.
 
+The list and the trail pass `onLinked`, close the picker and say what happened themselves. The session card, the All-list menu and the Timeline menu do not: the picker stays open on a result step with the message (`actionMessage`, `linkNext`), Undo, View in Follow-ups and Close. The link and Undo mutations resolve only once the follow-up views are loaded again, so the page behind is current when it closes. `CardDialogs` keeps the follow-up's number from the opening, since a linked handover is no longer one to continue.
+
+After Close the focus goes back to the opener. When that is gone or off, `SessionDialog` gives it to the card's Continue or Hand over, else the Close button; `TimelineView` to the card's main action, its "…" button, else the first band's heading; `AllList` to the list.
+
+A link reads "linked when you marked it done" on the trail when it shares its `action_id` with the Mark done. A linked bookmark stays Waiting and offers Undo link.
+
 ## Flag dialog
 
 `FlagDialog` takes a `FlagSource` (session, message, checkpoint row or note) and reads it once, so nothing the page does later can move the flag. Its step is one value: choose, estimate, running, saved or failed. `choicesFor` decides which of Fix later, Bookmark and Hand over are offered and why Hand over is off. `FlagDialog.tsx` holds the state and the calls; `FlagForm.tsx` draws the first step, `FlagIssueFields.tsx` the GitHub issue and `FlagResult.tsx` the running, failed and saved steps. `dialogIcons.tsx` has the alert and status icons of this dialog and Continue.

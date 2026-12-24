@@ -110,7 +110,7 @@ export function FollowUpActions({
   function button(action: FollowUpActionId): ReactNode {
     const tone = action === "continue" ? " button-primary" : action === "done" ? ` ${styles.quiet}` : "";
     return (
-      <HintTip key={action} text={actionTooltip(action, followUp.suggestion?.title)} align={tipAlign}>
+      <HintTip key={action} text={actionTooltip(action, followUp.suggestion?.title, followUp.kind)} align={tipAlign}>
         {(tipId) => (
           <button
             type="button"

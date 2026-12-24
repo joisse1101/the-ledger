@@ -116,7 +116,7 @@ export function useFollowUpActions(resetKey: string, afterUndo: (followUp: Follo
         { id: followUp.id, linkSessionId },
         {
           onSuccess: (answer) =>
-            say(followUp.id, actionMessage(linkSessionId ? "link" : "done", answer.follow_up), { how: "undo", actionId: answer.action_id }),
+            say(followUp.id, actionMessage(linkSessionId ? "done-linked" : "done", answer.follow_up), { how: "undo", actionId: answer.action_id }),
           onError: linkSessionId ? failSuggested : fail,
         },
       );
