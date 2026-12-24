@@ -139,7 +139,7 @@ def test_a_session_started_from_the_copied_prompt_picks_the_handover_up(world):
 
     assert _refresh(2) == [1, 0]
     assert _status(follow_up_id) == "done" and _pickups(follow_up_id) == [("prompt", "mock-b")]
-    assert store.handover_follow_ups_of(["mock-b"])["mock-b"]["role"] == "carrier"
+    assert store.handover_follow_ups_continued_by(["mock-b"]) == [follow_up_id]
     assert store.latest_handover("mock-a")["open"] is False
 
 

@@ -8,6 +8,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, tzinfo
 from typing import Any, Mapping, Optional, Sequence
 
+from app.domain.follow_up_trace import no_links
 from app.domain.session_status import SessionStatus
 from app.domain.timeline import RANGES, DEFAULT_RANGE
 
@@ -71,8 +72,7 @@ def _completed_item(card: Mapping[str, Any], outcome: Optional[Mapping[str, Any]
         "completed_at": card["updated_at"],
         "when": _stamp(card["updated_at"], zone),
         "status": card["status"],
-        # The handover follow-up of a Handed over session, for its badge and chip.
-        "handover_follow_up": card.get("handover_follow_up"),
+        "follow_up": card.get("follow_up") or no_links(),
         "outcome": dict(outcome) if outcome else None,
         "outcome_text": outcome_text,
     }
@@ -90,6 +90,7 @@ def _going_item(card: Mapping[str, Any]) -> dict[str, Any]:
         "status_label": card["status_label"],
         "quiet_minutes": card["quiet_minutes"],
         "note": _one_line(note, _NOTE_LIMIT),
+        "follow_up": card.get("follow_up") or no_links(),
     }
 
 

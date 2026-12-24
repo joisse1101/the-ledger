@@ -96,6 +96,50 @@ def origin_event(events: Sequence[dict[str, Any]]) -> Optional[dict[str, Any]]:
     )
 
 
+def session_link_events(
+    session_id: str, handover: Optional[dict[str, Any]], events: dict[int, list[dict[str, Any]]]
+) -> tuple[Optional[dict[str, Any]], Optional[dict[str, Any]]]:
+    """Where a session's work went and where it came from, as `(continued_in, continues)` events.
+
+    `handover` is the session's latest handover and `events` the events of the handover follow-ups it can be
+    linked through, by follow-up id. `continued_in` is the pickup or link by which another session continued that
+    handover. `continues` is the handover written event of the session whose handover this one continues, by the
+    newest such pickup or link. Each is None when it does not hold, and a session that continued its own handover
+    gives neither.
+    """
+    own = continuing_event(events.get(handover["follow_up_id"], [])) if handover else None
+    continued_in = own if own is not None and own["session_id"] != session_id else None
+    found: list[tuple[int, dict[str, Any]]] = []
+    for follow_up_events in events.values():
+        taken = continuing_event(follow_up_events)
+        if taken is None or taken["session_id"] != session_id:
+            continue
+        written = [
+            e for e in counting(follow_up_events) if e["kind"] == HANDOVER_WRITTEN and e["id"] < taken["id"]
+        ]
+        if written and written[-1]["session_id"] != session_id:
+            found.append((taken["id"], written[-1]))
+    continues = max(found, key=lambda pair: pair[0])[1] if found else None
+    return continued_in, continues
+
+
+def linked_session(event: Optional[dict[str, Any]], facts: dict[str, dict[str, Any]]) -> Optional[dict[str, Any]]:
+    """The session `event` names as a session payload links to it: `{id, session_id, title, deleted}`, where `id`
+    is the follow-up; None without an event."""
+    if event is None:
+        return None
+    session = _session(event, facts)
+    return {
+        "id": event["follow_up_id"], "session_id": session["session_id"], "title": session["title"],
+        "deleted": session["deleted"],
+    }
+
+
+def no_links() -> dict[str, Any]:
+    """The `follow_up` of a session payload with nothing to say."""
+    return {"waiting": None, "continued_in": None, "continues": None}
+
+
 def _session(event: dict[str, Any], facts: dict[str, dict[str, Any]]) -> dict[str, Any]:
     """The session an event names. `facts` is per session id `{title, status, status_label, folder,
     folder_exists}` as the Timeline shows it now; a session missing from it is deleted, and the title the event

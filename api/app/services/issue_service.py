@@ -12,12 +12,12 @@ from datetime import datetime, timezone
 from typing import Any, Optional
 
 from app.core.log_context import log_event
-from app.domain import follow_up_trace, issue_draft
+from app.domain import follow_up_trace, issue_draft, session_naming
 from app.domain.transcript_messages import excerpt_of
 from app.infra.repo_cli import RepoCli
 from app.repositories import claude_transcripts, session_log_store as store
 from app.services import (
-    checkpoint_service, follow_up_service, message_service, repo_target_service, session_log_service,
+    checkpoint_service, follow_up_service, message_service, repo_target_service,
 )
 from app.services.errors import Conflict, InvalidInput, NotFound, ServiceError
 
@@ -78,7 +78,7 @@ def draft(
         flagged_text = excerpt_of(row_text)
     if not note.strip():
         transcript = next(iter(claude_transcripts.load_transcripts([session_id])), None)
-        note = flagged_text if flagged_text.strip() else session_log_service.title_of(transcript, session_id)
+        note = flagged_text if flagged_text.strip() else session_naming.title_of(transcript, session_id)
     drafted = issue_draft.build(note, context, now or datetime.now(timezone.utc).astimezone())
     return {"title": drafted.title, "prompt": drafted.prompt, "issue_body": drafted.issue_body}
 

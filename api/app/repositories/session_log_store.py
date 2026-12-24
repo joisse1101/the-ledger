@@ -446,27 +446,20 @@ def list_events(follow_up_ids: list[int]) -> dict[int, list[dict[str, Any]]]:
     return events
 
 
-def handover_follow_ups_of(session_ids: list[str]) -> dict[str, dict[str, Any]]:
-    """Per session id, the handover follow-up it wrote a handover for or continued, as
-    `{id, title, status, role}` (`role` is `origin` or `carrier`). The newest event wins."""
+def handover_follow_ups_continued_by(session_ids: list[str]) -> list[int]:
+    """The ids of the handover follow-ups any of these sessions picked up or was linked to, by an event that is
+    not undone."""
     if not session_ids:
-        return {}
+        return []
     marks = ",".join("?" * len(session_ids))
     with connection.connect_history() as conn:
         rows = conn.execute(
-            "SELECT e.session_id, e.kind, f.id AS follow_up_id, f.title, f.status FROM follow_up_events e"
-            " JOIN follow_ups f ON f.id = e.follow_up_id"
+            "SELECT DISTINCT e.follow_up_id FROM follow_up_events e JOIN follow_ups f ON f.id = e.follow_up_id"
             f" WHERE e.session_id IN ({marks}) AND e.undone_at IS NULL AND f.kind = 'handover'"
-            " AND e.kind IN ('handover_written', 'picked_up', 'linked') ORDER BY e.id ASC",
+            " AND e.kind IN ('picked_up', 'linked')",
             session_ids,
         ).fetchall()
-    return {
-        row["session_id"]: {
-            "id": row["follow_up_id"], "title": row["title"], "status": row["status"],
-            "role": "origin" if row["kind"] == "handover_written" else "carrier",
-        }
-        for row in rows
-    }
+    return [row["follow_up_id"] for row in rows]
 
 
 # Each source selects one `session_id` row per counted flag. A message or checkpoint flag counts while it

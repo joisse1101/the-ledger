@@ -11,7 +11,9 @@ from typing import Any, Callable, Optional
 
 from app.domain.session_status import claude_call_block_reason
 from app.repositories import claude_transcripts
-from app.services import checkpoint_service, claude_run_service, handover_service, session_log_service
+from app.services import (
+    checkpoint_service, claude_run_service, handover_point, handover_service, session_log_service,
+)
 from app.services.errors import Conflict, EstimateFailed, NotFound
 
 # `options` are what one action takes besides the session: a handover's `note` and `point`.
@@ -58,6 +60,19 @@ RUNNERS: dict[str, tuple[str, Callable[..., dict[str, Any]]]] = {
 }
 
 
+def _handover_request(note: str = "", point: Optional[handover_point.Point] = None) -> dict[str, Any]:
+    """A handover's `note` and `point` as the run answers them: the point as it was sent, or None."""
+    sent = None
+    if point is not None:
+        if point.message_index is not None:
+            sent = {"message_index": point.message_index}
+        elif point.checkpoint_id is not None:
+            sent = {"checkpoint_id": point.checkpoint_id}
+        else:
+            sent = {"started": True}
+    return {"note": note, "point": sent}
+
+
 def start(action: str, session_id: str, **options: Any) -> dict[str, Any]:
     """Start one confirmed run on a thread and return its running state. The status is checked again here
     (NotFound, or Conflict with the reason), then Conflict "Already running." for a run in flight. The caller
@@ -69,5 +84,6 @@ def start(action: str, session_id: str, **options: Any) -> dict[str, Any]:
     except EstimateFailed:
         input_tokens = None  # the run reads the transcript itself and reports its own failure
     return claude_run_service.start(
-        session_id, action, model, lambda: runner(session_id, **options), input_tokens=input_tokens
+        session_id, action, model, lambda: runner(session_id, **options), input_tokens=input_tokens,
+        request=_handover_request(**options) if action == "handover" else None,
     )

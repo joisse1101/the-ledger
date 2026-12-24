@@ -8,10 +8,9 @@ from typing import Any, Optional, Sequence
 from app import deps
 from app.domain import follow_up_trace, timeline
 from app.repositories import claude_transcripts, session_log_store as store
-from app.services import claude_run_service, handover_files
+from app.services import claude_run_service, handover_files, session_links
 from app.services.errors import InvalidInput, NotFound
 
-_TITLE_FALLBACK = 60
 # What a handover with no follow-up says where its follow-up would be; the card offers a retry then.
 FOLLOW_UP_MISSING = "The follow-up could not be created."
 
@@ -37,13 +36,6 @@ require_session = _require_session  # for services that take a session id (a liv
 def _require_in(value: str, allowed: Sequence[str], name: str) -> None:
     if value not in allowed:
         raise InvalidInput(f"{name} must be one of {', '.join(allowed)}")
-
-
-def title_of(transcript: Any, session_id: str) -> str:
-    """The name a session is shown by: its title, else the start of its first prompt, else its id."""
-    if transcript is None:
-        return session_id
-    return transcript.title or transcript.first_prompt[:_TITLE_FALLBACK] or session_id
 
 
 def status_of(session_id: str) -> Optional[str]:
@@ -78,7 +70,7 @@ def get_timeline(
     follow_ups = store.latest_follow_ups(ids)
     failures = store.handover_failures(ids)
     ok_times = store.latest_ok_checkpoint_times(ids)
-    handover_follow_ups = store.handover_follow_ups_of(ids)
+    links = session_links.session_links(ids)
     cards = [
         timeline.build_card(
             t, live.get(t.session_id), handovers.get(t.session_id),
@@ -89,7 +81,7 @@ def get_timeline(
             ok_times.get(t.session_id),
             follow_ups.get(t.session_id),
             handover_view(handovers[t.session_id], t.cwd, t.folder or t.cwd) if t.session_id in handovers else None,
-            handover_follow_ups.get(t.session_id),
+            links[t.session_id],
         )
         for t in transcripts
     ]
@@ -168,40 +160,18 @@ def start_folder_of(session_id: str) -> str:
     return (transcript.folder if transcript is not None else "") or cwd_of(session_id)
 
 
-def _handover_trace_of(follow_up_id: int) -> Optional[dict[str, Any]]:
-    """The one-line history of a handover follow-up for the session card: when the handover was written and,
-    once it was taken up, which session carries it and since when. None when it has no steps."""
-    events = follow_up_trace.counting(store.list_events([follow_up_id]).get(follow_up_id, []))
-    if not events:
-        return None
-    written = [e for e in events if e["kind"] == follow_up_trace.HANDOVER_WRITTEN]
-    taken = follow_up_trace.continuing_event(events)
-    picked_up_in = None
-    if taken is not None:
-        transcript = next(iter(claude_transcripts.load_transcripts([taken["session_id"]])), None)
-        title = title_of(transcript, taken["session_id"]) if transcript else taken["session_title"]
-        picked_up_in = {"session_id": taken["session_id"], "title": title}
-    return {
-        "written_at": written[-1]["created_at"] if written else None,
-        "picked_up_in": picked_up_in,
-        "picked_up_at": taken["created_at"] if taken else None,
-    }
-
-
 def handover_summary(session_id: str) -> dict[str, Any]:
-    """A session's latest handover as a card shows it, and the handover follow-up it writes or carries (both
-    None when it has none): what the session card needs for Copy resume prompt and its follow-up line. It also
-    holds the session's typed status and flag count (the card's header) and the follow-up's one-line history."""
+    """A session's latest handover as a card shows it (None without one) and its `follow_up` links: what the
+    session card needs for Copy resume prompt and its follow-up lines. It also holds the session's typed status
+    and flag count (the card's header)."""
     handover = store.latest_handover(session_id)
     live = next((item for item in deps.live.get() if item["session_id"] == session_id), None)
     status, label, quiet = timeline.session_status(live, handover)
-    follow_up = store.handover_follow_ups_of([session_id]).get(session_id)
     return {
         "handover": (
             handover_view(handover, cwd_of(session_id), start_folder_of(session_id)) if handover else None
         ),
-        "handover_follow_up": follow_up,
-        "handover_trace": _handover_trace_of(follow_up["id"]) if follow_up else None,
+        "follow_up": session_links.session_links([session_id])[session_id],
         "status": status, "status_label": label, "quiet_minutes": quiet,
         "flag_count": store.open_flag_counts([session_id]).get(session_id, 0),
     }
