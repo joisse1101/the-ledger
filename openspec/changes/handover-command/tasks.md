@@ -27,6 +27,6 @@ Satisfies: follow-ups-view (every requirement in this change's delta).
 
 ## 4. Integration checks
 
-- [ ] 4.1 Hand the test task to the `test-runner` agent with the files this change touched, each suite in full: `cd api; pytest` (default temp folder), `cd api; pytest ../scripts/tests`, `cd web; npm test`, `cd web; npm run build`. Verify every command it reports has exit code 0.
+- [x] 4.1 Hand the test task to the `test-runner` agent with the files this change touched, each suite in full: `cd api; pytest` (default temp folder), `cd api; pytest ../scripts/tests`, `cd web; npm test`, `cd web; npm run build`. Verify every command it reports has exit code 0.
 - [x] 4.2 Run the app on mock data under `.scratch/` and dispatch the `ui-reviewer` agent against `FlagIssue.dc.html` (frames 19, 20, 30, 31) and frame 2 of `followups-command-default-desktop.dc.html` at 1440 px, and of its `-mobile` version at 390 x 844. Compare the replies in frames 1 and 3 with the text of the skill file. Verify each reported difference is fixed or recorded in design.md.
 - [x] 4.3 Walk through the skill's steps on a mock project in a temp home, with the MCP endpoint of a backend on mock data: saved, Ledger stopped, saved again. Do not install the skill in the real user profile. Record in design.md, as not checked, whether Claude Code holds a custom skill until the turn ends, unless the user tests it.
