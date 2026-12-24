@@ -14,6 +14,7 @@ import logging
 import re
 import sqlite3
 import time
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable, Optional
@@ -53,6 +54,9 @@ TRANSCRIPT_SCAN_SECONDS = 30
 PICKUP_INTERVAL_SECONDS = 5
 
 _last_scan = 0.0
+# Session id -> (change time and size of its transcript file, the messages counted then), for the open sessions
+# with a Waiting handover. Lets a pass every few seconds read a file only when it changed.
+_live_counts: dict[str, tuple[tuple[int, int], int]] = {}
 
 
 def _stamp() -> str:
@@ -648,6 +652,29 @@ def _record_pickup(follow_up_id: int, how: str, session_id: str, title: str, at:
               follow_up=follow_up_id, how=how)
 
 
+def _with_live_counts(transcripts: dict[str, Any], session_ids: set[str]) -> dict[str, Any]:
+    """`transcripts` with the message count of each open session in `session_ids` taken from its file now: the
+    snapshot's is as old as the last rescan. A file that cannot be read keeps the snapshot's count."""
+    for gone in _live_counts.keys() - session_ids:
+        _live_counts.pop(gone, None)
+    fresh = dict(transcripts)
+    for session_id in session_ids & transcripts.keys():
+        transcript = transcripts[session_id]
+        try:
+            stat = transcript.path.stat()
+        except OSError:
+            continue
+        stamp = (stat.st_mtime_ns, stat.st_size)
+        known = _live_counts.get(session_id)
+        if known is None or known[0] != stamp:
+            count = claude_transcripts.current_message_count(transcript)
+            if count is None:
+                continue
+            known = _live_counts[session_id] = (stamp, count)
+        fresh[session_id] = replace(transcript, message_count=known[1])
+    return fresh
+
+
 def reconcile(live_items: Optional[list[dict[str, Any]]] = None, *, force: bool = False) -> int:
     """Record the pickups of Waiting follow-ups. Returns how many were recorded.
 
@@ -676,6 +703,10 @@ def reconcile(live_items: Optional[list[dict[str, Any]]] = None, *, force: bool 
     pending = any(handover and _awaits_count(handover) for handover in handovers.values())
     if writers and (scan or live or pending):
         transcripts = {t.session_id: t for t in claude_transcripts.load_transcripts(writers)}
+        transcripts = _with_live_counts(transcripts, {
+            handover["session_id"] for handover in handovers.values()
+            if handover and handover["session_id"] in live and not _awaits_count(handover)
+        })
     recorded = 0
     for follow_up in waiting:
         own_events = events.get(follow_up["id"], [])

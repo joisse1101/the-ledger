@@ -9,7 +9,7 @@ import pytest
 from app import deps
 from app.core import headless
 from app.domain.live_snapshot import LiveSnapshot
-from app.repositories import session_log_store as store
+from app.repositories import claude_transcripts, session_log_store as store
 from app.repositories.db import paths, scanner, snapshot
 from app.services import (
     checkpoint_flag_service, continue_service, follow_up_service as service, message_flag_service, note_service,
@@ -449,6 +449,28 @@ def test_the_count_is_filled_when_the_turn_ends_and_a_later_message_picks_up(wor
     service.reconcile(_live(status), force=True)
 
     assert _status(number) == "done" and _pickups(number) == [("session_id", "mock-a")]
+
+
+def test_an_open_sessions_new_message_counts_before_the_next_rescan(world):
+    number = _save_during_turn()
+    service.reconcile(_live("your-turn"))
+
+    world.unscanned_message("mock-a")
+    service.reconcile(_live("working"))
+
+    assert _status(number) == "done" and _pickups(number) == [("session_id", "mock-a")]
+
+
+def test_an_open_sessions_file_is_read_only_when_it_changed(world, monkeypatch):
+    follow_up_id = _hand_over()
+    reads = []
+    count = claude_transcripts.current_message_count
+    monkeypatch.setattr(claude_transcripts, "current_message_count", lambda t: reads.append(t.session_id) or count(t))
+
+    for _ in range(3):
+        service.reconcile(_live("your-turn"))
+
+    assert reads == ["mock-a"] and _status(follow_up_id) == "waiting"
 
 
 def test_a_session_gone_at_once_stays_waiting(world):
