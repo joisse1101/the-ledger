@@ -74,10 +74,12 @@ def start(
     fn: Callable[[], Any],
     progress: Optional[dict[str, Any]] = None,
     input_tokens: Optional[int] = None,
+    request: Optional[dict[str, Any]] = None,
 ) -> dict[str, Any]:
     """Run `fn` on a thread for `key` and return the running entry. Conflict "Already running." when `key`
     has a run in flight. `fn`'s return value is kept as the run's `result`; an exception fails the run.
-    `input_tokens` is the estimate of what the run sends, kept on the entry for the Done line."""
+    `input_tokens` is the estimate of what the run sends, kept on the entry for the Done line. `request` is what
+    the user asked with, kept on the entry so Try again can ask the same; a restart forgets it."""
     with _lock:
         current = _runs.get(key)
         if current is not None and current["state"] == "running":
@@ -87,6 +89,8 @@ def start(
             entry["progress"] = progress
         if input_tokens is not None:
             entry["input_tokens"] = input_tokens
+        if request is not None:
+            entry["request"] = request
         _runs[key] = entry
         thread = threading.Thread(target=_execute, args=(key, fn), name=f"claude-run-{key}", daemon=True)
         _threads[key] = thread

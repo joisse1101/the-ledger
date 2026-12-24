@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import main as app_main
-from app.repositories import message_flag_store, session_log_store as store
+from app.repositories import checkpoint_flag_store, message_flag_store, session_log_store as store
 from app.repositories.claude_sessions import ClaudeSession
 from app.repositories.db import snapshot
 from app.services import follow_up_service, session_log_service, session_service, transcript_service
@@ -328,17 +328,47 @@ def test_the_old_checkpoint_retry_route_is_gone(log):
     assert log.post("/api/sessions/mock-c/checkpoints/retry").status_code in (404, 405)
 
 
-def test_the_card_names_the_follow_up_of_its_latest_flag(log):
-    _flag_message("mock-a", 1, title="Older")
-    new = _flag_message("mock-a", 2, kind="fix-later", title="Newer", at="2024-01-03T10:00:00+00:00")
-    cards = {c["session_id"]: c for c in session_log_service.get_timeline()["cards"]}
-    assert cards["mock-a"]["latest_follow_up"] == {
-        "id": new["id"], "title": "Newer", "status": "waiting", "kind": "fix-later"}
+def test_every_session_payload_carries_the_flag_count_and_flagged_only_agrees(log):
+    _flag_message("mock-b")
+    checkpoint_flag_store.create_flag(
+        checkpoint_flag_store.NewCheckpointFlag("mock-b", 1, "2024-01-01T10:00:00+00:00", "row"),
+        store.NewFollowUp("fix-later", "A row"), "2024-01-01T10:00:00+00:00",
+    )
+
+    def counts(query):
+        rows = log.get(f"/api/transcripts{query}").json()["items"]
+        cards = log.get(f"/api/timeline{query}").json()["cards"]
+        report = log.get(f"/api/progress-report?include_ongoing=true{query.replace('?', '&')}").json()
+        lines = [i for p in report["projects"] for i in (*p["completed"], *p["ongoing"])]
+        return [{i["session_id"]: i["flag_count"] for i in items} for items in (rows, cards, lines)]
+
+    for found in counts(""):
+        assert (found["mock-a"], found["mock-b"]) == (0, 2)
+    assert counts("?flagged_only=true") == [{"mock-b": 2}] * 3
+    assert log.get("/api/sessions/mock-a").json()["flag_count"] == 0
+    assert log.get("/api/sessions/mock-b").json()["flag_count"] == 2
+    assert "latest_follow_up" not in log.get("/api/timeline").json()["cards"][0]
 
 
-def test_the_card_keeps_naming_a_done_follow_up_of_its_message_flag(log):
-    follow_up = _flag_message("mock-a", 1, kind="fix-later", title="Done bug")
-    follow_up_service.mark_done(follow_up["id"])
-    cards = {c["session_id"]: c for c in session_log_service.get_timeline()["cards"]}
-    assert cards["mock-a"]["latest_follow_up"] == {
-        "id": follow_up["id"], "title": "Done bug", "status": "done", "kind": "fix-later"}
+@pytest.mark.parametrize("attempts, latest, last", [
+    (["ok", "failed"], 1, 0),
+    (["failed"], 0, None),
+    (["failed", "ok"], 1, 1),
+    ([], None, None),
+])
+def test_a_card_keeps_the_last_summary_that_worked_beside_the_newest_attempt(log, attempts, latest, last):
+    saved = [
+        store.add_checkpoint(
+            "mock-b", f"2024-01-0{n + 1}T10:00:00+00:00", "words" if state == "ok" else "", "ledger", state,
+            None, "" if state == "ok" else "Claude did not answer.",
+        )["id"]
+        for n, state in enumerate(attempts)
+    ]
+
+    card = next(c for c in log.get("/api/timeline").json()["cards"] if c["session_id"] == "mock-b")
+
+    assert (card["latest_checkpoint"] or {}).get("id") == (None if latest is None else saved[latest])
+    assert (card["last_summary"] or {}).get("id") == (None if last is None else saved[last])
+    if last is not None:
+        assert card["last_summary"]["state"] == "ok" and "error" not in card["last_summary"]
+        assert set(card["last_summary"]) == {"id", "created_at", "summary", "state", "source"}

@@ -11,7 +11,7 @@ from app.domain import lineage as lineage_domain
 from app.domain import transcript_query
 from app.domain import timeline
 from app.repositories import claude_transcripts, session_log_store
-from app.services import session_log_service
+from app.services import session_links, session_log_service
 from app.services.errors import InvalidInput
 
 DEFAULT_PAGE_SIZE = transcript_query.DEFAULT_PAGE_SIZE
@@ -22,7 +22,8 @@ class TranscriptPage:
     page: transcript_query.Page
     live_ids: set[str]
     lineage: lineage_domain.Lineage
-    # Typed status per session id (status, status_label, quiet_minutes) for the rows of this page.
+    # Typed status (status, status_label, quiet_minutes), handover, follow-up links and flag count per session
+    # id, for the rows of this page.
     statuses: dict[str, dict[str, Any]] = field(default_factory=dict)
     # Sessions behind each Status option (all, ongoing, handed-over, ended): the Status filter is ignored,
     # every other filter is applied.
@@ -35,7 +36,6 @@ def _statuses(
     """Each row's status and handover. `folders` is `(cwd, start folder)` per session id."""
     live = {item["session_id"]: item for item in deps.live.get()}
     handovers = session_log_store.latest_handovers(list(session_ids))
-    handover_follow_ups = session_log_store.handover_follow_ups_of(list(session_ids))
     out = {}
     for session_id in session_ids:
         status, label, quiet = timeline.session_status(live.get(session_id), handovers.get(session_id))
@@ -47,7 +47,6 @@ def _statuses(
                 session_log_service.handover_view(handover, *(folders or {}).get(session_id, ("", "")))
                 if handover else None
             ),
-            "handover_follow_up": handover_follow_ups.get(session_id),
         }
     return out
 
@@ -82,6 +81,7 @@ def list_transcripts(
         raise InvalidInput(str(err)) from err
     ids = [t.session_id for t in candidates]
     statuses = _statuses(ids, {t.session_id: (t.cwd, t.folder or t.cwd) for t in candidates})
+    flags: dict[str, int] = {}
     if flagged_only:
         flags = session_log_store.open_flag_counts(ids)
         candidates = [t for t in candidates if flags.get(t.session_id, 0) > 0]
@@ -102,7 +102,13 @@ def list_transcripts(
         limit=limit,
         offset=offset,
     )
-    page_statuses = {t.session_id: statuses[t.session_id] for t in page.items}
+    page_ids = [t.session_id for t in page.items]
+    links = session_links.session_links(page_ids)
+    if not flagged_only:  # else already counted, for every candidate
+        flags = session_log_store.open_flag_counts(page_ids)
+    page_statuses = {
+        sid: {**statuses[sid], "follow_up": links[sid], "flag_count": flags.get(sid, 0)} for sid in page_ids
+    }
     return TranscriptPage(
         page=page, live_ids=deps.live.live_ids(), lineage=lineage, statuses=page_statuses, status_counts=status_counts
     )

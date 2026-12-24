@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import type { LiveStatus } from "../../api/types";
 import { CheckIcon, CopyIcon } from "../icons";
+import { HintTip } from "../HintTip";
 
 /** How long the button reads "Copied" before it goes back to its label. */
 export const COPIED_MS = 2000;
@@ -12,13 +12,6 @@ const GONE_MESSAGE = "Folder no longer exists";
 /** The two lines the button copies: go to the folder the session started in, then resume it. */
 export function resumeCommandText(folder: string, sessionId: string): string {
   return `cd "${folder}"\nclaude --resume ${sessionId}`;
-}
-
-/** Copy resume command is offered on every session that is not working. When a row has no typed
- *  status (an older backend, or a status that could not be read), a live session counts as working. */
-export function showsResumeCommand(session: { status?: LiveStatus | null; live?: boolean }): boolean {
-  if (!session.status) return !session.live;
-  return session.status !== "working" && session.status !== "working-in-background";
 }
 
 export interface ResumeTarget {
@@ -60,9 +53,12 @@ export function useCopiedText(): { state: CopyState; copy: (text: string) => voi
 
 export interface CopyResume {
   sessionId: string;
+  folder: string;
   /** False when the folder is gone or unknown: nothing can be copied. */
   available: boolean;
   copied: boolean;
+  /** The clipboard refused the write. */
+  failed: boolean;
   /** The line under the button: empty most of the time, but the line itself always stays. */
   message: string;
   statusId: string;
@@ -85,66 +81,34 @@ export function useCopyResume({ sessionId, folder, folderExists }: ResumeTarget)
   else if (state === "copied") message = COPIED_MESSAGE;
   else if (state === "failed") message = FAILED_MESSAGE;
 
-  return { sessionId, available, copied: state === "copied", message, statusId, copy };
+  return { sessionId, folder, available, copied: state === "copied", failed: state === "failed", message, statusId, copy };
 }
 
-/** The button: a labelled one for cards, or an icon-only one for a list row. */
-export function CopyResumeButton({ resume, compact = false }: { resume: CopyResume; compact?: boolean }) {
-  const common = {
-    type: "button" as const,
-    disabled: !resume.available,
-    "aria-describedby": resume.available ? undefined : resume.statusId,
-    // A row opens its session when clicked; copying must not.
-    onClick: (event: React.MouseEvent) => {
-      event.stopPropagation();
-      resume.copy();
-    },
-  };
-  if (compact) {
-    return (
-      <button {...common} className="icon-button" aria-label="Copy resume command" title="Copy resume command">
-        {resume.copied ? <CheckIcon size={20} /> : <CopyIcon size={20} />}
-      </button>
-    );
-  }
+/** The button, for the Timeline card and the session card. */
+export function CopyResumeButton({ resume }: { resume: CopyResume }) {
   return (
-    <button {...common} className="button resume-copy-button">
-      {resume.copied ? <CheckIcon /> : <CopyIcon />}
-      {resume.copied ? "Copied" : "Copy resume command"}
-    </button>
+    <HintTip text="Copies a command. Next, paste it in a terminal to reopen the same session.">
+      {(tipId) => (
+        <button
+          type="button"
+          className="button resume-copy-button"
+          disabled={!resume.available}
+          aria-describedby={resume.available ? tipId : `${resume.statusId} ${tipId}`}
+          onClick={resume.copy}
+        >
+          {resume.copied ? <CheckIcon /> : <CopyIcon />}
+          {resume.copied ? "Copied" : "Copy resume command"}
+        </button>
+      )}
+    </HintTip>
   );
 }
 
-/** The status line. It keeps its height when empty, so nothing jumps when it fills. On a list row
- *  it is only for screen readers. */
-export function ResumeStatusLine({ resume, hidden = false }: { resume: CopyResume; hidden?: boolean }) {
+/** The status line. It keeps its height when empty, so nothing jumps when it fills. */
+export function ResumeStatusLine({ resume }: { resume: CopyResume }) {
   return (
-    <p id={resume.statusId} className={hidden ? "resume-status resume-status-hidden" : "resume-status"} role="status">
+    <p id={resume.statusId} className="resume-status" role="status">
       {resume.message}
     </p>
-  );
-}
-
-/** Button and status line together, for a place that has room for both. */
-export function CopyResumeCommand({
-  target,
-  compact = false,
-  onMessage,
-}: {
-  target: ResumeTarget;
-  compact?: boolean;
-  /** Told the status line whenever it changes, so a list row can print it in its Status cell. */
-  onMessage?: (message: string) => void;
-}) {
-  const resume = useCopyResume(target);
-  const { message } = resume;
-  useEffect(() => {
-    onMessage?.(message);
-  }, [message, onMessage]);
-  return (
-    <span className={compact ? "resume-copy is-compact" : "resume-copy"}>
-      <CopyResumeButton resume={resume} compact={compact} />
-      <ResumeStatusLine resume={resume} hidden={compact} />
-    </span>
   );
 }

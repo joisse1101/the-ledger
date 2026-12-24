@@ -1,7 +1,7 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createQueryClient } from "../../api/queryClient";
 import type { CheckpointFlag, TimelineCard as Card } from "../../api/types";
@@ -54,6 +54,7 @@ function stubWorld(over: Partial<World> = {}): World {
       world.calls.push({ url: input, method, body });
       if (input === "/api/sessions/mock-1/checkpoints") return json({ checkpoints });
       if (input === "/api/sessions/mock-1/checkpoint-flags" && method === "GET") return json({ flags: world.flags });
+      if (input === "/api/follow-ups") return json({ follow_ups: [] });
       if (input.startsWith("/api/notes")) return json({ notes: world.notes });
       if (input === "/api/sessions/mock-1/checkpoint-flags" && method === "POST") {
         if (world.failFlag) return json({ detail: "no" }, 500);
@@ -81,7 +82,7 @@ function stubWorld(over: Partial<World> = {}): World {
 }
 
 /** The history with the dialog its flag buttons open, as the Timeline holds it. */
-function History(props: { canFlag?: boolean; focusRow?: string | null; onShowIssue?: (id: number) => void }) {
+function History(props: { canFlag?: boolean; focusRow?: string | null; }) {
   const [flagging, setFlagging] = useState<FlagSource | null>(null);
   return (
     <>
@@ -91,7 +92,6 @@ function History(props: { canFlag?: boolean; focusRow?: string | null; onShowIss
         now={new Date(2026, 11, 15, 8, 30)}
         canFlag={props.canFlag ?? true}
         onFlag={setFlagging}
-        onShowIssue={props.onShowIssue}
         focusRow={props.focusRow}
       />
       {flagging && <FlagDialog source={flagging} onClose={() => setFlagging(null)} />}
@@ -99,10 +99,15 @@ function History(props: { canFlag?: boolean; focusRow?: string | null; onShowIss
   );
 }
 
+function Search() {
+  return <span data-testid="search">{useLocation().search}</span>;
+}
+
 function renderHistory(props: Parameters<typeof History>[0] = {}) {
   render(
     <QueryClientProvider client={createQueryClient()}>
       <MemoryRouter>
+        <Search />
         <History {...props} />
       </MemoryRouter>
     </QueryClientProvider>,
@@ -153,7 +158,7 @@ describe("flagging a checkpoint row", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save for later" }));
     await screen.findByRole("heading", { name: "Saved for later" });
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
-    expect(await screen.findByRole("img", { name: "Flagged checkpoint at 07:50" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Flagged 07:50. Show its follow-up" })).toBeInTheDocument();
     expect(screen.getByText("x".repeat(500))).toBeInTheDocument();
     expect(world.calls.find((c) => c.method === "POST")?.body).toEqual({ checkpoint_id: 3, kind: "fix-later", note: "x".repeat(500) });
   });
@@ -162,25 +167,38 @@ describe("flagging a checkpoint row", () => {
     stubWorld({ flags: [flagOf(11, 3, { note: "Same port error" })] });
     renderHistory({ canFlag: false });
     expect(await screen.findByText("Same port error")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Flag checkpoint|Mark done|Edit note/ })).toBeNull();
+    expect(screen.getByRole("img", { name: "Flagged checkpoint at 07:50" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Flag checkpoint|Show its follow-up|Mark done|Edit note/ })).toBeNull();
   });
 });
 
 describe("flagged rows", () => {
   it("shows Flagged with the time, the note, its kind and status, the actions and the header count", async () => {
     stubWorld({ flags: [flagOf(11, 3, { note: "Same port error" }), flagOf(12, 2, { flagged_at: at(8, 11), follow_up_kind: "bookmark" })] });
-    const showIssue = vi.fn();
-    renderHistory({ onShowIssue: showIssue });
+    renderHistory();
     expect(await screen.findByText(/· 2 flagged$/)).toBeInTheDocument();
     expect(screen.getByText("Same port error")).toBeInTheDocument();
     expect(screen.getByText("Fix later")).toBeInTheDocument();
     expect(screen.getByText("Bookmark")).toBeInTheDocument();
     expect(screen.getAllByText("Waiting")).toHaveLength(2);
-    expect(screen.getAllByRole("button", { name: "Mark done" })).toHaveLength(2);
+    expect(screen.queryByRole("button", { name: "Mark done" })).toBeNull();
+    expect(screen.getAllByRole("button", { name: /Show its follow-up$/ })).toHaveLength(2);
     expect(screen.getAllByRole("button", { name: "Edit note" })).toHaveLength(2);
     expect(screen.getAllByText(/^Flagged \d\d:\d\d$/)).toHaveLength(2);
-    fireEvent.click(screen.getAllByRole("button", { name: "View in Follow-ups" })[0]);
-    expect(showIssue).toHaveBeenCalledWith(112);
+  });
+
+  it("opens the list at the follow-up's status from the row's View in Follow-ups, as its panel does", async () => {
+    stubWorld({ flags: [flagOf(11, 3, { follow_up_status: "done" })] });
+    renderHistory({ canFlag: true });
+    fireEvent.click(await screen.findByRole("button", { name: /Show its follow-up$/ }));
+    const [onRow, inPanel] = screen.getAllByRole("button", { name: "View in Follow-ups" });
+
+    fireEvent.click(onRow);
+    const fromRow = screen.getByTestId("search").textContent;
+    fireEvent.click(inPanel);
+
+    expect(fromRow).toBe("?view=followups&status=done");
+    expect(screen.getByTestId("search").textContent).toBe(fromRow);
   });
 
   it("Flagged only shows Showing 2 of 3 and Show all brings the rest back", async () => {
@@ -211,26 +229,39 @@ describe("a history with flagged rows", () => {
     Element.prototype.scrollIntoView = scroll;
     stubWorld({ earlier: 6, flags: [flagOf(11, null)] });
     renderHistory();
-    expect(await screen.findByRole("img", { name: "Flagged checkpoint at 04:00" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Flagged 04:00. Show its follow-up" })).toBeInTheDocument();
     expect(screen.queryByText(/earlier entries hidden here/)).toBeNull();
     await waitFor(() => expect(scroll).toHaveBeenCalled());
   });
 });
 
-describe("Mark done on a flagged row", () => {
-  it("closes the follow-up, keeps the row flagged, and Undo takes it back by its action", async () => {
+describe("the panel on a filled flag", () => {
+  it("marks done, keeps the flag filled, and Undo takes it back by its action", async () => {
     const world = stubWorld({ flags: [flagOf(11, 3)] });
     renderHistory();
-    fireEvent.click(await screen.findByRole("button", { name: "Mark done" }));
+    const flag = await screen.findByRole("button", { name: "Flagged 07:50. Show its follow-up" });
+    fireEvent.click(flag);
+    const panel = screen.getByRole("group", { name: "Follow-up of this flag" });
+    expect(panel).toHaveTextContent("Waiting in Follow-ups");
+    fireEvent.click(within(panel).getByRole("button", { name: "Mark done" }));
 
-    expect(await screen.findByText("Marked done: 07:50.")).toBeInTheDocument();
-    expect(await screen.findByText("Done")).toBeInTheDocument();
-    expect(screen.getByRole("img", { name: "Flagged checkpoint at 07:50" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Mark done" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(await within(panel).findByText("Marked done. It is under Done in Follow-ups.")).toBeInTheDocument();
+    expect(flag).toBeInTheDocument();
+    fireEvent.click(within(panel).getByRole("button", { name: "Undo" }));
 
     await waitFor(() => expect(world.calls.find((c) => c.url === "/api/follow-ups/111/undo")?.body).toEqual({ action_id: "a1" }));
-    expect(await screen.findByRole("button", { name: "Mark done" })).toBeInTheDocument();
+    expect(await within(panel).findByRole("button", { name: "Mark done" })).toBeInTheDocument();
+  });
+
+  it("closes on Escape with the focus back on the flag", async () => {
+    stubWorld({ flags: [flagOf(11, 3)] });
+    renderHistory();
+    const flag = await screen.findByRole("button", { name: "Flagged 07:50. Show its follow-up" });
+    fireEvent.click(flag);
+    fireEvent.keyDown(screen.getByRole("button", { name: "Mark done" }), { key: "Escape" });
+
+    expect(screen.queryByRole("group", { name: "Follow-up of this flag" })).toBeNull();
+    expect(flag).toHaveFocus();
   });
 });
 
@@ -291,7 +322,7 @@ describe("the drawn flagged rows", () => {
 
   it("describes each control with the design's words", async () => {
     stubWorld({ flags: [flagOf(11, 3, { follow_up_status: "picked-up" })] });
-    renderHistory({ onShowIssue: () => {} });
+    renderHistory();
     const described = (name: string, words: string) => expect(screen.getByRole("button", { name })).toHaveAccessibleDescription(words);
     await screen.findByRole("button", { name: "Edit note" });
     described("View in Follow-ups", "Opens the list, where this item is under Picked up.");

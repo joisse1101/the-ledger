@@ -1,9 +1,10 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createQueryClient } from "../../api/queryClient";
 import type { HandoverView, TimelineCard as Card } from "../../api/types";
-import { HandoverIssueLine, FOLLOW_UP_FAILED_TEXT } from "./HandoverIssueLine";
+import { FOLLOW_UP_FAILED_TEXT, FollowUpRetry } from "./FollowUpLine";
 import { TimelineCard } from "./TimelineCard";
 
 const PROMPT = "Resume the work from the handover in my project memory:\n~/x/h.md\nFollow-up: A (Ledger follow-up FU-9). Read the handover, then continue where it stops.";
@@ -21,57 +22,54 @@ function card(over: Partial<Card>): Card {
   };
 }
 
-function show(over: Partial<Card>, onShowIssue = vi.fn(), onContinue = vi.fn()) {
-  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ is_local: true }), { status: 200, headers: { "content-type": "application/json" } })));
+function show(over: Partial<Card>, onContinue = vi.fn()) {
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ is_local: true, remote_mode: { enabled: false } }), { status: 200, headers: { "content-type": "application/json" } })));
   render(
     <QueryClientProvider client={createQueryClient()}>
-      <TimelineCard card={card(over)} now={new Date(2026, 11, 15, 8, 0)} onOpenSession={vi.fn()} onShowIssue={onShowIssue} onContinue={onContinue} />
+      <MemoryRouter>
+        <TimelineCard card={card(over)} now={new Date(2026, 11, 15, 8, 0)} onOpenSession={vi.fn()} onContinue={onContinue} />
+      </MemoryRouter>
     </QueryClientProvider>,
   );
-  return onShowIssue;
 }
 
 afterEach(() => vi.unstubAllGlobals());
 
 describe("Continue on a handed-over card", () => {
-  it("is absent on a card with no handover", () => {
-    show({ handover: null });
+  it("is only on a Handed over card", async () => {
+    show({ status: "ended", status_label: "Ended" });
 
+    expect(await screen.findByRole("button", { name: "Open session" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Continue" })).toBeNull();
   });
 
-  it("hands the handover's follow-up to the continue dialog", () => {
+  it("hands the handover's follow-up to the continue dialog", async () => {
     const onContinue = vi.fn();
-    show({ handover: HANDOVER }, vi.fn(), onContinue);
+    show({ handover: HANDOVER }, onContinue);
 
-    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
 
     expect(onContinue).toHaveBeenCalledWith({ id: 9, title: "A", status: "waiting", kind: "handover", project: "alpha" });
   });
 
-  it.each<[string, HandoverView]>([
-    ["is Done", { ...HANDOVER, follow_up: { id: 9, title: "A", status: "done" } }],
-    ["could not be made", { ...HANDOVER, follow_up: null }],
-  ])("is absent when the follow-up %s", (_, handover) => {
+  it.each<[string, HandoverView, string]>([
+    ["is Done", { ...HANDOVER, follow_up: { id: 9, title: "A", status: "done" } }, "Its follow-up is Done."],
+    ["could not be made", { ...HANDOVER, follow_up: null }, "The follow-up could not be created."],
+  ])("is off with its reason when the follow-up %s", async (_, handover, reason) => {
     show({ handover });
 
-    expect(screen.queryByRole("button", { name: "Continue" })).toBeNull();
+    expect(await screen.findByRole("button", { name: "Continue" })).toBeDisabled();
+    expect(screen.getByText(reason)).toBeInTheDocument();
   });
 });
 
 describe("the card's handover follow-up lines", () => {
-  it("shows the follow-up and its status, and opens its trail", () => {
-    const onShowIssue = show({ handover: HANDOVER, handover_follow_up: { id: 9, title: "A", status: "done", role: "origin" } });
+  it("says a handed over session is Waiting in Follow-ups, with a link to its trail and the next step", () => {
+    show({ handover: HANDOVER, follow_up: { waiting: { id: 9, title: "A" }, continued_in: null, continues: null } });
 
-    expect(screen.getByText(/· Done/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "A" }));
-    expect(onShowIssue).toHaveBeenCalledWith(9);
-  });
-
-  it("shows the chip Resumes follow-up: <title> on a session that carries it", () => {
-    show({ status: "working", status_label: "Working", handover_follow_up: { id: 9, title: "A", status: "done", role: "carrier" } });
-
-    expect(screen.getByText("Resumes follow-up: A")).toBeInTheDocument();
+    expect(screen.getByText("Waiting in Follow-ups")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "See the trail" })).toHaveAttribute("href", "/?view=followups&followup=9");
+    expect(screen.getByText(/Next: press Continue and choose where to carry on. Handover note written Tue 15 Dec/)).toBeInTheDocument();
   });
 
   it("says the follow-up failed, and Retry creating it posts to the follow-up route", async () => {
@@ -79,7 +77,7 @@ describe("the card's handover follow-up lines", () => {
     vi.stubGlobal("fetch", fetchMock);
     render(
       <QueryClientProvider client={createQueryClient()}>
-        <HandoverIssueLine sessionId="mock-1" handover={{ ...HANDOVER, follow_up: null, follow_up_error: "missing" }} followUp={null} canAct />
+        <FollowUpRetry sessionId="mock-1" handover={{ ...HANDOVER, follow_up: null, follow_up_error: "missing" }} canAct />
       </QueryClientProvider>,
     );
 
@@ -95,7 +93,7 @@ describe("the card's handover follow-up lines", () => {
   it("offers no Retry to a device that is not the PC", () => {
     render(
       <QueryClientProvider client={createQueryClient()}>
-        <HandoverIssueLine sessionId="mock-1" handover={{ ...HANDOVER, follow_up: null, follow_up_error: "missing" }} followUp={null} canAct={false} />
+        <FollowUpRetry sessionId="mock-1" handover={{ ...HANDOVER, follow_up: null, follow_up_error: "missing" }} canAct={false} />
       </QueryClientProvider>,
     );
 

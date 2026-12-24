@@ -93,10 +93,10 @@ describe("the progress report (Group by Project)", () => {
     expect(url).toContain("include_ongoing=true");
   });
 
-  it("says what Finished means, and marks a handed over line with its badge and Open follow-up chip", async () => {
+  it("says what Finished means, and marks a handed over line with its badge and where it is waiting", async () => {
     const handed = {
       ...REPORT.projects[0].completed[0], session_id: "mock-9", title: "Flaky test", status: "handed-over" as const,
-      handover_follow_up: { id: 7, title: "Flaky follow-up", status: "waiting" as const, role: "origin" as const },
+      follow_up: { waiting: { id: 7, title: "Flaky follow-up" }, continued_in: null, continues: null },
     };
     stubApi({ ...REPORT, projects: [{ ...REPORT.projects[0], completed: [REPORT.projects[0].completed[0], handed] }, REPORT.projects[1]] });
     renderReport();
@@ -104,8 +104,24 @@ describe("the progress report (Group by Project)", () => {
     const alpha = await screen.findByRole("region", { name: "alpha" });
     expect(screen.getByText("Finished means Ended or Handed over. Sessions still running are listed separately.")).toBeInTheDocument();
     expect(within(alpha).getAllByText("Handed over")).toHaveLength(1);
-    fireEvent.click(within(alpha).getByRole("button", { name: "Flaky follow-up" }));
-    expect(screen.getByTestId("search").textContent).toContain("view=followups&followup=7");
+    expect(within(alpha).getByText("Waiting in Follow-ups")).toBeInTheDocument();
+    fireEvent.click(within(alpha).getByRole("link", { name: "See the trail" }));
+    expect(screen.getByTestId("search").textContent).toContain("view=followups");
+    expect(screen.getByTestId("search").textContent).toContain("followup=7");
+  });
+
+  it("says where a finished line was continued, and counts the flags of each line", async () => {
+    const continued = {
+      ...REPORT.projects[0].completed[0], flag_count: 2,
+      follow_up: { waiting: null, continued_in: { id: 7, session_id: "mock-8", title: "Mock day two", deleted: false }, continues: null },
+    };
+    stubApi({ ...REPORT, projects: [{ ...REPORT.projects[0], completed: [continued] }] });
+    renderReport();
+
+    const alpha = await screen.findByRole("region", { name: "alpha" });
+    expect(within(alpha).getByRole("link", { name: "Mock day two" })).toBeInTheDocument();
+    expect(within(alpha).getByText("Continued in", { exact: false, selector: "span" })).toBeInTheDocument();
+    expect(within(alpha).getByText("2 flagged")).toBeInTheDocument();
   });
 
   it("copies the server's Markdown unchanged and shows it as a preview", async () => {
@@ -135,12 +151,26 @@ describe("the progress report (Group by Project)", () => {
     expect(screen.getByTestId("search").textContent).not.toContain("range=day");
   });
 
+  it("clears the copied preview when the filters change", async () => {
+    const fetchMock = stubApi(REPORT);
+    renderReport();
+    await screen.findByRole("region", { name: "alpha" });
+    fireEvent.click(await screen.findByRole("button", { name: "Copy as text" }));
+    await screen.findByRole("status", { name: "Copied text preview" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Try Past month" }));
+
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url.includes("range=month"))).toBe(true));
+    expect(await screen.findByRole("button", { name: "Copy as text" })).toBeInTheDocument();
+    expect(screen.queryByRole("status", { name: "Copied text preview" })).toBeNull();
+  });
+
   it("disables Copy as text and says why when nothing was completed", async () => {
     stubApi({ ...REPORT, completed_count: 0, projects: [REPORT.projects[1]] });
     renderReport();
 
     expect(await screen.findByRole("button", { name: "Copy as text" })).toBeDisabled();
-    expect(await screen.findByText("Nothing to copy: no ended sessions in this range.")).toBeInTheDocument();
+    expect(await screen.findByText("Nothing to copy: no finished sessions in this range.")).toBeInTheDocument();
   });
 
   it("shows an empty state with a way back when no session matches", async () => {

@@ -409,7 +409,7 @@ describe("an action", () => {
     renderView();
     fireEvent.click(await within(await row()).findByRole("button", { name: "I continued this in…" }));
     fireEvent.click(await screen.findByRole("radio", { name: /Live one/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Link session" }));
+    fireEvent.click(screen.getByRole("button", { name: "Link this session" }));
 
     expect(await screen.findByText("Linked to Live one and moved to Done.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));

@@ -78,9 +78,9 @@ function Search() {
   return <output data-testid="search">{useLocation().search}</output>;
 }
 
-function renderTimeline(url = "/sessions?view=timeline") {
+function renderTimeline(url = "/sessions?view=timeline", client = createQueryClient()) {
   return render(
-    <QueryClientProvider client={createQueryClient()}>
+    <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[url]}>
         <SessionsPage />
         <Search />
@@ -148,6 +148,14 @@ describe("the Timeline view", () => {
     expect(await screen.findByText("No sessions in the Timeline yet")).toBeInTheDocument();
   });
 
+  it("names the filters when they leave no session in any status", async () => {
+    stubApi([]);
+    renderTimeline("/sessions?view=timeline&status=completed&flagged=1");
+
+    expect(await screen.findByText("No ended sessions are flagged")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Clear filters" })).toBeInTheDocument();
+  });
+
   it("names the filters when nothing matches and Clear filters resets them", async () => {
     stubApi([], { ended: 2 });
     renderTimeline("/sessions?view=timeline&status=completed&flagged=1");
@@ -156,6 +164,29 @@ describe("the Timeline view", () => {
     expect(screen.getAllByText("Past week · All projects · Ended · Flagged only").length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
     await waitFor(() => expect(screen.getByTestId("search").textContent).toBe("?view=timeline"));
+  });
+
+  it.each([
+    ["ended", "Hand over…"],
+    ["handed-over", "Continue"],
+  ] as const)("focuses %s's main action when the dialog of a moved card closes", async (status, action) => {
+    const cards = [card({})];
+    stubApi(cards, { working: 1 });
+    const client = createQueryClient();
+    renderTimeline("/sessions?view=timeline", client);
+    const opener = await screen.findByRole("button", { name: "Hand over…" });
+    opener.focus();
+    fireEvent.click(opener);
+    const dialog = screen.getByRole("dialog", { name: "Flag this session", hidden: true });
+
+    // The session finishes while the dialog is open, so its card is drawn anew in an earlier band.
+    const handover = { created_at: iso(14, 9, 0), pointer: "", follow_up: { id: 9, title: "A", status: "waiting" as const }, follow_up_error: "", resume_prompt: "Resume", resume_prompt_reason: "" };
+    cards[0] = card({ status, status_label: status, updated_at: iso(14, 9, 0), handover: status === "handed-over" ? handover : null });
+    await client.invalidateQueries();
+    await screen.findByRole("region", { name: "Yesterday" });
+    fireEvent(dialog, new Event("cancel", { cancelable: true }));
+
+    await waitFor(() => expect(screen.getByRole("button", { name: action })).toHaveFocus());
   });
 
   it("asks the API with the shared filters", async () => {
@@ -239,12 +270,14 @@ describe("a Timeline card", () => {
     );
     window.localStorage.setItem(LAST_VISIT_KEY, new Date(2026, 11, 14, 20, 0).toISOString());
     renderTimeline();
-    fireEvent.click(await screen.findByRole("button", { name: "Read handover" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^More actions/ }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Read handover" }));
     expect(await screen.findByLabelText("Handover text")).toHaveTextContent("Goal: fix the flake");
-    expect(screen.getByRole("button", { name: "Hide handover" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /^More actions/ }));
+    expect(screen.getByRole("menuitem", { name: "Hide handover" })).toBeInTheDocument();
   });
 
-  it("shows a failed handover with a chip, the reason and a Retry that goes through the confirmation", async () => {
+  it("shows a failed handover with a chip, the reason and Try again, which opens the flag dialog", async () => {
     const failure = { created_at: iso(15, 1, 0), error: "Sign in to Claude Code, then Retry." };
     const fetchMock = stubApi(
       [card({ status: "your-turn", status_label: "Your turn", handover_failure: failure })],
@@ -255,17 +288,10 @@ describe("a Timeline card", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("Couldn’t write the handover (01:00)");
     expect(screen.getByRole("alert")).toHaveTextContent("Sign in to Claude Code, then Retry.");
     expect(screen.getByRole("alert")).toHaveTextContent("the session is untouched");
-    fireEvent.click(await within(screen.getByRole("alert")).findByRole("button", { name: "Retry" }));
-    // Retry opens the estimate; nothing is written until it is confirmed.
-    await waitFor(() =>
-      expect(fetchMock).toHaveBeenCalledWith("/api/sessions/mock-1/handover/estimate", expect.objectContaining({ method: "POST" })),
-    );
-    expect(fetchMock.mock.calls.some((c) => String(c[0]).endsWith("/handover/write"))).toBe(false);
-    expect(await screen.findByText("Write a handover with Claude Sonnet?")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Write it" }));
-    await waitFor(() =>
-      expect(fetchMock).toHaveBeenCalledWith("/api/sessions/mock-1/handover/write", expect.objectContaining({ method: "POST" })),
-    );
+    fireEvent.click(await within(screen.getByRole("alert")).findByRole("button", { name: "Try again" }));
+    const dialog = await screen.findByRole("dialog", { name: "Flag this session" });
+    expect(within(dialog).getByRole("radio", { name: /Hand over/ })).toBeChecked();
+    expect(fetchMock.mock.calls.some((c) => String(c[0]).includes("/handover/write"))).toBe(false);
   });
 
   it("shows a failed handover whose Claude run gave no answer as the board's short reason", async () => {
@@ -277,16 +303,6 @@ describe("a Timeline card", () => {
     expect(alert).not.toHaveTextContent("boom");
   });
 
-  it("shows why a confirmed handover could not start", async () => {
-    const failure = { created_at: iso(15, 1, 0), error: "Claude did not answer in time. Retry later." };
-    const refused = new Response(JSON.stringify({ detail: "Claude is signed out" }), { status: 409, headers: { "content-type": "application/json" } });
-    stubApi([card({ status: "your-turn", status_label: "Your turn", handover_failure: failure })], { "your-turn": 1 }, { run: refused });
-    renderTimeline();
-    fireEvent.click(await within(await screen.findByRole("alert")).findByRole("button", { name: "Retry" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Write it" }));
-    expect(await screen.findByText("Claude is signed out")).toBeInTheDocument();
-  });
-
   it("offers no resume-from-handover or resume-session button, even with a handover", async () => {
     stubApi(
       [card({ status: "handed-over", status_label: "Handed over", handover: { created_at: iso(15, 3, 5), pointer: "h.md" } })],
@@ -294,7 +310,8 @@ describe("a Timeline card", () => {
     );
     window.localStorage.setItem(LAST_VISIT_KEY, new Date(2026, 11, 14, 20, 0).toISOString());
     renderTimeline();
-    expect(await screen.findByRole("button", { name: "Read handover" })).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: /^More actions/ }));
+    expect(screen.getByRole("menuitem", { name: "Read handover" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Resume/ })).toBeNull();
   });
 
@@ -307,7 +324,7 @@ describe("a Timeline card", () => {
     window.localStorage.setItem(LAST_VISIT_KEY, new Date(2026, 11, 14, 20, 0).toISOString());
     renderTimeline();
     await screen.findByText("Handover failed");
-    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
 
   it("shows a failed summary as a notice", async () => {
@@ -338,14 +355,16 @@ describe("a Timeline card", () => {
     const none = new Response(JSON.stringify({ model: "haiku", input_tokens: 0, reply_cap_tokens: 300, nothing_new: true }), { status: 200, headers: { "content-type": "application/json" } });
     stubApi([card({ status: "your-turn", status_label: "Your turn", checkpoint_count: 1, latest_checkpoint: ok })], { "your-turn": 1 }, { estimate: none });
     renderTimeline();
-    fireEvent.click(await screen.findByRole("button", { name: "Summarise" }));
+    await screen.findByRole("button", { name: "Flag" });
+    fireEvent.click(screen.getByRole("button", { name: /^More actions/ }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Summarise" }));
     expect(await screen.findByText(/Nothing new was said since the last summary at 08:07/)).toBeInTheDocument();
   });
 
   it("opens the session detail card from the button and the URL names the session", async () => {
     stubApi([card({})], { working: 1 });
     renderTimeline();
-    fireEvent.click(await screen.findByRole("button", { name: "Open session card" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Open session" }));
     await waitFor(() => expect(screen.getByTestId("search").textContent).toBe("?view=timeline&session=mock-1"));
   });
 
@@ -366,29 +385,6 @@ describe("a card's flags", () => {
     expect(within(article).getByText("1 flagged")).toBeInTheDocument();
     expect(within(article).queryByText(/Bookmark:|Fix later:/)).toBeNull();
     expect(within(article).queryByText(/issues? flagged/)).toBeNull();
-  });
-
-  it("shows no line when the latest flag is a bookmark", async () => {
-    stubApi([card({ flag_count: 1, latest_follow_up: { id: 4, title: "Kept for later", status: "waiting", kind: "bookmark" } })], { working: 1 });
-    renderTimeline();
-    const article = await screen.findByRole("article", { name: "Mock session" });
-    expect(within(article).queryByText("Kept for later")).toBeNull();
-  });
-
-  it("reads 2 flagged and names the latest flagged Fix later", async () => {
-    stubApi([card({ flag_count: 2, latest_follow_up: { id: 4, title: "Widget tests need port 8501", status: "waiting", kind: "fix-later" } })], { working: 1 });
-    renderTimeline();
-    const article = await screen.findByRole("article", { name: "Mock session" });
-    expect(within(article).getByText("2 flagged")).toBeInTheDocument();
-    expect(within(article).getByRole("button", { name: "Widget tests need port 8501" })).toBeInTheDocument();
-  });
-
-  it("opens the trail of that follow-up when its name on the card is pressed", async () => {
-    stubApi([card({ flag_count: 2, latest_follow_up: { id: 4, title: "Widget tests need port 8501", status: "waiting", kind: "fix-later" } })], { working: 1 });
-    renderTimeline();
-    const article = await screen.findByRole("article", { name: "Mock session" });
-    fireEvent.click(within(article).getByRole("button", { name: "Widget tests need port 8501" }));
-    await waitFor(() => expect(screen.getByTestId("search").textContent).toContain("view=followups&followup=4"));
   });
 
   it("says so, with a way to clear the filters, when an opened checkpoint's session is hidden", async () => {

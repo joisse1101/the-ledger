@@ -59,7 +59,8 @@ def get_checkpoint(session_id: str, checkpoint_id: int) -> Optional[dict[str, An
 
 
 def checkpoint_stats(session_ids: list[str]) -> dict[str, dict[str, Any]]:
-    """Per session id with checkpoints: `count` and `latest` (the newest checkpoint row)."""
+    """Per session id with checkpoints: `count`, `latest` (the newest checkpoint row) and `latest_ok` (the newest
+    one that worked, or None)."""
     if not session_ids:
         return {}
     marks = ",".join("?" * len(session_ids))
@@ -70,9 +71,11 @@ def checkpoint_stats(session_ids: list[str]) -> dict[str, dict[str, Any]]:
         ).fetchall()
     stats: dict[str, dict[str, Any]] = {}
     for row in rows:
-        entry = stats.setdefault(row["session_id"], {"count": 0, "latest": None})
+        entry = stats.setdefault(row["session_id"], {"count": 0, "latest": None, "latest_ok": None})
         entry["count"] += 1
         entry["latest"] = dict(row)
+        if row["state"] == "ok":
+            entry["latest_ok"] = entry["latest"]
     return stats
 
 
@@ -446,27 +449,20 @@ def list_events(follow_up_ids: list[int]) -> dict[int, list[dict[str, Any]]]:
     return events
 
 
-def handover_follow_ups_of(session_ids: list[str]) -> dict[str, dict[str, Any]]:
-    """Per session id, the handover follow-up it wrote a handover for or continued, as
-    `{id, title, status, role}` (`role` is `origin` or `carrier`). The newest event wins."""
+def handover_follow_ups_continued_by(session_ids: list[str]) -> list[int]:
+    """The ids of the handover follow-ups any of these sessions picked up or was linked to, by an event that is
+    not undone."""
     if not session_ids:
-        return {}
+        return []
     marks = ",".join("?" * len(session_ids))
     with connection.connect_history() as conn:
         rows = conn.execute(
-            "SELECT e.session_id, e.kind, f.id AS follow_up_id, f.title, f.status FROM follow_up_events e"
-            " JOIN follow_ups f ON f.id = e.follow_up_id"
+            "SELECT DISTINCT e.follow_up_id FROM follow_up_events e JOIN follow_ups f ON f.id = e.follow_up_id"
             f" WHERE e.session_id IN ({marks}) AND e.undone_at IS NULL AND f.kind = 'handover'"
-            " AND e.kind IN ('handover_written', 'picked_up', 'linked') ORDER BY e.id ASC",
+            " AND e.kind IN ('picked_up', 'linked')",
             session_ids,
         ).fetchall()
-    return {
-        row["session_id"]: {
-            "id": row["follow_up_id"], "title": row["title"], "status": row["status"],
-            "role": "origin" if row["kind"] == "handover_written" else "carrier",
-        }
-        for row in rows
-    }
+    return [row["follow_up_id"] for row in rows]
 
 
 # Each source selects one `session_id` row per counted flag. A message or checkpoint flag counts while it
@@ -502,34 +498,6 @@ def open_flag_counts(session_ids: list[str]) -> dict[str, int]:
             session_ids,
         ).fetchall()
     return {row["session_id"]: row["n"] for row in rows}
-
-
-# The follow-up a session's card names: the newest one a message or checkpoint flag of the session points at
-# (whatever its status, like the flag count), or one flagged on the session that is not Done.
-_LATEST_FOLLOW_UP_SOURCES = (
-    "SELECT m.session_id, m.follow_up_id, m.created_at AS at FROM message_flags m",
-    "SELECT c.session_id, c.follow_up_id, c.created_at AS at FROM checkpoint_flags c",
-    f"SELECT e.session_id, e.follow_up_id, e.created_at AS at{_FLAGGED_ON_SESSION}",
-)
-
-
-def latest_follow_ups(session_ids: list[str]) -> dict[str, dict[str, Any]]:
-    """Per session id, its newest flagged follow-up as `{id, title, status, kind}`. Ids with none are left out."""
-    if not session_ids:
-        return {}
-    marks = ",".join("?" * len(session_ids))
-    union = " UNION ALL ".join(_LATEST_FOLLOW_UP_SOURCES)
-    with connection.connect_history() as conn:
-        rows = conn.execute(
-            f"SELECT s.session_id, f.id, f.title, f.status, f.kind FROM ({union}) s"
-            f" JOIN follow_ups f ON f.id = s.follow_up_id WHERE s.session_id IN ({marks})"
-            " ORDER BY s.at ASC, f.id ASC",
-            session_ids,
-        ).fetchall()
-    return {
-        row["session_id"]: {"id": row["id"], "title": row["title"], "status": row["status"], "kind": row["kind"]}
-        for row in rows
-    }
 
 
 def purge_session(session_id: str) -> dict[str, int]:

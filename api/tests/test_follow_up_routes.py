@@ -47,8 +47,11 @@ def test_the_timeline_card_carries_the_follow_up_and_the_resume_prompt(world):
     assert card["status"] == "handed-over"
     assert card["handover"]["follow_up"]["id"] == world and card["handover"]["follow_up_error"] == ""
     assert f"(Ledger follow-up FU-{world})" in card["handover"]["resume_prompt"]
-    assert card["handover_follow_up"] == {
-        "id": world, "title": card["handover"]["follow_up"]["title"], "status": "waiting", "role": "origin"}
+    assert card["follow_up"] == {
+        "waiting": {"id": world, "title": card["handover"]["follow_up"]["title"]},
+        "continued_in": None, "continues": None,
+    }
+    assert "handover_follow_up" not in card
 
 
 def test_the_sessions_list_and_the_session_card_carry_the_handover(world):
@@ -57,10 +60,30 @@ def test_the_sessions_list_and_the_session_card_carry_the_handover(world):
     own = client.get("/api/sessions/mock-a").json()
     other = client.get("/api/sessions/mock-b").json()
 
-    assert rows["mock-a"]["handover"]["resume_prompt"] and rows["mock-a"]["handover_follow_up"]["role"] == "origin"
-    assert rows["mock-b"]["handover"] is None and rows["mock-b"]["handover_follow_up"] is None
-    assert own["handover_follow_up"]["id"] == world and own["handover_trace"]["written_at"]
-    assert other["handover"] is None and other["handover_follow_up"] is None
+    none = {"waiting": None, "continued_in": None, "continues": None}
+    assert rows["mock-a"]["handover"]["resume_prompt"] and rows["mock-a"]["follow_up"]["waiting"]["id"] == world
+    assert rows["mock-b"]["handover"] is None and rows["mock-b"]["follow_up"] == none
+    assert own["follow_up"]["waiting"]["id"] == world and other["follow_up"] == none
+    assert other["handover"] is None
+    for payload in (rows["mock-a"], own):
+        assert "handover_follow_up" not in payload and "handover_trace" not in payload
+
+
+def test_every_session_payload_links_a_continued_handover_both_ways(world):
+    follow_up_service.link(world, "mock-b")
+    client = _client()
+    stored = _stored()
+
+    rows = {r["session_id"]: r["follow_up"] for r in client.get("/api/transcripts").json()["items"]}
+    cards = {c["session_id"]: c["follow_up"] for c in client.get("/api/timeline").json()["cards"]}
+    own = {sid: client.get(f"/api/sessions/{sid}").json()["follow_up"] for sid in ("mock-a", "mock-b")}
+    report = client.get("/api/progress-report").json()
+    lines = {i["session_id"]: i["follow_up"] for p in report["projects"] for i in p["completed"]}
+
+    assert rows == cards == own == lines
+    assert rows["mock-a"]["continued_in"]["session_id"] == "mock-b" and rows["mock-a"]["continues"] is None
+    assert rows["mock-b"]["continues"]["session_id"] == "mock-a" and rows["mock-b"]["continued_in"] is None
+    assert _stored() == stored
 
 
 def test_the_list_filters_and_one_follow_up_carries_its_steps_and_handover(world):

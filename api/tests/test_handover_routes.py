@@ -167,17 +167,43 @@ def test_the_resume_from_handover_route_is_gone(world):
 
 
 
-def test_the_session_card_carries_its_status_flag_count_and_handover_trace(world):
+def test_the_session_card_carries_its_status_flag_count_and_follow_up(world):
     first = _client().get(f"/api/sessions/{SID}").json()
     assert first["status"] == "your-turn" and first["flag_count"] == 0
-    assert first["handover"] is None and first["handover_trace"] is None
+    assert first["handover"] is None
+    assert first["follow_up"] == {"waiting": None, "continued_in": None, "continues": None}
     _write()
     claude_run_service.wait(SID)
     card = _client().get(f"/api/sessions/{SID}").json()
     assert card["status"] == "handed-over" and card["status_label"] == "Handed over"
-    assert card["handover_follow_up"]["role"] == "origin"
-    trace = card["handover_trace"]
-    assert trace["written_at"] and trace["picked_up_in"] is None and trace["picked_up_at"] is None
+    assert card["follow_up"]["waiting"]["id"] and card["follow_up"]["continued_in"] is None
+
+
+@pytest.mark.parametrize("sent", [None, {"started": True}])
+def test_a_handover_run_answers_the_note_and_point_it_was_asked_with(world, sent):
+    fake, _ = world
+    fake.error = ClaudeRunFailed("Sign in to Claude Code, then Retry.")
+    body = {"confirmed": True, "note": " stopped at the tests ", "point": sent}
+
+    started = _write(body).json()["run"]
+    claude_run_service.wait(SID)
+
+    expected = {"note": "stopped at the tests", "point": sent}
+    assert started["request"] == expected
+    run = _client().get(f"/api/sessions/{SID}/handover/run").json()["run"]
+    assert (run["state"], run["request"]) == ("failed", expected)
+    assert _card()["claude"]["run"]["request"] == expected
+
+
+def test_a_handover_run_with_no_note_or_point_answers_an_empty_request_until_a_restart(world):
+    _write()
+    claude_run_service.wait(SID)
+    url = f"/api/sessions/{SID}/handover/run"
+    assert _client().get(url).json()["run"]["request"] == {"note": "", "point": None}
+
+    claude_run_service.reset()  # what a restart does to the runs
+
+    assert _client().get(url).json() == {"run": None}
 
 
 def test_write_handover_reaches_the_real_command_line_with_model_sonnet(world, monkeypatch):

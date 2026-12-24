@@ -336,16 +336,16 @@ def test_a_follow_up_is_listed_for_the_session_of_its_flag(isolated_db):
     assert [f["id"] for f in store.list_follow_ups(session_id="mock-s4")] == [row["id"]]
 
 
-def test_the_handover_follow_up_of_a_session_says_whether_it_wrote_or_continued(isolated_db):
+def test_the_handover_follow_ups_a_session_continued_leave_out_written_and_undone_ones(isolated_db):
     _, row = _handed_over()
-    _follow_up(session_id="mock-s5")
     store.add_event(row["id"], "mock-a1", _event("picked_up", "mock-s2", "prompt"), LATER, _status_of)
 
-    found = store.handover_follow_ups_of(["mock-s1", "mock-s2", "mock-s5"])
+    assert store.handover_follow_ups_continued_by(["mock-s1", "mock-s2"]) == [row["id"]]
+    assert store.handover_follow_ups_continued_by(["mock-s1"]) == []
+    assert store.handover_follow_ups_continued_by([]) == []
 
-    assert {sid: (f["id"], f["role"], f["status"]) for sid, f in found.items()} == {
-        "mock-s1": (row["id"], "origin", "done"), "mock-s2": (row["id"], "carrier", "done"),
-    }
+    store.undo_action(row["id"], "mock-a1", LATER, _status_of)
+    assert store.handover_follow_ups_continued_by(["mock-s2"]) == []
 
 
 def test_flag_counts_add_flags_and_follow_ups_on_the_session_once_each(isolated_db):
@@ -367,16 +367,6 @@ def test_a_flag_counts_even_once_its_follow_up_is_done(isolated_db):
     store.add_event(row["id"], "mock-a1", _event("done", None), LATER, _status_of)
 
     assert store.open_flag_counts(["mock-s1"]) == {"mock-s1": 1}
-
-
-def test_the_latest_follow_up_of_a_session_is_the_newest_flagged(isolated_db):
-    _flag_message("mock-s1", 0)
-    newer = _follow_up("fix-later", "Newer", LATER)
-    _handed_over("mock-s2")
-
-    latest = store.latest_follow_ups(["mock-s1", "mock-s2"])
-
-    assert latest == {"mock-s1": {"id": newer["id"], "title": "Newer", "status": "waiting", "kind": "fix-later"}}
 
 
 def test_a_handover_failure_is_one_row_per_session_and_clears(isolated_db):

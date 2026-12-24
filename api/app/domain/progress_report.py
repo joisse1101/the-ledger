@@ -1,4 +1,4 @@
-"""The progress report: completed tasks per project, and optionally what is still going.
+"""The progress report: finished sessions per project, and optionally what is still going.
 
 Pure rules. One function builds the structure from Timeline cards and one writes it as Markdown, so the
 dashboard, the copied text and the MCP tool all say the same thing."""
@@ -8,6 +8,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, tzinfo
 from typing import Any, Mapping, Optional, Sequence
 
+from app.domain.follow_up_trace import no_links
 from app.domain.session_status import SessionStatus
 from app.domain.timeline import RANGES, DEFAULT_RANGE
 
@@ -71,8 +72,8 @@ def _completed_item(card: Mapping[str, Any], outcome: Optional[Mapping[str, Any]
         "completed_at": card["updated_at"],
         "when": _stamp(card["updated_at"], zone),
         "status": card["status"],
-        # The handover follow-up of a Handed over session, for its badge and chip.
-        "handover_follow_up": card.get("handover_follow_up"),
+        "follow_up": card.get("follow_up") or no_links(),
+        "flag_count": card.get("flag_count", 0),
         "outcome": dict(outcome) if outcome else None,
         "outcome_text": outcome_text,
     }
@@ -90,6 +91,8 @@ def _going_item(card: Mapping[str, Any]) -> dict[str, Any]:
         "status_label": card["status_label"],
         "quiet_minutes": card["quiet_minutes"],
         "note": _one_line(note, _NOTE_LIMIT),
+        "follow_up": card.get("follow_up") or no_links(),
+        "flag_count": card.get("flag_count", 0),
     }
 
 
@@ -128,7 +131,7 @@ def build_report(
 
 
 def _counts(section: Mapping[str, Any]) -> str:
-    return f"{len(section['completed'])} completed, {len(section['ongoing'])} ongoing"
+    return f"{len(section['completed'])} finished, {len(section['ongoing'])} still going"
 
 
 def render_markdown(report: Mapping[str, Any], label: str, group_by: str) -> str:
@@ -139,7 +142,7 @@ def render_markdown(report: Mapping[str, Any], label: str, group_by: str) -> str
     for section in report["projects"]:
         lines += [f"## {section['name']}", "", _counts(section), ""]
         if section["completed"]:
-            lines += ["### Completed", ""]
+            lines += ["### Finished", ""]
             for item in section["completed"]:
                 prefix = f"[{item['project']}] " if group_by == "time" and item["project"] else ""
                 outcome = f" ({item['outcome_text']})" if item["outcome_text"] else ""
@@ -148,7 +151,7 @@ def render_markdown(report: Mapping[str, Any], label: str, group_by: str) -> str
                     lines.append(f"  - Why: {item['why']}")
             lines.append("")
         else:
-            lines += ["_No completed tasks in this range._", ""]
+            lines += ["_No finished sessions in this range._", ""]
         if section["ongoing"]:
             lines += ["### Still going", ""]
             for item in section["ongoing"]:

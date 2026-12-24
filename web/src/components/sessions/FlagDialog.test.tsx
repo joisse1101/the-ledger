@@ -458,3 +458,37 @@ describe("the drawn details", () => {
     expect(icon(alert)).not.toBeNull();
   });
 });
+
+describe("a dialog opened for a handover", () => {
+  function openWith(props: Partial<Parameters<typeof FlagDialog>[0]>, source: FlagSource = SESSION) {
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <MemoryRouter>
+          <FlagDialog source={source} onClose={() => {}} {...props} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    return screen.getByRole("dialog");
+  }
+
+  it("has Hand over chosen with the given note, and sends the given point", async () => {
+    const calls = stubApi();
+    const dialog = openWith({ initialChoice: "handover", initialNote: "Start here.", initialPoint: { message_index: 7 } });
+
+    expect(screen.getByRole("radio", { name: /Hand over/ })).toBeChecked();
+    expect(screen.getByRole("textbox", { name: "Note (optional)" })).toHaveValue("Start here.");
+    expect(dialog).toHaveTextContent("Hands over the whole session, not only this message.");
+    fireEvent.click(screen.getByRole("button", { name: "Review estimate…" }));
+
+    await waitFor(() =>
+      expect(calls.find((c) => c.url.endsWith("/handover/estimate"))?.body).toEqual({ note: "Start here.", point: { message_index: 7 } }),
+    );
+  });
+
+  it("chooses nothing when Hand over is off", () => {
+    stubApi();
+    openWith({ initialChoice: "handover" }, { ...SESSION, session: session("needs-you") });
+
+    expect(screen.getByRole("radio", { name: /Hand over/ })).not.toBeChecked();
+  });
+});

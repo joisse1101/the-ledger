@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { SessionDetail, SessionRecap, SessionResponse, SubagentNode, TranscriptItem } from "../../api/types";
 import { SessionDialog } from "./SessionDialog";
@@ -86,7 +87,11 @@ function open(withBreakdown: boolean, title?: string, overrides: Partial<Session
     total_with_children: null,
     ...overrides,
   };
-  render(<SessionDialog sessionId="s1" onClose={() => {}} onOpenSession={onOpenSession} />);
+  render(
+    <MemoryRouter>
+      <SessionDialog sessionId="s1" onClose={() => {}} onOpenSession={onOpenSession} />
+    </MemoryRouter>,
+  );
 }
 
 function recapOf(overrides: Partial<SessionRecap>): SessionRecap {
@@ -338,7 +343,7 @@ describe("SessionDialog session card", () => {
       subagents: [subagent("mock-agent-a", "Explore", 0.3)],
     });
 
-    const costTooltip = screen.getAllByRole("tooltip", { hidden: true })[0];
+    const costTooltip = screen.getAllByText(/main thread and its subagents/)[0];
     expect(costTooltip).toHaveTextContent("main thread and its subagents");
     expect(within(screen.getByRole("group", { name: "Cost" })).getByText("$2.00*")).toBeInTheDocument();
   });
@@ -347,11 +352,25 @@ describe("SessionDialog session card", () => {
 describe("SessionDialog Copy resume command", () => {
   const COMMAND = 'cd "C:\\work\\alpha"\nclaude --resume s1';
 
-  it("shows the button and the exact command for a session that is not live", () => {
+  it("copies the two lines and says so, showing the button for a session that is not live", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
     open(false, "Fix rounding", { recap: recapOf({}) });
 
-    expect(screen.getByRole("button", { name: "Copy resume command" })).toBeEnabled();
-    expect(screen.getByLabelText("Command that Copy resume command copies").textContent).toBe(COMMAND);
+    fireEvent.click(screen.getByRole("button", { name: "Copy resume command" }));
+
+    expect(await screen.findByRole("button", { name: "Copied" })).toBeInTheDocument();
+    expect(writeText).toHaveBeenCalledWith(COMMAND);
+    expect(screen.getByText("Resume command copied. Paste it in a terminal.")).toBeInTheDocument();
+  });
+
+  it("shows the command to copy by hand when the clipboard refuses", async () => {
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: vi.fn().mockRejectedValue(new Error("no")) }, configurable: true });
+    open(false, "Fix rounding", { recap: recapOf({}) });
+
+    fireEvent.click(screen.getByRole("button", { name: "Copy resume command" }));
+
+    expect((await screen.findByLabelText("Command that Copy resume command copies")).textContent).toBe(COMMAND);
   });
 
   it.each(["working", "working-in-background"] as const)("is hidden while the session is %s", (status) => {
@@ -381,6 +400,16 @@ describe("SessionDialog Copy resume command", () => {
   });
 });
 
+describe("SessionDialog header", () => {
+  it("shows the badges under the title, in the title's column", () => {
+    open(false, "Mock title", { status: "ended", status_label: "Ended", flag_count: 1 });
+
+    const column = screen.getByRole("heading", { name: "Mock title", hidden: true }).parentElement as HTMLElement;
+    expect(within(column).getByText("Ended")).toBeInTheDocument();
+    expect(within(column).getByText("1 flagged")).toBeInTheDocument();
+  });
+});
+
 describe("SessionDialog Escape", () => {
   it("ignores Escape while a dialog opened from the card is up, and honours it otherwise", () => {
     open(false);
@@ -401,57 +430,82 @@ describe("SessionDialog Escape", () => {
 });
 
 
-describe("SessionDialog handover lines", () => {
-  const handover = { created_at: "2026-12-15T03:12:00Z", pointer: "h.md", follow_up: { id: 9, title: "Fix rounding", status: "waiting" as const }, follow_up_error: "", resume_prompt: "Resume the work", resume_prompt_reason: "" };
+describe("the card's follow-up lines and actions", () => {
+  const handover = { created_at: "2026-12-15T03:12:00Z", pointer: "h.md", follow_up: { id: 9, title: "Fix rounding", status: "waiting" as const }, follow_up_error: "" };
+  const handedOver = { status: "handed-over" as const, status_label: "Handed over", handover };
+  const none = { waiting: null, continued_in: null, continues: null };
+  const other = { id: 9, session_id: "s2", title: "Day two", deleted: false };
+  const buttons = () => [...(document.querySelector(".resume-actions")?.querySelectorAll("button") ?? [])].map((b) => b.textContent);
+  const onThisPc = (run: () => void) => {
+    isLocal = true;
+    try {
+      run();
+    } finally {
+      isLocal = false;
+    }
+  };
 
-  it("shows the follow-up line when the session has a handover", () => {
-    open(false, "Fix rounding", {
-      recap: recapOf({}), handover, handover_follow_up: { id: 9, title: "Fix rounding", status: "waiting", role: "origin" },
-    });
+  it("shows Waiting in Follow-ups, Continue, the link, Read handover and Copy resume command when handed over", () => {
+    onThisPc(() => open(false, "Fix rounding", { recap: recapOf({}), ...handedOver, follow_up: { ...none, waiting: { id: 9, title: "Fix rounding" } } }));
 
-    // This mock is another device, which cannot continue: the prompt writes a file.
-    expect(screen.queryByRole("button", { name: "Continue" })).toBeNull();
-    expect(screen.getByText(/Handover follow-up:/)).toBeInTheDocument();
+    expect(screen.getByText("Waiting in Follow-ups")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "See the trail" })).toHaveAttribute("href", "/?view=followups&followup=9");
+    expect(buttons()).toEqual(["Flag", "Continue", "I continued this in…", "Read handover", "Copy resume command"]);
+    expect(screen.queryByRole("button", { name: "Hand over…" })).toBeNull();
+    expect(screen.getByText("Next: press Continue and choose where to carry on.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Delete session" })).toBeInTheDocument();
   });
 
-  it("shows the chip Resumes follow-up: <title> on a carrier and no Continue without a handover", () => {
-    open(false, "Fix rounding", {
-      recap: recapOf({}), handover: null, handover_follow_up: { id: 9, title: "Other", status: "done", role: "carrier" },
-    });
+  it("links to the session that continued it, and to the one it continues", () => {
+    open(false, "Fix rounding", { recap: recapOf({}), follow_up: { ...none, continued_in: other } });
+    expect(screen.getByRole("link", { name: "Day two" })).toHaveAttribute("href", "/?view=followups&followup=9");
+    expect(screen.getByRole("link", { name: "Day two" }).parentElement).toHaveTextContent("Continued in Day two");
+    cleanup();
 
-    expect(screen.queryByRole("button", { name: "Continue" })).toBeNull();
-    expect(screen.getByText("Resumes follow-up: Other")).toBeInTheDocument();
-  });
-});
-
-describe("the card header and the resume area, as the SessionDetail board draws them", () => {
-  const handover = { created_at: "2026-12-15T03:12:00Z", pointer: "h.md", follow_up: null, follow_up_error: "", resume_prompt: "Resume the work", resume_prompt_reason: "" };
-
-  it("shows the status badge and the N flagged tag in the header", () => {
-    open(false, "Fix rounding", { recap: recapOf({}), status: "handed-over", status_label: "Handed over", flag_count: 3 });
-    expect(screen.getByText("Handed over")).toBeInTheDocument();
-    expect(screen.getByText("3 flagged")).toBeInTheDocument();
+    open(false, "Day two", { recap: recapOf({}), follow_up: { ...none, continues: { ...other, title: "Day one", deleted: true } } });
+    expect(screen.getByRole("link", { name: "Day one" }).parentElement).toHaveTextContent("Continues Day one (session deleted)");
   });
 
-  it("captions the two clipboard lines and puts Read handover in the handover actions", () => {
-    open(false, "Fix rounding", { recap: recapOf({}), handover });
-    expect(screen.getByText("Two lines go on the clipboard: cd first, then claude --resume.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Read handover" }).closest(".resume-actions")).not.toBeNull();
+  it("shows neither line when none holds", () => {
+    open(false, "Fix rounding", { recap: recapOf({}), follow_up: none });
+    expect(screen.queryByText(/Waiting in Follow-ups|Continued in|Continues/)).toBeNull();
   });
 
-  it("says there is no resume command while the session is working", () => {
-    open(false, "Fix rounding", { recap: recapOf({}), live: true, status: "working", status_label: "Working" });
+  it("offers Flag and Hand over… in the header of a session that is not handed over", () => {
+    onThisPc(() => open(false, "Fix rounding", { recap: recapOf({}), status: "ended", status_label: "Ended" }));
+    expect(screen.getByRole("button", { name: "Flag" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Hand over…" })).toBeEnabled();
+  });
+
+  it("keeps Hand over off with its reason, and no resume command, while the session is working", () => {
+    onThisPc(() => open(false, "Fix rounding", { recap: recapOf({}), live: true, status: "working", status_label: "Working" }));
+    expect(screen.getByRole("button", { name: "Hand over…" })).toBeDisabled();
+    expect(screen.getByText("A turn is running. Wait until it ends.")).toBeInTheDocument();
     expect(screen.getByText("No resume command while this session is working. It shows once the turn ends.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Copy resume command" })).toBeNull();
   });
 
-  it("ends the handover follow-up line with the trace sentence", () => {
-    open(false, "Fix rounding", {
-      recap: recapOf({}), handover,
-      handover_follow_up: { id: 9, title: "Fix rounding", status: "done", role: "origin" },
-      handover_trace: { written_at: "2026-12-15T03:12:00", picked_up_in: { session_id: "s2", title: "Day two" }, picked_up_at: "2026-12-15T08:20:00" },
-    });
-    expect(screen.getByText(/Done, continued in Day two\. Trace: handover written Tue 15 Dec 03:12, picked up 08:20\./)).toBeInTheDocument();
+  it("offers only reading on another device", () => {
+    open(false, "Fix rounding", { recap: recapOf({}), ...handedOver });
+    expect(buttons()).toEqual(["Read handover", "Copy resume command"]);
+    expect(screen.queryByRole("button", { name: "Flag" })).toBeNull();
+  });
+
+  it("offers the retry when the follow-up could not be made, with Continue off", () => {
+    onThisPc(() =>
+      open(false, "Fix rounding", {
+        recap: recapOf({}), ...handedOver, handover: { ...handover, follow_up: null, follow_up_error: "missing" },
+      }),
+    );
+    expect(screen.getByRole("button", { name: "Retry creating the follow-up" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
+    expect(screen.getByText("The follow-up could not be created.")).toBeInTheDocument();
+  });
+
+  it("shows the status badge and the N flagged tag in the header", () => {
+    open(false, "Fix rounding", { recap: recapOf({}), ...handedOver, flag_count: 3 });
+    expect(screen.getByText("Handed over")).toBeInTheDocument();
+    expect(screen.getByText("3 flagged")).toBeInTheDocument();
   });
 });
 

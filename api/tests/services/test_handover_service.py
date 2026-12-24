@@ -296,7 +296,7 @@ def test_no_resume_prompt_without_a_saved_file_or_once_the_follow_up_is_done(wor
     assert session_log_service.get_handover("mock-a")["resume_prompt"] is None
 
 
-def test_the_session_card_summary_names_the_follow_up_and_who_picked_it_up(world):
+def test_the_session_card_summary_says_where_the_work_went(world):
     from app.services import follow_up_service, session_log_service
     _, use, add, _ = world
     add("mock-a"), add("mock-b")
@@ -308,11 +308,13 @@ def test_the_session_card_summary_names_the_follow_up_and_who_picked_it_up(world
 
     summary = session_log_service.handover_summary("mock-a")
     assert summary["status"] == "ended"
-    assert (summary["handover_follow_up"]["id"], summary["handover_follow_up"]["role"]) == (follow_up_id, "origin")
-    assert summary["handover_trace"]["picked_up_in"]["session_id"] == "mock-b"
-    assert summary["handover_trace"]["written_at"] and summary["handover_trace"]["picked_up_at"]
+    assert summary["follow_up"]["continued_in"] == {
+        "id": follow_up_id, "session_id": "mock-b", "title": summary["follow_up"]["continued_in"]["title"],
+        "deleted": False,
+    }
+    assert summary["follow_up"]["waiting"] is None and summary["follow_up"]["continues"] is None
     card = {c["session_id"]: c for c in session_log_service.get_timeline(months=["2024-01"])["cards"]}["mock-b"]
-    assert card["handover_follow_up"]["role"] == "carrier"
+    assert card["follow_up"]["continues"]["session_id"] == "mock-a"
 
 
 def test_a_run_counts_messages_the_snapshot_has_not_scanned_yet(world, isolated_db):

@@ -38,6 +38,13 @@ export type FlagSource =
 
 export type FlagChoice = FlagKind | "handover";
 
+/** What the flag dialog opens with filled in, for Hand over… and Try again. */
+export interface FlagPrefill {
+  initialChoice?: FlagChoice;
+  initialNote?: string;
+  initialPoint?: HandoverPoint | null;
+}
+
 export interface ChoiceOption {
   choice: FlagChoice;
   label: string;
@@ -95,10 +102,14 @@ export function handoverPoint(source: FlagSource): HandoverPoint | undefined {
   return source.checkpointId === null ? { started: true } : { checkpoint_id: source.checkpointId };
 }
 
-/** The line that says a handover from a point takes the whole session; null for a whole session. */
-export function wholeSessionLine(source: FlagSource): string | null {
-  if (source.type !== "message" && source.type !== "checkpoint") return null;
-  return `, not only this ${source.type}. The ${source.type} is noted as where you stopped.`;
+/** The line that says a handover from a point takes the whole session; null for a whole session. `point` is
+ *  one sent with a whole-session source. */
+export function wholeSessionLine(source: FlagSource, point?: HandoverPoint): string | null {
+  let kind: string;
+  if (source.type === "message" || source.type === "checkpoint") kind = source.type;
+  else if (source.type === "session" && point) kind = "message_index" in point ? "message" : "checkpoint";
+  else return null;
+  return `, not only this ${kind}. The ${kind} is noted as where you stopped.`;
 }
 
 export function separateRunLine(source: FlagSource): string {

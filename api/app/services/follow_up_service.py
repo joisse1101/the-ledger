@@ -21,7 +21,7 @@ from typing import Any, Callable, Iterable, Optional
 from app import deps
 from app.core import headless
 from app.core.log_context import log_event
-from app.domain import follow_up_trace as trace_rules, timeline
+from app.domain import follow_up_trace as trace_rules, session_naming, timeline
 from app.repositories import (
     checkpoint_flag_store, claude_transcripts, message_flag_store, note_store, session_log_store as store,
 )
@@ -82,7 +82,7 @@ def session_facts_for_flag(session_id: str) -> tuple[str, str]:
     transcript yet answers from the live list."""
     transcript = _transcript(session_id)
     if transcript is not None:
-        return session_log_service.title_of(transcript, session_id), transcript.project
+        return session_naming.title_of(transcript, session_id), transcript.project
     item = next((i for i in deps.live.get() if i["session_id"] == session_id), None) or {}
     return item.get("title") or session_id, item.get("project") or ""
 
@@ -267,7 +267,7 @@ def _session_facts(session_ids: list[str]) -> dict[str, dict[str, Any]]:
         session_id = transcript.session_id
         status, label, _ = timeline.session_status(live.get(session_id), handovers.get(session_id))
         facts[session_id] = {
-            "title": session_log_service.title_of(transcript, session_id), "status": status, "status_label": label,
+            "title": session_naming.title_of(transcript, session_id), "status": status, "status_label": label,
             "folder": transcript.folder, "folder_exists": transcript.folder_exists,
         }
     for session_id in session_ids:  # a session with no transcript yet is still there while it is live
@@ -528,7 +528,7 @@ def reconcile(live_items: Optional[list[dict[str, Any]]] = None, *, force: bool 
             session_id = handover["session_id"]
             _record_pickup(
                 follow_up["id"], "session_id", session_id,
-                session_log_service.title_of(transcript, session_id), _stamp(),
+                session_naming.title_of(transcript, session_id), _stamp(),
             )
             recorded += 1
     return recorded

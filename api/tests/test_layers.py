@@ -72,3 +72,28 @@ def test_every_layer_is_covered():
     entry_points = {"main", "cli", "__main__", "__init__"}
     names = {_layer(p) for p in APP_DIR.rglob("*.py")}
     assert names - set(ALLOWED) - entry_points == set()
+
+
+def _services_imported(path: Path) -> set[str]:
+    """The names of the service modules a module imports, in any of the three import forms."""
+    names: set[str] = set()
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if isinstance(node, ast.Import):
+            dotted = [alias.name for alias in node.names]
+        elif isinstance(node, ast.ImportFrom) and node.module == "app.services":
+            dotted = [f"app.services.{alias.name}" for alias in node.names]
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            dotted = [node.module]
+        else:
+            continue
+        names.update(name.split(".")[2] for name in dotted if name.startswith("app.services."))
+    return names
+
+
+def test_no_two_services_import_each_other():
+    imports = {path.stem: _services_imported(path) for path in (APP_DIR / "services").glob("*.py")}
+    pairs = sorted(
+        (name, other) for name, others in imports.items() for other in others
+        if name < other and name in imports.get(other, set())
+    )
+    assert pairs == []

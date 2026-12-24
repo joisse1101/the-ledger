@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional, Sequence
 
+from app.domain.follow_up_trace import no_links
 from app.domain.session_status import ONGOING, SessionStatus, claude_call_block_reason, resolve_status, status_label
 
 RANGES = {"day": timedelta(days=1), "week": timedelta(days=7), "month": timedelta(days=30)}
@@ -174,9 +175,9 @@ def build_card(
     flag_count: int,
     handover_failure: Optional[dict[str, Any]] = None,
     ok_checkpoint_at: Optional[str] = None,
-    latest_follow_up: Optional[dict[str, Any]] = None,
     handover_view: Optional[dict[str, Any]] = None,
-    handover_follow_up: Optional[dict[str, Any]] = None,
+    follow_up: Optional[dict[str, Any]] = None,
+    last_ok: Optional[dict[str, Any]] = None,
 ) -> dict[str, Any]:
     """One Timeline card. A session with a handover is `handed-over` unless it is running a turn or waiting; one not live and without one is `ended`."""
     status, label, quiet = session_status(live_item, handover)
@@ -195,10 +196,10 @@ def build_card(
         "status_label": label,
         "quiet_minutes": quiet,
         "latest_checkpoint": _checkpoint(checkpoint),
+        "last_summary": _checkpoint(last_ok),
         "checkpoint_count": checkpoint_count,
         "flag_count": flag_count,
-        "latest_follow_up": latest_follow_up,
-        "handover_follow_up": handover_follow_up,
+        "follow_up": follow_up or no_links(),
         "handover_failure": _handover_failure(status, live_item, handover_failure),
         "claude": claude_field(
             status, transcript.updated_at.isoformat() if transcript.updated_at else None, ok_checkpoint_at

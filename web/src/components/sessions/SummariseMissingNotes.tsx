@@ -9,7 +9,7 @@ import type { ProgressReport, ReportRun } from "../../api/types";
 import type { FilterApiParams } from "../../lib/sessionFilters";
 import { claudeFailureReason } from "../../lib/claudeFailure";
 import { ClaudeRunDialog, claudeModelName } from "./ClaudeRunDialog";
-import { PC_ONLY_TEXT } from "./ClaudeActions";
+import { PC_ONLY_TEXT } from "../../lib/sessionActions";
 
 export const NOTHING_MISSING_TEXT =
   "Every finished session already has a summary.";

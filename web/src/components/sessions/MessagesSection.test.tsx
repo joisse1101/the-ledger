@@ -1,7 +1,7 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { readFileSync } from "node:fs";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createQueryClient } from "../../api/queryClient";
 import type { MessageFlag, SessionMessage, SessionMessagesPage } from "../../api/types";
@@ -29,6 +29,7 @@ function page(messages: SessionMessage[], offset: number, hasMore: boolean, next
 
 interface Api {
   pages: Record<number, SessionMessagesPage>;
+  followUps?: unknown[];
 }
 
 function stubApi(api: Api) {
@@ -42,6 +43,7 @@ function stubApi(api: Api) {
       return api.pages[offset] ? respond(api.pages[offset]) : respond({ detail: "gone" }, 404);
     }
     if (input === "/api/repo-targets") return respond({ targets: [] });
+    if (input === "/api/follow-ups") return respond({ follow_ups: api.followUps ?? [] });
     if (input === "/api/follow-ups/9/done") return respond({ follow_up: {}, action_id: "a9" });
     if (input === "/api/follow-ups/9/undo") return respond({ follow_up: {} });
     return respond({});
@@ -50,11 +52,16 @@ function stubApi(api: Api) {
   return calls;
 }
 
+function Search() {
+  return <span data-testid="search">{useLocation().search}</span>;
+}
+
 function renderSection(props: Partial<Parameters<typeof MessagesSection>[0]> = {}) {
   const onShowIssue = vi.fn();
   render(
     <QueryClientProvider client={createQueryClient()}>
       <MemoryRouter>
+      <Search />
       <MessagesSection
         sessionId="mock-1"
         sessionTitle="Flaky widget startup test"
@@ -138,7 +145,7 @@ describe("the message flag button", () => {
     renderSection();
     const button = await screen.findByRole("button", { name: "Flag this message, your prompt at 01:10" });
     expect(button).toHaveAttribute("aria-pressed", "false");
-    expect(button).toHaveAttribute("title", "Flag this message");
+    expect(button).toHaveAccessibleDescription("Opens the flag dialog. Next, choose Fix later, Bookmark or Hand over.");
   });
 
   it("shows a filled flag with a chip of its kind and status, which opens its trail", async () => {
@@ -164,32 +171,62 @@ describe("the message flag button", () => {
     expect(await screen.findByText("3 flagged messages")).toBeInTheDocument();
   });
 
-  it("opens a panel with the follow-up, and Mark done then Undo take the action back", async () => {
+  it("opens a panel on a filled flag with the status, and Mark done then Undo take the action back", async () => {
     const calls = stubApi({ pages: { 0: page([flaggedFix], 0, false) } });
-    const { onShowIssue } = renderSection();
+    renderSection();
     const button = await screen.findByRole("button", { name: /^Flagged: Widget tests/ });
     expect(button).toHaveAttribute("aria-expanded", "false");
     fireEvent.click(button);
     expect(button).toHaveAttribute("aria-expanded", "true");
-    const panel = screen.getByRole("dialog", { name: "Flag on this message" });
-    expect(within(panel).getByText("Fix later · Waiting · flagged by you 02:52")).toBeInTheDocument();
-    fireEvent.click(within(panel).getByRole("button", { name: "View in Follow-ups" }));
-    expect(onShowIssue).toHaveBeenCalledWith(9);
+    const panel = screen.getByRole("group", { name: "Flag on this message" });
+    expect(within(panel).getByText("Waiting in Follow-ups")).toBeInTheDocument();
 
-    stubApi({ pages: { 0: page([message(2, { flag: flag({ follow_up_status: "done" }) })], 0, false) } });
     fireEvent.click(within(panel).getByRole("button", { name: "Mark done" }));
 
-    const undo = await within(panel).findByRole("button", { name: "Undo" });
+    const said = await within(panel).findByRole("status");
+    expect(said).toHaveTextContent("Marked done. It is under Done in Follow-ups.");
+    expect(said).toHaveFocus();
     expect(within(panel).queryByRole("button", { name: "Mark done" })).toBeNull();
     // The flag stays filled once its follow-up is Done.
     expect(screen.getByRole("button", { name: /^Flagged: Widget tests/ })).toHaveAttribute("aria-pressed", "true");
-    fireEvent.click(undo);
+    fireEvent.click(within(panel).getByRole("button", { name: "Undo" }));
     await waitFor(() =>
       expect((globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls.find((c) => c[0] === "/api/follow-ups/9/undo")?.[1]?.body).toBe(
         JSON.stringify({ action_id: "a9" }),
       ),
     );
+    // Undo is gone, so the focus goes to Mark done, where Escape still closes only the panel.
+    await waitFor(() => expect(within(panel).getByRole("button", { name: "Mark done" })).toHaveFocus());
+    fireEvent.keyDown(document.activeElement as Element, { key: "Escape" });
+    expect(screen.queryByRole("group", { name: "Flag on this message" })).toBeNull();
+    expect(button).toHaveFocus();
     expect(calls.some((call) => call.method === "DELETE")).toBe(false);
+  });
+
+  it("names the session that continues the follow-up in the panel", async () => {
+    const picked = message(2, { flag: flag({ follow_up_status: "picked-up" }) });
+    stubApi({ pages: { 0: page([picked], 0, false) }, followUps: [{ id: 9, current_session: { title: "Day two" } }] });
+    renderSection();
+    fireEvent.click(await screen.findByRole("button", { name: /^Flagged/ }));
+    expect(await screen.findByText("Picked up. Continued in Day two.")).toBeInTheDocument();
+  });
+
+  it("opens the Follow-ups list at the follow-up's status from View in Follow-ups", async () => {
+    stubApi({ pages: { 0: page([message(2, { flag: flag({ follow_up_status: "done" }) })], 0, false) } });
+    renderSection();
+    fireEvent.click(await screen.findByRole("button", { name: /^Flagged/ }));
+    fireEvent.click(screen.getByRole("button", { name: "View in Follow-ups" }));
+    expect(screen.getByTestId("search").textContent).toBe("?view=followups&status=done");
+  });
+
+  it("closes the panel with Escape and gives the flag the focus back", async () => {
+    stubApi({ pages: { 0: page([flaggedFix], 0, false) } });
+    renderSection();
+    const button = await screen.findByRole("button", { name: /^Flagged/ });
+    fireEvent.click(button);
+    fireEvent.keyDown(screen.getByRole("button", { name: "Mark done" }), { key: "Escape" });
+    expect(screen.queryByRole("group", { name: "Flag on this message" })).toBeNull();
+    expect(button).toHaveFocus();
   });
 
   it("can be pressed with the keyboard: focus lands on the button and Enter opens the dialog", async () => {

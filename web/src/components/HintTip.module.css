@@ -35,4 +35,5 @@
 
 .wrap:hover .bubble,
 .wrap:focus-within .bubble { display: block; }
-.wrap .bubble.hidden { display: none; }
+.wrap .bubble.hidden,
+.wrap:has(> [data-quiet-tip]) .bubble { display: none; }

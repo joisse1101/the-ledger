@@ -183,12 +183,6 @@ def test_a_done_follow_up_keeps_the_flag_counted(world):
     assert store.open_flag_counts([SID]) == {SID: 1}
 
 
-def test_the_card_names_the_follow_up_of_its_newest_flag(world):
-    flag = _flag(started=True, note="Parser bug").json()["flag"]
-    assert store.latest_follow_ups([SID])[SID] == {
-        "id": flag["follow_up_id"], "title": "Parser bug", "status": "waiting", "kind": "fix-later"}
-
-
 def test_the_follow_up_of_a_checkpoint_flag_lists_the_row(world):
     cp = _checkpoint()
     flag = _flag(cp["id"], note="cp note").json()["flag"]

@@ -56,6 +56,7 @@ const REMOTE_OFF = { enabled: false, expires_at: null, state: "off", step: null,
 function stubApi(
   items: TranscriptItem[] = [item("a", "add-wiki-docs", "estimated"), item("b", "")],
   helpers: Record<string, Partial<SessionHelpersResponse>> = {},
+  isLocal = true,
 ) {
   vi.stubGlobal("matchMedia", (query: string) => ({
     matches: true,
@@ -68,7 +69,7 @@ function stubApi(
     vi.fn(async (input: string) => {
       const respond = (data: unknown) =>
         new Response(JSON.stringify(data), { status: 200, headers: { "content-type": "application/json" } });
-      if (input === "/api/meta") return respond({ refreshed_at: null, is_local: true, remote_mode: REMOTE_OFF });
+      if (input === "/api/meta") return respond({ refreshed_at: null, is_local: isLocal, remote_mode: REMOTE_OFF });
       const helpersMatch = /^\/api\/sessions\/([^/]+)\/helpers$/.exec(input);
       if (helpersMatch) return respond({ session_id: helpersMatch[1], subagents: [], children: [], ...helpers[helpersMatch[1]] });
       const body = {
@@ -121,7 +122,7 @@ describe("the All list's table", () => {
     stubApi();
     renderList();
 
-    expect(await screen.findByText(/^\* Estimated cost\./)).toBeInTheDocument();
+    expect(await screen.findByText(/\* Estimated cost\./)).toBeInTheDocument();
   });
 
   it("omits the estimated cost note when no listed session has an estimated cost", async () => {
@@ -129,7 +130,7 @@ describe("the All list's table", () => {
     renderList();
 
     await screen.findAllByRole("row");
-    expect(screen.queryByText(/^\* Estimated cost\./)).toBeNull();
+    expect(screen.queryByText(/\* Estimated cost\./)).toBeNull();
   });
 
   it("marks the default sort on the Updated header and none on the others", async () => {
@@ -368,110 +369,195 @@ describe("expanding a session in the All list", () => {
   });
 });
 
-describe("the All list's Actions column", () => {
-  const withStatus = (id: string, status: NonNullable<TranscriptItem["status"]>, over: Partial<TranscriptItem> = {}) => ({
-    ...item(id, ""),
-    status,
-    status_label: status,
-    ...over,
-  });
-  const copyButtons = () => screen.queryAllByRole("button", { name: "Copy resume command" });
+const withStatus = (id: string, status: NonNullable<TranscriptItem["status"]>, over: Partial<TranscriptItem> = {}) => ({
+  ...item(id, ""),
+  status,
+  status_label: status,
+  follow_up: { waiting: null, continued_in: null, continues: null },
+  ...over,
+});
 
-  it("shows Copy resume command on an ended row and hides it on working rows", async () => {
-    stubApi([
-      withStatus("ended-1", "ended"),
-      withStatus("work-1", "working", { live: true }),
-      withStatus("bg-1", "working-in-background", { live: true }),
-    ]);
+const handover = { created_at: "2026-12-15T03:12:00Z", pointer: "h.md", follow_up: { id: 9, title: "Retries", status: "waiting" as const } };
+
+/** Opens a row's menu, once the page knows which device this is. */
+async function openMenu(title: string) {
+  await screen.findAllByRole("row");
+  await waitFor(() => expect(fetch).toHaveBeenCalledWith("/api/meta", expect.anything()));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  fireEvent.click(screen.getByRole("button", { name: `More actions for ${title}` }));
+  return screen.getByRole("menu");
+}
+
+const names = (menu: HTMLElement) => within(menu).getAllByRole("menuitem").map((entry) => entry.querySelector("span")?.textContent);
+const menuItem = (menu: HTMLElement, name: string) => within(menu).getByRole("menuitem", { name });
+
+describe("a row's menu", () => {
+  it("offers Hand over…, Open session, Flag and Copy resume command on an Ended row", async () => {
+    stubApi([withStatus("ended-1", "ended")]);
     renderList();
 
-    await screen.findAllByRole("row");
-    expect(copyButtons()).toHaveLength(1);
-    expect(within(rowOf("title-ended-1")).getByRole("button", { name: "Copy resume command" })).toBeEnabled();
+    const menu = await openMenu("title-ended-1");
+
+    expect(names(menu)).toEqual(["Hand over…", "Open session", "Flag", "Copy resume command"]);
   });
 
-  it("shows it on a row waiting for you", async () => {
-    stubApi([withStatus("wait-1", "needs-you", { live: true })]);
+  it("offers Continue, the link and Read handover on a Handed over row, and no Hand over", async () => {
+    stubApi([withStatus("handed-1", "handed-over", { handover })]);
     renderList();
 
-    await screen.findAllByRole("row");
-    expect(copyButtons()).toHaveLength(1);
+    const menu = await openMenu("title-handed-1");
+
+    expect(names(menu)).toEqual(["Continue", "I continued this in…", "Open session", "Flag", "Copy resume command", "Read handover"]);
   });
 
-  it("hides it on a live row that has no typed status, and shows it on an idle one", async () => {
-    stubApi([item("idle-1", ""), { ...item("live-1", ""), live: true }]);
+  it.each([
+    ["working", "Hand over…", "A turn is running. Wait until it ends."],
+    ["working", "Copy resume command", "No resume command while this session is working."],
+    ["needs-you", "Hand over…", "Answer the question first."],
+  ] as const)("on a %s row keeps %s off with its reason", async (status, label, reason) => {
+    stubApi([withStatus("s-1", status, { live: true })]);
     renderList();
 
-    await screen.findAllByRole("row");
-    expect(within(rowOf("title-idle-1")).getByRole("button", { name: "Copy resume command" })).toBeInTheDocument();
-    expect(within(rowOf("title-live-1")).queryByRole("button", { name: "Copy resume command" })).toBeNull();
+    const menu = await openMenu("title-s-1");
+
+    expect(menuItem(menu, label)).toHaveAttribute("aria-disabled", "true");
+    expect(menuItem(menu, label)).toHaveAccessibleDescription(reason);
   });
 
-  it("shows Continue on a handed-over row with an open handover follow-up and on no other row", async () => {
-    const handover = { created_at: "2026-12-15T03:12:00Z", pointer: "h.md", follow_up: { id: 9, title: "Retries", status: "waiting" as const } };
-    stubApi([
-      withStatus("handed-1", "handed-over", { handover }),
-      withStatus("ended-1", "ended"),
-      withStatus("handed-2", "handed-over", { handover: { ...handover, follow_up: { id: 8, title: "Old", status: "done" } } }),
-    ]);
+  it("offers only the reading items on another device", async () => {
+    stubApi([withStatus("handed-1", "handed-over", { handover })], {}, false);
     renderList();
 
-    await screen.findAllByRole("row");
-    expect(within(rowOf("title-ended-1")).queryByRole("button", { name: "Continue" })).toBeNull();
-    expect(within(rowOf("title-handed-2")).queryByRole("button", { name: "Continue" })).toBeNull();
-    fireEvent.click(await within(rowOf("title-handed-1")).findByRole("button", { name: "Continue" }));
-    expect(screen.getByRole("dialog", { name: "Continue: Retries", hidden: true })).toBeInTheDocument();
+    const menu = await openMenu("title-handed-1");
+
+    expect(names(menu)).toEqual(["Open session", "Copy resume command", "Read handover"]);
   });
 
-  it("prints what a row means for resuming: In your terminal and no command while working, Folder gone, copied", async () => {
+  it("copies the command, stays open and says so", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
-    stubApi([withStatus("work-1", "working", { live: true }), withStatus("gone-1", "ended", { folder_exists: false }), withStatus("ended-1", "ended")]);
-    renderList();
-
-    await screen.findAllByRole("row");
-    const working = rowOf("title-work-1");
-    expect(within(working).getByText("In your terminal")).toBeInTheDocument();
-    expect(within(working).getByText("No resume command while this session is working.")).toBeInTheDocument();
-    expect(within(rowOf("title-gone-1")).getByText("Folder no longer exists", { selector: ".rs" })).toBeInTheDocument();
-    fireEvent.click(within(rowOf("title-ended-1")).getByRole("button", { name: "Copy resume command" }));
-    expect(await within(rowOf("title-ended-1")).findByText("Resume command copied. Paste it in a terminal.", { selector: ".rs" })).toBeInTheDocument();
-  });
-
-  it("offers a Read handover link on a handed-over row that opens the card with the handover", async () => {
     const onSelect = vi.fn();
-    const onReadHandover = vi.fn();
-    const handover = { created_at: "2026-12-15T03:12:00Z", pointer: "h.md", resume_prompt: "Resume the work", resume_prompt_reason: "" };
-    stubApi([withStatus("handed-1", "handed-over", { handover }), withStatus("ended-1", "ended")]);
-    renderList(onSelect, onReadHandover);
-
-    await screen.findAllByRole("row");
-    expect(within(rowOf("title-ended-1")).queryByRole("button", { name: "Read handover" })).toBeNull();
-    fireEvent.click(within(rowOf("title-handed-1")).getByRole("button", { name: "Read handover" }));
-    expect(onReadHandover).toHaveBeenCalledTimes(1);
-    expect(onSelect).not.toHaveBeenCalled();
-  });
-
-  it("disables it when the folder is gone", async () => {
-    stubApi([withStatus("gone-1", "ended", { folder_exists: false })]);
-    renderList();
-
-    await screen.findAllByRole("row");
-    expect(copyButtons()[0]).toBeDisabled();
-    expect(within(rowOf("title-gone-1")).getByRole("status")).toHaveTextContent("Folder no longer exists");
-  });
-
-  it("does not open the session card when pressed", async () => {
-    const onSelect = vi.fn();
-    const writeText = vi.fn().mockResolvedValue(undefined);
-    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
     stubApi([withStatus("ended-1", "ended")]);
     renderList(onSelect);
 
-    await screen.findAllByRole("row");
-    fireEvent.click(copyButtons()[0]);
+    const menu = await openMenu("title-ended-1");
+    fireEvent.click(menuItem(menu, "Copy resume command"));
 
+    expect(await within(menu).findByText("Resume command copied. Paste it in a terminal.")).toBeInTheDocument();
+    expect(menuItem(menu, "Copied")).toBeInTheDocument();
+    expect(writeText).toHaveBeenCalledWith('cd "C:\\work\\alpha"\nclaude --resume ended-1');
     expect(onSelect).not.toHaveBeenCalled();
-    await waitFor(() => expect(writeText).toHaveBeenCalledWith('cd "C:\\work\\alpha"\nclaude --resume ended-1'));
+  });
+
+  it("says the folder is gone in the menu and on the row", async () => {
+    stubApi([withStatus("gone-1", "ended", { folder_exists: false })]);
+    renderList();
+
+    const menu = await openMenu("title-gone-1");
+
+    expect(menuItem(menu, "Copy resume command")).toHaveAccessibleDescription("Folder no longer exists.");
+    expect(within(rowOf("title-gone-1")).getByText("Folder no longer exists")).toBeInTheDocument();
+  });
+
+  it("opens the session from Open session and the handover from Read handover", async () => {
+    const onSelect = vi.fn();
+    const onReadHandover = vi.fn();
+    stubApi([withStatus("handed-1", "handed-over", { handover })]);
+    renderList(onSelect, onReadHandover);
+
+    fireEvent.click(menuItem(await openMenu("title-handed-1"), "Open session"));
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    fireEvent.click(menuItem(await openMenu("title-handed-1"), "Read handover"));
+    expect(onReadHandover).toHaveBeenCalledTimes(1);
+    expect(onSelect).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["Hand over…", "Flag this session", true],
+    ["Flag", "Flag this session", false],
+  ])("opens the flag dialog from %s", async (label, title, handOver) => {
+    stubApi([withStatus("ended-1", "ended")]);
+    renderList();
+
+    fireEvent.click(menuItem(await openMenu("title-ended-1"), label));
+
+    expect(screen.getByRole("dialog", { name: title, hidden: true })).toBeInTheDocument();
+    const radio = screen.getByRole("radio", { name: /Hand over/, hidden: true }) as HTMLInputElement;
+    expect(radio.checked).toBe(handOver);
+  });
+
+  it.each([
+    ["Continue", "Continue: Retries"],
+    ["I continued this in…", "Where did you continue this?"],
+  ])("opens a dialog from %s that gives the … button the focus back", async (label, title) => {
+    stubApi([withStatus("handed-1", "handed-over", { handover })]);
+    renderList();
+
+    fireEvent.click(menuItem(await openMenu("title-handed-1"), label));
+    const dialog = screen.getByRole("dialog", { name: title, hidden: true });
+    // Escape reaches a native dialog as its cancel event.
+    fireEvent(dialog, new Event("cancel", { cancelable: true }));
+
+    expect(screen.queryByRole("dialog", { name: title, hidden: true })).toBeNull();
+    expect(screen.getByRole("button", { name: "More actions for title-handed-1" })).toHaveFocus();
+  });
+
+  it("closes on Escape with the focus on the row's button", async () => {
+    stubApi([withStatus("ended-1", "ended")]);
+    renderList();
+
+    await openMenu("title-ended-1");
+    fireEvent.keyDown(document.activeElement as Element, { key: "Escape" });
+
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(screen.getByRole("button", { name: "More actions for title-ended-1" })).toHaveFocus();
+  });
+});
+
+describe("a row's Status cell", () => {
+  const other = { id: 9, session_id: "s2", title: "Day two", deleted: false };
+
+  it("links Waiting in Follow-ups to the trail without opening the session", async () => {
+    const onSelect = vi.fn();
+    stubApi([withStatus("handed-1", "handed-over", { handover, follow_up: { waiting: { id: 9, title: "Retries" }, continued_in: null, continues: null } })]);
+    renderList(onSelect);
+
+    const link = await screen.findByRole("link", { name: "Waiting in Follow-ups" });
+    expect(link).toHaveAttribute("href", "/?view=followups&followup=9");
+    fireEvent.click(link);
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it("says Continued in and Continues with the other session", async () => {
+    stubApi([
+      withStatus("a-1", "ended", { follow_up: { waiting: null, continued_in: other, continues: null } }),
+      withStatus("b-1", "ended", { follow_up: { waiting: null, continued_in: null, continues: { ...other, title: "Day one" } } }),
+    ]);
+    renderList();
+
+    await screen.findAllByRole("row");
+    expect(within(rowOf("title-a-1")).getByRole("link", { name: "Day two" }).parentElement).toHaveTextContent("Continued in Day two");
+    expect(within(rowOf("title-b-1")).getByRole("link", { name: "Day one" }).parentElement).toHaveTextContent("Continues Day one");
+  });
+
+  it("shows how many flags the session has, and In your terminal while it works", async () => {
+    stubApi([withStatus("a-1", "ended", { flag_count: 2 }), withStatus("work-1", "working", { live: true })]);
+    renderList();
+
+    await screen.findAllByRole("row");
+    expect(within(rowOf("title-a-1")).getByText("2 flagged")).toBeInTheDocument();
+    expect(within(rowOf("title-work-1")).queryByText(/flagged/)).toBeNull();
+    expect(within(rowOf("title-work-1")).getByText("In your terminal")).toBeInTheDocument();
+  });
+});
+
+describe("the line under the list", () => {
+  it("counts the rows and explains an estimated cost in the same line", async () => {
+    stubApi();
+    renderList();
+
+    expect(await screen.findByText(/^Showing 2 of 2\. Child sessions are listed under the session that started them\. \* Estimated cost\./)).toHaveTextContent(
+      "Subagent costs are always estimates and are already inside their session's cost",
+    );
   });
 });

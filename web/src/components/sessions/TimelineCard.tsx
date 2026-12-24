@@ -1,19 +1,27 @@
-import { useState } from "react";
-import { useOutcome } from "../../api/queries";
+import { useId, useRef, useState } from "react";
+import { useMeta, useOutcome } from "../../api/queries";
 import type { TimelineCard as Card } from "../../api/types";
 import { claudeFailureReason } from "../../lib/claudeFailure";
-import { FOLLOW_UP_KIND_LABELS, FOLLOW_UP_STATUS_LABELS } from "../../lib/followUps";
-import { clock, dateWithClock, metaText } from "../../lib/timeline";
-import { useClaudeActions } from "./ClaudeActions";
-import { CopyResumeButton, ResumeStatusLine, showsResumeCommand, useCopyResume } from "./CopyResumeCommand";
+import { handoverContinue, type ContinueSource } from "../../lib/continueDialog";
+import type { FlagPrefill, FlagSessionInfo, FlagSource } from "../../lib/flagDialog";
+import { handoverRetry } from "../../lib/handoverRetry";
+import { sessionActions, type SessionAction, type SessionActionId } from "../../lib/sessionActions";
+import { clock, dateWithClock, lastSummary, metaText } from "../../lib/timeline";
+import { ActionsMenu } from "../ActionsMenu";
+import { focusWithoutTip, HintTip } from "../HintTip";
 import { CheckpointHistory } from "./CheckpointHistory";
+import { ClaudeRunNotes, RETRY_TIP } from "./ClaudeActions";
+import { useCopyResume } from "./CopyResumeCommand";
+import { FlagTag } from "./FlagTag";
+import { FollowUpLine, FollowUpRetry } from "./FollowUpLine";
 import { useReadHandover } from "./HandoverText";
-import { HandoverIssueLine, ResumesChip } from "./HandoverIssueLine";
-import { ContinueButton, handoverContinue } from "./ContinueButton";
-import type { ContinueSource } from "../../lib/continueDialog";
-import { StatusBadge } from "./StatusBadge";
-import type { FlagSessionInfo, FlagSource } from "../../lib/flagDialog";
 import { useSessionNote } from "./QuickNote";
+import { ActionButton } from "./SessionCardActions";
+import { menuItems } from "./sessionMenu";
+import { StatusBadge } from "./StatusBadge";
+
+export const FOLDER_GONE_LINE = "Folder no longer exists. Only the resume command is off.";
+const CHECKPOINTS_TIP = "Shows or hides the checkpoint history. Read the last line to see where the work stopped.";
 
 const SVG = {
   width: 16,
@@ -26,11 +34,6 @@ const SVG = {
   strokeLinejoin: "round",
   "aria-hidden": true,
 } as const;
-
-/** A session that is working has no resume command; the card says so, as the boards draw it. */
-function showsWorkingNote(card: Card): boolean {
-  return card.status === "working" || card.status === "working-in-background";
-}
 
 function branchText(card: Card): string {
   return [card.project, card.git_branch].filter(Boolean).join(" · ");
@@ -58,8 +61,8 @@ function OutcomeLine({ sessionId }: { sessionId: string }) {
 
 /** What the "Now" row says: the latest summary, or why there is none yet. */
 function NowRow({ card }: { card: Card }) {
-  const latest = card.latest_checkpoint;
-  if (latest?.state === "ok") {
+  const latest = lastSummary(card);
+  if (latest) {
     return (
       <>
         {latest.summary}
@@ -74,19 +77,73 @@ function NowRow({ card }: { card: Card }) {
   return <>No summary yet. Press Summarise when you want one.</>;
 }
 
+/** A summary or handover that could not be written, with the way to try again. */
+function FailedAlert({
+  title,
+  at,
+  error,
+  retry,
+}: {
+  title: string;
+  at: string | undefined;
+  error: string | undefined;
+  /** Left out on a device that only reads. */
+  retry?: { label: string; tip: string; off: boolean; primary: boolean; onPress: () => void };
+}) {
+  return (
+    <div className="lg-alert" role="alert">
+      <b>
+        <svg {...SVG} strokeWidth={2} stroke="var(--danger-text)">
+          <path d="M12 3 2 20h20z" />
+          <path d="M12 10v4M12 17h.01" />
+        </svg>{" "}
+        {title}
+        {at && ` (${clock(at)})`}
+      </b>
+      <p>{claudeFailureReason(error)} Nothing was saved and the session is untouched.</p>
+      {retry && (
+        <div className="lg-alert-actions">
+          <HintTip text={retry.tip}>
+            {(tipId) => (
+              <button type="button" className={retry.primary ? "button button-primary" : "button"} aria-describedby={tipId} disabled={retry.off} onClick={retry.onPress}>
+                {retry.label}
+              </button>
+            )}
+          </HintTip>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function FailedChip({ label }: { label: string }) {
+  return (
+    <span className="lg-chip-bad">
+      <svg {...SVG} width={14} height={14}>
+        <path d="M6 6l12 12M18 6 6 18" />
+      </svg>
+      {label}
+    </span>
+  );
+}
+
 export interface TimelineCardProps {
   card: Card;
   now: Date;
   onOpenSession: (id: string) => void;
   /** Opens the flag dialog, for the session or one of its checkpoint rows. Left out where that is not possible
    *  (a remote device). */
-  onFlag?: (source: FlagSource) => void;
+  onFlag?: (source: FlagSource, prefill?: FlagPrefill) => void;
   /** Opens the Continue dialog of the card's handover. Left out on a remote device. */
   onContinue?: (followUp: ContinueSource) => void;
-  /** A local request may flag checkpoint rows and mark them done; a remote device only sees the flags. */
+  /** Opens the "I continued this in…" picker of the handover's follow-up. */
+  onLink?: (followUp: { id: number }) => void;
+  /** Opens the Summarise confirmation. */
+  onSummarise?: (card: Card) => void;
+  /** Said when the estimate found nothing new to summarise. */
+  nothingNew?: string;
+  /** A local request may flag checkpoint rows; a remote device only sees the flags. */
   canFlagRows?: boolean;
-  /** Opens one follow-up's trail. */
-  onShowIssue?: (issueId: number) => void;
   /** Opens the checkpoint history at this row (a checkpoint id, or "started"). */
   focusCheckpoint?: string | null;
 }
@@ -102,173 +159,156 @@ export function cardSession(card: Card): FlagSessionInfo {
   };
 }
 
-/** One session on the Timeline: status, why it started, the latest summary, and what to open. */
-export function TimelineCard({ card, now, onOpenSession, onFlag, onContinue, canFlagRows = false, onShowIssue, focusCheckpoint = null }: TimelineCardProps) {
+/** One session on the Timeline: status, why it started, the latest summary, and what to do with it. */
+export function TimelineCard({
+  card,
+  now,
+  onOpenSession,
+  onFlag,
+  onContinue,
+  onLink,
+  onSummarise,
+  nothingNew,
+  canFlagRows = false,
+  focusCheckpoint = null,
+}: TimelineCardProps) {
   const [showCheckpoints, setShowCheckpoints] = useState(focusCheckpoint !== null);
-  const claude = useClaudeActions(card);
-  const note = useSessionNote({ id: card.session_id, title: card.title });
+  const isLocal = useMeta().data?.is_local === true;
+  const cardRef = useRef<HTMLElement>(null);
+  // The note field and the handover note are opened from the menu, so they give the focus back to its button.
+  const focusMenuButton = () => focusWithoutTip(cardRef.current?.querySelector<HTMLElement>('[aria-haspopup="menu"]'));
+  const note = useSessionNote({ id: card.session_id, title: card.title }, focusMenuButton);
   const resume = useCopyResume({ sessionId: card.session_id, folder: card.folder, folderExists: card.folder_exists });
-  const offersResume = showsResumeCommand(card);
+  const read = useReadHandover(card.session_id, card.handover, false, focusMenuButton);
+  const reasonId = useId();
+
+  const actions = sessionActions(
+    {
+      status: card.status,
+      folder: card.folder,
+      folderExists: card.folder_exists,
+      handover: card.handover,
+      claude: card.claude,
+      isLocal,
+    },
+    "card",
+  );
+  const main = (id: SessionActionId) => actions.main.find((action) => action.id === id);
+  const next = main("continue");
+  const handOver = main("hand-over");
+  const open = main("open") as SessionAction;
+  const flag = main("flag");
+  const canSummarise = isLocal && card.claude?.summarise.enabled === true && card.claude.run?.state !== "running";
+
+  const followUp = handoverContinue(card.handover, card.project);
+  const summarise = () => onSummarise?.(card);
+  const items = menuItems(actions.menu, resume, {
+    link: () => followUp && onLink?.({ id: followUp.id }),
+    "read-handover": read.toggle,
+    summarise,
+    "add-note": note.toggle,
+  }).map((item) => (item.id === "read-handover" && read.open ? { ...item, label: "Hide handover" } : item));
+
+  const run = card.claude?.run ?? null;
+  // A run that just failed is shown like a failed attempt, also before the card has that attempt.
+  const failedSummary =
+    card.latest_checkpoint?.state === "failed"
+      ? card.latest_checkpoint
+      : run?.action === "summarise" && run.state === "failed"
+        ? { created_at: run.finished_at, error: run.error }
+        : null;
+  const failedRun = run?.action === "handover" && run.state === "failed" ? run : null;
+  const handoverFailed = card.handover_failure || failedRun;
+  const retryHandover = () => {
+    void handoverRetry(card, cardSession(card)).then(([source, prefill]) => onFlag?.(source, prefill));
+  };
+
+  const finished = card.status === "ended" || card.status === "handed-over";
   const meta = metaText(card, now);
-  // A failure the run line already reports (same session, this page) is not shown twice.
-  const failed =
-    card.latest_checkpoint?.state === "failed" && !claude.runFailed("summarise") ? card.latest_checkpoint : null;
-  const handoverFailed = card.handover_failure;
-  const handoverAlert = handoverFailed && !claude.runFailed("handover") ? handoverFailed : null;
-  const nowLabel = card.status === "ended" || card.status === "handed-over" ? "Result" : "Now";
-  // A bookmark names nothing to fix, so the card shows no line for it.
-  const followUp = card.latest_follow_up?.kind === "bookmark" ? null : card.latest_follow_up;
-  const read = useReadHandover(card.session_id, card.handover);
-  const continuing = handoverContinue(card.handover, card.project);
-  // The card's own summary could not be written: a chip beside the status, with the alert and Retry below.
-  const summaryFailed = failed !== null;
+  const links = card.follow_up;
+
   return (
-    <article className={card.status === "needs-you" ? "lg-card is-needs" : "lg-card"} aria-label={card.title}>
+    <article ref={cardRef} data-session={card.session_id} className={card.status === "needs-you" ? "lg-card is-needs" : "lg-card"} aria-label={card.title}>
       <header className="lg-head">
         <div className="lg-title-row">
           <h3 className="lg-title">{card.title}</h3>
           <StatusBadge session={card} />
-          {card.flag_count > 0 && (
-            <span className="lg-flagtag">
-              <svg {...SVG} width={12} height={12} strokeWidth={2} fill="currentColor">
-                <path d="M5 21V4m0 0h11l-2 4 2 4H5" />
-              </svg>
-              {card.flag_count} flagged
-            </span>
-          )}
-          <ResumesChip followUp={card.handover_follow_up} />
-          {summaryFailed && (
-            <span className="lg-chip-bad">
-              <svg {...SVG} width={14} height={14}>
-                <path d="M6 6l12 12M18 6 6 18" />
-              </svg>
-              Summary failed
-            </span>
-          )}
-          {handoverFailed && (
-            <span className="lg-chip-bad">
-              <svg {...SVG} width={14} height={14}>
-                <path d="M6 6l12 12M18 6 6 18" />
-              </svg>
-              Handover failed
-            </span>
-          )}
+          <FlagTag count={card.flag_count} />
+          {failedSummary && <FailedChip label="Summary failed" />}
+          {handoverFailed && <FailedChip label="Handover failed" />}
         </div>
       </header>
+      <FollowUpLine links={links} seeTrail />
+      {links?.continued_in && card.status === "ended" && (
+        <p className="lg-hint">Nothing to do here. Open that session to carry on.</p>
+      )}
+      {links?.continues && <p className="lg-hint">The handover is already done.</p>}
       <p className="lg-meta">
         <span className="lg-path">{branchText(card)}</span>
         {meta && <span>{meta}</span>}
       </p>
       <dl className="lg-rows">
-        <dt>Why</dt>
+        <dt>Why it started</dt>
         <dd>
           {card.why || "No first prompt was recorded."}{" "}
           {card.why && <span className="lg-by">· from the first prompt</span>}
         </dd>
-        <dt>{nowLabel}</dt>
+        <dt>{finished ? "Result" : "Now"}</dt>
         <dd>
           <NowRow card={card} />
-          {(card.status === "ended" || card.status === "handed-over") && <OutcomeLine sessionId={card.session_id} />}
+          {finished && <OutcomeLine sessionId={card.session_id} />}
         </dd>
       </dl>
-      {card.handover && (
-        <p className="lg-fact">
+      {card.status === "handed-over" && (
+        <p className="lg-next">
           <svg {...SVG} strokeWidth={2}>
-            <path d="M6 3h9l4 4v14H6z" />
-            <path d="M14 3v5h5M9 13h7M9 17h7" />
+            <path d="M5 12h14M13 6l6 6-6 6" />
           </svg>
           <span>
-            Handover written {dateWithClock(card.handover.created_at)}
-            {card.handover.pointer && (
-              <>
-                {" "}
-                · <code>{card.handover.pointer}</code>
-              </>
-            )}
+            Next: press Continue and choose where to carry on.
+            {card.handover?.created_at && ` Handover note written ${dateWithClock(card.handover.created_at)}.`}
           </span>
         </p>
       )}
-      {failed && (
-        <div className="lg-alert" role="alert">
-          <b>
-            <svg {...SVG} strokeWidth={2} stroke="var(--danger-text)">
-              <path d="M12 3 2 20h20z" />
-              <path d="M12 10v4M12 17h.01" />
-            </svg>{" "}
-            Couldn’t write the summary ({clock(failed.created_at)})
-          </b>
-          <p>
-            {claudeFailureReason(failed.error)} Nothing was saved and the session is untouched.
-          </p>
-          {!claude.remote && (
-            <div className="lg-alert-actions">
-              <button
-                type="button"
-                className="button button-primary"
-                disabled={!claude.canStart("summarise")}
-                onClick={() => claude.open("summarise")}
-              >
-                Retry
-              </button>
-            </div>
-          )}
-        </div>
-      )}
-      {handoverAlert && (
-        <div className="lg-alert" role="alert">
-          <b>
-            <svg {...SVG} strokeWidth={2} stroke="var(--danger-text)">
-              <path d="M12 3 2 20h20z" />
-              <path d="M12 10v4M12 17h.01" />
-            </svg>{" "}
-            Couldn’t write the handover ({clock(handoverAlert.created_at)})
-          </b>
-          <p>
-            {claudeFailureReason(handoverAlert.error)} Nothing was saved and the session is
-            untouched.
-          </p>
-          {!claude.remote && (
-            <div className="lg-alert-actions">
-              <button
-                type="button"
-                className="button button-primary"
-                disabled={!claude.canStart("handover")}
-                onClick={() => claude.open("handover")}
-              >
-                Retry
-              </button>
-            </div>
-          )}
-        </div>
-      )}
-      {card.handover && (
-        <HandoverIssueLine
-          sessionId={card.session_id}
-          handover={card.handover}
-          followUp={card.handover_follow_up}
-          canAct={!claude.remote}
-          onShowIssue={onShowIssue}
+      {failedSummary && (
+        <FailedAlert
+          title="Couldn’t write the summary"
+          at={failedSummary.created_at}
+          error={failedSummary.error}
+          retry={
+            isLocal
+              ? {
+                  label: "Retry",
+                  tip: RETRY_TIP,
+                  off: !canSummarise,
+                  // Continue is the one primary button of a handed over card.
+                  primary: card.status !== "handed-over",
+                  onPress: summarise,
+                }
+              : undefined
+          }
         />
       )}
-      {read.text}
-      {followUp && (
-        <p className="lg-issue">
-          <svg {...SVG} strokeWidth={2}>
-            <path d="M5 21V4m0 0h11l-2 4 2 4H5" />
-          </svg>
-          <span>
-            {FOLLOW_UP_KIND_LABELS[followUp.kind]}:{" "}
-            {onShowIssue ? (
-              <button type="button" className="lg-link" onClick={() => onShowIssue(followUp.id)}>
-                {followUp.title}
-              </button>
-            ) : (
-              followUp.title
-            )}
-            {` · ${FOLLOW_UP_STATUS_LABELS[followUp.status]}`}
-          </span>
-        </p>
+      {handoverFailed && (
+        <FailedAlert
+          title="Couldn’t write the handover"
+          at={card.handover_failure?.created_at ?? failedRun?.finished_at}
+          error={failedRun?.error ?? card.handover_failure?.error}
+          retry={
+            isLocal && onFlag && card.status !== "handed-over"
+              ? {
+                  label: "Try again",
+                  tip: "Opens the flag dialog with Hand over chosen, and your note. Nothing runs until you confirm.",
+                  off: handOver?.off !== undefined,
+                  primary: true,
+                  onPress: retryHandover,
+                }
+              : undefined
+          }
+        />
       )}
+      <FollowUpRetry sessionId={card.session_id} handover={card.handover} canAct={isLocal} />
+      {read.text}
       {showCheckpoints && (
         <CheckpointHistory
           card={card}
@@ -276,57 +316,73 @@ export function TimelineCard({ card, now, onOpenSession, onFlag, onContinue, can
           canFlag={canFlagRows}
           onFlag={onFlag}
           session={cardSession(card)}
-          onShowIssue={onShowIssue}
           focusRow={focusCheckpoint}
         />
       )}
       <div className="lg-actions">
-        {offersResume && <CopyResumeButton resume={resume} />}
-        {onContinue && continuing && <ContinueButton onPress={() => onContinue(continuing)} />}
-        {read.button}
-        {claude.buttons}
-        <button type="button" className="button" onClick={() => onOpenSession(card.session_id)}>
-          <svg {...SVG} strokeWidth={2} width={18} height={18}>
-            <rect x="5" y="3" width="14" height="18" rx="2" />
-            <path d="M9 8h6M9 12h6M9 16h4" />
-          </svg>
-          Open session card
-        </button>
-        {onFlag && (
-          <button
-            type="button"
-            className={card.flag_count > 0 ? "icon-button lg-flagged" : "icon-button"}
-            aria-label={card.flag_count > 0 ? `Flag (${card.flag_count} already flagged)` : "Flag"}
-            title="Opens the flag dialog. Next, choose Fix later, Bookmark or Hand over."
-            onClick={() => onFlag({ type: "session", sessionId: card.session_id, session: cardSession(card) })}
-          >
-            <svg {...SVG} strokeWidth={2} fill={card.flag_count > 0 ? "currentColor" : "none"}>
-              <path d="M5 21V4m0 0h11l-2 4 2 4H5" />
-            </svg>
-          </button>
+        {next && onContinue && (
+          <ActionButton action={next} primary reasonId={reasonId} onPress={() => followUp && onContinue(followUp)} />
         )}
+        {next?.off && (
+          <p id={reasonId} className="session-dialog-reason">
+            {next.off}
+          </p>
+        )}
+        {handOver && onFlag && (
+          <ActionButton
+            action={handOver}
+            reasonId={reasonId}
+            onPress={() =>
+              onFlag({ type: "session", sessionId: card.session_id, session: cardSession(card) }, { initialChoice: "handover" })
+            }
+          />
+        )}
+        {handOver?.off && (
+          <p id={reasonId} className="session-dialog-reason">
+            {handOver.off}
+          </p>
+        )}
+        <ActionButton action={open} onPress={() => onOpenSession(card.session_id)} />
+        {flag && onFlag && (
+          <HintTip text={flag.tip}>
+            {(tipId) => (
+              <button
+                type="button"
+                className={card.flag_count > 0 ? "icon-button lg-flagged" : "icon-button"}
+                aria-label={card.flag_count > 0 ? `Flag (${card.flag_count} already flagged)` : "Flag"}
+                aria-describedby={tipId}
+                onClick={() => onFlag({ type: "session", sessionId: card.session_id, session: cardSession(card) })}
+              >
+                <svg {...SVG} strokeWidth={2} fill={card.flag_count > 0 ? "currentColor" : "none"}>
+                  <path d="M5 21V4m0 0h11l-2 4 2 4H5" />
+                </svg>
+              </button>
+            )}
+          </HintTip>
+        )}
+        <ActionsMenu label={`More actions for ${card.title}`} items={items} />
         {(card.checkpoint_count > 0 || card.started_at !== null) && (
-          <button
-            type="button"
-            className="button lg-quiet"
-            aria-expanded={showCheckpoints}
-            onClick={() => setShowCheckpoints((open) => !open)}
-          >
-            <svg {...SVG}>
-              <path d="m9 6 6 6-6 6" />
-            </svg>
-            {showCheckpoints ? "Hide checkpoints" : "Show checkpoints"}
-          </button>
+          <HintTip text={CHECKPOINTS_TIP} align="end">
+            {(tipId) => (
+              <button
+                type="button"
+                className="button lg-quiet"
+                aria-expanded={showCheckpoints}
+                aria-describedby={tipId}
+                onClick={() => setShowCheckpoints((was) => !was)}
+              >
+                <svg {...SVG}>
+                  <path d="m9 6 6 6-6 6" />
+                </svg>
+                {showCheckpoints ? "Hide checkpoints" : "Show checkpoints"}
+              </button>
+            )}
+          </HintTip>
         )}
-        {note.button}
       </div>
+      {!card.folder_exists && <p className="session-dialog-reason">{FOLDER_GONE_LINE}</p>}
       {note.field}
-      {offersResume && <ResumeStatusLine resume={resume} />}
-      {!offersResume && showsWorkingNote(card) && (
-        <p className="resume-status">No resume command while this session is working.</p>
-      )}
-      {claude.notes}
-      {claude.dialog}
+      <ClaudeRunNotes card={card} nothingNew={nothingNew} />
     </article>
   );
 }
