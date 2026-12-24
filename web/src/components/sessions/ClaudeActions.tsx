@@ -10,7 +10,7 @@ import { DID_NOT_ANSWER, claudeFailureReason } from "../../lib/claudeFailure";
 import { clock } from "../../lib/timeline";
 import { CLAUDE_ACTION_TEXT, ClaudeRunDialog, claudeModelName, formatTokens } from "./ClaudeRunDialog";
 
-export const HANDOVER_ISSUE_EXTRA = "It also creates an issue to track resuming.";
+export const HANDOVER_FOLLOW_UP_EXTRA = "It also creates a follow-up to track resuming.";
 
 export const PC_ONLY_TEXT = "Only on the PC the Ledger runs on.";
 
@@ -20,11 +20,11 @@ function actionError(error: unknown): string {
   return error instanceof Error && error.message ? error.message : "The run could not be started.";
 }
 
-/** Handover written, then what became of its issue: created, or only the issue failed. */
+/** Handover written, then what became of its follow-up: created, or only the follow-up failed. */
 function handoverDoneLine(run: ClaudeRun): string {
-  const issue = run.result?.issue;
-  if (issue && "title" in issue) return `Handover written. Issue created: ${issue.title}`;
-  if (issue && "error" in issue) return "Handover written. The issue could not be created. The handover still stands.";
+  const followUp = run.result?.follow_up;
+  if (followUp && "title" in followUp) return `Handover written. Follow-up created: ${followUp.title}`;
+  if (followUp && "error" in followUp) return "Handover written. The follow-up could not be created. The handover still stands.";
   return "Handover written.";
 }
 
@@ -201,7 +201,7 @@ export function useClaudeActions(card: Card): ClaudeActionsView {
       inputTokens={estimate.data?.input_tokens}
       replyCapTokens={estimate.data?.reply_cap_tokens}
       inputKind={text.inputKind}
-      extra={action === "handover" ? HANDOVER_ISSUE_EXTRA : undefined}
+      extra={action === "handover" ? HANDOVER_FOLLOW_UP_EXTRA : undefined}
       error={start.isError ? actionError(start.error) : null}
       pending={start.isPending}
       onConfirm={confirm}

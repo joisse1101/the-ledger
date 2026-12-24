@@ -161,7 +161,7 @@
   transform: translateY(-50%);
 }
 
-/* A long issue title stays on one line, cut with an ellipsis; the title attribute holds the full text. */
+/* A long chip stays on one line, cut with an ellipsis; the title attribute holds the follow-up's title. */
 .chip {
   max-width: 100%;
   min-width: 0;
@@ -209,30 +209,4 @@
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
-}
-
-/* Change issue and Remove from issue: secondary to Show issue and Remove flag, under a divider. */
-.more {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem 1rem;
-  padding-top: 0.5rem;
-  border-top: 1px solid var(--border-subtle);
-}
-
-.link {
-  min-height: var(--tap);
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--brand-text);
-  font: inherit;
-  font-size: var(--font-sm);
-  text-decoration: underline;
-  cursor: pointer;
-}
-
-.link:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
 }

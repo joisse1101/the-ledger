@@ -12,7 +12,7 @@ interface Call {
   body: Record<string, unknown> | undefined;
 }
 
-const NOTE = { id: 9, kind: "thought", text: "t", session_id: null, issue_id: null, next_action: "", remind_at: null, done_at: null, created_at: "", updated_at: "" };
+const NOTE = { id: 9, kind: "thought", text: "t", session_id: null, follow_up_id: null, next_action: "", remind_at: null, done_at: null, created_at: "", updated_at: "" };
 
 function stubApi(isLocal = true): Call[] {
   const calls: Call[] = [];
@@ -27,7 +27,7 @@ function stubApi(isLocal = true): Call[] {
       if (input.startsWith("/api/notes/") && method === "DELETE") return json({ deleted: 9 });
       if (input.startsWith("/api/notes/") && method === "PATCH") return json({ note: NOTE });
       if (input.startsWith("/api/transcripts")) return json({ items: [], total: 0, options: {} });
-      if (input === "/api/issues") return json({ issues: [] });
+      if (input === "/api/follow-ups") return json({ follow_ups: [] });
       if (input === "/api/repo-targets") return json({ targets: [] });
       return json({});
     }),
@@ -137,7 +137,7 @@ describe("QuickNote", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save note" }));
     await waitFor(() => expect(calls.some((c) => c.url === "/api/notes/9" && c.method === "PATCH")).toBe(true));
     const patch = calls.find((c) => c.method === "PATCH");
-    expect(patch?.body).toMatchObject({ next_action: "Ask the team", session_id: null, issue_id: null, remind_on: null });
+    expect(patch?.body).toMatchObject({ next_action: "Ask the team", session_id: null, remind_on: null });
     expect(calls.some((c) => c.method === "DELETE")).toBe(false);
     expect(posts(calls)).toHaveLength(1);
   });
@@ -154,16 +154,11 @@ describe("QuickNote", () => {
     expect(calls.some((c) => c.method === "DELETE" || c.method === "PATCH")).toBe(false);
   });
 
-  it("opens the form instead of saving when the chosen type is Issue", async () => {
-    const calls = stubApi();
+  it("offers only Log and Thought", () => {
+    stubApi();
     wrap(<QuickNote label="Quick note" />);
-    const field = screen.getByLabelText("Quick note");
-    fireEvent.change(field, { target: { value: "Icons differ" } });
-    fireEvent.click(screen.getByRole("radio", { name: "Issue" }));
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
-
-    expect(await screen.findByLabelText("Repo")).toBeInTheDocument();
-    expect(posts(calls)).toHaveLength(0);
+    fireEvent.change(screen.getByLabelText("Quick note"), { target: { value: "Icons differ" } });
+    expect(screen.getAllByRole("radio").map((radio) => radio.textContent)).toEqual(["Log", "Thought"]);
   });
 });
 

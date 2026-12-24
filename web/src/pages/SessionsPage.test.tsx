@@ -8,7 +8,7 @@ import { SessionsPage } from "./SessionsPage";
 const STATUS_COUNTS = { all: 16, ongoing: 9, "handed-over": 2, ended: 5 };
 const OPTIONS = { projects: ["alpha", "beta"], versions: [], branches: ["main"], worktrees: [] };
 
-function stubApi(openIssues = 3) {
+function stubApi(waiting = 3) {
   vi.stubGlobal("matchMedia", (query: string) => ({
     matches: true,
     media: query,
@@ -24,7 +24,9 @@ function stubApi(openIssues = 3) {
       if (input.startsWith("/api/progress-report")) return respond({ range_label: "", markdown: "", projects: [], completed_count: 0, ongoing_count: 0, status_counts: STATUS_COUNTS });
       if (input.startsWith("/api/timeline")) return respond({ cards: [], counts: {}, status_counts: STATUS_COUNTS, range: "week", months: [] });
       if (input.startsWith("/api/transcripts")) return respond({ items: [], total: 0, options: OPTIONS, status_counts: STATUS_COUNTS });
-      if (input.startsWith("/api/issues")) return respond({ issues: Array.from({ length: openIssues }, (_, id) => ({ id })) });
+      if (input.startsWith("/api/follow-ups")) {
+        return respond({ follow_ups: Array.from({ length: waiting }, (_, id) => ({ id, status: "waiting", steps: [], flags: [], notes: [] })) });
+      }
       if (input.startsWith("/api/session")) return respond({});
       return respond({ sessions: [] });
     }),
@@ -53,7 +55,7 @@ afterEach(() => {
 });
 
 describe("the Manage Sessions header", () => {
-  it("shows the title, the view switch and the open-issue count", async () => {
+  it("shows the title, the view switch and the Waiting count", async () => {
     stubApi(3);
     renderPage();
 

@@ -21,8 +21,7 @@ interface Saved {
 }
 
 /** One line to keep a note (AddNote board, frames A1, A2 and G). Enter saves a Thought, or a note of the
- *  type chosen while typing, and a line confirms it with Add details and Undo. An Issue note needs a repo,
- *  so Enter on one opens the form with what was typed. */
+ *  type chosen while typing, and a line confirms it with Add details and Undo. */
 export function QuickNote({ session, label }: { session?: NoteSession; label: string }) {
   const inputId = useId();
   const [text, setText] = useState("");
@@ -34,10 +33,6 @@ export function QuickNote({ session, label }: { session?: NoteSession; label: st
   const create = useCreateNote();
   const undo = useUndoNote();
 
-  function openForm(values: NoteFormValues, editing?: Note) {
-    setForm({ values: { ...values, sessionId: session?.id }, editing });
-  }
-
   function save() {
     const trimmed = text.trim();
     setSaved(null);
@@ -47,10 +42,6 @@ export function QuickNote({ session, label }: { session?: NoteSession; label: st
       return;
     }
     setEmpty(false);
-    if (kind === "issue") {
-      openForm({ text: trimmed, kind });
-      return;
-    }
     create.mutate(
       { text: trimmed, kind, session_id: session?.id },
       {
@@ -67,7 +58,7 @@ export function QuickNote({ session, label }: { session?: NoteSession; label: st
   // The saved note stays; the form edits it in place, and Cancel leaves it as it was.
   function addDetails(note: Saved) {
     setSaved(null);
-    openForm({}, note.note);
+    setForm({ values: { sessionId: session?.id }, editing: note.note });
   }
 
   return (

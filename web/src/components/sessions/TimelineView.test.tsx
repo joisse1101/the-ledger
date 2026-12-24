@@ -45,7 +45,7 @@ function stubApi(cards: TimelineCard[], counts: Partial<typeof COUNTS> = {}, opt
     if (input === "/api/meta") return respond({ refreshed_at: null, is_local: opts.isLocal ?? true, remote_mode: { enabled: false } });
     if (input.startsWith("/api/timeline")) return respond(response);
     if (input.startsWith("/api/transcripts")) return respond({ items: [], total: 0, options: OPTIONS });
-    if (input.startsWith("/api/issues")) return respond({ issues: [] });
+    if (input.startsWith("/api/follow-ups")) return respond({ follow_ups: [] });
     if (input === "/api/notes/due") return respond({ notes: opts.due ?? [] });
     if (input === "/api/notes") return respond({ notes: opts.notes ?? [] });
     if (input.endsWith("/handover/estimate")) return opts.estimate ?? respond({ model: "sonnet", input_tokens: 14200, reply_cap_tokens: 2000 });
@@ -71,7 +71,7 @@ function stubApi(cards: TimelineCard[], counts: Partial<typeof COUNTS> = {}, opt
 }
 
 function noteOf(over: Partial<Note>): Note {
-  return { id: 1, kind: "thought", text: "A loose thought", session_id: null, issue_id: null, next_action: "", remind_at: null, done_at: null, created_at: iso(15, 8, 5), updated_at: "", ...over };
+  return { id: 1, kind: "thought", text: "A loose thought", session_id: null, follow_up_id: null, next_action: "", remind_at: null, done_at: null, created_at: iso(15, 8, 5), updated_at: "", ...over };
 }
 
 function Search() {
@@ -359,25 +359,32 @@ describe("a Timeline card", () => {
 });
 
 describe("a card's flags", () => {
-  it("reads 1 flagged beside the status for a bookmark, with no issue line and no 'issues flagged' line", async () => {
+  it("reads 1 flagged beside the status for a bookmark, with no follow-up line and no 'issues flagged' line", async () => {
     stubApi([card({ flag_count: 1 })], { working: 1 });
     renderTimeline();
     const article = await screen.findByRole("article", { name: "Mock session" });
     expect(within(article).getByText("1 flagged")).toBeInTheDocument();
-    expect(within(article).queryByText(/Issue:/)).toBeNull();
+    expect(within(article).queryByText(/Bookmark:|Fix later:/)).toBeNull();
     expect(within(article).queryByText(/issues? flagged/)).toBeNull();
   });
 
-  it("reads 2 flagged and names the issue when the latest flag has one", async () => {
-    stubApi([card({ flag_count: 2, latest_issue: { id: 4, title: "Widget tests need port 8501" } })], { working: 1 });
+  it("shows no line when the latest flag is a bookmark", async () => {
+    stubApi([card({ flag_count: 1, latest_follow_up: { id: 4, title: "Kept for later", status: "waiting", kind: "bookmark" } })], { working: 1 });
+    renderTimeline();
+    const article = await screen.findByRole("article", { name: "Mock session" });
+    expect(within(article).queryByText("Kept for later")).toBeNull();
+  });
+
+  it("reads 2 flagged and names the latest flagged Fix later", async () => {
+    stubApi([card({ flag_count: 2, latest_follow_up: { id: 4, title: "Widget tests need port 8501", status: "waiting", kind: "fix-later" } })], { working: 1 });
     renderTimeline();
     const article = await screen.findByRole("article", { name: "Mock session" });
     expect(within(article).getByText("2 flagged")).toBeInTheDocument();
     expect(within(article).getByRole("button", { name: "Widget tests need port 8501" })).toBeInTheDocument();
   });
 
-  it("opens the Issues view on that issue when its name on the card is pressed", async () => {
-    stubApi([card({ flag_count: 2, latest_issue: { id: 4, title: "Widget tests need port 8501" } })], { working: 1 });
+  it("opens the Issues view on that follow-up when its name on the card is pressed", async () => {
+    stubApi([card({ flag_count: 2, latest_follow_up: { id: 4, title: "Widget tests need port 8501", status: "waiting", kind: "fix-later" } })], { working: 1 });
     renderTimeline();
     const article = await screen.findByRole("article", { name: "Mock session" });
     fireEvent.click(within(article).getByRole("button", { name: "Widget tests need port 8501" }));

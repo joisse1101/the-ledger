@@ -81,7 +81,7 @@ describe("Copy resume command on a Timeline card", () => {
 });
 
 describe("what a card says as the boards draw it", () => {
-  const handover = { created_at: "2026-12-15T03:12:00", pointer: "handover-flaky.md", issue: null, issue_failed: false, resume_prompt: "Resume", resume_prompt_reason: "" };
+  const handover = { created_at: "2026-12-15T03:12:00", pointer: "handover-flaky.md", follow_up: null, follow_up_error: "", resume_prompt: "Resume", resume_prompt_reason: "" };
 
   it("says there is no resume command while the session is working", () => {
     show({ status: "working" });
@@ -96,18 +96,18 @@ describe("what a card says as the boards draw it", () => {
     expect(screen.getByText("Result")).toBeInTheDocument();
   });
 
-  it("shows a Summary failed chip beside the status and the issue's status on the Issue line", () => {
+  it("shows a Summary failed chip beside the status and the follow-up's kind and status on its line", () => {
     show({
       status: "your-turn",
       latest_checkpoint: { id: 1, created_at: "2026-12-15T01:00:00", state: "failed", source: "ledger", summary: "", error: "Claude did not answer." } as unknown as Card["latest_checkpoint"],
-      latest_issue: { id: 4, title: "Focus ring", status: "written" },
+      latest_follow_up: { id: 4, title: "Focus ring", status: "picked-up", kind: "fix-later" },
     });
     expect(screen.getByText("Summary failed")).toBeInTheDocument();
-    expect(screen.getByText(/· Filed as issue/)).toBeInTheDocument();
+    expect(screen.getByText(/Fix later:/)).toHaveTextContent("Fix later: Focus ring · Picked up");
   });
 
-  it("words the chip of a session that carries a handover issue", () => {
-    show({ status: "working", handover_issue: { id: 3, title: "Resume: Flaky", status: "resumed", role: "carrier" } });
-    expect(screen.getByText("Resumes issue: Resume: Flaky")).toBeInTheDocument();
+  it("words the chip of a session that carries a handover follow-up", () => {
+    show({ status: "working", handover_follow_up: { id: 3, title: "Flaky", status: "done", role: "carrier" } });
+    expect(screen.getByText("Resumes follow-up: Flaky")).toBeInTheDocument();
   });
 });

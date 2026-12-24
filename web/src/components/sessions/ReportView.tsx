@@ -69,15 +69,15 @@ function CompletedLine({
           </span>
         )}
         {item.why && <span className="tl-note">Why: {item.why}</span>}
-        {item.status === "handed-over" && item.handover_issue && (
+        {item.status === "handed-over" && item.handover_follow_up && (
           <span className="tl-note">
-            Open resume issue:{" "}
+            Open follow-up:{" "}
             <button
               type="button"
               className="lg-link"
-              onClick={() => onShowIssue(item.handover_issue!.id)}
+              onClick={() => onShowIssue(item.handover_follow_up!.id)}
             >
-              {item.handover_issue.title}
+              {item.handover_follow_up.title}
             </button>
           </span>
         )}
@@ -249,7 +249,7 @@ export function ReportView({
   const nextRange = filters.months.length ? null : NEXT_RANGE[filters.range];
   const rangePhrase = filters.months.length ? "the chosen months" : `the ${RANGE_LABELS[filters.range].toLowerCase()}`;
 
-  // Open resume issue: leave the report for the Issues view, on that issue.
+  // Open follow-up: leave the report for the Issues view, on that issue.
   const [, setSearchParams] = useSearchParams();
   const showIssue = (issueId: number) =>
     setSearchParams((prev) => {

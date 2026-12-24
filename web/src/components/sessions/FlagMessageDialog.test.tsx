@@ -30,12 +30,12 @@ function stubApi(api: Api = {}) {
     calls.push({ url: input, method, body });
     const respond = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
     if (input === "/api/repo-targets") return respond(api.targets ? { targets: api.targets } : TARGETS);
-    if (input === "/api/issues/draft") return respond({ title: "Startup helper hides the timeout", prompt: "Fix the hidden timeout", issue_body: "## What happens\nBody" });
+    if (input === "/api/follow-ups/draft") return respond({ title: "Startup helper hides the timeout", prompt: "Fix the hidden timeout", issue_body: "## What happens\nBody" });
     if (input.endsWith("/message-flags")) {
       if (api.flagStatus) return respond({ detail: api.flagDetail ?? "The issue could not be created. Check gh." }, api.flagStatus);
-      const made = JSON.parse(String(init?.body ?? "{}")) as { ending?: string };
-      const issue = made.ending === "issue" ? { id: 9, issue_url: "https://example.com/alpha/issues/99" } : null;
-      return respond({ flag: { id: 1, session_id: "mock-1", message_index: 7, issue_id: issue?.id ?? null, issue_title: null }, issue }, 201);
+      const made = JSON.parse(String(init?.body ?? "{}")) as { kind?: string; github_issue?: unknown };
+      const followUp = { id: 9, issue_url: made.github_issue ? "https://example.com/alpha/issues/99" : "" };
+      return respond({ flag: { id: 1, session_id: "mock-1", message_index: 7 }, follow_up: followUp }, 201);
     }
     return respond({});
   }));
@@ -125,13 +125,11 @@ describe("the Flag an issue dialog opened from a message", () => {
 
     expect(await screen.findByText("Bookmark saved")).toBeInTheDocument();
     expect(flagCalls(calls)).toHaveLength(1);
-    expect(flagCalls(calls)[0].body).toMatchObject({ index: 7, ending: "bookmark", note: "Remember this one" });
-    expect(calls.some((call) => call.url === "/api/issues/draft")).toBe(false);
-    expect(calls.some((call) => call.url === "/api/issues" && call.method === "POST")).toBe(false);
+    expect(flagCalls(calls)[0].body).toEqual({ index: 7, kind: "bookmark", note: "Remember this one" });
+    expect(calls.some((call) => call.url === "/api/follow-ups/draft")).toBe(false);
     expect(screen.getByText("Bookmark saved")).toBeInTheDocument();
     expect(screen.getByText("The message now shows a filled flag.")).toBeInTheDocument();
-    // No issue exists, so there is nothing to show under Issues.
-    expect(screen.queryByRole("button", { name: "Show in Issues" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Show in Issues" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Close" })).toBeInTheDocument();
     expect(onShowIssues).not.toHaveBeenCalled();
   });
@@ -154,7 +152,7 @@ describe("the Flag an issue dialog opened from a message", () => {
     typeNote();
     await choose("Write an issue");
     await waitFor(() => expect(screen.getByLabelText("Title")).toHaveValue("Startup helper hides the timeout"));
-    expect(calls.find((call) => call.url === "/api/issues/draft")?.body).toMatchObject({ session_id: "mock-1", message_index: 7 });
+    expect(calls.find((call) => call.url === "/api/follow-ups/draft")?.body).toMatchObject({ session_id: "mock-1", message_index: 7 });
     await waitFor(() => expect(screen.getByRole("combobox", { name: "Repo for the issue" })).toHaveValue("C:\\work\\alpha"));
     expect(screen.queryByLabelText("Body")).toBeNull();
 
@@ -162,7 +160,8 @@ describe("the Flag an issue dialog opened from a message", () => {
     expect(await screen.findByText("Issue #99 created in alpha")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Show in Issues" })).toBeInTheDocument();
     expect(flagCalls(calls)[0].body).toMatchObject({
-      index: 7, ending: "issue", target_id: "t-alpha", title: "Startup helper hides the timeout", body: "## What happens\nBody",
+      index: 7, kind: "fix-later",
+      github_issue: { target_id: "t-alpha", title: "Startup helper hides the timeout", body: "## What happens\nBody" },
     });
     // The board draws a Title only in message mode, and a message flag has no tag to store.
     expect(flagCalls(calls)[0].body).not.toHaveProperty("tag");
@@ -178,23 +177,10 @@ describe("the Flag an issue dialog opened from a message", () => {
     expect(flagCalls(calls)).toHaveLength(0);
   });
 
-  it("shows Tag to an existing issue instead only when the caller handles it", () => {
-    stubApi();
-    const onTagInstead = vi.fn();
-    renderDialog({ onTagInstead });
-    fireEvent.click(screen.getByRole("button", { name: "Tag to an existing issue instead" }));
-    expect(onTagInstead).toHaveBeenCalled();
-  });
-
-  it("hides the Tag to an existing issue link without a handler", () => {
-    stubApi();
-    renderDialog();
-    expect(screen.queryByRole("button", { name: "Tag to an existing issue instead" })).not.toBeInTheDocument();
-  });
 });
 
 describe("Copy a prompt from a message", () => {
-  it("copies the drafted prompt, saves only a prompt flag and creates no issue", async () => {
+  it("copies the drafted prompt, saves a bookmark and creates no GitHub issue", async () => {
     const calls = stubApi();
     const writeText = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
@@ -212,18 +198,17 @@ describe("Copy a prompt from a message", () => {
     expect(await screen.findByText("Prompt copied")).toBeInTheDocument();
     expect(writeText).toHaveBeenCalledWith("Fix the hidden timeout, edited");
     expect(flagCalls(calls)).toHaveLength(1);
-    expect(flagCalls(calls)[0].body).toMatchObject({ ending: "prompt" });
-    expect(calls.some((call) => call.url === "/api/issues" && call.method === "POST")).toBe(false);
-    expect(calls.some((call) => call.url.endsWith("/write"))).toBe(false);
-    // The FlagIssue board's done state offers Close only: no second copy button.
+    expect(flagCalls(calls)[0].body).toMatchObject({ kind: "bookmark" });
+    expect(flagCalls(calls)[0].body).not.toHaveProperty("github_issue");
+    // The done state has no second copy button.
     expect(screen.getByRole("button", { name: "Close" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Copy again|Copied/ })).toBeNull();
     expect(
       within(screen.getByRole("status")).getByText(
-        "Paste it into a new Claude Code session in alpha. No issue was made: the flag is kept on its own, with no issue.",
+        "Paste it into a new Claude Code session in alpha. A bookmark is kept under Issues.",
       ),
     ).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Show in Issues" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Show in Issues" })).toBeInTheDocument();
   });
 });
 
@@ -261,7 +246,7 @@ describe("when Create issue fails", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(flagCalls(calls)).toHaveLength(2));
-    expect(flagCalls(calls)[1].body).toMatchObject({ title: "My own title", note: "The retry hides the timeout." });
+    expect(flagCalls(calls)[1].body).toMatchObject({ note: "The retry hides the timeout.", github_issue: { title: "My own title" } });
   });
 
   it("says a message is already flagged instead of the create failure when the server says so", async () => {

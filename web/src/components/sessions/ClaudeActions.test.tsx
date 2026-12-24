@@ -226,24 +226,24 @@ describe("the run lines on the card", () => {
     expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
   });
 
-  it("shows the issue a finished handover created", async () => {
-    show({ claude: claude({ run: run({ state: "done", result: { handover: {}, issue: { id: 9, title: "Resume: Mock session", status: "handed-over" } } }) }) });
-    expect(await screen.findByText("Handover written. Issue created: Resume: Mock session")).toBeInTheDocument();
+  it("shows the follow-up a finished handover created", async () => {
+    show({ claude: claude({ run: run({ state: "done", result: { handover: {}, follow_up: { id: 9, title: "Mock session", status: "waiting" } } }) }) });
+    expect(await screen.findByText("Handover written. Follow-up created: Mock session")).toBeInTheDocument();
   });
 
-  it("says the handover stands when only its issue failed", async () => {
-    show({ claude: claude({ run: run({ state: "done", result: { handover: {}, issue: { error: "The issue could not be created." } } }) }) });
-    expect(await screen.findByText("Handover written. The issue could not be created. The handover still stands.")).toBeInTheDocument();
+  it("says the handover stands when only its follow-up failed", async () => {
+    show({ claude: claude({ run: run({ state: "done", result: { handover: {}, follow_up: { error: "The follow-up could not be created." } } }) }) });
+    expect(await screen.findByText("Handover written. The follow-up could not be created. The handover still stands.")).toBeInTheDocument();
   });
 
-  it("shows the Write handover confirmation with the line about the issue, and the summary one without it", async () => {
+  it("shows the Write handover confirmation with the line about the follow-up, and the summary one without it", async () => {
     show();
     const write = await screen.findByRole("button", { name: "Write handover" });
     await waitFor(() => expect(write).toBeEnabled());
     fireEvent.click(write);
     const dialog = await screen.findByRole("dialog");
     await waitFor(() => expect(dialog).toHaveTextContent("14,200"));
-    expect(dialog).toHaveTextContent("It also creates an issue to track resuming.");
+    expect(dialog).toHaveTextContent("It also creates a follow-up to track resuming.");
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     fireEvent.click(screen.getByRole("button", { name: "Summarise" }));
     const summary = await screen.findByRole("dialog");

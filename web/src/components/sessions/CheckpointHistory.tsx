@@ -5,17 +5,14 @@ import {
   useNotes,
   useEditCheckpointNote,
   useFlagCheckpoint,
-  useRaiseCheckpointIssue,
-  useRemoveCheckpointFlag,
-  useTagCheckpointFlag,
+  useMarkDone,
+  useUndoFollowUp,
 } from "../../api/queries";
-import type { Checkpoint, CheckpointFlag, FlaggedIssue, TimelineCard as Card } from "../../api/types";
+import type { Checkpoint, CheckpointFlag, FlagKind, TimelineCard as Card } from "../../api/types";
+import { FOLLOW_UP_KIND_LABELS } from "../../lib/issues";
 import { clock, clockWithDay } from "../../lib/timeline";
-import { ConfirmDialog } from "../ConfirmDialog";
 import { Toast, type ToastAction } from "../Toast";
 import { IssueStatusBadge } from "./IssueStatusBadge";
-import { IssuePicker, evidenceCountText } from "./IssuePicker";
-import { RaiseCheckpointIssueDialog } from "./RaiseCheckpointIssueDialog";
 import { NoteCard } from "./NoteCard";
 import noteStyles from "./NoteCard.module.css";
 
@@ -25,6 +22,7 @@ const STARTED_KEY = "start";
 export const COLLAPSED_ROWS = 4;
 
 const FLAG_PATH = "M5 21V4m0 0h11l-2 4 2 4H5";
+const FLAG_KINDS: FlagKind[] = ["fix-later", "bookmark"];
 
 function FlagIcon({ filled }: { filled: boolean }) {
   return (
@@ -72,15 +70,18 @@ interface NoteBoxProps {
   label: string;
   submitLabel: string;
   initial: string;
+  /** Offers the choice of Fix later or Bookmark, Bookmark chosen at first. */
+  chooseKind?: boolean;
   /** Saves the note. A rejection leaves the box open with the note kept. */
-  onSubmit: (note: string) => Promise<void>;
+  onSubmit: (note: string, kind: FlagKind) => Promise<void>;
   onCancel: () => void;
 }
 
 /** The short note under a row (board frames C and K): optional, one line, at most 140 characters. */
-function NoteBox({ label, submitLabel, initial, onSubmit, onCancel }: NoteBoxProps) {
+function NoteBox({ label, submitLabel, initial, chooseKind = false, onSubmit, onCancel }: NoteBoxProps) {
   const id = useId();
   const [note, setNote] = useState(initial);
+  const [kind, setKind] = useState<FlagKind>("bookmark");
   const [busy, setBusy] = useState(false);
   const fieldRef = useRef<HTMLTextAreaElement>(null);
   // The box opens because the user asked for it, so the cursor goes straight into it.
@@ -91,7 +92,7 @@ function NoteBox({ label, submitLabel, initial, onSubmit, onCancel }: NoteBoxPro
   async function submit() {
     setBusy(true);
     try {
-      await onSubmit(note.trim());
+      await onSubmit(note.trim(), kind);
     } finally {
       setBusy(false);
     }
@@ -99,6 +100,17 @@ function NoteBox({ label, submitLabel, initial, onSubmit, onCancel }: NoteBoxPro
 
   return (
     <div className="lg-notebox">
+      {chooseKind && (
+        <fieldset className="lg-kinds">
+          <legend>Flag as</legend>
+          {FLAG_KINDS.map((value) => (
+            <label key={value}>
+              <input type="radio" name={`${id}-kind`} checked={kind === value} disabled={busy} onChange={() => setKind(value)} />
+              {FOLLOW_UP_KIND_LABELS[value]}
+            </label>
+          ))}
+        </fieldset>
+      )}
       <label htmlFor={id}>{label}</label>
       <textarea
         id={id}
@@ -142,16 +154,16 @@ interface ToastState {
 export interface CheckpointHistoryProps {
   card: Card;
   now: Date;
-  /** A local request may flag, tag and remove; a remote device only sees what is flagged. */
+  /** A local request may flag and mark done; a remote device only sees what is flagged. */
   canFlag?: boolean;
-  /** Opens the Issues view on one issue (Show issue). Left out, the issue is named but not linked. */
-  onShowIssue?: (issueId: number) => void;
+  /** Opens the Issues view on one follow-up. Left out, the follow-up is named but not linked. */
+  onShowIssue?: (followUpId: number) => void;
   /** Opens the history at this row: a checkpoint id, or "started". */
   focusRow?: string | null;
 }
 
-/** A session's checkpoint history, with a flag on every row: flag with a short note, tag to an issue,
- *  unflag with Undo. */
+/** A session's checkpoint history, with a flag on every row: flag as Fix later or Bookmark with a short note,
+ *  edit the note, and Mark done with Undo. */
 export function CheckpointHistory({ card, now, canFlag = false, onShowIssue, focusRow = null }: CheckpointHistoryProps) {
   const sessionId = card.session_id;
   const query = useCheckpoints(sessionId, true);
@@ -159,17 +171,13 @@ export function CheckpointHistory({ card, now, canFlag = false, onShowIssue, foc
   const flagsQuery = useCheckpointFlags(sessionId, true);
   const flagRow = useFlagCheckpoint();
   const editNote = useEditCheckpointNote();
-  const removeFlag = useRemoveCheckpointFlag();
-  const tagFlag = useTagCheckpointFlag();
-  const raiseIssue = useRaiseCheckpointIssue();
+  const markDone = useMarkDone();
+  const undo = useUndoFollowUp();
   const [flaggedOnly, setFlaggedOnly] = useState(false);
   const [showEarlier, setShowEarlier] = useState(false);
   const [composer, setComposer] = useState<{ key: string; mode: "flag" | "edit" } | null>(null);
   const [failure, setFailure] = useState<Failure | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
-  const [picking, setPicking] = useState<{ flag: CheckpointFlag; row: HistoryRow } | null>(null);
-  const [raising, setRaising] = useState<{ flag: CheckpointFlag; row: HistoryRow } | null>(null);
-  const [confirming, setConfirming] = useState<{ flag: CheckpointFlag; row: HistoryRow } | null>(null);
   const listRef = useRef<HTMLOListElement>(null);
   const scrolled = useRef<string | null>(null);
 
@@ -183,7 +191,7 @@ export function CheckpointHistory({ card, now, canFlag = false, onShowIssue, foc
     }
   }
 
-  // Opened from an issue's evidence: bring that row into view once.
+  // Opened from a follow-up's evidence: bring that row into view once.
   useEffect(() => {
     if (focusRow && checkpoints && scrolled.current !== focusRow) {
       scrolled.current = focusRow;
@@ -213,7 +221,7 @@ export function CheckpointHistory({ card, now, canFlag = false, onShowIssue, foc
   const flagOf = (row: HistoryRow) => flags.find((flag) => flag.checkpoint_id === row.checkpointId) ?? null;
   const flaggedRows = allRows.filter((row) => flagOf(row) !== null);
   const focusKey = focusRow === "started" ? STARTED_KEY : focusRow;
-  // The row an issue's evidence points at is never left behind the fold.
+  // The row a follow-up's evidence points at is never left behind the fold.
   const collapsedFrom = Math.max(0, allRows.length - COLLAPSED_ROWS);
   const focusIndex = focusKey ? allRows.findIndex((row) => row.key === focusKey) : -1;
   const hiddenCount = flaggedOnly || showEarlier || (focusIndex >= 0 && focusIndex < collapsedFrom) ? 0 : collapsedFrom;
@@ -221,25 +229,18 @@ export function CheckpointHistory({ card, now, canFlag = false, onShowIssue, foc
 
   const notify = (message: string, actions: ToastAction[] = []) => setToast({ message, actions });
 
-  function flagBody(row: HistoryRow, note: string) {
-    return row.checkpointId === null
-      ? { sessionId, started: true, note }
-      : { sessionId, checkpoint_id: row.checkpointId, note };
-  }
-
-  async function submitFlag(row: HistoryRow, note: string): Promise<void> {
+  async function submitFlag(row: HistoryRow, note: string, kind: FlagKind): Promise<void> {
     setFailure(null);
+    const target = row.checkpointId === null ? { started: true } : { checkpoint_id: row.checkpointId };
     try {
-      const flag = await flagRow.mutateAsync(flagBody(row, note));
+      await flagRow.mutateAsync({ sessionId, ...target, kind, note });
       setComposer(null);
-      notify(note ? `Flagged ${rowTime(row)}. It is saved with your note.` : `Flagged ${rowTime(row)}.`, [
-        { label: "Tag to an issue", onClick: () => setPicking({ flag, row }) },
-      ]);
+      notify(note ? `Flagged ${rowTime(row)}. It is saved with your note.` : `Flagged ${rowTime(row)}.`);
     } catch {
       setFailure({
         rowKey: row.key,
         message: `Couldn’t save the flag on ${rowTime(row)}. Nothing changed. Try again.`,
-        retry: () => void submitFlag(row, note),
+        retry: () => void submitFlag(row, note, kind),
       });
     }
   }
@@ -258,92 +259,29 @@ export function CheckpointHistory({ card, now, canFlag = false, onShowIssue, foc
     }
   }
 
-  async function restore(flag: CheckpointFlag, row: HistoryRow) {
+  async function takeBack(flag: CheckpointFlag, row: HistoryRow, actionId: string): Promise<void> {
+    setFailure(null);
     try {
-      const again = await flagRow.mutateAsync(flagBody(row, flag.note));
-      if (flag.issue_id !== null) {
-        await tagFlag.mutateAsync({ flagId: again.id, issueId: flag.issue_id, evidenceNote: flag.evidence_note });
-      }
+      await undo.mutateAsync({ id: flag.follow_up_id, actionId });
     } catch {
       setFailure({
         rowKey: row.key,
-        message: `Couldn’t bring the flag on ${rowTime(row)} back. Nothing changed. Try again.`,
-        retry: () => void restore(flag, row),
+        message: `Couldn’t undo Mark done on ${rowTime(row)}. Nothing changed. Try again.`,
+        retry: () => void takeBack(flag, row, actionId),
       });
     }
   }
 
-  async function unflag(flag: CheckpointFlag, row: HistoryRow): Promise<void> {
+  async function close(flag: CheckpointFlag, row: HistoryRow): Promise<void> {
     setFailure(null);
     try {
-      await removeFlag.mutateAsync(flag.id);
-      notify(
-        flag.issue_id === null
-          ? `Flag removed from ${rowTime(row)}.`
-          : `Flag removed from ${rowTime(row)} and taken out of the issue.`,
-        [{ label: "Undo", onClick: () => void restore(flag, row) }],
-      );
+      const { action_id } = await markDone.mutateAsync(flag.follow_up_id);
+      notify(`Marked done: ${rowTime(row)}.`, [{ label: "Undo", onClick: () => void takeBack(flag, row, action_id) }]);
     } catch {
       setFailure({
         rowKey: row.key,
-        message: `Couldn’t remove the flag on ${rowTime(row)}. Nothing changed. Try again.`,
-        retry: () => void unflag(flag, row),
-      });
-    }
-  }
-
-  function askToUnflag(flag: CheckpointFlag, row: HistoryRow) {
-    // Only a checkpoint that is evidence needs a confirmation: the issue loses an item.
-    if (flag.issue_id !== null) setConfirming({ flag, row });
-    else void unflag(flag, row);
-  }
-
-  function taggedToast(flag: CheckpointFlag, row: HistoryRow, issue: FlaggedIssue, count: number): ToastState {
-    const actions: ToastAction[] = [{ label: "Show on the checkpoint", onClick: () => scrollToRow(row.key) }];
-    if (onShowIssue) actions.push({ label: "Show issue", onClick: () => onShowIssue(issue.id) });
-    actions.push({
-      label: "Undo",
-      onClick: () =>
-        void tagFlag.mutateAsync({
-          flagId: flag.id,
-          issueId: flag.issue_id,
-          evidenceNote: flag.issue_id === null ? undefined : flag.evidence_note,
-        }),
-    });
-    return { message: `Added as evidence to "${issue.title}". It now has ${evidenceCountText(count)}.`, actions };
-  }
-
-  async function addAsEvidence(flag: CheckpointFlag, row: HistoryRow, issue: FlaggedIssue, evidenceNote: string) {
-    setFailure(null);
-    try {
-      await tagFlag.mutateAsync({ flagId: flag.id, issueId: issue.id, evidenceNote });
-      setPicking(null);
-      setToast(taggedToast(flag, row, issue, issue.evidence_count + (flag.issue_id === issue.id ? 0 : 1)));
-    } catch {
-      setPicking(null);
-      setFailure({
-        rowKey: row.key,
-        message: "Couldn’t add the checkpoint to the issue. The flag is kept. Try again.",
-        retry: () => void addAsEvidence(flag, row, issue, evidenceNote),
-      });
-    }
-  }
-
-  async function createIssue(flag: CheckpointFlag, row: HistoryRow, title: string) {
-    const result = await raiseIssue.mutateAsync({ flagId: flag.id, title });
-    setRaising(null);
-    setToast(taggedToast(flag, row, result.issue, result.issue.evidence_count));
-  }
-
-  async function removeFromIssue(flag: CheckpointFlag, row: HistoryRow) {
-    setFailure(null);
-    try {
-      await tagFlag.mutateAsync({ flagId: flag.id, issueId: null });
-    } catch {
-      setFailure({
-        rowKey: row.key,
-        message: "Couldn’t take the checkpoint out of the issue. The flag is kept. Try again.",
-        retry: () => void removeFromIssue(flag, row),
+        message: `Couldn’t mark ${rowTime(row)} done. Nothing changed. Try again.`,
+        retry: () => void close(flag, row),
       });
     }
   }
@@ -403,16 +341,21 @@ export function CheckpointHistory({ card, now, canFlag = false, onShowIssue, foc
               <span>
                 {row.text} <span className="lg-by">· {row.kind}</span>
               </span>
-              {canFlag && row.flaggable && (
+              {canFlag && row.flaggable && !flag && (
                 <button
                   type="button"
-                  className={flag ? "icon-button lg-flagbtn is-on" : "icon-button lg-flagbtn"}
-                  title={flag ? "Remove flag" : "Flag this checkpoint"}
-                  aria-label={flag ? `Remove the flag from ${time}` : `Flag the checkpoint at ${time}`}
-                  onClick={() => (flag ? askToUnflag(flag, row) : setComposer({ key: row.key, mode: "flag" }))}
+                  className="icon-button lg-flagbtn"
+                  title="Flag this checkpoint"
+                  aria-label={`Flag the checkpoint at ${time}`}
+                  onClick={() => setComposer({ key: row.key, mode: "flag" })}
                 >
-                  <FlagIcon filled={flag !== null} />
+                  <FlagIcon filled={false} />
                 </button>
+              )}
+              {canFlag && flag && (
+                <span className="icon-button lg-flagbtn is-on" role="img" aria-label={`Flagged checkpoint at ${time}`}>
+                  <FlagIcon filled />
+                </span>
               )}
               {flag && (
                 <div className="lg-flagged-row">
@@ -421,48 +364,27 @@ export function CheckpointHistory({ card, now, canFlag = false, onShowIssue, foc
                     <b>Flagged</b> {clock(flag.flagged_at)}
                   </p>
                   {flag.note && <p className="lg-flagnote">{flag.note}</p>}
-                  {flag.issue_id !== null && (
-                    <p className="lg-evidencefor">
-                      Evidence for{" "}
-                      {onShowIssue ? (
-                        <button type="button" className="lg-link" onClick={() => onShowIssue(flag.issue_id as number)}>
-                          {flag.issue_title}
+                  <p className="lg-flagfollowup">
+                    {FOLLOW_UP_KIND_LABELS[flag.follow_up_kind]} <IssueStatusBadge status={flag.follow_up_status} />
+                    {onShowIssue && (
+                      <>
+                        {" "}
+                        <button type="button" className="lg-link" onClick={() => onShowIssue(flag.follow_up_id)}>
+                          Show in Issues
                         </button>
-                      ) : (
-                        <b>{flag.issue_title}</b>
-                      )}
-                      {flag.issue_status && (
-                        <>
-                          {" "}
-                          <IssueStatusBadge status={flag.issue_status} />
-                        </>
-                      )}
-                      {canFlag && (
-                        <>
-                          {" "}
-                          <button type="button" className="lg-link" onClick={() => setPicking({ flag, row })}>
-                            Change issue
-                          </button>
-                          <button type="button" className="lg-link" onClick={() => void removeFromIssue(flag, row)}>
-                            Remove from issue
-                          </button>
-                        </>
-                      )}
-                    </p>
-                  )}
+                      </>
+                    )}
+                  </p>
                   {canFlag && composer?.key !== row.key && (
                     <div className="lg-flagactions">
-                      {flag.issue_id === null && (
-                        <button type="button" className="button" onClick={() => setPicking({ flag, row })}>
-                          Tag to an issue
-                        </button>
-                      )}
                       <button type="button" className="button lg-quiet" onClick={() => setComposer({ key: row.key, mode: "edit" })}>
                         Edit note
                       </button>
-                      <button type="button" className="button lg-quiet" onClick={() => askToUnflag(flag, row)}>
-                        Remove flag
-                      </button>
+                      {flag.follow_up_status !== "done" && (
+                        <button type="button" className="button lg-quiet" disabled={markDone.isPending} onClick={() => void close(flag, row)}>
+                          Mark done
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>
@@ -474,7 +396,8 @@ export function CheckpointHistory({ card, now, canFlag = false, onShowIssue, foc
                       label="What do you see here? (optional)"
                       submitLabel="Flag checkpoint"
                       initial=""
-                      onSubmit={(note) => submitFlag(row, note)}
+                      chooseKind
+                      onSubmit={(note, kind) => submitFlag(row, note, kind)}
                       onCancel={() => {
                         setComposer(null);
                         setFailure(null);
@@ -516,51 +439,6 @@ export function CheckpointHistory({ card, now, canFlag = false, onShowIssue, foc
         </ul>
       )}
       {toast && <Toast message={toast.message} actions={toast.actions} onClose={() => setToast(null)} />}
-      {picking && (
-        <IssuePicker
-          subject={{
-            kind: "checkpoint",
-            title: card.title,
-            meta: `Checkpoint ${rowTime(picking.row)}`,
-            excerpt: picking.flag.excerpt,
-          }}
-          initialNote={picking.flag.note}
-          onAdd={(issue, evidenceNote) => addAsEvidence(picking.flag, picking.row, issue, evidenceNote)}
-          onRaise={() => {
-            setRaising(picking);
-            setPicking(null);
-          }}
-          onCancel={() => setPicking(null)}
-        />
-      )}
-      {raising && (
-        <RaiseCheckpointIssueDialog
-          sessionTitle={card.title}
-          meta={`Checkpoint ${rowTime(raising.row)} · ${[card.project, card.git_branch].filter(Boolean).join(" · ")}`}
-          excerpt={raising.flag.excerpt}
-          note={raising.flag.note}
-          onCreate={(title) => createIssue(raising.flag, raising.row, title)}
-          onCancel={() => setRaising(null)}
-        />
-      )}
-      <ConfirmDialog
-        open={confirming !== null}
-        title={confirming ? `Remove the flag from ${rowTime(confirming.row)}?` : ""}
-        confirmLabel="Remove flag and evidence"
-        onConfirm={() => {
-          const target = confirming;
-          setConfirming(null);
-          if (target) void unflag(target.flag, target.row);
-        }}
-        onCancel={() => setConfirming(null)}
-      >
-        {confirming && (
-          <p>
-            This checkpoint is evidence for <b>{confirming.flag.issue_title}</b>. Removing the flag also takes it out of that issue.
-            The issue keeps its other evidence.
-          </p>
-        )}
-      </ConfirmDialog>
     </div>
   );
 }

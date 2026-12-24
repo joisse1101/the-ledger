@@ -1,8 +1,8 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createQueryClient } from "../../api/queryClient";
-import type { CheckpointFlag, FlaggedIssue, TimelineCard as Card } from "../../api/types";
+import type { CheckpointFlag, TimelineCard as Card } from "../../api/types";
 import { CheckpointHistory } from "./CheckpointHistory";
 
 const at = (hour: number, minute: number) => new Date(2026, 11, 15, hour, minute).toISOString();
@@ -12,26 +12,17 @@ const CARD = {
   started_at: at(4, 0), why: "Rebuild the composer",
 } as Card;
 
-function issue(id: number, title: string, evidence_count: number): FlaggedIssue {
-  return {
-    id, kind: "issue", title, description: "", repo: "the-ledger", status: "open", created_at: at(1, 0), updated_at: at(1, 0),
-    issue_url: "", sessions: [], found_in: null, evidence: [], evidence_count, notes: [], added_by_user: false, next_action: "",
-  };
-}
-
 function flagOf(id: number, checkpoint_id: number | null, over: Partial<CheckpointFlag> = {}): CheckpointFlag {
   return {
     id, session_id: "mock-1", checkpoint_id, row_kind: checkpoint_id === null ? "started" : "checkpoint", row_at: at(7, 50),
-    excerpt: "2 web tests fail in the composer", note: "", evidence_note: "", flagged_at: at(8, 12), issue_id: null,
-    issue_title: null, issue_status: null, ...over,
+    excerpt: "2 web tests fail in the composer", note: "", flagged_at: at(8, 12), follow_up_id: 100 + id,
+    follow_up_title: "Composer tests fail", follow_up_kind: "fix-later", follow_up_status: "waiting", issue_url: "", ...over,
   };
 }
 
 interface World {
   flags: CheckpointFlag[];
-  issues: FlaggedIssue[];
   failFlag: boolean;
-  failTag: boolean;
   /** Extra, older checkpoints, to make the history long enough to fold. */
   earlier: number;
   notes: unknown[];
@@ -40,7 +31,7 @@ interface World {
 
 function stubWorld(over: Partial<World> = {}): World {
   const world: World = {
-    flags: [], issues: [issue(1, "Widget tests need port 8501 to be free", 4)], failFlag: false, failTag: false, earlier: 0, notes: [], calls: [], ...over,
+    flags: [], failFlag: false, earlier: 0, notes: [], calls: [], ...over,
   };
   const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
   const checkpoints = [
@@ -59,41 +50,23 @@ function stubWorld(over: Partial<World> = {}): World {
       if (input === "/api/sessions/mock-1/checkpoints") return json({ checkpoints });
       if (input === "/api/sessions/mock-1/checkpoint-flags" && method === "GET") return json({ flags: world.flags });
       if (input.startsWith("/api/notes")) return json({ notes: world.notes });
-      if (input === "/api/issues") return json({ issues: world.issues });
       if (input === "/api/sessions/mock-1/checkpoint-flags" && method === "POST") {
         if (world.failFlag) return json({ detail: "no" }, 500);
-        const flag = flagOf(10 + world.flags.length, body.checkpoint_id ?? null, { note: body.note });
+        const flag = flagOf(10 + world.flags.length, body.checkpoint_id ?? null, { note: body.note, follow_up_kind: body.kind });
         world.flags.push(flag);
         return json({ flag }, 201);
       }
-      const match = /^\/api\/checkpoint-flags\/(\d+)(\/issue|\/raise-issue)?$/.exec(input);
-      if (match) {
-        const id = Number(match[1]);
-        const flag = world.flags.find((f) => f.id === id) as CheckpointFlag;
-        if (!match[2] && method === "DELETE") {
-          world.flags = world.flags.filter((f) => f.id !== id);
-          return json({ deleted: id });
-        }
-        if (!match[2] && method === "PATCH") {
-          flag.note = body.note;
-          return json({ flag });
-        }
-        if (match[2] === "/issue" && method === "PUT") {
-          if (world.failTag) return json({ detail: "no" }, 500);
-          const target = world.issues.find((i) => i.id === body.issue_id) as FlaggedIssue;
-          Object.assign(flag, { issue_id: target.id, issue_title: target.title, issue_status: "open", evidence_note: body.evidence_note });
-          return json({ flag });
-        }
-        if (match[2] === "/issue" && method === "DELETE") {
-          Object.assign(flag, { issue_id: null, issue_title: null, issue_status: null });
-          return json({ flag });
-        }
-        if (match[2] === "/raise-issue") {
-          const created = issue(9, body.title, 1);
-          world.issues.push(created);
-          Object.assign(flag, { issue_id: 9, issue_title: body.title, issue_status: "open" });
-          return json({ flag, issue: created }, 201);
-        }
+      const edited = /^\/api\/checkpoint-flags\/(\d+)$/.exec(input);
+      if (edited && method === "PATCH") {
+        const flag = world.flags.find((f) => f.id === Number(edited[1])) as CheckpointFlag;
+        flag.note = body.note;
+        return json({ flag });
+      }
+      const action = /^\/api\/follow-ups\/(\d+)\/(done|undo)$/.exec(input);
+      if (action) {
+        const flag = world.flags.find((f) => f.follow_up_id === Number(action[1])) as CheckpointFlag;
+        flag.follow_up_status = action[2] === "done" ? "done" : "waiting";
+        return json({ follow_up: {}, action_id: "a1" });
       }
       return json({});
     }),
@@ -140,7 +113,7 @@ describe("flagging a checkpoint row", () => {
     stubWorld({ flags: [flagOf(11, 3, { note: "Same port error" })] });
     renderHistory({ canFlag: false });
     expect(await screen.findByText("Same port error")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Flag the checkpoint|Remove flag|Tag to an issue|Edit note/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Flag the checkpoint|Mark done|Edit note/ })).toBeNull();
   });
 
   it("puts the cursor in the note box when it opens", async () => {
@@ -158,7 +131,7 @@ describe("flagging a checkpoint row", () => {
     fireEvent.click(screen.getByRole("button", { name: "Flag checkpoint" }));
     expect(await screen.findByText("Flagged 07:50.")).toBeInTheDocument();
     const post = world.calls.find((c) => c.method === "POST");
-    expect(post?.body).toEqual({ checkpoint_id: 3, note: "" });
+    expect(post?.body).toEqual({ checkpoint_id: 3, kind: "bookmark", note: "" });
   });
 
   it("counts 38 of 140 for a short note and saves it", async () => {
@@ -189,16 +162,26 @@ describe("flagging a checkpoint row", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Flag the checkpoint at 04:00" }));
     fireEvent.click(await screen.findByRole("button", { name: "Flag checkpoint" }));
     await screen.findByText("Flagged 04:00.");
-    expect(world.calls.find((c) => c.method === "POST")?.body).toEqual({ started: true, note: "" });
+    expect(world.calls.find((c) => c.method === "POST")?.body).toEqual({ started: true, kind: "bookmark", note: "" });
   });
 
-  it("offers Tag to an issue in the save toast (Toast.test covers the five seconds)", async () => {
-    stubWorld();
+  it("flags as a Bookmark unless Fix later is chosen", async () => {
+    const world = stubWorld();
     renderHistory();
     await openNoteBox();
+    expect(screen.getByRole("radio", { name: "Bookmark" })).toBeChecked();
     fireEvent.click(screen.getByRole("button", { name: "Flag checkpoint" }));
-    const toast = await screen.findByRole("status");
-    expect(within(toast).getByRole("button", { name: "Tag to an issue" })).toBeInTheDocument();
+    expect(await screen.findByText("Flagged 07:50.")).toBeInTheDocument();
+    expect(world.calls.find((c) => c.method === "POST")?.body).toEqual({ checkpoint_id: 3, kind: "bookmark", note: "" });
+  });
+
+  it("sends Fix later when chosen", async () => {
+    const world = stubWorld();
+    renderHistory();
+    await openNoteBox();
+    fireEvent.click(screen.getByRole("radio", { name: "Fix later" }));
+    fireEvent.click(screen.getByRole("button", { name: "Flag checkpoint" }));
+    await waitFor(() => expect(world.calls.find((c) => c.method === "POST")?.body).toMatchObject({ kind: "fix-later" }));
   });
 
   it("says nothing changed when the save fails, keeps the note, and Retry sends it again", async () => {
@@ -217,14 +200,20 @@ describe("flagging a checkpoint row", () => {
 });
 
 describe("flagged rows", () => {
-  it("shows Flagged with the time, the note, the actions and the header count", async () => {
-    stubWorld({ flags: [flagOf(11, 3, { note: "Same port error" }), flagOf(12, 2, { flagged_at: at(8, 11) })] });
-    renderHistory();
+  it("shows Flagged with the time, the note, its kind and status, the actions and the header count", async () => {
+    stubWorld({ flags: [flagOf(11, 3, { note: "Same port error" }), flagOf(12, 2, { flagged_at: at(8, 11), follow_up_kind: "bookmark" })] });
+    const showIssue = vi.fn();
+    renderHistory({ onShowIssue: showIssue });
     expect(await screen.findByText(/2 flagged checkpoints/)).toBeInTheDocument();
     expect(screen.getByText("Same port error")).toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: "Tag to an issue" })).toHaveLength(2);
+    expect(screen.getByText("Fix later", { selector: "p" })).toBeInTheDocument();
+    expect(screen.getByText("Bookmark", { selector: "p" })).toBeInTheDocument();
+    expect(screen.getAllByText("Waiting")).toHaveLength(2);
+    expect(screen.getAllByRole("button", { name: "Mark done" })).toHaveLength(2);
     expect(screen.getAllByRole("button", { name: "Edit note" })).toHaveLength(2);
     expect(screen.getAllByText("Flagged", { selector: "b" })).toHaveLength(2);
+    fireEvent.click(screen.getAllByRole("button", { name: "Show in Issues" })[0]);
+    expect(showIssue).toHaveBeenCalledWith(112);
   });
 
   it("Flagged only shows Showing 2 of 3 and Show all brings the rest back", async () => {
@@ -249,100 +238,26 @@ describe("flagged rows", () => {
   });
 });
 
-describe("unflagging", () => {
-  it("removes a plain flag in one press and Undo brings it back with the same note", async () => {
-    const world = stubWorld({ flags: [flagOf(11, 3, { note: "Same port error" })] });
-    renderHistory();
-    fireEvent.click(await screen.findByRole("button", { name: "Remove flag" }));
-    expect(await screen.findByText("Flag removed from 07:50.")).toBeInTheDocument();
-    expect(screen.queryByRole("dialog")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
-    await waitFor(() => expect(world.flags).toHaveLength(1));
-    expect(world.calls.filter((c) => c.method === "POST")[0].body).toEqual({ checkpoint_id: 3, note: "Same port error" });
-  });
-
-  it("asks first when the checkpoint is evidence, and says the issue loses it", async () => {
-    const world = stubWorld({ flags: [flagOf(11, 3, { issue_id: 1, issue_title: "Widget tests need port 8501 to be free", issue_status: "open" })] });
-    renderHistory();
-    fireEvent.click(await screen.findByRole("button", { name: "Remove the flag from 07:50" }));
-    const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByText(/also takes it out of that issue/)).toBeInTheDocument();
-    expect(world.calls.some((c) => c.method === "DELETE")).toBe(false);
-    fireEvent.click(within(dialog).getByRole("button", { name: "Remove flag and evidence" }));
-    expect(await screen.findByText("Flag removed from 07:50 and taken out of the issue.")).toBeInTheDocument();
-    expect(world.calls.some((c) => c.method === "DELETE")).toBe(true);
-  });
-});
-
-describe("tagging to an issue", () => {
-  async function tagFirstFlag(world: World) {
-    renderHistoryWith(world);
-    fireEvent.click(await screen.findByRole("button", { name: "Tag to an issue" }));
-    fireEvent.click(await screen.findByRole("radio", { name: /Widget tests need port/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Add as evidence" }));
-  }
-  function renderHistoryWith(_world: World) {
-    renderHistory({ onShowIssue: showIssue });
-  }
-  const showIssue = vi.fn();
-
-  it("adds the checkpoint as evidence and the toast says the new count with the three actions", async () => {
-    const world = stubWorld({ flags: [flagOf(11, 3, { note: "Same port error" })] });
-    await tagFirstFlag(world);
-    expect(await screen.findByText('Added as evidence to "Widget tests need port 8501 to be free". It now has 5 evidence items.')).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Show on the checkpoint" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Show issue" }));
-    expect(showIssue).toHaveBeenCalledWith(1);
-    expect(world.calls.find((c) => c.method === "PUT")?.body).toEqual({ issue_id: 1, evidence_note: "Same port error" });
-  });
-
-  it("Undo takes the checkpoint out of the issue again", async () => {
+describe("Mark done on a flagged row", () => {
+  it("closes the follow-up, keeps the row flagged, and Undo takes it back by its action", async () => {
     const world = stubWorld({ flags: [flagOf(11, 3)] });
-    await tagFirstFlag(world);
-    fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
-    await waitFor(() => expect(world.calls.some((c) => c.method === "DELETE" && c.url.endsWith("/issue"))).toBe(true));
-  });
-
-  it("keeps the flag and offers Retry when adding fails", async () => {
-    const world = stubWorld({ flags: [flagOf(11, 3)], failTag: true });
-    await tagFirstFlag(world);
-    expect(await screen.findByText("Couldn’t add the checkpoint to the issue. The flag is kept. Try again.")).toBeInTheDocument();
-    world.failTag = false;
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-    expect(await screen.findByText(/It now has 5 evidence items/)).toBeInTheDocument();
-  });
-
-  it("names the issue on the row with Change issue and Remove from issue", async () => {
-    const world = stubWorld({ flags: [flagOf(11, 3, { issue_id: 1, issue_title: "Widget tests need port 8501 to be free", issue_status: "open" })] });
     renderHistory();
-    expect(await screen.findByText(/Evidence for/)).toBeInTheDocument();
-    // The status is a chip with its word, and no stray "· Open" beside the links.
-    expect(screen.getByText("Open")).toBeInTheDocument();
-    expect(screen.queryByText(/·\s*Open/)).toBeNull();
-    expect(screen.getByRole("button", { name: "Change issue" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Remove from issue" }));
-    await waitFor(() => expect(world.calls.some((c) => c.method === "DELETE" && c.url === "/api/checkpoint-flags/11/issue")).toBe(true));
-  });
+    fireEvent.click(await screen.findByRole("button", { name: "Mark done" }));
 
-  it("raises a new issue from the picker: a title is required, then the flag becomes its evidence", async () => {
-    const world = stubWorld({ flags: [flagOf(11, 3)], issues: [] });
-    renderHistory({ onShowIssue: showIssue });
-    fireEvent.click(await screen.findByRole("button", { name: "Tag to an issue" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Raise a new issue" }));
-    await screen.findByRole("heading", { name: "Raise a new issue" });
-    fireEvent.click(screen.getByRole("button", { name: "Create issue and add as evidence" }));
-    expect(screen.getByText("Write a title. An issue needs one.")).toBeInTheDocument();
-    expect(world.calls.some((c) => c.url.endsWith("/raise-issue"))).toBe(false);
-    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Composer tests fail on the port" } });
-    fireEvent.click(screen.getByRole("button", { name: "Create issue and add as evidence" }));
-    expect(await screen.findByText(/It now has 1 evidence item\./)).toBeInTheDocument();
-    expect(world.calls.find((c) => c.url.endsWith("/raise-issue"))?.body).toEqual({ title: "Composer tests fail on the port" });
+    expect(await screen.findByText("Marked done: 07:50.")).toBeInTheDocument();
+    expect(await screen.findByText("Done")).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Flagged checkpoint at 07:50" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Mark done" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+
+    await waitFor(() => expect(world.calls.find((c) => c.url === "/api/follow-ups/111/undo")?.body).toEqual({ action_id: "a1" }));
+    expect(await screen.findByRole("button", { name: "Mark done" })).toBeInTheDocument();
   });
 });
 
 describe("notes in the checkpoint history", () => {
   it("lists a note tied to the session, marked Note by you with its type", async () => {
-    const note = { id: 5, kind: "log", text: "Dark ring ships in 2.2", session_id: "mock-1", issue_id: 1, next_action: "Put the 2.2 date on the issue", remind_at: new Date(2026, 11, 16, 8, 0).toISOString(), done_at: null, created_at: new Date(2026, 11, 15, 8, 9).toISOString(), updated_at: "" };
+    const note = { id: 5, kind: "log", text: "Dark ring ships in 2.2", session_id: "mock-1", follow_up_id: 1, next_action: "Put the 2.2 date on the issue", remind_at: new Date(2026, 11, 16, 8, 0).toISOString(), done_at: null, created_at: new Date(2026, 11, 15, 8, 9).toISOString(), updated_at: "" };
     stubWorld({ notes: [note] });
     renderHistory();
     const card = await screen.findByRole("article", { name: "Note by you, Log" });
@@ -372,7 +287,7 @@ describe("a long history", () => {
     expect(screen.queryByText(/earlier entries? hidden here/)).toBeNull();
   });
 
-  it("opens the fold when the row an issue points at is in it", async () => {
+  it("opens the fold when the row a follow-up points at is in it", async () => {
     stubWorld({ earlier: 6 });
     renderHistory({ focusRow: "started" });
     expect(await screen.findByText("Rebuild the composer", { exact: false })).toBeInTheDocument();

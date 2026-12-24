@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { useCreateNote, useIssues, useRepoTargets, useTranscripts, useUndoNote, useUpdateNote } from "../../api/queries";
+import { useCreateNote, useTranscripts, useUndoNote, useUpdateNote } from "../../api/queries";
 import type { Note, NoteKind, NoteRequest } from "../../api/types";
 import {
   EMPTY_TEXT_MESSAGE,
@@ -8,14 +8,12 @@ import {
   NOTE_KIND_HINTS,
   NOTE_KIND_LABELS,
   PAST_DAY_MESSAGE,
-  REPO_MESSAGE,
   SAVE_FAILED_MESSAGE,
   isoDay,
   nextMondayDay,
   savedToastText,
   tomorrowDay,
 } from "../../lib/notes";
-import { groupByProject } from "../../lib/repoTargets";
 import { ButtonSelector } from "../ButtonSelector";
 import { Toast } from "../Toast";
 import styles from "./NoteForm.module.css";
@@ -52,7 +50,7 @@ function FieldError({ id, children }: { id: string; children: string }) {
   );
 }
 
-/** The Add note form: a dialog with the type, the text, an optional session and issue, a next action and a
+/** The Add note form: a dialog with the type, the text, an optional session, a next action and a
  *  reminder day. Save stays enabled; a blocked save says why under the field and keeps everything typed. */
 export function NoteForm({ initial, editing, sessionTitle, onClose }: NoteFormProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -64,14 +62,11 @@ export function NoteForm({ initial, editing, sessionTitle, onClose }: NoteFormPr
   const [kind, setKind] = useState<NoteKind>(editing?.kind ?? initial?.kind ?? "thought");
   const [text, setText] = useState(editing?.text ?? initial?.text ?? "");
   const [sessionId, setSessionId] = useState(editing?.session_id ?? initial?.sessionId ?? "");
-  const [issueId, setIssueId] = useState(editing?.issue_id != null ? String(editing.issue_id) : "");
-  const [repo, setRepo] = useState("");
   const [nextAction, setNextAction] = useState(editing?.next_action ?? "");
   const [day, setDay] = useState(editing?.remind_at ? isoDay(new Date(editing.remind_at)) : "");
   const [chip, setChip] = useState<Chip>(null);
   const [textError, setTextError] = useState(false);
   const [dayError, setDayError] = useState(false);
-  const [repoError, setRepoError] = useState(false);
   const [saved, setSaved] = useState<{ note: Note; message: string } | null>(null);
   const [failed, setFailed] = useState(false);
 
@@ -79,9 +74,6 @@ export function NoteForm({ initial, editing, sessionTitle, onClose }: NoteFormPr
   const undo = useUndoNote();
   const update = useUpdateNote();
   const sessions = useTranscripts({ limit: 100 });
-  const issues = useIssues();
-  const targets = useRepoTargets(true);
-  const projects = useMemo(() => groupByProject(targets.data?.targets ?? []), [targets.data]);
   const sessionOptions = useMemo(() => {
     const listed = (sessions.data?.pages ?? []).flatMap((page) => page.items).map((s) => ({ id: s.session_id, title: s.title || s.session_id }));
     const preset = editing?.session_id ?? initial?.sessionId;
@@ -99,12 +91,10 @@ export function NoteForm({ initial, editing, sessionTitle, onClose }: NoteFormPr
     const today = isoDay(new Date());
     const noText = trimmed === "";
     const pastDay = day !== "" && day < today;
-    const noRepo = kind === "issue" && repo === "";
     setTextError(noText);
     setDayError(pastDay);
-    setRepoError(noRepo);
     if (noText) textRef.current?.focus();
-    if (noText || pastDay || noRepo) return;
+    if (noText || pastDay) return;
 
     if (editing) {
       // The type stays as it was saved; the rest is replaced by what the form holds.
@@ -113,7 +103,6 @@ export function NoteForm({ initial, editing, sessionTitle, onClose }: NoteFormPr
           id: editing.id,
           text: trimmed,
           session_id: sessionId || null,
-          issue_id: issueId ? Number(issueId) : null,
           next_action: nextAction.trim(),
           remind_on: day || null,
         },
@@ -123,8 +112,6 @@ export function NoteForm({ initial, editing, sessionTitle, onClose }: NoteFormPr
     }
     const request: NoteRequest = { text: trimmed, kind };
     if (sessionId) request.session_id = sessionId;
-    if (issueId && kind !== "issue") request.issue_id = Number(issueId);
-    if (kind === "issue") request.repo = repo;
     if (nextAction.trim()) request.next_action = nextAction.trim();
     if (day) request.remind_on = day;
     setFailed(false);
@@ -133,13 +120,7 @@ export function NoteForm({ initial, editing, sessionTitle, onClose }: NoteFormPr
 
   function finish({ note }: { note: Note }) {
     const session = sessionOptions.find((s) => s.id === sessionId);
-    const issue = issues.data?.find((i) => String(i.id) === issueId);
-    const message = savedToastText({
-      kind,
-      sessionTitle: session?.title,
-      issueTitle: kind === "issue" ? undefined : issue?.title,
-      remindOn: day || undefined,
-    });
+    const message = savedToastText({ kind, sessionTitle: session?.title, remindOn: day || undefined });
     savedRef.current = true;
     dialogRef.current?.close();
     setSaved({ note, message });
@@ -157,7 +138,6 @@ export function NoteForm({ initial, editing, sessionTitle, onClose }: NoteFormPr
 
   const textId = `${ids}-text`;
   const dayId = `${ids}-day`;
-  const repoId = `${ids}-repo`;
   return (
     <>
       <dialog
@@ -199,31 +179,6 @@ export function NoteForm({ initial, editing, sessionTitle, onClose }: NoteFormPr
             />
             {textError && <FieldError id={`${textId}-error`}>{EMPTY_TEXT_MESSAGE}</FieldError>}
           </div>
-          {kind === "issue" && (
-            <div className={styles.field}>
-              <label htmlFor={repoId}>Repo</label>
-              <select
-                id={repoId}
-                className={repoError ? styles.invalid : undefined}
-                value={repo}
-                aria-invalid={repoError}
-                aria-describedby={repoError ? `${repoId}-error` : undefined}
-                onChange={(event) => setRepo(event.target.value)}
-              >
-                <option value="">Choose a repo</option>
-                {projects.map((project) => (
-                  <option key={project.path} value={project.label}>
-                    {project.label}
-                  </option>
-                ))}
-              </select>
-              {repoError ? (
-                <FieldError id={`${repoId}-error`}>{REPO_MESSAGE}</FieldError>
-              ) : (
-                <p className={styles.hint}>Log and Thought do not need a repo.</p>
-              )}
-            </div>
-          )}
           <div className={styles.field}>
             <label htmlFor={`${ids}-session`}>Session (optional)</label>
             <select id={`${ids}-session`} value={sessionId} onChange={(event) => setSessionId(event.target.value)}>
@@ -235,19 +190,6 @@ export function NoteForm({ initial, editing, sessionTitle, onClose }: NoteFormPr
               ))}
             </select>
           </div>
-          {kind !== "issue" && (
-            <div className={styles.field}>
-              <label htmlFor={`${ids}-issue`}>Tag to an issue (optional)</label>
-              <select id={`${ids}-issue`} value={issueId} onChange={(event) => setIssueId(event.target.value)}>
-                <option value="">No issue</option>
-                {(issues.data ?? []).map((issue) => (
-                  <option key={issue.id} value={issue.id}>
-                    {issue.title}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
           <div className={styles.field}>
             <label htmlFor={`${ids}-next`}>Next action (optional)</label>
             <input id={`${ids}-next`} type="text" value={nextAction} onChange={(event) => setNextAction(event.target.value)} />

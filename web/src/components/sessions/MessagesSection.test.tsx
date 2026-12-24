@@ -3,10 +3,17 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createQueryClient } from "../../api/queryClient";
-import type { SessionMessage, SessionMessagesPage } from "../../api/types";
-import { MessagesSection, flagLabel, flagSubline, startOffsetFor } from "./MessagesSection";
+import type { MessageFlag, SessionMessage, SessionMessagesPage } from "../../api/types";
+import { MessagesSection, flagLabel, startOffsetFor } from "./MessagesSection";
 
 const at = (h: number, m: number) => new Date(2026, 11, 15, h, m).toISOString();
+
+function flag(over: Partial<MessageFlag> = {}): MessageFlag {
+  return {
+    id: 5, session_id: "mock-1", message_index: 2, flagged_at: at(2, 52), note: "", follow_up_id: 9,
+    follow_up_title: "Widget tests need port 8501", follow_up_kind: "fix-later", follow_up_status: "waiting", issue_url: "", ...over,
+  };
+}
 
 function message(index: number, over: Partial<SessionMessage> = {}): SessionMessage {
   return {
@@ -34,7 +41,8 @@ function stubApi(api: Api) {
       return api.pages[offset] ? respond(api.pages[offset]) : respond({ detail: "gone" }, 404);
     }
     if (input === "/api/repo-targets") return respond({ targets: [] });
-    if (input.startsWith("/api/message-flags/") && method === "DELETE") return respond({ deleted: 5 });
+    if (input === "/api/follow-ups/9/done") return respond({ follow_up: {}, action_id: "a9" });
+    if (input === "/api/follow-ups/9/undo") return respond({ follow_up: {} });
     return respond({});
   });
   vi.stubGlobal("fetch", fetchMock);
@@ -121,8 +129,8 @@ describe("MessagesSection paging", () => {
 });
 
 describe("the message flag button", () => {
-  const flaggedWithIssue = message(2, { flag: { id: 5, issue_id: 9, issue_title: "Widget tests need port 8501" } });
-  const flaggedNoIssue = message(3, { flag: { id: 6, issue_id: null, issue_title: null } });
+  const flaggedFix = message(2, { flag: flag() });
+  const flaggedBookmark = message(3, { flag: flag({ id: 6, follow_up_id: 10, follow_up_title: "Message 3", follow_up_kind: "bookmark" }) });
 
   it("names the message it is on and is not pressed when the message is not flagged", async () => {
     stubApi({ pages: { 0: page([message(0, { role: "user", time: at(1, 10) })], 0, false) } });
@@ -132,58 +140,55 @@ describe("the message flag button", () => {
     expect(button).toHaveAttribute("title", "Flag this message");
   });
 
-  it("shows a filled flag with an Issue chip, and a filled flag with no chip when no issue exists", async () => {
-    stubApi({ pages: { 0: page([flaggedWithIssue, flaggedNoIssue], 0, false) } });
+  it("shows a filled flag with a chip of its kind and status, which opens it in the Issues view", async () => {
+    stubApi({ pages: { 0: page([flaggedFix, flaggedBookmark], 0, false) } });
     const { onShowIssue } = renderSection();
 
-    const withIssue = await screen.findByRole("button", { name: "Flagged: Widget tests need port 8501. Show the issue" });
-    expect(withIssue).toHaveAttribute("aria-pressed", "true");
-    fireEvent.click(screen.getByRole("button", { name: /Issue: Widget tests need port 8501/ }));
+    const filled = await screen.findByRole("button", { name: "Flagged: Widget tests need port 8501. Show the follow-up" });
+    expect(filled).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(screen.getByRole("button", { name: "Fix later · Waiting" }));
     expect(onShowIssue).toHaveBeenCalledWith(9);
-
-    const noIssue = screen.getByRole("button", { name: "Flagged. No issue yet" });
-    expect(noIssue).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getAllByRole("button", { name: /^Issue:/ })).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Bookmark · Waiting" })).toHaveAttribute("title", "Message 3");
   });
 
   it("shows how many messages are flagged in the header", async () => {
-    stubApi({ pages: { 0: page([message(0), flaggedWithIssue, flaggedNoIssue], 0, false) } });
+    stubApi({ pages: { 0: page([message(0), flaggedFix, flaggedBookmark], 0, false) } });
     renderSection();
     expect(await screen.findByText("2 flagged messages")).toBeInTheDocument();
   });
 
   it("counts every flag of the session, not only those on the loaded pages", async () => {
-    stubApi({ pages: { 0: { ...page([message(0), flaggedWithIssue], 0, true), flagged_total: 3 } } });
+    stubApi({ pages: { 0: { ...page([message(0), flaggedFix], 0, true), flagged_total: 3 } } });
     renderSection();
     expect(await screen.findByText("3 flagged messages")).toBeInTheDocument();
   });
 
-  it("opens the pressed panel with Show issue and Remove flag, and Remove flag calls the delete route", async () => {
-    const calls = stubApi({ pages: { 0: page([flaggedWithIssue], 0, false) } });
+  it("opens a panel with the follow-up, and Mark done then Undo take the action back", async () => {
+    const calls = stubApi({ pages: { 0: page([flaggedFix], 0, false) } });
     const { onShowIssue } = renderSection();
-
-    const flag = await screen.findByRole("button", { name: /^Flagged: Widget tests/ });
-    expect(flag).toHaveAttribute("aria-expanded", "false");
-    fireEvent.click(flag);
-    expect(flag).toHaveAttribute("aria-expanded", "true");
+    const button = await screen.findByRole("button", { name: /^Flagged: Widget tests/ });
+    expect(button).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(button);
+    expect(button).toHaveAttribute("aria-expanded", "true");
     const panel = screen.getByRole("dialog", { name: "Flag on this message" });
-    expect(within(panel).getByText(/The issue stays/)).toBeInTheDocument();
-
-    fireEvent.click(within(panel).getByRole("button", { name: "Show issue" }));
+    expect(within(panel).getByText("Fix later · Waiting · flagged by you 02:52")).toBeInTheDocument();
+    fireEvent.click(within(panel).getByRole("button", { name: "Show in Issues" }));
     expect(onShowIssue).toHaveBeenCalledWith(9);
 
-    fireEvent.click(within(panel).getByRole("button", { name: "Remove flag" }));
-    await waitFor(() => expect(calls.some((call) => call.method === "DELETE" && call.url === "/api/message-flags/5")).toBe(true));
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Flag on this message" })).not.toBeInTheDocument());
-  });
+    stubApi({ pages: { 0: page([message(2, { flag: flag({ follow_up_status: "done" }) })], 0, false) } });
+    fireEvent.click(within(panel).getByRole("button", { name: "Mark done" }));
 
-  it("offers no Show issue in the panel of a flag with no issue", async () => {
-    stubApi({ pages: { 0: page([flaggedNoIssue], 0, false) } });
-    renderSection();
-    fireEvent.click(await screen.findByRole("button", { name: "Flagged. No issue yet" }));
-    const panel = screen.getByRole("dialog", { name: "Flag on this message" });
-    expect(within(panel).queryByRole("button", { name: "Show issue" })).not.toBeInTheDocument();
-    expect(within(panel).getByRole("button", { name: "Remove flag" })).toBeInTheDocument();
+    const undo = await within(panel).findByRole("button", { name: "Undo" });
+    expect(within(panel).queryByRole("button", { name: "Mark done" })).toBeNull();
+    // The flag stays filled once its follow-up is Done.
+    expect(screen.getByRole("button", { name: /^Flagged: Widget tests/ })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(undo);
+    await waitFor(() =>
+      expect((globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls.find((c) => c[0] === "/api/follow-ups/9/undo")?.[1]?.body).toBe(
+        JSON.stringify({ action_id: "a9" }),
+      ),
+    );
+    expect(calls.some((call) => call.method === "DELETE")).toBe(false);
   });
 
   it("can be pressed with the keyboard: focus lands on the button and Enter opens the dialog", async () => {
@@ -197,48 +202,19 @@ describe("the message flag button", () => {
     expect(await screen.findByRole("dialog", { name: "Flag an issue" })).toBeInTheDocument();
   });
 
-  it("shows flags but gives a remote device no way to flag, change or remove one", async () => {
-    stubApi({ pages: { 0: page([message(0), flaggedWithIssue], 0, false) } });
+  it("shows flags but gives a remote device no way to flag or change one", async () => {
+    stubApi({ pages: { 0: page([message(0), flaggedFix], 0, false) } });
     renderSection({ canChange: false });
     expect(await screen.findByRole("img", { name: /^Flagged: Widget tests/ })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Flag this message/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Flagged/ })).not.toBeInTheDocument();
-    // The chip still leads to the issue: reading is allowed.
-    expect(screen.getByRole("button", { name: /Issue: Widget tests/ })).toBeInTheDocument();
+    // The chip still leads to the follow-up: reading is allowed.
+    expect(screen.getByRole("button", { name: "Fix later · Waiting" })).toBeInTheDocument();
   });
 
-  it("shows the repo, status and flag time in the pressed panel, with the tag changes as secondary links", async () => {
-    const flagged = message(2, {
-      flag: { id: 5, issue_id: 9, issue_title: "Widget tests need port 8501", issue_status: "handed-over", issue_repo: "alpha", flagged_at: at(2, 52) },
-    });
-    stubApi({ pages: { 0: page([flagged], 0, false) } });
-    renderSection();
-    fireEvent.click(await screen.findByRole("button", { name: "Flagged: Widget tests need port 8501. Show the issue" }));
-    const panel = screen.getByRole("dialog", { name: "Flag on this message" });
-    expect(within(panel).getByText("alpha · Handed over · flagged by you 02:52")).toBeInTheDocument();
-    expect(within(panel).getByRole("button", { name: "Show issue" })).toBeInTheDocument();
-    expect(within(panel).getByRole("button", { name: "Remove flag" })).toBeInTheDocument();
-    // The tag changes stay, but as links, not buttons of the main row.
-    expect(within(panel).getByRole("button", { name: "Change issue" }).className).not.toContain("button");
-    expect(within(panel).getByRole("button", { name: "Remove from issue" })).toBeInTheDocument();
-  });
-
-  it("words a bookmark's sub-line without a repo or status", () => {
-    expect(flagSubline({ id: 1, issue_id: null, issue_title: null, flagged_at: at(2, 52) })).toBe("Flagged by you 02:52, no issue yet");
-  });
-
-  it("keeps a long issue chip on one line with the full text in its title", async () => {
-    const long = "A very long issue title that would otherwise wrap and centre under the message ".repeat(3).trim();
-    stubApi({ pages: { 0: page([message(2, { flag: { id: 5, issue_id: 9, issue_title: long } })], 0, false) } });
-    renderSection();
-    const chip = await screen.findByRole("button", { name: new RegExp(`^Issue: ${long.slice(0, 20)}`) });
-    expect(chip).toHaveAttribute("title", `Issue: ${long}`);
-  });
-
-  it("builds the board's names for the five states", () => {
+  it("builds the names of the flag button", () => {
     expect(flagLabel(message(0, { role: "user", time: at(1, 10) }))).toBe("Flag this message, your prompt at 01:10");
-    expect(flagLabel(flaggedWithIssue)).toBe("Flagged: Widget tests need port 8501. Show the issue");
-    expect(flagLabel(flaggedNoIssue)).toBe("Flagged. No issue yet");
+    expect(flagLabel(flaggedFix)).toBe("Flagged: Widget tests need port 8501. Show the follow-up");
   });
 });
 

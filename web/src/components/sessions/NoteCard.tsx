@@ -10,14 +10,14 @@ const TAG_ICON = { ...ICON, width: 12, height: 12 } as const;
 export interface NoteCardProps {
   note: Note;
   now: Date;
-  /** The titles to show on the Session and Issue lines; the id is shown when the title is not known. */
+  /** The titles to show on the Session and Follow-up lines; the id is shown when the title is not known. */
   sessionTitle?: string;
-  issueTitle?: string;
+  followUpTitle?: string;
   /** Marks the note "Show in Timeline" pointed at. */
   isTarget?: boolean;
   /** A reminder that has reached its day: solid warning border and a "Due today" tag with a clock. */
   due?: boolean;
-  /** The word before the session on its line: "Session" by default, "From" in an issue's trace. */
+  /** The word before the session on its line: "Session" by default, "From" among a follow-up's steps. */
   sessionPrefix?: string;
   /** Extra buttons in the foot, such as Done, Snooze and Edit. */
   actions?: React.ReactNode;
@@ -30,7 +30,7 @@ export function remindDay(note: Note): string | null {
 
 /** A note the user wrote, drawn so it is never taken for a checkpoint: a dashed border, a pen icon and the
  *  words "Note by you" with its type (AddNote board, frame D). The next action sits on a tinted bar with an arrow. */
-export function NoteCard({ note, now, sessionTitle, issueTitle, isTarget = false, due = false, sessionPrefix = "Session", actions }: NoteCardProps) {
+export function NoteCard({ note, now, sessionTitle, followUpTitle, isTarget = false, due = false, sessionPrefix = "Session", actions }: NoteCardProps) {
   const remind = remindDay(note);
   const classes = [styles.card, due ? styles.due : "", isTarget ? styles.target : ""].filter(Boolean).join(" ");
   return (
@@ -74,9 +74,9 @@ export function NoteCard({ note, now, sessionTitle, issueTitle, isTarget = false
             {sessionPrefix}: <b>{sessionTitle || note.session_id}</b>
           </span>
         )}
-        {note.issue_id !== null && issueTitle && (
+        {followUpTitle && (
           <span>
-            Issue: <b>{issueTitle}</b>
+            Follow-up: <b>{followUpTitle}</b>
           </span>
         )}
         {!note.session_id && <span>No session</span>}

@@ -251,8 +251,8 @@ export interface TranscriptItem {
   quiet_minutes?: number | null;
   /** The latest handover of the session, for its Copy resume prompt; null when it has none. */
   handover?: HandoverView | null;
-  /** The handover issue this session started or carries; null when it has none. */
-  handover_issue?: HandoverIssueRef | null;
+  /** The handover follow-up this session started or carries; null when it has none. */
+  handover_follow_up?: HandoverFollowUpRef | null;
 }
 
 export interface FilterOptions {
@@ -441,23 +441,23 @@ export interface SessionResponse {
   total_with_children: number | null;
   /** The session's latest handover, for Copy resume prompt; null when it has none. */
   handover?: HandoverView | null;
-  /** The handover issue the session wrote or carries; null when it has none. */
-  handover_issue?: HandoverIssueRef | null;
-  /** The issue's one-line trace: when the handover was written and which session carries it now. */
+  /** The handover follow-up the session wrote or carries; null when it has none. */
+  handover_follow_up?: HandoverFollowUpRef | null;
+  /** Its one-line history: when the handover was written and which session picked it up. */
   handover_trace?: HandoverTrace | null;
   /** The session's typed status, for the card's header badge. Absent when it could not be read. */
   status?: LiveStatus | null;
   status_label?: string;
   quiet_minutes?: number | null;
-  /** Flags on the session (messages, checkpoints, open linked issues), for the header tag. */
+  /** Flags on the session (messages, checkpoints, and follow-ups on the session that are not Done), for the header tag. */
   flag_count?: number;
 }
 
-/** What the session card says of a handover issue's trace. */
+/** What the session card says of a handover follow-up's history. */
 export interface HandoverTrace {
   written_at: string | null;
-  resumed_in: { session_id: string; title: string } | null;
-  resumed_at: string | null;
+  picked_up_in: { session_id: string; title: string } | null;
+  picked_up_at: string | null;
 }
 
 /** `GET /api/sessions/{id}/helpers`: what expanding a row shows. */
@@ -696,8 +696,8 @@ export interface ClaudeRun {
   finished_at?: string;
   /** About how many tokens the run sent, worked out when it started. */
   input_tokens?: number;
-  /** What a finished run produced: `{checkpoint}` for a summary, `{handover, issue}` for a handover. */
-  result?: { checkpoint?: { created_at?: string }; handover?: { created_at?: string }; issue?: HandoverIssueResult | null };
+  /** What a finished run produced: `{checkpoint}` for a summary, `{handover, follow_up}` for a handover. */
+  result?: { checkpoint?: { created_at?: string }; handover?: { created_at?: string }; follow_up?: HandoverFollowUpResult | null };
 }
 
 /** What the Timeline card may do with Claude now; `reason` is the visible text when `enabled` is false. */
@@ -732,11 +732,11 @@ export interface TimelineCard {
   latest_checkpoint: CardCheckpoint | null;
   checkpoint_count: number;
   flag_count: number;
-  /** The issue of the session's latest flag, when it has one; a bookmark or copied prompt names none. */
-  latest_issue?: { id: number; title: string; status?: IssueStatus } | null;
+  /** The newest follow-up flagged in the session; null when it has none. */
+  latest_follow_up?: (FollowUpRef & { kind: FollowUpKind }) | null;
   handover: HandoverView | null;
-  /** The handover issue this session wrote (`origin`) or carries (`carrier`); null when it has none. */
-  handover_issue?: HandoverIssueRef | null;
+  /** The handover follow-up this session wrote (`origin`) or carries (`carrier`); null when it has none. */
+  handover_follow_up?: HandoverFollowUpRef | null;
   /** The failed handover attempt of a Your turn session, until the session changes or a retry works. */
   handover_failure: { created_at: string; error: string } | null;
   /** The folder the session was started in; empty when it cannot be determined. */
@@ -774,8 +774,8 @@ export interface ReportCompletedItem {
   /** The time as the server wrote it into the Markdown, for example "Mon 14 Dec, 12:43". */
   when: string;
   status?: LiveStatus | null;
-  /** The resume issue of a Handed over session, for the "Open resume issue" chip. */
-  handover_issue?: HandoverIssueRef | null;
+  /** The handover follow-up of a Handed over session, for the "Open follow-up" chip. */
+  handover_follow_up?: HandoverFollowUpRef | null;
   outcome: PullRequestOutcome | null;
   outcome_text: string;
 }
@@ -847,171 +847,145 @@ export interface Handover extends HandoverView {
   text: string;
 }
 
-/** What a card shows of a handover: the file, the issue it made and the resume prompt (never the text). */
+/** What a card shows of a handover: the file, its follow-up and the resume prompt (never the text). */
 export interface HandoverView {
   created_at: string;
   pointer: string;
-  /** The resume issue; null when it could not be created (see `issue_failed`). */
-  issue?: { id: number; title: string; status: IssueStatus } | null;
-  issue_failed?: boolean;
+  /** Null when it could not be created (see `follow_up_error`). */
+  follow_up?: FollowUpRef | null;
+  follow_up_error?: string;
   /** The three-line prompt for a new session; null when none can be built (see `resume_prompt_reason`). */
   resume_prompt?: string | null;
   resume_prompt_reason?: string;
 }
 
-/** The handover issue of a session and the part the session plays in it. */
-export interface HandoverIssueRef {
+export type FollowUpKind = "fix-later" | "bookmark" | "handover";
+export type FollowUpStatus = "waiting" | "picked-up" | "done";
+
+export interface FollowUpRef {
   id: number;
   title: string;
-  status: IssueStatus;
+  status: FollowUpStatus;
+}
+
+/** The handover follow-up of a session and the part the session plays in it. */
+export interface HandoverFollowUpRef extends FollowUpRef {
   role: "origin" | "carrier";
 }
 
-/** What a finished Write handover run says of its issue: the issue, or only an error. */
-export type HandoverIssueResult = { id: number; title: string; status: IssueStatus } | { error: string };
+/** What a finished Write handover run says of its follow-up: the follow-up, or only an error. */
+export type HandoverFollowUpResult = FollowUpRef | { error: string };
 
-export type IssueKind = "issue" | "bookmark";
-/** Stored states of a flagged issue; the Issues view words them as Open, Handed over, Resumed, Filed as issue, Resolved. */
-export type IssueStatus = "open" | "handed-over" | "resumed" | "written" | "closed";
-
-/** A session linked to an issue, with its title and status as its Timeline card shows them. */
-export interface IssueSession {
+/** A session a follow-up names, as its Timeline card shows it now; a deleted one keeps only its title. */
+export interface FollowUpSession {
   session_id: string;
-  role: "found" | "working";
-  linked_at: string;
   title: string;
-  status?: LiveStatus | null;
-  status_label: string;
-  project: string;
-}
-
-export interface FlaggedIssue {
-  id: number;
-  kind: IssueKind;
-  title: string;
-  description: string;
-  repo: string;
-  status: IssueStatus;
-  created_at: string;
-  updated_at: string;
-  issue_url: string;
-  sessions: IssueSession[];
-  found_in: string | null;
-  /** What was flagged and tagged to this issue, oldest added first. */
-  evidence: IssueEvidence[];
-  evidence_count: number;
-  /** Notes tagged to this issue, oldest first (the Issue note that made it included). */
-  notes: Note[];
-  /** True when an Issue note made this issue. */
-  added_by_user: boolean;
-  /** The next action of the Issue note that made it; empty otherwise. */
-  next_action: string;
-  /** True for an issue a handover made. */
-  handover?: boolean;
-  /** The latest handover of a handover issue: its session, file and resume prompt (or why there is none). */
-  resume?: (HandoverView & { session_id: string }) | null;
-  /** The trace of a handover issue; null for any other issue. */
-  trace?: IssueTrace | null;
-  /** The resolve and reopen events of an issue that is not a handover issue. */
-  events?: { id: number; kind: "resolved" | "reopened"; at: string; session_id: string | null }[];
-}
-
-export type TraceEventKind = "handover_written" | "handed_over_again" | "resumed" | "linked" | "resolved" | "reopened";
-
-/** One event of a handover issue's trace. The session fields are as the Timeline shows them now, or the
- *  snapshot from the event when the session is deleted. */
-export interface IssueTraceEvent {
-  id: number;
-  kind: string;
-  label_kind: TraceEventKind;
+  deleted: boolean;
+  status: LiveStatus | null;
+  status_label: string | null;
+  folder: string;
+  folder_exists: boolean;
+  how: FollowUpStepHow;
   at: string;
-  how: "ledger" | "session_id" | "prompt" | "hand" | "you";
+}
+
+export type FollowUpStepKind = "flagged" | "handover_written" | "picked_up" | "linked" | "done" | "reopened";
+export type FollowUpStepHow = "ledger" | "session_id" | "prompt" | "hand" | "you";
+
+/** One step of a follow-up's history. Undone steps are not listed. */
+export interface FollowUpStep {
+  id: number;
+  /** One user action or one detection; Undo takes back a whole action. */
+  action_id: string;
+  kind: FollowUpStepKind;
+  how: FollowUpStepHow;
+  at: string;
   session_id: string | null;
   session_title: string;
   session_deleted: boolean;
-  session_status?: LiveStatus | null;
-  session_status_label?: string | null;
+  session_status: LiveStatus | null;
+  session_status_label: string | null;
+  /** The handover's file name; empty for any other step. */
   pointer: string;
-  /** Only a link made by hand can be removed. */
-  removable: boolean;
+  undoable: boolean;
 }
 
-export interface IssueTrace {
-  current_session: {
-    session_id: string;
-    title: string;
-    status?: LiveStatus | null;
-    status_label?: string | null;
-    deleted: boolean;
-    how: string;
-    /** The folder the session ran in and whether it is still there, for Copy resume command. */
-    folder: string;
-    folder_exists: boolean;
-  } | null;
-  /** True while the issue is Resumed: the current session is where it is now. */
-  now_in: boolean;
-  hint: "carrier_ended" | null;
-  events: IssueTraceEvent[];
-}
-
-/** A flagged message that is evidence for an issue. It keeps its own text, so it reads once the session is gone. */
-export interface MessageEvidence {
-  type: "message";
+interface FollowUpFlagBase {
   flag_id: number;
   session_id: string;
   session_title: string | null;
+  session_deleted: boolean;
+  excerpt: string;
+  note: string;
+  flagged_at: string;
+}
+
+/** A flagged message a follow-up came from. It keeps its own text, so it reads once the session is gone. */
+export interface MessageFollowUpFlag extends FollowUpFlagBase {
+  type: "message";
   message_index: number;
   role: "user" | "assistant";
   kind: "text" | "tool_result";
   message_at: string | null;
-  excerpt: string;
-  note: string;
-  evidence_note: string;
-  flagged_at: string;
-  added_at: string;
-  session_deleted: boolean;
 }
 
-/** A flagged checkpoint (or the Started row) that is evidence for an issue. */
-export interface CheckpointEvidence {
+/** A flagged checkpoint (or the Started row) a follow-up came from. */
+export interface CheckpointFollowUpFlag extends FollowUpFlagBase {
   type: "checkpoint";
-  flag_id: number;
-  session_id: string;
-  session_title: string | null;
   /** Null for the Started row. */
   checkpoint_id: number | null;
   row_kind: "started" | "checkpoint";
   row_at: string | null;
-  excerpt: string;
-  note: string;
-  evidence_note: string;
-  flagged_at: string;
-  added_at: string;
-  session_deleted: boolean;
 }
 
-/** A handover that is evidence for a handover issue. It keeps its session title and file name. */
-export interface HandoverEvidence {
-  type: "handover";
-  flag_id: null;
-  event_id: number;
+export type FollowUpFlag = MessageFollowUpFlag | CheckpointFollowUpFlag;
+
+/** The latest handover of a handover follow-up, with the session that wrote it. */
+export interface FollowUpHandover extends HandoverView {
   session_id: string;
-  session_title: string | null;
-  /** The handover's file name; empty when none was saved. */
-  file: string;
-  excerpt: string;
-  note: string;
-  evidence_note: string;
-  flagged_at: string;
-  added_at: string;
   session_deleted: boolean;
+  session_status: LiveStatus | null;
+  session_status_label: string | null;
+  folder: string;
+  folder_exists: boolean;
 }
 
-/** One piece of evidence. */
-export type IssueEvidence = MessageEvidence | CheckpointEvidence | HandoverEvidence;
+export interface FollowUp {
+  id: number;
+  kind: FollowUpKind;
+  title: string;
+  note: string;
+  project: string;
+  status: FollowUpStatus;
+  /** The GitHub issue; empty when none was created. */
+  issue_url: string;
+  created_at: string;
+  updated_at: string;
+  flagged_in: FollowUpSession | null;
+  current_session: FollowUpSession | null;
+  steps: FollowUpStep[];
+  flags: FollowUpFlag[];
+  notes: Note[];
+  handover: FollowUpHandover | null;
+}
+
+/** What a change of status answers: the follow-up and the id Undo takes. */
+export interface FollowUpAction {
+  follow_up: FollowUp;
+  action_id: string;
+}
+
+/** The follow-up fields a message or checkpoint flag carries. */
+interface FlagFollowUpFields {
+  follow_up_id: number;
+  follow_up_title: string;
+  follow_up_kind: FollowUpKind;
+  follow_up_status: FollowUpStatus;
+  issue_url: string;
+}
 
 /** The flag on one checkpoint history row, from `GET /api/sessions/{id}/checkpoint-flags`. */
-export interface CheckpointFlag {
+export interface CheckpointFlag extends FlagFollowUpFields {
   id: number;
   session_id: string;
   /** Null for the Started row. */
@@ -1020,32 +994,27 @@ export interface CheckpointFlag {
   row_at: string | null;
   excerpt: string;
   note: string;
-  evidence_note: string;
   flagged_at: string;
-  issue_id: number | null;
-  issue_title: string | null;
-  issue_status: IssueStatus | null;
 }
+
+/** The kinds a user can flag as; a handover's follow-up comes only from a handover. */
+export type FlagKind = "fix-later" | "bookmark";
 
 /** What flagging a row sends: a checkpoint id, or `started: true` for the Started row. */
 export interface CheckpointFlagRequest {
   checkpoint_id?: number;
   started?: boolean;
+  kind: FlagKind;
   note: string;
 }
 
-/** The flag on one message: its issue is null for a bookmark or a copied prompt. */
-export interface MessageFlag {
+/** The flag on one message. */
+export interface MessageFlag extends FlagFollowUpFields {
   id: number;
-  issue_id: number | null;
-  issue_title: string | null;
-  /** The issue's status and repo; null with no issue. Absent from an older backend. */
-  issue_status?: IssueStatus | null;
-  issue_repo?: string | null;
-  /** When the flag was raised. */
-  flagged_at?: string;
-  note?: string;
-  evidence_note?: string;
+  session_id: string;
+  message_index: number;
+  flagged_at: string;
+  note: string;
 }
 
 /** One text or tool-result message of a session, from `GET /api/sessions/{id}/messages`. */
@@ -1072,35 +1041,31 @@ export interface SessionMessagesPage {
   flagged_total: number;
 }
 
-export type MessageFlagEnding = "bookmark" | "prompt" | "issue";
-
 export interface MessageFlagRequest {
   index: number;
-  ending: MessageFlagEnding;
+  kind: FlagKind;
   note?: string;
-  target_id?: string;
-  title?: string;
-  body?: string;
+  /** Fix later only: the GitHub issue is created first, and nothing is saved when that fails. */
+  github_issue?: IssueWriteRequest;
 }
 
 export interface MessageFlagResult {
-  flag: { id: number; session_id: string; message_index: number; issue_id: number | null; issue_title: string | null };
-  issue: FlaggedIssue | null;
+  flag: MessageFlag;
+  follow_up: FollowUp;
 }
 
-/** What `POST /api/issues/draft` makes from a note: no model is called. */
+/** What `POST /api/follow-ups/draft` makes from a note: no model is called. */
 export interface IssueDraft {
   title: string;
   prompt: string;
   issue_body: string;
 }
 
-export interface FlagIssueRequest {
-  kind: IssueKind;
+export interface FlagSessionRequest {
+  session_id: string;
+  kind: FlagKind;
+  note: string;
   title: string;
-  description: string;
-  repo: string;
-  session_id?: string;
 }
 
 export interface IssueWriteRequest {
@@ -1109,7 +1074,7 @@ export interface IssueWriteRequest {
   body: string;
 }
 
-export type NoteKind = "log" | "issue" | "thought";
+export type NoteKind = "log" | "thought";
 
 /** A note the user wrote: `GET /api/notes`. `remind_at` is 08:00 local of the reminder day, as a timestamp. */
 export interface Note {
@@ -1117,7 +1082,8 @@ export interface Note {
   kind: NoteKind;
   text: string;
   session_id: string | null;
-  issue_id: number | null;
+  /** Set only on a note tagged before follow-ups. */
+  follow_up_id: number | null;
   next_action: string;
   remind_at: string | null;
   done_at: string | null;
@@ -1125,22 +1091,19 @@ export interface Note {
   updated_at: string;
 }
 
-/** The body of `POST /api/notes`. `remind_on` is a day, `YYYY-MM-DD`; `repo` is a repo label and is needed for an Issue note. */
+/** The body of `POST /api/notes`. `remind_on` is a day, `YYYY-MM-DD`. */
 export interface NoteRequest {
   text: string;
   kind?: NoteKind;
   session_id?: string;
-  issue_id?: number;
-  repo?: string;
   next_action?: string;
   remind_on?: string;
 }
 
-/** The body of `PATCH /api/notes/{id}`: only the keys given change; null clears `session_id`, `issue_id` or `remind_on`. */
+/** The body of `PATCH /api/notes/{id}`: only the keys given change; null clears `session_id` or `remind_on`. */
 export interface NoteChanges {
   text?: string;
   session_id?: string | null;
-  issue_id?: number | null;
   next_action?: string;
   remind_on?: string | null;
 }

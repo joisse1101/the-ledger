@@ -63,7 +63,7 @@ The session detail card SHALL have a Messages section listing the session's mess
 - **THEN** the follow-up is Done and the flag stays filled
 
 ### Requirement: Flag a message dialog
-The flag on a message SHALL open the Flag an issue dialog with the message's role, time, session and excerpt shown, the Tag, "What did you notice?" and "Points to" fields, and a Next step of Copy a prompt, Write an issue or Just bookmark. The primary button SHALL be disabled until a step is chosen and then read Copy prompt, Create issue or Save bookmark. Nothing SHALL be saved before the primary button. When creating the issue fails, the dialog SHALL stay open with what was typed and say "Couldn't create the issue. The message is not flagged and nothing was saved."
+The flag on a message SHALL open the Flag an issue dialog with the message's role, time, session and excerpt shown, "What did you notice?" and "Points to" fields, and a Next step of Copy a prompt, Write an issue or Just bookmark. The primary button SHALL be disabled until a step is chosen and then read Copy prompt, Create issue or Save bookmark. Nothing SHALL be saved before the primary button. When creating the issue fails, the dialog SHALL stay open with what was typed and say "Couldn't create the issue. The message is not flagged and nothing was saved."
 
 #### Scenario: Bookmark
 - **WHEN** the user chooses Just bookmark and presses Save bookmark

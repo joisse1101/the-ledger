@@ -32,9 +32,9 @@ Satisfies: follow-ups (change only on this PC), session-log (Writes need a local
 
 Satisfies: web-dashboard (every requirement in this change's delta).
 
-- [ ] 4.1 Change `web/src/api/types.ts`, `web/src/api/queries.ts` and `web/src/lib/issues.ts` to the follow-up shapes and words. Verify with `web/src/lib/issues.test.ts`.
-- [ ] 4.2 Update the Issues view, its chips and legend, the message and checkpoint flags, the note form and the session, Timeline and report components that read issues. Remove `IssuePicker.tsx`, `RaiseCheckpointIssueDialog.tsx` and their tests. Verify with the component tests in `web/src/components/sessions/`: counts per chip, Undo link, Mark done from a filled flag, Fix later or Bookmark on a checkpoint, and no type Issue in the note form.
-- [ ] 4.3 Docs task: modified `wiki/contributing/frontend/Sessions-Page.md` and modified `wiki/user-guide/navigating-the-ledger/All-Sessions.md`. Verify with `python scripts/check_docs.py`.
+- [x] 4.1 Change `web/src/api/types.ts`, `web/src/api/queries.ts` and `web/src/lib/issues.ts` to the follow-up shapes and words. Verify with `web/src/lib/issues.test.ts`.
+- [x] 4.2 Update the Issues view, its chips and legend, the message and checkpoint flags, the note form and the session, Timeline and report components that read issues. Remove `IssuePicker.tsx`, `RaiseCheckpointIssueDialog.tsx` and their tests. Verify with the component tests in `web/src/components/sessions/`: counts per chip, Undo link, Mark done from a filled flag, Fix later or Bookmark on a checkpoint, and no type Issue in the note form.
+- [x] 4.3 Docs task: modified `wiki/contributing/frontend/Sessions-Page.md` and modified `wiki/user-guide/navigating-the-ledger/All-Sessions.md`. Verify with `python scripts/check_docs.py`.
 
 ## 5. Integration checks
 

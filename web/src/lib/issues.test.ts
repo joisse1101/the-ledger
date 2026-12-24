@@ -1,68 +1,76 @@
 import { describe, expect, it } from "vitest";
-import type { FlaggedIssue, IssueSession } from "../api/types";
+import type { FollowUp, FollowUpStep } from "../api/types";
 import { DEFAULT_FILTERS } from "./sessionFilters";
-import { filterIssues, ISSUE_STATUS_LABELS, issueNumber, toolsText, traceEvents, withStatus } from "./issues";
+import {
+  FOLLOW_UP_KIND_LABELS,
+  FOLLOW_UP_STATUS_LABELS,
+  filterFollowUps,
+  issueNumber,
+  toolsText,
+  traceEvents,
+  undoableDone,
+  undoableLink,
+  withStatus,
+} from "./issues";
 
 const NOW = new Date("2026-12-15T10:00:00Z");
 
-function session(role: IssueSession["role"], over: Partial<IssueSession> = {}): IssueSession {
+function step(over: Partial<FollowUpStep> = {}): FollowUpStep {
   return {
-    session_id: `mock-${role}`, role, linked_at: "2026-12-15T08:00:00Z", title: "Release lib", status: "your-turn",
-    status_label: "Your turn", project: "lib", ...over,
+    id: 1, action_id: "a1", kind: "flagged", how: "you", at: "2026-12-14T08:00:00Z", session_id: "mock-a",
+    session_title: "Flaky", session_deleted: false, session_status: null, session_status_label: null, pointer: "",
+    undoable: false, ...over,
   };
 }
 
-function issue(over: Partial<FlaggedIssue> = {}): FlaggedIssue {
+function followUp(over: Partial<FollowUp> = {}): FollowUp {
   return {
-    id: 1, kind: "issue", title: "Focus ring", description: "d", repo: "lib", status: "open",
-    created_at: "2026-12-14T08:00:00Z", updated_at: "2026-12-14T08:00:00Z", issue_url: "",
-    sessions: [session("found")], found_in: "mock-found", evidence: [], evidence_count: 0, notes: [], added_by_user: false, next_action: "", ...over,
+    id: 1, kind: "fix-later", title: "Focus ring", note: "", project: "lib", status: "waiting", issue_url: "",
+    created_at: "2026-12-14T08:00:00Z", updated_at: "2026-12-14T08:00:00Z", flagged_in: null, current_session: null,
+    steps: [], flags: [], notes: [], handover: null, ...over,
   };
 }
 
-describe("filterIssues", () => {
-  it("keeps resolved issues in", () => {
-    const issues = [issue(), issue({ id: 2, status: "closed" })];
-    expect(filterIssues(issues, DEFAULT_FILTERS, NOW).map((i) => i.id)).toEqual([1, 2]);
+const CONTINUING = {
+  session_id: "mock-b", title: "Day two", deleted: false, status: "working" as const, status_label: "Working",
+  folder: "", folder_exists: false, how: "prompt" as const, at: "2026-12-15T08:20:00Z",
+};
+
+describe("filterFollowUps", () => {
+  it("keeps Done follow-ups in", () => {
+    const list = [followUp(), followUp({ id: 2, status: "done" })];
+    expect(filterFollowUps(list, DEFAULT_FILTERS, NOW).map((f) => f.id)).toEqual([1, 2]);
   });
 
-  it("withStatus shows every issue under All and one status under a chip", () => {
-    const issues = [issue(), issue({ id: 2, status: "closed" }), issue({ id: 3, status: "resumed" })];
-    expect(withStatus(issues, "all").map((i) => i.id)).toEqual([1, 2, 3]);
-    expect(withStatus(issues, "closed").map((i) => i.id)).toEqual([2]);
-    expect(withStatus(issues, "handed-over")).toEqual([]);
+  it("applies the range to when it was flagged", () => {
+    const old = followUp({ id: 2, created_at: "2026-11-01T08:00:00Z" });
+    expect(filterFollowUps([followUp(), old], DEFAULT_FILTERS, NOW).map((f) => f.id)).toEqual([1]);
+    expect(filterFollowUps([followUp(), old], { ...DEFAULT_FILTERS, months: ["2026-11"] }, NOW).map((f) => f.id)).toEqual([2]);
   });
 
-  it("applies the range to when the issue was flagged", () => {
-    const old = issue({ id: 2, created_at: "2026-11-01T08:00:00Z" });
-    expect(filterIssues([issue(), old], DEFAULT_FILTERS, NOW).map((i) => i.id)).toEqual([1]);
-    expect(filterIssues([issue(), old], { ...DEFAULT_FILTERS, months: ["2026-11"] }, NOW).map((i) => i.id)).toEqual([2]);
+  it("applies Project to the follow-up's project", () => {
+    const list = [followUp(), followUp({ id: 2, project: "app" })];
+    expect(filterFollowUps(list, { ...DEFAULT_FILTERS, projects: ["app"] }, NOW).map((f) => f.id)).toEqual([2]);
   });
 
-  it("applies Project to the session the issue was found in", () => {
-    const other = issue({ id: 2, sessions: [session("found", { project: "app", status: "ended" })] });
-    expect(filterIssues([issue(), other], { ...DEFAULT_FILTERS, projects: ["app"] }, NOW).map((i) => i.id)).toEqual([2]);
-  });
-
-  it("does not filter by the status of the session the issue was found in", () => {
-    const ended = issue({ id: 2, sessions: [session("found", { status: "ended" })] });
-    const none = issue({ id: 3, sessions: [session("found", { status: null })] });
-    const issues = [issue(), ended, none];
+  it("does not filter by the session Status filter", () => {
     for (const status of ["ongoing", "handed-over", "ended"] as const) {
-      expect(filterIssues(issues, { ...DEFAULT_FILTERS, status }, NOW).map((i) => i.id)).toEqual([1, 2, 3]);
+      expect(filterFollowUps([followUp()], { ...DEFAULT_FILTERS, status }, NOW)).toHaveLength(1);
     }
   });
 });
 
-describe("ISSUE_STATUS_LABELS", () => {
-  it("words the five stored states as the Issues view shows them", () => {
-    expect(ISSUE_STATUS_LABELS).toEqual({
-      open: "Open",
-      "handed-over": "Handed over",
-      resumed: "Resumed",
-      written: "Filed as issue",
-      closed: "Resolved",
-    });
+describe("words", () => {
+  it("words the three statuses and kinds", () => {
+    expect(FOLLOW_UP_STATUS_LABELS).toEqual({ waiting: "Waiting", "picked-up": "Picked up", done: "Done" });
+    expect(FOLLOW_UP_KIND_LABELS).toEqual({ "fix-later": "Fix later", bookmark: "Bookmark", handover: "Handover" });
+  });
+
+  it("withStatus shows every follow-up under All and one status under a chip", () => {
+    const list = [followUp(), followUp({ id: 2, status: "done" }), followUp({ id: 3, status: "picked-up" })];
+    expect(withStatus(list, "all").map((f) => f.id)).toEqual([1, 2, 3]);
+    expect(withStatus(list, "done").map((f) => f.id)).toEqual([2]);
+    expect(withStatus(list, "waiting").map((f) => f.id)).toEqual([1]);
   });
 });
 
@@ -73,93 +81,80 @@ describe("issueNumber", () => {
   });
 });
 
-describe("traceEvents", () => {
-  it("lists working sessions, the filing and the resolution in order", () => {
-    const events = traceEvents(
-      issue({
-        status: "closed", issue_url: "https://example.com/a/b/issues/9", updated_at: "2026-12-15T09:00:00Z",
-        sessions: [session("found"), session("working", { session_id: "mock-w", title: "Fix it" })],
-      }),
-    );
-    expect(events.map((e) => e.kind)).toEqual(["session", "file", "resolved"]);
-    expect(events[0].who).toBe("Fix it");
-    expect(events[1].text).toBe("Filed as issue #9.");
+describe("what can be undone", () => {
+  const linked = step({ id: 2, action_id: "a2", kind: "linked", how: "hand", undoable: true });
+  const done = step({ id: 3, action_id: "a3", kind: "done", session_id: null, undoable: true });
+
+  it("offers the link of the continuing session", () => {
+    expect(undoableLink(followUp({ current_session: CONTINUING, steps: [step(), linked] }))?.action_id).toBe("a2");
   });
 
-  it("is empty for an issue nothing happened to", () => {
-    expect(traceEvents(issue())).toEqual([]);
+  it("offers no link without a continuing session", () => {
+    expect(undoableLink(followUp({ current_session: null, steps: [step(), linked] }))).toBeNull();
+  });
+
+  it("offers Mark done only while it is the last step of a Done follow-up", () => {
+    expect(undoableDone(followUp({ status: "done", steps: [step(), done] }))?.action_id).toBe("a3");
+    const reopened = step({ id: 4, kind: "reopened", session_id: null });
+    expect(undoableDone(followUp({ status: "waiting", steps: [done, reopened] }))).toBeNull();
   });
 });
 
-describe("a handover issue's trace", () => {
-  const base = { kind: "x", how: "ledger" as const, session_id: "mock-a", session_title: "Flaky", session_deleted: false, pointer: "", removable: false };
-  const trace = (events: Parameters<typeof traceEvents>[0]["trace"] extends infer T ? (T extends { events: infer E } ? E : never) : never) => ({
-    current_session: null,
-    now_in: false,
-    hint: null,
-    events,
-  });
-  const handover = (over = {}) => issue({ handover: true, sessions: [], ...over });
-
-  it("words each event kind from the server's trace, oldest first", () => {
-    const events = [
-      { ...base, id: 1, label_kind: "handover_written" as const, at: "2026-12-15T03:12:00Z", pointer: "h.md" },
-      { ...base, id: 2, label_kind: "resumed" as const, at: "2026-12-15T08:20:00Z", session_id: "mock-b", session_title: "Day two", how: "prompt" as const, session_status: "working" as const },
-      { ...base, id: 3, label_kind: "linked" as const, at: "2026-12-15T08:21:00Z", how: "hand" as const, removable: true },
-      { ...base, id: 4, label_kind: "handed_over_again" as const, at: "2026-12-15T10:45:00Z" },
-      { ...base, id: 5, label_kind: "resolved" as const, at: "2026-12-15T11:02:00Z", session_id: null, how: "you" as const },
-      { ...base, id: 6, label_kind: "reopened" as const, at: "2026-12-15T11:03:00Z", session_id: null, how: "you" as const },
+describe("traceEvents", () => {
+  it("words each step, oldest first", () => {
+    const steps = [
+      step({ id: 1, kind: "handover_written", how: "ledger", at: "2026-12-15T03:12:00Z", pointer: "h.md" }),
+      step({ id: 2, kind: "picked_up", how: "prompt", at: "2026-12-15T08:20:00Z", session_title: "Day two", session_status: "working" }),
+      step({ id: 3, kind: "linked", how: "hand", at: "2026-12-15T08:21:00Z" }),
+      step({ id: 4, kind: "handover_written", how: "ledger", at: "2026-12-15T10:45:00Z" }),
+      step({ id: 5, kind: "done", at: "2026-12-15T11:02:00Z", session_id: null }),
+      step({ id: 6, kind: "reopened", at: "2026-12-15T11:03:00Z", session_id: null }),
     ];
 
-    const rows = traceEvents(handover({ trace: trace(events) }));
+    const rows = traceEvents(followUp({ steps }));
 
     expect(rows.map((r) => r.text)).toEqual([
-      "Handover written", "Resumed in Day two (live now)", "Linked by hand", "Handed over again", "Marked resolved", "Reopened",
+      "Handover written", "Picked up in Day two (live now)", "Linked by hand", "Handed over again", "Marked done", "Reopened",
     ]);
     expect(rows[0].who).toBe("session Flaky · h.md");
-    expect(rows[1].who).toBe("found automatically from the resume prompt");
-    expect(rows[2].trace?.removable).toBe(true);
+    expect(rows[1].who).toBe("found automatically from the prompt");
   });
 
-  it("says a deleted session's event keeps its text and has no session to open", () => {
-    const gone = { ...base, id: 1, label_kind: "handover_written" as const, at: "2026-12-15T03:12:00Z", session_deleted: true, pointer: "h.md" };
-
-    const [row] = traceEvents(handover({ trace: trace([gone]) }));
+  it("says a deleted session's step keeps its text and has no session to open", () => {
+    const [row] = traceEvents(followUp({ steps: [step({ session_deleted: true })] }));
 
     expect(row.who).toBe("session deleted, the text stays");
     expect(row.sessionId).toBeNull();
   });
 
-  it("marks a resumed event ended only when it is the latest one", () => {
-    const first = { ...base, id: 2, label_kind: "resumed" as const, at: "2026-12-15T08:00:00Z", session_status: "ended" as const, session_title: "Old" };
-    const second = { ...base, id: 3, label_kind: "resumed" as const, at: "2026-12-15T09:00:00Z", session_status: "ended" as const, session_title: "New" };
+  it("puts a note among the steps by time", () => {
+    const note = {
+      id: 5, kind: "log" as const, text: "Ships in 2.2", session_id: null, follow_up_id: 1, next_action: "",
+      remind_at: null, done_at: null, created_at: "2026-12-14T07:00:00Z", updated_at: "",
+    };
 
-    const rows = traceEvents(handover({ trace: trace([first, second]) }));
+    const rows = traceEvents(followUp({ steps: [step()], notes: [note] }));
 
-    expect(rows.map((r) => r.text)).toEqual(["Resumed in Old", "Resumed in New (ended)"]);
+    expect(rows.map((r) => r.kind)).toEqual(["note", "session"]);
   });
+});
 
-  it("uses the recorded resolve and reopen events of an ordinary issue, and the old guess only without any", () => {
-    const recorded = issue({ status: "open", events: [{ id: 1, kind: "resolved", at: "2026-12-15T09:00:00Z", session_id: null }, { id: 2, kind: "reopened", at: "2026-12-15T09:30:00Z", session_id: null }] });
-    const legacy = issue({ status: "closed", updated_at: "2026-12-15T09:00:00Z" });
-
-    expect(traceEvents(recorded).map((e) => e.text)).toEqual(["Marked resolved.", "Reopened."]);
-    expect(traceEvents(legacy).map((e) => e.text)).toEqual(["Marked resolved."]);
-  });
-
-  it("builds the For tools text in local time from the trace", () => {
-    const events = [
-      { ...base, id: 1, label_kind: "handover_written" as const, at: "2026-12-15T03:12:00Z" },
-      { ...base, id: 2, label_kind: "resumed" as const, at: "2026-12-15T08:20:00Z", session_id: "mock-b" },
-      { ...base, id: 3, label_kind: "resolved" as const, at: "2026-12-15T09:00:00Z", session_id: null },
+describe("toolsText", () => {
+  it("builds the text in local time from the steps", () => {
+    const steps = [
+      step({ id: 1, kind: "handover_written", at: "2026-12-15T03:12:00Z" }),
+      step({ id: 2, kind: "picked_up", at: "2026-12-15T08:20:00Z", session_id: "mock-b" }),
+      step({ id: 3, kind: "done", at: "2026-12-15T09:00:00Z", session_id: null }),
     ];
-    const withTrace = handover({ id: 153, title: "Resume: Flaky", status: "resumed", trace: { ...trace(events), current_session: { session_id: "mock-b", title: "Day two", deleted: false, how: "prompt", folder: "", folder_exists: false } } });
+    const item = followUp({ id: 153, kind: "handover", title: "Flaky", status: "done", current_session: CONTINUING, steps });
 
-    const lines = toolsText(withTrace, NOW).split("\n");
+    const lines = toolsText(item, NOW).split("\n");
 
-    expect(lines.slice(0, 4)).toEqual(["issue: Resume: Flaky (#153)", "status: Resumed", "current session: mock-b", "events:"]);
-    expect(lines[4]).toMatch(/^- Handover written, session mock-a, /);
-    expect(lines[5]).toMatch(/^- Resumed in session mock-b, /);
-    expect(lines[6]).toMatch(/^- Marked resolved, /);
+    expect(lines.slice(0, 5)).toEqual([
+      "follow-up: Flaky (FU-153)", "kind: Handover", "status: Done", "current session: mock-b", "steps:",
+    ]);
+    expect(lines[5]).toMatch(/^- Handover written, session mock-a, /);
+    expect(lines[6]).toMatch(/^- Picked up, session mock-b, /);
+    expect(lines[7]).toMatch(/^- Marked done, /);
   });
 });

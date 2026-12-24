@@ -133,7 +133,9 @@ Settled while building, after the data-model review:
 | `POST /api/follow-ups/{id}/github-issue` | today's `/write` |
 | `POST /api/sessions/{id}/handover/follow-up` | retry |
 
-The flag routes for messages and checkpoints take a `kind`. The tag, untag, raise-issue and remove-flag routes go. The page and the API change together, so no old route is kept.
+`POST /api/sessions/{id}/handover`, which saves a given handover text, makes the follow-up too and answers `{handover, follow_up}`, because every handover makes one.
+
+The flag routes for messages and checkpoints take a `kind`. A message flag also takes an optional `github_issue: {target_id, title, body}`, for a Fix later only. The tag, untag, raise-issue and remove-flag routes go. The page and the API change together, so no old route is kept.
 
 ### D8. The page in this change
 

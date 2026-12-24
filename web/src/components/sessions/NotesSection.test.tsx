@@ -11,7 +11,7 @@ const NOW = new Date(2026, 11, 15, 8, 30);
 
 function note(over: Partial<Note>): Note {
   return {
-    id: 1, kind: "thought", text: "Compare cost per checkpoint", session_id: null, issue_id: null, next_action: "Ask in the design review",
+    id: 1, kind: "thought", text: "Compare cost per checkpoint", session_id: null, follow_up_id: null, next_action: "Ask in the design review",
     remind_at: null, done_at: null, created_at: new Date(2026, 11, 15, 8, 12).toISOString(), updated_at: "", ...over,
   };
 }
@@ -32,7 +32,7 @@ function stubApi(api: Api) {
       if (input === "/api/meta") return json({ refreshed_at: null, is_local: api.isLocal ?? true, remote_mode: { enabled: false } });
       if (input === "/api/notes/due") return json({ notes: api.due });
       if (input === "/api/notes") return json({ notes: api.notes });
-      if (input === "/api/issues") return json({ issues: [{ id: 4, title: "Focus ring token missing" }] });
+      if (input === "/api/follow-ups") return json({ follow_ups: [{ id: 4, title: "Focus ring token missing" }] });
       return json({ note: api.due[0] ?? null });
     }),
   );
@@ -50,7 +50,7 @@ function Harness() {
       {notes.length === 0 && due.length === 0 && <NotesEmpty />}
       <DueToday notes={due} sessionTitles={titles} now={NOW} />
       <ul>
-        {notes.filter((n) => n.kind !== "issue").map((n) => (
+        {notes.map((n) => (
           <li key={n.id}>
             <TimelineNote note={n} sessionTitles={titles} now={NOW} />
           </li>
@@ -78,14 +78,14 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("the notes on the Timeline", () => {
-  it("draws a note by you with its text, next action, session, issue and reminder, as the board does", async () => {
-    const log = note({ id: 2, kind: "log", session_id: "mock-1", issue_id: 4, remind_at: new Date(2026, 11, 16, 8, 0).toISOString() });
+  it("draws a note by you with its text, next action, session, follow-up and reminder, as the board does", async () => {
+    const log = note({ id: 2, kind: "log", session_id: "mock-1", follow_up_id: 4, remind_at: new Date(2026, 11, 16, 8, 0).toISOString() });
     stubApi({ notes: [log], due: [] });
     renderSection();
     const card = await screen.findByRole("article", { name: "Note by you, Log" });
     expect(card).toHaveTextContent("Note by you");
     expect(card).toHaveTextContent("Session: Release ui-library 2.1");
-    await waitFor(() => expect(card).toHaveTextContent('Issue: Focus ring token missing'));
+    await waitFor(() => expect(card).toHaveTextContent('Follow-up: Focus ring token missing'));
     expect(card).toHaveTextContent("Remind Wed 16 Dec");
     const text = card.textContent ?? "";
     expect(text.indexOf("Compare cost per checkpoint")).toBeLessThan(text.indexOf("Next action"));
