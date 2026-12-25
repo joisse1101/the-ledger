@@ -270,6 +270,7 @@ _WRITES = {
     ("POST", "/api/follow-ups/{follow_up_id}/issues"): {"text": "https://github.com/alice/mock-app/issues/1"},
     ("DELETE", "/api/follow-ups/{follow_up_id}/issues/{issue_id}"): None,
     ("POST", "/api/follow-ups/{follow_up_id}/issues/{issue_id}/restore"): None,
+    ("POST", "/api/follow-ups/{follow_up_id}/check-issues"): None,
     ("POST", "/api/sessions/{session_id}/handover"): {"text": "x"},
     ("POST", "/api/sessions/{session_id}/handover/follow-up"): None,
     ("POST", "/api/sessions/{session_id}/handover/estimate"): None,

@@ -1,5 +1,6 @@
 """Follow-ups: list and read them, flag a session, continue, link, Mark done (one or several), decline a suggestion,
-Reopen, Undo, Restore, write a GitHub issue, and link existing issues, remove them and put them back.
+Reopen, Undo, Restore, write a GitHub issue, link existing issues, remove them and put them back, and check
+their statuses.
 
 Writes are for this PC only; reads follow the normal access rules and record nothing."""
 
@@ -163,3 +164,9 @@ def post_follow_up_issue_restore(
 ) -> dict:
     _local_only(request)
     return linked_issue_service.restore(follow_up_id, issue_id)
+
+
+@router.post("/api/follow-ups/{follow_up_id}/check-issues")
+def post_follow_up_check_issues(request: Request, follow_up_id: int = Path(ge=1, le=_ID_MAX)) -> dict:
+    _local_only(request)
+    return linked_issue_service.check(follow_up_id)

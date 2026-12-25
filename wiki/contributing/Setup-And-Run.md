@@ -79,6 +79,12 @@ The Projects page's Source, Issues and PRs columns need `git` and, for the count
 
 `gh` is optional. Without it, or while signed out or offline, the counts show `--` and nothing else changes.
 
+## Optional tools for checking linked issues
+
+A check of a follow-up's [linked issues](backend/API-Routes.md#linked-issues) asks `gh` about GitHub issues and the [GitLab CLI](https://gitlab.com/gitlab-org/cli) (`glab`) about GitLab ones. Both are optional: without one, or while it is signed out, its issues say so and the others are checked.
+
+`glab` needs one `glab auth login --hostname <server>` for each GitLab server whose issues you link. A token in the environment, such as `GITLAB_TOKEN`, is not used, so that a token meant for one server never reaches another.
+
 ## Run the two processes
 
 **Two processes, two ports, every time.** The API only ever serves `/api/*`; the frontend is always its own separate process.

@@ -221,7 +221,7 @@ The old `POST .../checkpoints/retry` and `POST .../handover/retry` routes are go
 
 #### Follow-ups
 
-The code is `api/app/routers/follow_ups.py`, `api/app/schemas/follow_ups.py`, `api/app/services/follow_up_service.py`, `api/app/services/continue_service.py` (the prompt route) `api/app/services/issue_service.py` (drafts and GitHub issues) and `api/app/services/linked_issue_service.py` ([linking existing issues](#linking-existing-issues)); the tables are in [History store](History-Store.md#follow-ups-and-their-events). A [follow-up](../../Glossary.md#follow-up) has a kind (`fix-later`, `bookmark` or `handover`) and a status (`waiting`, `picked-up` or `done`).
+The code is `api/app/routers/follow_ups.py`, `api/app/schemas/follow_ups.py`, `api/app/services/follow_up_service.py`, `api/app/services/continue_service.py` (the prompt route) `api/app/services/issue_service.py` (drafts and GitHub issues) and `api/app/services/linked_issue_service.py` ([linking existing issues](#linking-existing-issues) and [checking them](#checking-linked-issues)); the tables are in [History store](History-Store.md#follow-ups-and-their-events). A [follow-up](../../Glossary.md#follow-up) has a kind (`fix-later`, `bookmark` or `handover`) and a status (`waiting`, `picked-up` or `done`).
 
 A follow-up is `{id, kind, title, note, project, status, issues, created_at, updated_at, flagged_in, current_session, steps, flags, notes, handover, suggestion, waiting_since}`. `waiting_since` is the time (ISO, UTC) of the newest handover note of a Waiting handover, and null on every other follow-up; a reopen does not change it. [`suggestion`](#the-suggestion) is the likely continuation of a Waiting handover, or null. `flagged_in` (where it came from) and `current_session` (the session that continues it) are `{session_id, title, deleted, status, status_label, folder, folder_exists, how, at}` or null. `steps` are the events that are not undone, oldest first, each `{id, action_id, kind, how, at, session_id, session_title, session_deleted, session_status, session_status_label, pointer, undoable}`. `flags` are the message and checkpoint flags it came from, oldest first. `issues` are its [linked issues](#linked-issues), in the order they were linked. `handover` is null except on a handover, where it carries the writing session, its folder and the resume prompt.
 
@@ -247,6 +247,7 @@ A follow-up is `{id, kind, title, note, project, status, issues, created_at, upd
 | `POST /api/follow-ups/{id}/issues` | `{text}` | `{follow_up, added, left, error}`; 404 |
 | `DELETE /api/follow-ups/{id}/issues/{issue_id}` | | `{follow_up}`; 404 when the follow-up has no such issue linked |
 | `POST /api/follow-ups/{id}/issues/{issue_id}/restore` | | `{follow_up}`; 404, 409 when the issue was linked again or is not removed |
+| `POST /api/follow-ups/{id}/check-issues` | | `{follow_up, reached}`: [checks the linked issues](#checking-linked-issues); 404, 409 while a check of it runs, 422 with nothing linked |
 
 Every POST here is a local request: 403 for another device even with a valid token. Reads never write. A pickup is noticed with no request, by the backend's pickup loop (see [Live sessions and prompts](Live-Sessions-And-Prompts.md#handover-writer)).
 
@@ -256,13 +257,13 @@ Every POST here is a local request: 403 for another device even with a valid tok
 
 ##### Linked issues
 
-A linked issue is `{id, provider, host, repo, number, url, label, status, title, error, checked_at}`. `provider` is `github` or `gitlab`, and `label` is `owner/repo #12`, with the server in front for any host other than github.com and gitlab.com. `status` is `not-checked`, `open`, `closed` or `not-planned`. `title` is empty and `checked_at` is null until a check returned them, and `error` is empty unless the last check failed. A follow-up with no linked issue has an empty `issues`.
+A linked issue is `{id, provider, host, repo, number, url, label, status, title, error, checked_at}`. `provider` is `github` or `gitlab`, and `label` is `owner/repo #12`, with the server in front for any host other than github.com and gitlab.com. `status` is `not-checked`, `open`, `closed` or `not-planned`. `title` is empty and `checked_at` is null until a check saved them, and `error` is empty unless the last check failed ([Checking linked issues](#checking-linked-issues)). A follow-up with no linked issue has an empty `issues`.
 
 The trace leaves `title` out, because other people write an issue's title and the MCP tool would hand it to Claude.
 
 ##### Linking existing issues
 
-Of the five routes for issues, every one but `GET /api/issue-repo` is for this PC only. None of them asks GitHub, GitLab or any other server, so they work offline, and whether an issue exists is not checked. The only command run is `git remote get-url origin`. An added issue is `not-checked`. Adding, removing and restoring work on a follow-up of any kind and status, write no event and leave the status as it is.
+Of the five routes for linking, every one but `GET /api/issue-repo` is for this PC only. None of them asks GitHub, GitLab or any other server, so they work offline, and whether an issue exists is not checked. The only command run is `git remote get-url origin`. An added issue is `not-checked`. Adding, removing and restoring work on a follow-up of any kind and status, write no event and leave the status as it is.
 
 `text` is at most 4,000 characters (422 beyond that). It is split on spaces, commas and line breaks, and `parse` in `api/app/core/linked_issue.py` reads each entry as one of these:
 
@@ -275,6 +276,21 @@ A query or an anchor is ignored. Everything else is refused, such as a pull requ
 A project's repo is the one `origin` of the known projects with its name, when it is on github.com or on a server with `gitlab` in its name. Without one, or with projects of that name that have different repos, `repo` is null and a number is refused. `label` is the repo as an issue's `label` names it, without the number.
 
 `/api/issue-links/read` serves a dialog that has no follow-up yet. `linked` is the links it holds already, at most 50, and each must be one issue link (422 otherwise). Its `issues` are `{provider, host, repo, number, url, label}`.
+
+##### Checking linked issues
+
+`check-issues` is the only thing that asks GitHub or GitLab for an issue's status, and only when the user calls it from this PC. It covers every linked issue of the one follow-up, with at most 4 asked for at once and 20 seconds for each command, so 50 issues take about four minutes at the worst. [Security](Security.md#which-servers-a-check-contacts) lists what is run and which servers it may reach.
+
+Each issue gets `status`, `title` and `checked_at`, one time for the whole check. An issue that cannot be read keeps its last `status` and `title`, gets the new `checked_at`, and `error` says why until a later check works:
+
+| `error` | Meaning |
+|---|---|
+| `not-found` | No access or no such issue (HTTP 403, 404 or 410), a GitHub number that is a pull request, or an answer with another number, as for a moved issue |
+| `no-cli` | `gh` or `glab` is missing or not signed in to that server, or the issue is on a GitHub server other than github.com |
+| `unreachable` | The server could not be reached, or a command took longer than 20 seconds |
+| `failed` | Anything else, an answer that cannot be read included |
+
+When every issue is `unreachable`, nothing is saved and `reached` is false, so the statuses and check times stay as they were. A title has control characters removed and is cut to 300 characters. A check writes no event and leaves the follow-up's status and `updated_at`.
 
 ##### The suggestion
 

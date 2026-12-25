@@ -39,6 +39,7 @@ These routes call it and refuse a non-local request with 403, regardless of any 
 - every checkpoint flag write: `POST /api/sessions/{id}/checkpoint-flags` and `PATCH /api/checkpoint-flags/{id}`
 - every follow-up write: `POST /api/follow-ups`, `POST /api/follow-ups/draft`, and the `link`, `done`, `reopen`, `undo`, `restore` and `github-issue` routes under `/api/follow-ups/{id}`
 - the linked issue writes: `POST /api/issue-links/read`, `POST /api/follow-ups/{id}/issues`, `DELETE /api/follow-ups/{id}/issues/{issue_id}` and `POST /api/follow-ups/{id}/issues/{issue_id}/restore`
+- the check of linked issues, `POST /api/follow-ups/{id}/check-issues`, because it uses the PC's signed-in `gh` and `glab`
 - the handover writes: `POST /api/sessions/{id}/handover` and `POST /api/sessions/{id}/handover/follow-up`
 - every note write: `POST /api/notes`, `PATCH` or `DELETE /api/notes/{id}`, and `POST /api/notes/{id}/done` and `/snooze`
 - every estimate and run route of a Claude action: the `estimate` and `summarise` routes under `/api/sessions/{id}/checkpoints`, the `estimate` and `write` routes under `/api/sessions/{id}/handover`, and `/api/progress-report/summarise-missing` with its `/estimate`. They answer 403 "Only on the PC the Ledger runs on." and start nothing, because a run spends the user's Claude plan
@@ -128,3 +129,17 @@ The routes that make or change a follow-up check `is_local` in the route and ans
 ## How a pasted link is checked
 
 A linked issue's server and repo end up in an address the page shows and may later be handed to a command-line tool, so a link is taken apart and each part checked (`parse` in `api/app/core/linked_issue.py`). It must be `http` or `https` with no user name or password. The server is ASCII letters, digits, dots and hyphens with an optional port, and each part of the path is ASCII letters, digits, `.`, `_` and `-`. No part may start with `-` or be `.` or `..`, so none can pass for a command-line option or a step up a path. The number is ASCII digits from 1 to 2^31 - 1. The repo read from a project's `origin` passes the same checks.
+
+## Which servers a check contacts
+
+A check of linked issues runs only these commands, as argument lists and never through a shell (`api/app/infra/issue_cli.py`):
+
+- `gh api --hostname github.com repos/<owner>/<repo>/issues/<n>`
+- `glab auth status --hostname <server>`, once for each server in a check
+- `glab api --hostname <server> projects/<path>/issues/<n>`, with the path's `/` written as `%2F`
+
+GitHub means github.com only, and an issue on another GitHub server runs nothing. A pasted link can name any server, so a GitLab server gets an issue request only after `glab auth status` for it succeeded in the same check. For a server `glab` has no sign-in for, that command contacts nothing. Assumed: this is read from the source of `glab`, and no run against a real server checked it.
+
+`glab` runs without `GITLAB_TOKEN`, `GITLAB_ACCESS_TOKEN`, `OAUTH_TOKEN`, `CI_JOB_TOKEN`, `GITLAB_HOST`, `GITLAB_URI`, `GL_HOST`, `GITLAB_API_HOST`, `GITLAB_REPO` and `GITLAB_SUBFOLDER`, so only the sign-in stored for that very server can be used. `gh` keeps its environment except `GH_HOST` and `GH_REPO`. Both run with prompts, colour, telemetry and update notices off, and in the root of the drive, so that no repo's settings apply.
+
+A server's answer is not trusted: anything but a JSON object with a known state, the number asked for and a text title is a failure. A tool's error text is read only to name the kind of failure, and is never logged, stored or returned.

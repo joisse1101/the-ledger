@@ -410,6 +410,34 @@ def test_every_view_lists_the_linked_issues_in_the_order_they_were_linked(world)
     assert "issue_url" not in json.dumps(listed)
 
 
+def test_mark_done_reopen_undo_and_restore_leave_the_checked_issues_as_they_were(world):
+    world("mock-a", "mock-b")
+    follow_up_id = _hand_over("mock-a")
+    _link_two_issues(follow_up_id)
+    first, second = (issue["id"] for issue in service.get_follow_up(follow_up_id)["issues"])
+    linked_issue_store.save_results(
+        [
+            linked_issue_store.CheckResult(first, status="closed", title="mock title"),
+            linked_issue_store.CheckResult(second, error="not-found"),
+        ],
+        "2026-12-16T02:00:00+00:00",
+    )
+    checked = service.get_follow_up(follow_up_id)["issues"]
+
+    linked = service.link(follow_up_id, "mock-b")
+    answers = [
+        linked,
+        service.undo(follow_up_id, linked["action_id"]),
+        service.restore(follow_up_id, linked["action_id"]),
+        service.reopen(follow_up_id),
+    ]
+    done = service.mark_done(follow_up_id)
+    answers += [done, service.undo(follow_up_id, done["action_id"])]
+
+    for answer in answers:
+        assert answer["follow_up"]["issues"] == checked
+
+
 def test_the_tool_trace_names_each_linked_issue_without_its_title(world):
     world("mock-a")
     follow_up_id = _hand_over("mock-a")

@@ -1,20 +1,26 @@
-"""The existing issues the user links to a follow-up: reading pasted text, adding, removing and putting back, and
-which repo a plain number means.
+"""The existing issues the user links to a follow-up: reading pasted text, adding, removing and putting back, which
+repo a plain number means, and checking the linked issues on their servers.
 
-Nothing here asks GitHub, GitLab or any other server: the one command run is `git remote get-url`. Whether an issue
-exists is not checked. No event is written and the follow-up's status stays, because a link says nothing about where
-the work went. Everything that writes is for this PC only: the routes check locality."""
+Only `check` asks GitHub or GitLab, and only the route the user calls runs it. Everything else runs no command but
+`git remote get-url`, and does not check that an issue exists. No event is written and the follow-up's status stays,
+because a link says nothing about where the work went. Everything that writes is for this PC only: the routes check
+locality."""
 
 from __future__ import annotations
 
+import contextvars
 import logging
 import sqlite3
+import threading
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from datetime import datetime, timezone
-from typing import Any, Iterable, Optional
+from typing import Any, Iterable, Iterator, Optional
 
 from app.core.linked_issue import IssueRef, ProjectRepo, already_added, parse, repo_from_web_url
 from app.core.log_context import log_event
 from app.core.remote_url import web_url
+from app.infra.issue_cli import TOOLS, UNREACHABLE, IssueCli, IssueFailure, IssueResult
 from app.infra.repo_cli import RepoCli
 from app.repositories import linked_issue_store as store
 from app.services import follow_up_service, repo_target_service
@@ -23,10 +29,19 @@ from app.services.errors import Conflict, InvalidInput, NotFound
 logger = logging.getLogger(__name__)
 
 cli = RepoCli()
+issue_cli = IssueCli()
+
+# The most issues asked for at once.
+CHECK_THREADS = 4
 
 NOT_A_LINK = "An issue link is not valid."
 LINKED_AGAIN = "This issue was linked again, so it cannot be put back."
 NOT_REMOVED = "This issue was not removed."
+NOTHING_LINKED = "This follow-up has no linked issue to check."
+CHECK_RUNNING = "The issues of this follow-up are being checked already."
+
+_checking_lock = threading.Lock()
+_checking: set[int] = set()
 
 
 def _page_of(remote: str) -> Optional[str]:
@@ -100,9 +115,12 @@ def read(text: str, project: str, linked: list[str]) -> dict[str, Any]:
     return {"issues": [_view(ref) for ref in parsed.issues], "left": list(parsed.left), "error": parsed.error}
 
 
+def _ref_of(row: dict[str, Any]) -> IssueRef:
+    return IssueRef(row["provider"], row["host"], row["repo_path"], row["issue_number"])
+
+
 def _linked(follow_up_id: int) -> list[IssueRef]:
-    rows = store.list_by_follow_ups([follow_up_id]).get(follow_up_id, [])
-    return [IssueRef(row["provider"], row["host"], row["repo_path"], row["issue_number"]) for row in rows]
+    return [_ref_of(row) for row in store.list_by_follow_ups([follow_up_id]).get(follow_up_id, [])]
 
 
 def add(follow_up_id: int, text: str) -> dict[str, Any]:
@@ -151,3 +169,56 @@ def restore(follow_up_id: int, issue_id: int) -> dict[str, Any]:
     log_event(logger, logging.INFO, "follow_up.issue_restored", "A removed issue was put back",
               follow_up=follow_up_id)
     return {"follow_up": follow_up_service.get_follow_up(follow_up_id)}
+
+
+@contextmanager
+def _only_check_of(follow_up_id: int) -> Iterator[None]:
+    """Conflict while another check of the same follow-up runs."""
+    with _checking_lock:
+        if follow_up_id in _checking:
+            raise Conflict(CHECK_RUNNING)
+        _checking.add(follow_up_id)
+    try:
+        yield
+    finally:
+        with _checking_lock:
+            _checking.discard(follow_up_id)
+
+
+def _read_all(refs: list[IssueRef]) -> list[IssueResult]:
+    session = issue_cli.session()
+    with ThreadPoolExecutor(max_workers=CHECK_THREADS) as pool:
+        # A thread starts with an empty context, so each call takes a copy that holds the request ID for the log.
+        running = [pool.submit(contextvars.copy_context().run, session.read, ref) for ref in refs]
+        return [future.result() for future in running]
+
+
+def _saved(issue_id: int, result: IssueResult) -> store.CheckResult:
+    if isinstance(result, IssueFailure):
+        return store.CheckResult(issue_id, error=result.kind)
+    return store.CheckResult(issue_id, status=result.state, title=result.title)
+
+
+def check(follow_up_id: int) -> dict[str, Any]:
+    """Ask the servers for every linked issue of one follow-up and save what they say. Returns `{"follow_up",
+    "reached"}`; `reached` is false, and nothing is saved, when no issue's server could be reached. InvalidInput
+    when nothing is linked, Conflict while a check of this follow-up runs."""
+    follow_up_service.require(follow_up_id)
+    with _only_check_of(follow_up_id):
+        rows = store.list_by_follow_ups([follow_up_id]).get(follow_up_id, [])
+        if not rows:
+            raise InvalidInput(NOTHING_LINKED)
+        results = _read_all([_ref_of(row) for row in rows])
+        failures = [
+            (TOOLS[row["provider"]], result.kind)
+            for row, result in zip(rows, results) if isinstance(result, IssueFailure)
+        ]
+        reached = len(failures) < len(rows) or any(kind != UNREACHABLE for _, kind in failures)
+        if reached:
+            store.save_results([_saved(row["id"], result) for row, result in zip(rows, results)], _stamp())
+    for tool, kind in sorted(set(failures)):
+        log_event(logger, logging.WARNING, "follow_up.issue_check_failed", "Linked issues could not be checked",
+                  follow_up=follow_up_id, tool=tool, kind=kind)
+    log_event(logger, logging.INFO, "follow_up.issues_checked", "The linked issues of a follow-up were checked",
+              follow_up=follow_up_id, issues=len(rows), failed=len(failures), saved=reached)
+    return {"follow_up": follow_up_service.get_follow_up(follow_up_id), "reached": reached}

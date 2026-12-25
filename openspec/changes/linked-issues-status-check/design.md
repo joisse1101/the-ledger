@@ -30,7 +30,7 @@ What the source of the tools says where the documentation is silent (`glab` bran
 
 ### D1. A runner of its own for issues
 
-`infra/issue_cli.py` has `IssueCli(run)` with `read(ref)`, where `ref` is an `IssueRef`. It returns `IssueRead(state, title)` or `IssueFailure(kind)`, with the kinds `not-found`, `no-cli`, `unreachable` and `failed`. It logs only the tool and the kind.
+`infra/issue_cli.py` has `IssueCli(run)`. Its `session().read(ref)` takes an `IssueRef`; the session belongs to one check and remembers each server's sign-in. It returns `IssueRead(state, title)` or `IssueFailure(kind)`, with the kinds `not-found`, `no-cli`, `unreachable` and `failed`. It logs only the tool and the kind.
 
 | Provider | Command |
 |---|---|
@@ -51,12 +51,12 @@ Both tools also run with prompts, colour, telemetry and update notices off (`GH_
 
 | What is seen | Kind |
 |---|---|
-| Program not found; `gh` exit code 4; HTTP 401; "authenticated with glab" | `no-cli` |
-| HTTP 403, 404 or 410; a `pull_request` key | `not-found` |
+| Program not found; `gh` exit code 4; HTTP 401; "authenticated with glab"; "401 Unauthorized" from `glab auth status` (assumed wording) | `no-cli` |
+| HTTP 403, 404 or 410; a `pull_request` key; an answer with another number than the one asked for, which is how a moved issue answers | `not-found` |
 | Timeout; "error connecting to", "dial tcp", "no such host", "connection refused", "network is unreachable", "i/o timeout", "context deadline exceeded", "TLS handshake timeout" or "actively refused" | `unreachable` |
 | Anything else, an answer that cannot be read included | `failed` |
 
-The status is found by looking for `HTTP <code>` in the error text, which is read and never kept or logged. A 403 for a rate limit reads as no access; the user can try again.
+A code wins over connection words in the same text. The status is found by looking for `HTTP <code>` in the error text, which is read and never kept or logged. A 403 for a rate limit reads as no access; the user can try again.
 
 GitHub `closed` with `state_reason` `not_planned` is `not-planned`; any other `closed`, `duplicate` included, is `closed`, because the design files name no third kind. The title is cut to 300 characters and its control characters are removed.
 
