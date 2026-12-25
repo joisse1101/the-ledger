@@ -5,3 +5,4 @@
 - take-it-away: The reason text during a turn | a new text that names the toolkit's skill, the shared reason | the shared reason | issue #182 says to describe the tool without naming a command
 - take-it-away: A test in place of `test_handover_skill.py` | a contract test, none | none | the toolkit tests its skill, and `save_handover` refuses a file that is too long
 - take-it-away: The leftover search excludes | only the archive, all of `openspec/` | all of `openspec/` until the archive | the main specs and this change name the command until the change is archived
+- run: Task 2.1 asks for a test that names the removed field, and issue #182 forbids the name | a test by name, a test of the exact set of keys | a test of the exact set of keys | it proves the field is gone without naming it, so the first search of task 4.1 must find nothing

@@ -13,8 +13,8 @@ Satisfies: follow-ups-view (every requirement in this change's delta), web-dashb
 
 Satisfies: follow-ups-view (The flag dialog offers /handover for an open session, removed).
 
-- [ ] 2.1 Remove `SKILL_MARKER` and `command_installed()` from `api/app/services/handover_service.py` with any import left unused, `handover_command_installed` from `api/app/routers/meta.py`, and its type from `web/src/api/types.ts` with its stub in `web/src/api/queries.test.tsx`. Remove the command's cases from `api/tests/test_meta_route.py` and add one that the answer has no `handover_command_installed`. Verify with `test_meta_route.py`, `test_mcp_tools.py` and `queries.test.tsx`; the `save_handover` cases stay unchanged and pass.
-- [ ] 2.2 Docs task: modified `wiki/contributing/backend/API-Routes.md`. Verify with `python scripts/check_docs.py`.
+- [x] 2.1 Remove `SKILL_MARKER` and `command_installed()` from `api/app/services/handover_service.py` with any import left unused, `handover_command_installed` from `api/app/routers/meta.py`, and its type from `web/src/api/types.ts` with its stub in `web/src/api/queries.test.tsx`. Remove the command's cases from `api/tests/test_meta_route.py` and add one that the answer has no `handover_command_installed`. Verify with `test_meta_route.py`, `test_mcp_tools.py` and `queries.test.tsx`; the `save_handover` cases stay unchanged and pass.
+- [x] 2.2 Docs task: modified `wiki/contributing/backend/API-Routes.md`. Verify with `python scripts/check_docs.py`.
 
 ## 3. The skill and its install
 

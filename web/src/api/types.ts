@@ -63,8 +63,6 @@ export interface Meta {
   /** True once any prompt has been relayed since the backend started; auto-approve is offered
    *  nowhere until then. */
   relay_hook_seen: boolean;
-  /** The Ledger's `/handover` command is installed on this PC; always false for another device. */
-  handover_command_installed: boolean;
 }
 
 /** One file in the file-drop folder; `modified` is a local ISO timestamp. */
