@@ -92,6 +92,8 @@ The link is not stored, because it follows from `provider`, `host`, `repo_path` 
 
 Remove sets `deleted_at` and its Undo clears it, so the row keeps its id, and with it its place in the list and what was last read about the issue. Removed rows stay in the store. The unique index leaves them out, so the same issue can be linked again, and Undo of the older removal is then refused. Neither writes an event, because a follow-up's history says where the work went and a link does not change that.
 
+A check writes its results with `save_results`, all in one transaction and with one `checked_at`. A success writes `issue_status` and `issue_title` and clears `check_error`, while a failure sets `check_error` and keeps both. Either sets the row's `checked_at` and `updated_at`, and `follow_ups.updated_at` stays, because the follow-up itself did not change. A row removed during the check is not written, and a check in which no server was reached writes nothing.
+
 ### Flags and notes
 
 Every flag is saved with its follow-up and first event in one transaction, and the user's note goes on the follow-up.

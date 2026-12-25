@@ -7,7 +7,8 @@ with `deleted_at` set, and is left out of a follow-up's list.
 from __future__ import annotations
 
 import sqlite3
-from typing import Any, Optional
+from dataclasses import dataclass
+from typing import Any, Iterable, Optional
 
 from app.core.linked_issue import IssueRef
 from app.repositories.db import connection, linked_issue_rows
@@ -53,6 +54,35 @@ def restore(follow_up_id: int, issue_id: int, restored_at: str) -> bool:
             " WHERE id = ? AND follow_up_id = ? AND deleted_at IS NOT NULL",
             (restored_at, issue_id, follow_up_id),
         ).rowcount == 1
+
+
+@dataclass(frozen=True)
+class CheckResult:
+    """What a check found for one row: its status and title, or with `error` set, why it could not be read."""
+
+    issue_id: int
+    status: str = ""
+    title: str = ""
+    error: str = ""
+
+
+def save_results(results: Iterable[CheckResult], checked_at: str) -> None:
+    """Save the results of one check in one transaction. A failure keeps the row's status and title; a success
+    clears its error. A row removed meanwhile is left as it is."""
+    with connection.connect_history() as conn:
+        for result in results:
+            if result.error:
+                conn.execute(
+                    "UPDATE follow_up_issues SET check_error = ?, checked_at = ?, updated_at = ?"
+                    " WHERE id = ? AND deleted_at IS NULL",
+                    (result.error, checked_at, checked_at, result.issue_id),
+                )
+            else:
+                conn.execute(
+                    "UPDATE follow_up_issues SET issue_status = ?, issue_title = ?, check_error = '',"
+                    " checked_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL",
+                    (result.status, result.title, checked_at, checked_at, result.issue_id),
+                )
 
 
 def list_by_follow_ups(follow_up_ids: list[int]) -> dict[int, list[dict[str, Any]]]:

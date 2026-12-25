@@ -142,3 +142,40 @@ def test_an_issue_is_found_removed_and_restored_only_through_its_own_follow_up(i
     issues.remove(owner, row_id, NOW)
     assert not issues.restore(other, row_id, NOW)
     assert issues.find(owner, row_id)["deleted_at"] == NOW
+
+
+def test_saving_results_writes_status_and_title_and_keeps_them_on_a_failure(isolated_db):
+    follow_up_id = _follow_up()
+    first, second, removed = (issues.add(follow_up_id, _ref(n), NOW)["id"] for n in (1, 2, 3))
+    issues.save_results([issues.CheckResult(second, status="closed", title="old title")], NOW)
+    issues.remove(follow_up_id, removed, NOW)
+    later = "2024-01-02T10:00:00+00:00"
+
+    issues.save_results(
+        [
+            issues.CheckResult(first, status="open", title="mock title"),
+            issues.CheckResult(second, error="not-found"),
+            issues.CheckResult(removed, status="open", title="too late"),
+        ],
+        later,
+    )
+
+    def saved(issue_id):
+        row = issues.find(follow_up_id, issue_id)
+        return row["issue_status"], row["issue_title"], row["check_error"], row["checked_at"]
+
+    assert saved(first) == ("open", "mock title", "", later)
+    assert saved(second) == ("closed", "old title", "not-found", later)
+    assert saved(removed) == ("not-checked", "", "", None)
+
+
+def test_saving_results_saves_all_or_none(isolated_db):
+    follow_up_id = _follow_up()
+    first, second = (issues.add(follow_up_id, _ref(n), NOW)["id"] for n in (1, 2))
+
+    with pytest.raises(sqlite3.IntegrityError):
+        issues.save_results(
+            [issues.CheckResult(first, status="open"), issues.CheckResult(second, status="merged")], NOW
+        )
+
+    assert issues.find(follow_up_id, first)["checked_at"] is None
