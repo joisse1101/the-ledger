@@ -11,11 +11,12 @@ from dataclasses import replace
 from datetime import datetime, timezone
 from typing import Any, Optional
 
+from app.core.linked_issue import from_created_url
 from app.core.log_context import log_event
 from app.domain import follow_up_trace, issue_draft, session_naming
 from app.domain.transcript_messages import excerpt_of
 from app.infra.repo_cli import RepoCli
-from app.repositories import claude_transcripts, session_log_store as store
+from app.repositories import claude_transcripts, linked_issue_store, session_log_store as store
 from app.services import (
     checkpoint_service, follow_up_service, message_service, repo_target_service,
 )
@@ -102,26 +103,34 @@ def create_in_repo(target_id: str, title: str, body: str) -> tuple[str, str]:
     return url, label
 
 
+def _link_lost(follow_up_id: int, url: str, error_type: str) -> Conflict:
+    log_event(logger, logging.WARNING, "follow_up.issue_link_lost", "A GitHub issue was created but not saved",
+              follow_up=follow_up_id, error_type=error_type)
+    return Conflict(f"The GitHub issue was created but its link could not be saved: {url}")
+
+
 def _create_and_link(follow_up_id: int, target_id: str, title: str, body: str) -> str:
-    """Create the GitHub issue of a follow-up in the repo of `target_id` and remember its link; returns it."""
-    if follow_up_service.require(follow_up_id)["issue_url"]:
-        raise Conflict("This follow-up already has a GitHub issue")
+    """Create a GitHub issue for a follow-up in the repo of `target_id` and add it to its linked issues; returns
+    its link."""
+    follow_up_service.require(follow_up_id)
     url, _ = create_in_repo(target_id, title, body)
+    ref = from_created_url(url)
+    if ref is None:
+        raise _link_lost(follow_up_id, url, "UnreadableLink")
     try:
-        store.update_follow_up(follow_up_id, datetime.now(timezone.utc).isoformat(), issue_url=url)
+        linked_issue_store.add(follow_up_id, ref, datetime.now(timezone.utc).isoformat())
     except sqlite3.Error as err:
-        log_event(logger, logging.WARNING, "follow_up.issue_link_lost", "A GitHub issue was created but not saved",
-                  follow_up=follow_up_id, error_type=type(err).__name__)
-        raise Conflict(f"The GitHub issue was created but its link could not be saved: {url}") from err
+        raise _link_lost(follow_up_id, url, type(err).__name__) from err
     log_event(logger, logging.INFO, "follow_up.issue_written", "A follow-up was written to a repo",
               follow_up=follow_up_id)
     return url
 
 
 def write_issue(follow_up_id: int, target_id: str, title: str, body: str) -> dict[str, Any]:
-    """Create the GitHub issue of a follow-up in the repo of `target_id` and return the follow-up with its link."""
-    _create_and_link(follow_up_id, target_id, title, body)
-    return follow_up_service.get_follow_up(follow_up_id)
+    """Create a GitHub issue for a follow-up in the repo of `target_id`. Returns `{"follow_up", "url"}`: the
+    link is named apart, because the follow-up may hold other issues."""
+    url = _create_and_link(follow_up_id, target_id, title, body)
+    return {"follow_up": follow_up_service.get_follow_up(follow_up_id), "url": url}
 
 
 # ---- A GitHub issue asked for together with a flag. The flag is saved first, so it is never lost. ----

@@ -21,11 +21,13 @@ from typing import Any, Callable, Iterable, Optional
 
 from app import deps
 from app.core import headless
+from app.core.linked_issue import IssueRef
 from app.core.log_context import log_event
 from app.domain import follow_up_trace as trace_rules, session_naming, timeline
 from app.domain.session_status import SessionStatus
 from app.repositories import (
-    checkpoint_flag_store, claude_transcripts, message_flag_store, note_store, session_log_store as store,
+    checkpoint_flag_store, claude_transcripts, linked_issue_store, message_flag_store, note_store,
+    session_log_store as store,
 )
 from app.repositories.db import queries
 from app.services import session_log_service, suggestion_service
@@ -450,12 +452,29 @@ def _waiting_since(follow_up: dict[str, Any], events: list[dict[str, Any]]) -> O
     return written[-1]["created_at"] if written else None
 
 
+def _issue_view(row: dict[str, Any]) -> dict[str, Any]:
+    """One linked issue as every answer carries it."""
+    ref = IssueRef(row["provider"], row["host"], row["repo_path"], row["issue_number"])
+    return {
+        "id": row["id"], "provider": ref.provider, "host": ref.host, "repo": ref.repo_path, "number": ref.number,
+        "url": ref.url, "label": ref.label, "status": row["issue_status"], "title": row["issue_title"],
+        "error": row["check_error"], "checked_at": row["checked_at"],
+    }
+
+
+def issues_of(follow_up_ids: list[int]) -> dict[int, list[dict[str, Any]]]:
+    """The linked issues of each of the follow-ups, in the order they were linked; an empty list for none."""
+    rows = linked_issue_store.list_by_follow_ups(follow_up_ids)
+    return {follow_up_id: [_issue_view(row) for row in rows.get(follow_up_id, [])] for follow_up_id in follow_up_ids}
+
+
 def _views(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     ids = [row["id"] for row in rows]
     events = store.list_events(ids)
     message_flags = message_flag_store.list_by_follow_ups(ids)
     checkpoint_flags = checkpoint_flag_store.list_by_follow_ups(ids)
     notes = note_store.list_by_follow_ups(ids)
+    issues = issues_of(ids)
     session_ids = {
         item["session_id"]
         for group in (events, message_flags, checkpoint_flags)
@@ -474,6 +493,7 @@ def _views(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
         flags.sort(key=lambda flag: flag["created_at"])
         views.append({
             **row,
+            "issues": issues[row["id"]],
             "flagged_in": trace_rules.session_of(trace_rules.origin_event(row_events), facts),
             "current_session": trace_rules.session_of(trace_rules.continuing_event(row_events), facts),
             "steps": trace_rules.steps(row_events, facts),
@@ -514,7 +534,9 @@ def trace(follow_up_id: int) -> dict[str, Any]:
     return {
         "follow_up": {
             "number": follow_up["id"], "kind": follow_up["kind"], "title": follow_up["title"],
-            "status": follow_up["status"], "project": follow_up["project"], "issue_url": follow_up["issue_url"],
+            "status": follow_up["status"], "project": follow_up["project"],
+            # Without the titles: other people write them, and a tool would hand them to Claude.
+            "issues": [{k: v for k, v in issue.items() if k != "title"} for issue in follow_up["issues"]],
         },
         "current_session": follow_up["current_session"],
         "suggestion": follow_up["suggestion"],

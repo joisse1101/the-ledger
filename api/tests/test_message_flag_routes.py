@@ -7,13 +7,13 @@ import pytest
 
 from app import deps
 from app.domain.repo_targets import RepoTarget
-from app.repositories import message_flag_store as flags, session_log_store as store
+from app.repositories import linked_issue_store, message_flag_store as flags, session_log_store as store
 from app.repositories.db import paths, snapshot
 from app.services import follow_up_service, issue_service, message_flag_service, repo_target_service
 from test_api_data import TOKEN, _client, _remote_client, _use_live
 
 SID = "mock-a"
-URL = "https://example.com/acme/app/issues/7"
+URL = "https://github.com/alice/mock-app/issues/7"
 STAMP = (datetime.now(timezone.utc) - timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
@@ -68,6 +68,10 @@ def _issue_flag(target_id, title="T", body="", **extra):
     """Flag message 1 as Fix later with a GitHub issue."""
     github_issue = {"target_id": target_id, "title": title, "body": body}
     return _flag(1, kind="fix-later", github_issue=github_issue, **extra)
+
+
+def _links(carrier):
+    return [issue["url"] for issue in carrier["issues"]]
 
 
 def _rows():
@@ -162,7 +166,7 @@ def test_a_fix_later_needs_no_github_issue(world):
     resp = _flag(0, kind="fix-later")
     assert resp.status_code == 201
     follow_up = resp.json()["follow_up"]
-    assert (follow_up["kind"], follow_up["status"], follow_up["issue_url"]) == ("fix-later", "waiting", "")
+    assert (follow_up["kind"], follow_up["status"], follow_up["issues"]) == ("fix-later", "waiting", [])
     assert world[0].calls == []
 
 
@@ -211,9 +215,10 @@ def test_a_github_issue_is_created_after_the_flag_and_its_link_kept(world):
     body = resp.json()
     assert cli.calls == [(target.path, "Parser fails", "Body")] and body["github"] == {"url": URL}
     follow_up = body["follow_up"]
-    assert (follow_up["kind"], follow_up["status"], follow_up["title"], follow_up["issue_url"], follow_up["note"]) == (
-        "fix-later", "waiting", "Parser fails", URL, "n")
-    assert body["flag"]["follow_up_id"] == follow_up["id"] and body["flag"]["issue_url"] == URL
+    assert (follow_up["kind"], follow_up["status"], follow_up["title"], _links(follow_up), follow_up["note"]) == (
+        "fix-later", "waiting", "Parser fails", [URL], "n")
+    assert body["flag"]["follow_up_id"] == follow_up["id"] and _links(body["flag"]) == [URL]
+    assert "issue_url" not in resp.text
     assert follow_up["flags"][0]["message_index"] == 1
 
 
@@ -237,15 +242,20 @@ def test_a_refused_github_issue_keeps_the_flag_without_a_link_and_can_be_retried
     resp = _issue_flag(target.id, note="kept")
     assert resp.status_code == 201
     body = resp.json()
-    assert "GitHub CLI" in body["github"]["error"] and body["follow_up"]["issue_url"] == ""
+    assert "GitHub CLI" in body["github"]["error"] and body["follow_up"]["issues"] == []
     assert body["flag"]["follow_up_id"] == body["follow_up"]["id"] and body["follow_up"]["note"] == "kept"
     url = f"/api/follow-ups/{body['follow_up']['id']}/github-issue"
     again = {"target_id": target.id, "title": "T"}
     refused = _client().post(url, json=again)
     assert refused.status_code == 409 and "GitHub CLI" in refused.json()["detail"]
     cli.url = URL
-    assert _client().post(url, json=again).json()["follow_up"]["issue_url"] == URL
-    assert _client().post(url, json=again).status_code == 409
+    linked = _client().post(url, json=again).json()
+    assert linked["url"] == URL and _links(linked["follow_up"]) == [URL]
+    second = cli.url = "https://github.com/alice/mock-app/issues/8"
+    added = _client().post(url, json=again).json()
+    assert added["url"] == second and _links(added["follow_up"]) == [URL, second]
+    listed = _client().get(f"/api/sessions/{SID}/messages").json()["messages"]
+    assert [_links(m["flag"]) for m in listed if m["flag"]] == [[URL, second]]
     assert len(store.list_follow_ups()) == 1
 
 
@@ -270,7 +280,7 @@ def test_a_link_that_cannot_be_saved_keeps_the_flag_and_names_the_issue(world, m
     def locked(*args, **kwargs):
         raise sqlite3.OperationalError("locked")
 
-    monkeypatch.setattr(store, "update_follow_up", locked)
+    monkeypatch.setattr(linked_issue_store, "add", locked)
     resp = _issue_flag(target.id)
     assert resp.status_code == 201 and URL in resp.json()["github"]["error"]
     assert len(flags.list_flags(SID)) == 1 and len(store.list_follow_ups()) == 1

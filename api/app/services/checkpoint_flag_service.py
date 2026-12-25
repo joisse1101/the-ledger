@@ -22,7 +22,9 @@ def _stamp() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def _flag_view(flag: dict[str, Any], follow_up: dict[str, Any]) -> dict[str, Any]:
+def _flag_view(
+    flag: dict[str, Any], follow_up: dict[str, Any], issues: list[dict[str, Any]]
+) -> dict[str, Any]:
     return {
         "id": flag["id"], "session_id": flag["session_id"], "checkpoint_id": flag["checkpoint_id"],
         "row_kind": flags.row_kind(flag), "row_at": flag["row_at"], "excerpt": flag["excerpt"],
@@ -31,7 +33,7 @@ def _flag_view(flag: dict[str, Any], follow_up: dict[str, Any]) -> dict[str, Any
         "note": flag["note"] or follow_up["note"],
         "follow_up_id": follow_up["id"], "follow_up_title": follow_up["title"],
         "follow_up_kind": follow_up["kind"], "follow_up_status": follow_up["status"],
-        "issue_url": follow_up["issue_url"],
+        "issues": issues,
     }
 
 
@@ -39,7 +41,8 @@ def _view_all(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     follow_ups = {
         follow_up_id: store.get_follow_up(follow_up_id) for follow_up_id in {row["follow_up_id"] for row in rows}
     }
-    return [_flag_view(row, follow_ups[row["follow_up_id"]]) for row in rows]
+    issues = follow_up_service.issues_of(list(follow_ups))
+    return [_flag_view(row, follow_ups[row["follow_up_id"]], issues[row["follow_up_id"]]) for row in rows]
 
 
 def _require_flag(flag_id: int) -> dict[str, Any]:

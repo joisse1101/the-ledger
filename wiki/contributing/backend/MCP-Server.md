@@ -30,12 +30,14 @@ Every tool is read-only and is registered with the read-only annotations (`readO
 | `read_messages` | `session_id`, `offset` (0), `limit` (50), `include_tool_results` (false) | `message_service.read_messages` | the tool's own dict |
 | `get_overview` | `time_range` (`All time`), `project`, `group_by` (`project`), `bucket_minutes` | `overview_service.get_overview` | the service's dict |
 | `list_live_sessions` | none | `prompt_service.live_with_prompts` | `{sessions: [...]}` |
-| `get_follow_up_trace` | `number` (a follow-up's number, the `<n>` of `FU-<n>`) | `follow_up_service.trace` | where a follow-up went: `follow_up` (number, kind, title, status, project, `issue_url`), `current_session`, `events`, `markdown` (proposed; no handover text) |
+| `get_follow_up_trace` | `number` (a follow-up's number, the `<n>` of `FU-<n>`) | `follow_up_service.trace` | where a follow-up went: `follow_up` (number, kind, title, status, project, `issues` without their titles), `current_session`, `events`, `markdown` (proposed; no handover text) |
 | `get_progress_report` | `time_range` or `months`, `projects`, `include_ongoing`, `status` | `progress_report_service.get_report` | the report: `range_label`, `markdown`, `projects`, `completed_count`, `ongoing_count` |
 | `log_checkpoint` | `session_id`, `note` | `checkpoint_service.log_session_note` | `{id, session_id, created_at}` |
 | `save_handover` | `session_id`, `file_name`, `note` (empty) | `handover_service.save_from_session` | `{number, title, session_id, file_name}` |
 
 `get_follow_up_trace` was called `get_issue_trace` (parameter `issue_id`) before follow-ups replaced issues. There is no alias, so a client that called the old name must use the new name and parameter.
+
+`follow_up.issues` replaces the single field `issue_url`, which is gone, because a follow-up can have several [linked issues](API-Routes.md#linked-issues).
 
 Rules shared by the tools:
 

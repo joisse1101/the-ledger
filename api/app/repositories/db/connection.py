@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Callable, Generator, Optional
 
-from app.repositories.db import follow_up_upgrade, paths
+from app.repositories.db import follow_up_upgrade, linked_issue_upgrade, paths
 
 
 _BUSY_TIMEOUT_MS = 10_000
@@ -16,6 +16,9 @@ _BUSY_TIMEOUT_MS = 10_000
 FOLLOW_UP_KINDS = ("fix-later", "bookmark", "handover")
 FOLLOW_UP_STATUSES = ("waiting", "picked-up", "done")
 FOLLOW_UP_EVENT_KINDS = ("flagged", "handover_written", "picked_up", "linked", "dismissed", "done", "reopened")
+ISSUE_PROVIDERS = ("github", "gitlab")
+ISSUE_STATUSES = ("not-checked", "open", "closed", "not-planned")
+ISSUE_CHECK_ERRORS = ("", "not-found", "no-cli", "unreachable", "failed")
 
 
 def _one_of(values: tuple[str, ...]) -> str:
@@ -32,10 +35,29 @@ _LOG_SCHEMA = (
         note       TEXT NOT NULL DEFAULT '',
         project    TEXT NOT NULL DEFAULT '',            -- point in time: the project name when flagged
         status     TEXT NOT NULL DEFAULT 'waiting' CHECK (status {_one_of(FOLLOW_UP_STATUSES)}),
-        issue_url  TEXT NOT NULL DEFAULT '',            -- the GitHub issue, when one was created
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
     ) STRICT""",
+    f"""CREATE TABLE IF NOT EXISTS follow_up_issues (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,  -- also the order they were linked in
+        follow_up_id INTEGER NOT NULL REFERENCES follow_ups (id) ON DELETE RESTRICT,
+        provider     TEXT NOT NULL CHECK (provider {_one_of(ISSUE_PROVIDERS)}),
+        host         TEXT NOT NULL CHECK (length(host) > 0),       -- lower case, with the port when it has one
+        repo_path    TEXT NOT NULL CHECK (length(repo_path) > 0),  -- owner/repo, or a GitLab group path
+        issue_number INTEGER NOT NULL CHECK (issue_number > 0),
+        issue_status TEXT NOT NULL DEFAULT 'not-checked'
+                     CHECK (issue_status {_one_of(ISSUE_STATUSES)}),  -- as last read
+        issue_title  TEXT NOT NULL DEFAULT '',           -- as last read; empty until a check returned it
+        check_error  TEXT NOT NULL DEFAULT ''
+                     CHECK (check_error {_one_of(ISSUE_CHECK_ERRORS)}),  -- why the last check failed
+        checked_at   TEXT,                               -- the last saved check, failed or not; null: never checked
+        deleted_at   TEXT,                               -- set by Remove, cleared by its Undo
+        created_at   TEXT NOT NULL,
+        updated_at   TEXT NOT NULL
+    ) STRICT""",
+    "CREATE UNIQUE INDEX IF NOT EXISTS follow_up_issues_once ON follow_up_issues"
+    " (follow_up_id, provider, host, repo_path COLLATE NOCASE, issue_number) WHERE deleted_at IS NULL",
+    "CREATE INDEX IF NOT EXISTS follow_up_issues_by_follow_up ON follow_up_issues (follow_up_id, id)",
     f"""CREATE TABLE IF NOT EXISTS follow_up_events (
         id            INTEGER PRIMARY KEY AUTOINCREMENT,
         follow_up_id  INTEGER NOT NULL REFERENCES follow_ups (id) ON DELETE RESTRICT,
@@ -235,11 +257,14 @@ def _ensure_durable_schema(conn: sqlite3.Connection) -> None:
 
 def ensure_log_schema(conn: sqlite3.Connection) -> None:
     """The session log: checkpoints, handovers (and the last failed attempt per session), follow-ups and their
-    events, message flags, checkpoint flags, note flags and notes. An older store is upgraded first.
+    events and linked issues, message flags, checkpoint flags, note flags and notes. An older store is upgraded
+    first.
 
     Only `history.db` gets these (they must outlive the snapshot), so `ledger.db` never runs this.
     """
     follow_up_upgrade.upgrade_if_older(conn, _create_log_tables)
+    # Before the plain creation, so that a failed upgrade leaves no table behind.
+    linked_issue_upgrade.upgrade_if_older(conn, _create_log_tables)
     _create_log_tables(conn)
     # history.db is never recreated, so a store made before a column was added lacks it. An older event keeps the
     # default 0 (it cannot be restored), an older handover the default 'ledger'.

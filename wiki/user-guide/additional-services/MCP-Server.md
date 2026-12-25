@@ -98,9 +98,11 @@ You do not call the tools yourself. Ask in plain words and Claude Code picks the
 - "Show that session again, including the tool calls and their results." uses `read_messages` with tool results turned on. Each call and result then appears in its place. A text, input or result longer than 20,000 characters is cut and marked as cut.
 - "How much did I spend in the past month, grouped by branch?" uses `get_overview`.
 - "Which sessions are running now, and is any waiting on me?" uses `list_live_sessions`.
-- "Where did follow-up FU-3 go?" uses `get_follow_up_trace`. It returns the follow-up's status, the session that continues it and its steps, without the handover text.
+- "Where did follow-up FU-3 go?" uses `get_follow_up_trace`. It returns the follow-up's status, its linked issues, the session that continues it and its steps, without the handover text or the issues' titles.
 
 The tool `get_follow_up_trace` replaces `get_issue_trace`, and the old name no longer works. If you have a script, prompt or permission rule that calls `get_issue_trace`, change it to the new name and pass `number` instead of `issue_id`.
+
+The answer's list `follow_up.issues` replaces the single link `issue_url`, because a follow-up can have several issues. If a script or prompt reads `issue_url`, change it to read `url` from each entry of the list.
 
 ## What can be written
 

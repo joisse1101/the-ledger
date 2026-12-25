@@ -819,6 +819,27 @@ def test_get_follow_up_trace_equals_the_route_and_records_nothing(client):
     assert body == route and len(store.list_events([number])[number]) == 1
 
 
+def test_get_follow_up_trace_lists_the_linked_issues_without_their_titles(client):
+    from app.core.linked_issue import IssueRef
+    from app.repositories import linked_issue_store
+    from app.repositories.db import connection
+    number = _handover_follow_up(client)
+
+    empty, _ = call(client, "get_follow_up_trace", number=number)
+    for issue in (12, 3):
+        linked_issue_store.add(
+            number, IssueRef("github", "github.com", "alice/mock-app", issue), "2026-12-15T02:00:00+00:00"
+        )
+    with connection.connect_history() as conn:
+        conn.execute("UPDATE follow_up_issues SET issue_title = 'mock issue title'")
+    body, error = call(client, "get_follow_up_trace", number=number)
+
+    assert empty["follow_up"]["issues"] == []
+    assert error is None and [i["number"] for i in body["follow_up"]["issues"]] == [12, 3]
+    assert "mock issue title" not in json.dumps(body) and "issue_url" not in json.dumps([empty, body])
+    assert "https://github.com/alice/mock-app/issues/3" in body["markdown"]
+
+
 @pytest.mark.parametrize("asked", [999, 0])
 def test_get_follow_up_trace_of_an_unknown_number_is_an_error(client, asked):
     body, error = call(client, "get_follow_up_trace", number=asked)

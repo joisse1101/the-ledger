@@ -57,7 +57,8 @@ def _facts(follow_up: dict[str, Any]) -> handover_files.Continued:
     flag = next(iter(follow_up["flags"]), None)
     facts = {
         "follow_up_id": follow_up["id"], "kind": follow_up["kind"], "title": follow_up["title"],
-        "note": follow_up["note"], "issue_url": follow_up["issue_url"],
+        "note": follow_up["note"],
+        "issue_urls": tuple(issue["url"] for issue in follow_up["issues"]),
     }
     if flag is not None:
         facts.update(
@@ -97,13 +98,13 @@ def _file_body(follow_up: dict[str, Any]) -> str:
     number = f"FU-{follow_up['id']}"
     label = follow_up_trace.KIND_LABELS[follow_up["kind"]]
     title = " ".join(follow_up["title"].split())
-    issue = f"GitHub issue: {follow_up['issue_url']}\n" if follow_up["issue_url"] else ""
+    issues = "".join(f"GitHub issue: {issue['url']}\n" for issue in follow_up["issues"])
     flagged = "\n\n".join(_flagged_sections(follow_up)) or "None"
     return (
         f"---\nname: Follow-up {number}: {title}\n"
         f"description: Ledger follow-up {number} ({label}); read it when asked to continue it\n"
         "type: project\n---\n\n"
-        f"# {title}\n\nLedger follow-up {number}, {label}.\n{issue}\n"
+        f"# {title}\n\nLedger follow-up {number}, {label}.\n{issues}\n"
         f"## Note\n\n{follow_up['note'] or 'None'}\n\n"
         f"## Flagged\n\n{flagged}\n"
     )

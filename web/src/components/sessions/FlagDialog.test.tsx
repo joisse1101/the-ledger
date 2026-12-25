@@ -30,6 +30,11 @@ const TARGETS = {
   ],
 };
 const ISSUE_URL = "https://example.com/mock/alpha/issues/12";
+/** An issue the follow-up already links, so the new one is only named by the route's `url`. */
+const OTHER_ISSUE = {
+  id: 1, provider: "github", host: "example.com", repo: "mock/alpha", number: 3, url: "https://example.com/mock/alpha/issues/3",
+  label: "mock/alpha#3", status: "open", title: "Older issue", error: "", checked_at: null,
+};
 
 interface Api {
   saveFails?: "offline" | "conflict" | null;
@@ -55,7 +60,7 @@ function stubApi(api: Api = {}) {
       }
       if (input.endsWith("/handover/write")) return respond({ run: { action: "handover", state: "running", model: "sonnet" } }, 202);
       if (input.endsWith("/handover/run")) return respond({ run: api.run ?? null });
-      if (input.endsWith("/github-issue")) return respond({ follow_up: { id: 9, title: "t", issue_url: ISSUE_URL } });
+      if (input.endsWith("/github-issue")) return respond({ follow_up: { id: 9, title: "t", issues: [OTHER_ISSUE] }, url: ISSUE_URL });
       if (method === "POST") {
         if (api.saveFails === "offline") throw new TypeError("offline");
         if (api.saveFails === "conflict") return respond({ detail: "This message is already flagged." }, 409);

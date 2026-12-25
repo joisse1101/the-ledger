@@ -965,6 +965,22 @@ export interface FollowUpHandover extends HandoverView {
   folder_exists: boolean;
 }
 
+/** One issue a follow-up links to, on GitHub or GitLab. */
+export interface LinkedIssue {
+  id: number;
+  provider: "github" | "gitlab";
+  host: string;
+  repo: string;
+  number: number;
+  url: string;
+  label: string;
+  status: "not-checked" | "open" | "closed" | "not-planned";
+  title: string;
+  /** Why the last check failed; empty when it did not. */
+  error: "" | "not-found" | "no-cli" | "unreachable" | "failed";
+  checked_at: string | null;
+}
+
 export interface FollowUp {
   id: number;
   kind: FollowUpKind;
@@ -972,8 +988,8 @@ export interface FollowUp {
   note: string;
   project: string;
   status: FollowUpStatus;
-  /** The GitHub issue; empty when none was created. */
-  issue_url: string;
+  /** In the order they were linked. */
+  issues: LinkedIssue[];
   created_at: string;
   updated_at: string;
   flagged_in: FollowUpSession | null;
@@ -1055,7 +1071,7 @@ interface FlagFollowUpFields {
   follow_up_title: string;
   follow_up_kind: FollowUpKind;
   follow_up_status: FollowUpStatus;
-  issue_url: string;
+  issues: LinkedIssue[];
 }
 
 /** The flag on one checkpoint history row, from `GET /api/sessions/{id}/checkpoint-flags`. */

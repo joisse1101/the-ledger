@@ -12,7 +12,7 @@ const at = (h: number, m: number) => new Date(2026, 11, 15, h, m).toISOString();
 function flag(over: Partial<MessageFlag> = {}): MessageFlag {
   return {
     id: 5, session_id: "mock-1", message_index: 2, flagged_at: at(2, 52), note: "", follow_up_id: 9,
-    follow_up_title: "Widget tests need port 8501", follow_up_kind: "fix-later", follow_up_status: "waiting", issue_url: "", ...over,
+    follow_up_title: "Widget tests need port 8501", follow_up_kind: "fix-later", follow_up_status: "waiting", issues: [], ...over,
   };
 }
 

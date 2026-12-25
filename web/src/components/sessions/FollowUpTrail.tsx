@@ -7,7 +7,6 @@ import {
   FOLLOW_UP_STATUS_LABELS,
   actionsFor,
   handoverSessionDeleted,
-  issueNumber,
   originSearch,
   quotedMessage,
   trailSteps,
@@ -130,7 +129,6 @@ export function FollowUpTrail({ followUp, readOnly, back }: FollowUpTrailProps) 
   const handover = followUp.handover;
   const deleted = isHandover && handoverSessionDeleted(followUp);
   const readable = isHandover && handover && !deleted ? handover : null;
-  const number = issueNumber(followUp.issue_url);
   const now = new Date();
 
   const noteShown = reading && readable !== null;
@@ -192,13 +190,13 @@ export function FollowUpTrail({ followUp, readOnly, back }: FollowUpTrailProps) 
           <>
             {messages}
             {followUp.note && followUp.note.trim() !== followUp.title.trim() && <p className={styles.line}>{followUp.note}</p>}
-            {followUp.issue_url && (
-              <p className={styles.meta}>
-                <a href={followUp.issue_url} target="_blank" rel="noreferrer">
-                  GitHub issue{number ? ` #${number}` : ""}
+            {followUp.issues.map((issue) => (
+              <p key={issue.id} className={styles.meta}>
+                <a href={issue.url} target="_blank" rel="noreferrer">
+                  {issue.provider === "gitlab" ? "GitLab" : "GitHub"} issue #{issue.number}
                 </a>
               </p>
-            )}
+            ))}
             {quoted?.excerpt && <blockquote className={styles.quote}>“{quoted.excerpt}”</blockquote>}
             {removedLine(followUp.id, false)}
             {canAct && <FollowUpSuggestion followUp={followUp} busy={busy} handlers={handlers} why groupRef={whyRef} />}

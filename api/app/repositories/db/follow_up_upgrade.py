@@ -7,17 +7,14 @@ already upgraded, and nothing happens to it.
 
 from __future__ import annotations
 
-import filecmp
 import heapq
-import itertools
 import logging
-import os
 import sqlite3
 import uuid
-from pathlib import Path
-from typing import Any, Callable, Iterator, Optional
+from typing import Any, Callable, Optional
 
 from app.core.log_context import log_event
+from app.repositories.db import linked_issue_rows, store_copy
 
 logger = logging.getLogger(__name__)
 
@@ -159,12 +156,13 @@ def upgrade_if_older(conn: sqlite3.Connection, create_tables: CreateTables) -> N
         return
     # SQLite ignores the foreign key setting inside a transaction, so it is changed only outside one.
     conn.commit()
+    unreadable = 0
     try:
         conn.execute("PRAGMA foreign_keys = OFF")
         conn.execute("BEGIN IMMEDIATE")
         if _is_older(conn):  # another connection may have upgraded while this one waited
-            _save_copy(conn)  # under the write lock, so two starts never both save one
-            _upgrade(conn, create_tables)
+            store_copy.save_copy(conn, COPY_SUFFIX)  # under the write lock, so two starts never both save one
+            unreadable = _upgrade(conn, create_tables)
         conn.commit()
     except (sqlite3.Error, OSError) as err:
         log_event(logger, logging.ERROR, "history.upgrade_failed",
@@ -174,44 +172,9 @@ def upgrade_if_older(conn: sqlite3.Connection, create_tables: CreateTables) -> N
     finally:
         conn.rollback()  # does nothing after the commit
         conn.execute("PRAGMA foreign_keys = ON")
-
-
-def _copy_names(store: Path) -> Iterator[Path]:
-    """`<name>.before-follow-ups`, then `-2`, `-3` and so on."""
-    first = store.with_name(store.name + COPY_SUFFIX)
-    yield first
-    for number in itertools.count(2):
-        yield first.with_name(f"{first.name}-{number}")
-
-
-def _save_copy(conn: sqlite3.Connection) -> None:
-    """Copy the store beside itself, under the next free name, so a copy is never overwritten. When the newest
-    copy already holds the same bytes, no other is kept: an upgrade that keeps failing runs at every open and
-    would fill the disk. The copy is written under another name first, so a copy cut short is never mistaken
-    for a whole one. The caller holds the write lock."""
-    store = Path(next(row[2] for row in conn.execute("PRAGMA database_list") if row[1] == "main"))
-    newest = None
-    for copy in _copy_names(store):
-        if not copy.exists():
-            break
-        newest = copy
-    partial = store.with_name(f"{store.name}{COPY_SUFFIX}.{uuid.uuid4().hex}.partial")
-    try:
-        # A second connection, because one that is in a write transaction cannot be the source of a backup.
-        source = sqlite3.connect(store)
-        try:
-            source.execute("PRAGMA query_only = ON")
-            target = sqlite3.connect(partial)
-            try:
-                source.backup(target)
-            finally:
-                target.close()
-        finally:
-            source.close()
-        if newest is None or not filecmp.cmp(newest, partial, shallow=False):
-            os.replace(partial, copy)
-    finally:
-        partial.unlink(missing_ok=True)
+    if unreadable:
+        log_event(logger, logging.WARNING, "history.upgrade_links_unreadable",
+                  "Issue links that could not be read were kept in the notes", links=unreadable)
 
 
 def _rows(conn: sqlite3.Connection, table: str, order: str = "id") -> list[dict[str, Any]]:
@@ -336,9 +299,10 @@ def _issue_status(issue: dict[str, Any], kind: str, events: list[dict[str, Any]]
 
 def _convert_issues(
     conn: sqlite3.Connection, old: dict[str, list[dict[str, Any]]], sessions: dict[str, dict[str, str]]
-) -> None:
+) -> int:
     """One follow-up per issue, with the issue's number. An issue's only flag gives its notes to the
-    follow-up (the flag's note is emptied); several flags keep their own."""
+    follow-up (the flag's note is emptied); several flags keep their own. Returns how many issue links could
+    not be read and went to a note."""
     links: dict[int, list[dict[str, Any]]] = {}
     for link in old["issue_sessions"]:
         links.setdefault(link["issue_id"], []).append(link)
@@ -350,6 +314,7 @@ def _convert_issues(
         if flag["issue_id"] is not None:
             flags.setdefault(flag["issue_id"], []).append(flag)
 
+    unreadable = 0
     for issue in old["flagged_issues"]:
         own = events.get(issue["id"], [])
         if any(event["kind"] == "handover_written" for event in own):
@@ -365,10 +330,15 @@ def _convert_issues(
             evidence[0]["note"] = evidence[0]["evidence_note"] = ""
         _insert(conn, "follow_ups", {
             "id": issue["id"], "kind": kind, "title": _issue_title(issue, kind),
-            "note": note, "project": issue["repo"], "status": status, "issue_url": issue["issue_url"],
+            "note": note, "project": issue["repo"], "status": status,
             "created_at": issue["created_at"], "updated_at": issue["updated_at"],
         })
         _add_events(conn, issue["id"], history)
+        if issue["issue_url"] and not linked_issue_rows.keep_link(
+            conn, issue["id"], issue["issue_url"], issue["updated_at"]
+        ):
+            unreadable += 1
+    return unreadable
 
 
 def _set_sequence(conn: sqlite3.Connection, table: str, older: Optional[int]) -> None:
@@ -437,8 +407,8 @@ def _warn_of_orphans(old: dict[str, list[dict[str, Any]]]) -> None:
                   "Links and events of issues that no longer exist were dropped", links=links, events=events)
 
 
-def _upgrade(conn: sqlite3.Connection, create_tables: CreateTables) -> None:
-    """The whole conversion, inside the caller's transaction."""
+def _upgrade(conn: sqlite3.Connection, create_tables: CreateTables) -> int:
+    """The whole conversion, inside the caller's transaction; returns how many issue links went to a note."""
     _catch_up(conn)
     sequences = dict(conn.execute("SELECT name, seq FROM sqlite_sequence").fetchall())
     old = {table: _rows(conn, table) for table in (*_REBUILT, "flagged_issues", "issue_events")}
@@ -449,7 +419,7 @@ def _upgrade(conn: sqlite3.Connection, create_tables: CreateTables) -> None:
         conn.execute(f"DROP TABLE {table}")
     create_tables(conn)
 
-    _convert_issues(conn, old, sessions)
+    unreadable = _convert_issues(conn, old, sessions)
     # Before any new follow-up, or one would take the number of a deleted issue.
     _set_sequence(conn, "follow_ups", sequences.get("flagged_issues"))
     _convert_bare_flags(conn, old, sessions)
@@ -483,3 +453,4 @@ def _upgrade(conn: sqlite3.Connection, create_tables: CreateTables) -> None:
             f"cannot upgrade to follow-ups: {len(broken)} row(s) refer to a missing issue,"
             f" first in table {broken[0][0]}"
         )
+    return unreadable

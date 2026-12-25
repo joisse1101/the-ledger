@@ -38,7 +38,7 @@ const ORIGIN = {
 
 function followUp(over: Partial<FollowUp> = {}): FollowUp {
   return {
-    id: 1, kind: "fix-later", title: "Focus ring", note: "", project: "lib", status: "waiting", issue_url: "",
+    id: 1, kind: "fix-later", title: "Focus ring", note: "", project: "lib", status: "waiting", issues: [],
     created_at: at(14, 8), updated_at: at(14, 8), flagged_in: ORIGIN, current_session: null,
     steps: [], flags: [], notes: [], handover: null, ...over,
   };

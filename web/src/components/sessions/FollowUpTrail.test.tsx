@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createQueryClient } from "../../api/queryClient";
-import type { FollowUp, FollowUpFlag, FollowUpStep, Note } from "../../api/types";
+import type { FollowUp, FollowUpFlag, FollowUpStep, LinkedIssue, Note } from "../../api/types";
 import { FollowUpsView } from "./FollowUpsView";
 
 const iso = (day: number, h: number, m = 0) => new Date(2026, 11, day, h, m).toISOString();
@@ -27,10 +27,17 @@ function step(over: Partial<FollowUpStep> = {}): FollowUpStep {
   };
 }
 
+function issue(over: Partial<LinkedIssue> & { id: number; number: number; url: string }): LinkedIssue {
+  return {
+    provider: "github", host: "github.com", repo: "alice/mock-app", label: `alice/mock-app#${over.number}`,
+    status: "not-checked", title: "", error: "", checked_at: null, ...over,
+  };
+}
+
 function followUp(over: Partial<FollowUp> = {}): FollowUp {
   return {
     id: 14, kind: "handover", title: "Backup task retries", note: "Retries work.", project: "alpha", status: "waiting",
-    issue_url: "", created_at: iso(14, 23, 58), updated_at: iso(14, 23, 58), flagged_in: ORIGIN, current_session: null,
+    issues: [], created_at: iso(14, 23, 58), updated_at: iso(14, 23, 58), flagged_in: ORIGIN, current_session: null,
     steps: [], flags: [], notes: [], handover: HANDOVER, ...over,
   };
 }
@@ -270,7 +277,7 @@ describe("the trail", () => {
     expect(within(trail).queryByRole("button", { name: "Read handover" })).toBeNull();
   });
 
-  it("several flags on an older follow-up: each with its note and link, then its notes and issue", async () => {
+  it("several flags on an older follow-up: each with its note and link, then its notes and issues", async () => {
     const flag = (id: number, over: object): FollowUpFlag =>
       ({
         type: "message", flag_id: id, session_id: "mock-a", session_title: "Release lib", session_deleted: false,
@@ -283,7 +290,11 @@ describe("the trail", () => {
     } as Note;
     stubApi(
       followUp({
-        kind: "fix-later", handover: null, issue_url: "https://example.com/acme/app/issues/12", notes: [note],
+        kind: "fix-later", handover: null, notes: [note],
+        issues: [
+          issue({ id: 1, number: 12, url: "https://example.com/alice/mock-app/issues/12" }),
+          issue({ id: 2, provider: "gitlab", host: "gitlab.example.com", number: 7, url: "https://gitlab.example.com/alice/mock-app/-/issues/7" }),
+        ],
         flags: [flag(1, {}), flag(2, {}), flag(3, { session_id: "mock-c", session_title: null, session_deleted: true })],
       }),
     );
@@ -297,7 +308,11 @@ describe("the trail", () => {
       "href", "/sessions?view=followups&followup=14&session=mock-a&message=2",
     );
     expect(within(trail).getByRole("article", { name: /^Note by you/ })).toHaveTextContent("Next action: Run it at 02:00");
-    expect(within(trail).getByRole("link", { name: "GitHub issue #12" })).toHaveAttribute("href", "https://example.com/acme/app/issues/12");
+    const links = within(trail).getAllByRole("link", { name: / issue #/ });
+    expect(links.map((link) => [link.textContent, link.getAttribute("href")])).toEqual([
+      ["GitHub issue #12", "https://example.com/alice/mock-app/issues/12"],
+      ["GitLab issue #7", "https://gitlab.example.com/alice/mock-app/-/issues/7"],
+    ]);
   });
 
   it("on another device shows no action, says why, and still lets it read the note", async () => {

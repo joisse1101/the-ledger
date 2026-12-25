@@ -307,11 +307,9 @@ def test_two_connections_can_add_the_column_at_once(isolated_db):
 def test_update_keeps_unset_fields(isolated_db):
     row = _follow_up(note="n")
 
-    after = store.update_follow_up(row["id"], LATER, issue_url="https://example.com/issues/1")
+    after = store.update_follow_up(row["id"], LATER, title="Renamed")
 
-    assert (after["title"], after["note"], after["issue_url"], after["updated_at"]) == (
-        "Bug", "n", "https://example.com/issues/1", LATER,
-    )
+    assert (after["title"], after["note"], after["updated_at"]) == ("Renamed", "n", LATER)
 
 
 def test_follow_ups_list_newest_first_by_status_kind_and_session(isolated_db):

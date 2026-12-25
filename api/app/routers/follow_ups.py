@@ -120,5 +120,4 @@ def post_follow_up_restore(follow_up_id: int, body: ActionBody, request: Request
 @router.post("/api/follow-ups/{follow_up_id}/github-issue")
 async def post_follow_up_github_issue(follow_up_id: int, body: GithubIssueBody, request: Request) -> dict:
     _local_only(request)
-    follow_up = await run_in_threadpool(issue_service.write_issue, follow_up_id, body.target_id, body.title, body.body)
-    return {"follow_up": follow_up}
+    return await run_in_threadpool(issue_service.write_issue, follow_up_id, body.target_id, body.title, body.body)

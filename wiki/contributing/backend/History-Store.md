@@ -74,7 +74,7 @@ This merge is the only thing that changed for callers. `claude_transcripts.py`, 
 
 ### Follow-ups and their events
 
-`follow_ups` holds one row per thing to come back to: `kind` (`fix-later`, `bookmark` or `handover`), `title`, `note`, `project` (the project name when it was flagged), `status` (`waiting`, `picked-up` or `done`), `issue_url` and the two timestamps. A `CHECK` refuses any other kind or status. The number shown as `FU-<id>` is never reused.
+`follow_ups` holds one row per thing to come back to: `kind` (`fix-later`, `bookmark` or `handover`), `title`, `note`, `project` (the project name when it was flagged), `status` (`waiting`, `picked-up` or `done`) and the two timestamps. A `CHECK` refuses any other kind or status. The number shown as `FU-<id>` is never reused.
 
 `follow_up_events` holds what happened to each one: `action_id`, `kind` (`flagged`, `handover_written`, `picked_up`, `linked`, `dismissed`, `done` or `reopened`), `how` (`ledger`, `session_id`, `prompt`, `hand` or `you`), `session_id`, `session_title`, `pointer`, `message_count`, `undone_at`, `created_at` and `is_restorable`. A `CHECK` requires a session for every kind but `flagged`, `done` and `reopened`. `session_id` is not a foreign key, so an event outlives its session.
 
@@ -83,6 +83,12 @@ The status is a replay of the events that are not undone. The store is given the
 A `dismissed` event is the user's no to a suggested session: it changes no status, and Undo and Restore work on it like on a link.
 
 Restore puts an undone link, pickup or `dismissed` back, with the `done` the same undo took: it clears `undone_at` and the `message_count` the undo set. `is_restorable` says which events that is. It is 1 only on the events the newest undo marked, and recording an event or another undo clears it. A store made before the column gets it added on opening, with 0 everywhere, so its earlier undos cannot be restored. No route answers the column.
+
+### Linked issues
+
+`follow_up_issues` holds the issues a follow-up is linked to, one row each: `follow_up_id`, `provider` (`github` or `gitlab`), `host` (lower case, with the port when it has one), `repo_path`, `issue_number`, `issue_status` (`not-checked`, `open`, `closed` or `not-planned`), `issue_title`, `check_error` (empty, `not-found`, `no-cli`, `unreachable` or `failed`), `checked_at`, `deleted_at` (set when the issue is removed) and the two timestamps. The status and the title are copies of what the server last said. A `CHECK` refuses any other value, and a unique index refuses the same issue twice on one follow-up, in any letter case, among the rows that are not removed.
+
+The link is not stored, because it follows from `provider`, `host`, `repo_path` and `issue_number` (`IssueRef` in `api/app/core/linked_issue.py`). The store is `api/app/repositories/linked_issue_store.py`, which lists a follow-up's issues in the order they were linked. Undo of a note keeps a follow-up that has any row here, a removed one included.
 
 ### Flags and notes
 
@@ -122,12 +128,24 @@ The upgrade is one transaction, so it completes or leaves the older data as it w
 - A flag with no issue becomes a Waiting Bookmark.
 - The latest handover of a session with no issue becomes a Waiting Handover.
 - An Issue note becomes a flagged Thought.
+- A filed issue's link becomes a linked issue, or goes to the end of the note when it is not the address of an issue.
 
 A row that names a missing issue rolls the whole upgrade back, and every later open raises until it is fixed.
 
+### The upgrade to linked issues
+
+A store whose `follow_ups` still has the column `issue_url` is upgraded at its first open, by `api/app/repositories/db/linked_issue_upgrade.py`, so a second start does nothing. A store from before follow-ups does not pass through it: the upgrade above writes the linked issues itself.
+
+The store is first copied to `history.db.before-linked-issues`, by the same rules as the copy above (`api/app/repositories/db/store_copy.py`). The upgrade is one transaction, checked again under the write lock, so two starts upgrade once. It does this:
+
+- `follow_up_issues` is made.
+- Each link becomes a linked issue of the same follow-up, Not checked, dated with the follow-up's last change.
+- A link that is not the address of an issue goes to the end of the follow-up's note as `GitHub issue: <link>`, and the log says how many.
+- The column `issue_url` is dropped, which needs SQLite 3.35 or newer.
+
 ### Going back to an older version
 
-An older version cannot read the upgraded store. To go back, stop the Ledger, put the copy from the last upgrade (the highest number) in place of `history.db` (and remove any `history.db-wal` and `history.db-shm` files), then start the older version. Everything saved after the upgrade is lost.
+An older version cannot read the upgraded store. To go back, pick the copy that fits it: `history.db.before-linked-issues` for a version with follow-ups and one issue link, `history.db.before-follow-ups` for a version with issues. Stop the Ledger, put the newest copy of that name (the highest number) in place of `history.db` (and remove any `history.db-wal` and `history.db-shm` files), then start the older version. Everything saved after that copy is lost.
 
 ## Correcting placement rows
 

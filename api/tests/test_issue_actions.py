@@ -12,10 +12,12 @@ from app.repositories import checkpoint_flag_store, note_store, session_log_stor
 from app.repositories.claude_sessions import ClaudeSession
 from app.repositories.db import snapshot
 from app.services import follow_up_service, issue_service, repo_target_service
+from log_events import events
 from test_api_data import TOKEN, _add_session, _client, _remote_client
 
 SID = "mock-a"
-URL = "https://example.com/acme/app/issues/12"
+URL = "https://github.com/alice/mock-app/issues/12"
+SECOND = "https://github.com/alice/mock-app/issues/13"
 
 
 class FakeGh:
@@ -56,6 +58,14 @@ def _flag(note="Focus ring is missing."):
     return follow_up_service.flag_session(SID, "fix-later", note=note, title="Focus ring")["follow_up"]
 
 
+def _links(follow_up):
+    return [issue["url"] for issue in follow_up["issues"]]
+
+
+def _stored_links(follow_up_id):
+    return _links(follow_up_service.get_follow_up(follow_up_id))
+
+
 def test_draft_is_made_from_the_note_and_the_session(world):
     resp = _client().post("/api/follow-ups/draft", json={"note": "Focus ring is missing. Bad.", "session_id": SID})
     drafted = resp.json()
@@ -77,26 +87,49 @@ def test_write_creates_the_issue_in_the_target_folder_and_keeps_its_link(world):
                           json={"target_id": target.id, "title": " Title ", "body": "Body"})
 
     assert resp.status_code == 200
-    assert tuple(resp.json()["follow_up"][key] for key in ("issue_url", "status", "project")) == (URL, "waiting", "alpha")
+    follow_up = resp.json()["follow_up"]
+    assert resp.json()["url"] == URL and _links(follow_up) == [URL]
+    assert (follow_up["status"], follow_up["project"]) == ("waiting", "alpha")
     assert gh.calls == [(str(folder), "Title", "Body")]
 
 
-def test_write_twice_is_a_conflict_and_calls_gh_once(world):
+def test_a_second_issue_joins_the_list_and_the_answer_names_the_new_one(world):
     gh, _, target = world
     follow_up = _flag()
+    url = f"/api/follow-ups/{follow_up['id']}/github-issue"
     body = {"target_id": target.id, "title": "T"}
-    assert _client().post(f"/api/follow-ups/{follow_up['id']}/github-issue", json=body).status_code == 200
-    assert _client().post(f"/api/follow-ups/{follow_up['id']}/github-issue", json=body).status_code == 409
-    assert len(gh.calls) == 1
+    assert _client().post(url, json=body).status_code == 200
+    gh.url = SECOND
+
+    resp = _client().post(url, json=body)
+
+    assert resp.status_code == 200 and resp.json()["url"] == SECOND
+    assert _links(resp.json()["follow_up"]) == [URL, SECOND] and len(gh.calls) == 2
+
+
+def test_an_unreadable_link_is_named_in_the_refusal_and_not_kept(world, logged):
+    gh, _, target = world
+    gh.url = "https://github.com/alice/mock-app/pull/12"
+    follow_up = _flag()
+
+    resp = _client().post(f"/api/follow-ups/{follow_up['id']}/github-issue", json={"target_id": target.id, "title": "T"})
+
+    assert resp.status_code == 409 and gh.url in resp.json()["detail"]
+    assert _stored_links(follow_up["id"]) == []
+    lost = [attributes for name, _, attributes in events(logged) if name == "follow_up.issue_link_lost"]
+    assert len(lost) == 1 and gh.url not in str(logged)
 
 
 def test_a_failed_gh_is_a_conflict_and_keeps_no_link(world):
     gh, _, target = world
-    gh.url = None
     follow_up = _flag()
-    resp = _client().post(f"/api/follow-ups/{follow_up['id']}/github-issue", json={"target_id": target.id, "title": "T"})
+    url = f"/api/follow-ups/{follow_up['id']}/github-issue"
+    body = {"target_id": target.id, "title": "T"}
+    assert _client().post(url, json=body).status_code == 200
+    gh.url = None
+    resp = _client().post(url, json=body)
     assert resp.status_code == 409 and "GitHub CLI" in resp.json()["detail"]
-    assert store.get_follow_up(follow_up["id"])["issue_url"] == ""
+    assert _stored_links(follow_up["id"]) == [URL]
 
 
 def test_write_refuses_an_unknown_target_a_path_and_a_blank_title(world):
@@ -145,7 +178,7 @@ def test_each_source_saves_the_follow_up_and_answers_the_created_issue(world, pa
     resp = _flag_with_issue(path, target.id, **extra)
 
     assert resp.status_code == 201 and resp.json()["github"] == {"url": URL}
-    assert resp.json()["follow_up"]["issue_url"] == URL and resp.json()["follow_up"]["title"] == "Focus ring"
+    assert _links(resp.json()["follow_up"]) == [URL] and resp.json()["follow_up"]["title"] == "Focus ring"
     assert gh.calls == [(str(folder), "Focus ring", "B")]
 
 
@@ -158,11 +191,10 @@ def test_each_source_keeps_the_follow_up_when_github_refuses_and_a_retry_links_i
 
     follow_up = resp.json()["follow_up"]
     assert resp.status_code == 201 and "GitHub CLI" in resp.json()["github"]["error"]
-    assert follow_up["issue_url"] == "" and len(store.list_follow_ups()) == 1
+    assert follow_up["issues"] == [] and len(store.list_follow_ups()) == 1
     gh.url = URL
     url = f"/api/follow-ups/{follow_up['id']}/github-issue"
-    assert _client().post(url, json={"target_id": target.id, "title": "T"}).json()["follow_up"]["issue_url"] == URL
-    assert _client().post(url, json={"target_id": target.id, "title": "T"}).status_code == 409
+    assert _links(_client().post(url, json={"target_id": target.id, "title": "T"}).json()["follow_up"]) == [URL]
     assert len(gh.calls) == 2
 
 

@@ -606,12 +606,13 @@ export function useRetryHandoverFollowUp() {
   });
 }
 
-/** Creates a follow-up's GitHub issue with the GitHub CLI. Local requests only; 409 when `gh` fails or it has one. */
+/** Creates a follow-up's GitHub issue with the GitHub CLI. Local requests only; 409 when `gh` fails.
+ *  `url` names the new issue, as the follow-up may link others. */
 export function useWriteIssue() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: ({ id, ...request }: IssueWriteRequest & { id: number }) =>
-      apiFetch<{ follow_up: FollowUp }>(`/api/follow-ups/${id}/github-issue`, {
+      apiFetch<{ follow_up: FollowUp; url: string }>(`/api/follow-ups/${id}/github-issue`, {
         method: "POST",
         headers: JSON_HEADERS,
         body: JSON.stringify(request),

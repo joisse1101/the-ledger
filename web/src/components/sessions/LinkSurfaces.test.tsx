@@ -19,7 +19,7 @@ function stubApi({ gone = false } = {}) {
     created_at: iso(15, 3), pointer: "h.md", follow_up: { id: 9, title: TITLE, status: linked ? "done" : "waiting" }, follow_up_error: "",
   });
   const followUp = () => ({
-    id: 9, kind: "handover", title: TITLE, note: "", project: "alpha", status: linked ? "done" : "waiting", issue_url: "",
+    id: 9, kind: "handover", title: TITLE, note: "", project: "alpha", status: linked ? "done" : "waiting", issues: [],
     created_at: iso(15, 3), updated_at: iso(15, 3), flagged_in: null, steps: [], flags: [], notes: [], handover: null,
     current_session: linked ? { session_id: "s2", title: "Day two", deleted: false, how: "hand", at: iso(15, 8) } : null,
   });

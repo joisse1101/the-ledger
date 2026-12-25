@@ -341,7 +341,8 @@ def register(server: MCPServer) -> None:
     ))
     add(get_follow_up_trace, (
         "Follow where a follow-up went: one thing the user flagged to come back to (a Fix later, a Bookmark or a "
-        "Handover). It returns the follow-up (number, kind, title, status Waiting, Picked up or Done and project), "
+        "Handover). It returns the follow-up (number, kind, title, status Waiting, Picked up or Done, project and "
+        "its linked issues, without their titles), "
         "the session that continues it, and its steps oldest first: flagged, handover "
         "written, picked up, linked by hand, suggestion declined, marked done and reopened, each with its time, how it was found, "
         "session id, session title and handover file name; plus the same facts as text in 'markdown'. It returns no "

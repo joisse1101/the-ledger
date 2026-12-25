@@ -235,7 +235,6 @@ class NewFollowUp:
     title: str
     note: str = ""
     project: str = ""
-    issue_url: str = ""
 
 
 @dataclass(frozen=True)
@@ -284,10 +283,8 @@ def insert_follow_up(
     """A new Waiting follow-up and its first event, inside the caller's transaction. The flag stores use this
     to save a flag with its follow-up, all or nothing."""
     follow_up_id = conn.execute(
-        "INSERT INTO follow_ups (kind, title, note, project, issue_url, created_at, updated_at)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?)",
-        (follow_up.kind, follow_up.title, follow_up.note, follow_up.project, follow_up.issue_url,
-         created_at, created_at),
+        "INSERT INTO follow_ups (kind, title, note, project, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+        (follow_up.kind, follow_up.title, follow_up.note, follow_up.project, created_at, created_at),
     ).lastrowid
     _insert_event(conn, follow_up_id, action_id or new_action_id(), event, created_at)
     return _get_follow_up(conn, follow_up_id)
@@ -321,15 +318,13 @@ def get_follow_up(follow_up_id: int) -> Optional[dict[str, Any]]:
 
 
 def update_follow_up(
-    follow_up_id: int, updated_at: str, title: Optional[str] = None, note: Optional[str] = None,
-    issue_url: Optional[str] = None,
+    follow_up_id: int, updated_at: str, title: Optional[str] = None, note: Optional[str] = None
 ) -> Optional[dict[str, Any]]:
     """Set the given fields (None leaves one as it was). The status changes only through events."""
     with connection.connect_history() as conn:
         conn.execute(
-            "UPDATE follow_ups SET updated_at = ?, title = COALESCE(?, title), note = COALESCE(?, note),"
-            " issue_url = COALESCE(?, issue_url) WHERE id = ?",
-            (updated_at, title, note, issue_url, follow_up_id),
+            "UPDATE follow_ups SET updated_at = ?, title = COALESCE(?, title), note = COALESCE(?, note) WHERE id = ?",
+            (updated_at, title, note, follow_up_id),
         )
         return _get_follow_up(conn, follow_up_id)
 
