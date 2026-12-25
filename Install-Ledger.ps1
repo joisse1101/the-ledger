@@ -6,8 +6,7 @@ machine from one checklist.
 .DESCRIPTION
 Run once after cloning (and again whenever you want to change what is installed). It shows one
 checklist of the optional extras: the desktop widget shortcut, starting the widget at sign-in, the
-chime hooks, the toast hooks, the relay hook, the lineage hook, the /handover command and the daily history
-backup task.
+chime hooks, the toast hooks, the relay hook, the lineage hook and the daily history backup task.
 Each row says whether it is installed, and the highlighted row says what the extra does, what it
 changes on the machine and what leaving it out means. Installed extras start ticked. Up/Down move,
 Space ticks, Enter applies, Esc cancels with nothing changed.
@@ -60,7 +59,7 @@ and a different port is reported as failed. With -RelayHook no, an out-of-date h
 and a warning says dashboard answers will not reach your sessions until it is reinstalled.
 
 Each extra is installed by its own script (widget\Install-WidgetShortcut.ps1,
-hooks\Install-ClaudeHooks.ps1 (chimes, toasts, relay, lineage and the /handover command each get their own call),
+hooks\Install-ClaudeHooks.ps1 (chimes, toasts, relay and lineage each get their own call),
 hooks\ledgerScripts\Install-HistoryBackupTask.ps1) and removed by its own (widget\Uninstall-WidgetShortcut.ps1,
 hooks\Uninstall-ClaudeHooks.ps1, hooks\ledgerScripts\Uninstall-HistoryBackupTask.ps1); none asks anything
 itself. Running this again is safe: shortcuts, hook entries and the scheduled task are updated in
@@ -113,11 +112,6 @@ Answer a session's blocking prompts from the dashboard.
 The session-start hook that lets the dashboard show which session started which. It records its links
 in the history folder of the copy the extras target, so the stable copy's when one is installed.
 
-.PARAMETER HandoverCommand
-The /handover command: one skill file in your Claude Code skills folder, which makes an open session write
-its own handover and save it to Follow-ups. It needs the Ledger's MCP server connected to Claude Code. A
-handover skill of your own is left as it is, and the installer says so.
-
 .PARAMETER BackupTask
 The daily history backup scheduled task.
 
@@ -146,7 +140,7 @@ Show this help and exit (-h works too).
 Show the checklist: tick what you want, untick what you want removed, press Enter.
 
 .EXAMPLE
-.\Install-Ledger.ps1 -Shortcut yes -Autostart no -ChimeHooks no -ToastHooks no -RelayHook no -LineageHook no -HandoverCommand no -BackupTask yes
+.\Install-Ledger.ps1 -Shortcut yes -Autostart no -ChimeHooks no -ToastHooks no -RelayHook no -LineageHook no -BackupTask yes
 Unattended: the shortcut and the backup task only.
 
 .EXAMPLE
@@ -168,7 +162,6 @@ param(
     [ValidateSet('ask', 'yes', 'no', 'remove')][string]$ToastHooks = 'ask',
     [ValidateSet('ask', 'yes', 'no', 'remove')][string]$RelayHook = 'ask',
     [ValidateSet('ask', 'yes', 'no', 'remove')][string]$LineageHook = 'ask',
-    [ValidateSet('ask', 'yes', 'no', 'remove')][string]$HandoverCommand = 'ask',
     [ValidateSet('ask', 'yes', 'no', 'remove')][string]$BackupTask = 'ask',
     [switch]$Yes,
     [string]$Release,
@@ -602,7 +595,6 @@ $script:ExtraNames = [ordered]@{
     toast     = 'toast hooks'
     relay     = 'relay hook'
     lineage   = 'lineage hook'
-    handover  = '/handover command'
     backup    = 'history backup task'
 }
 
@@ -615,7 +607,6 @@ function Get-SwitchAnswers {
         toast     = $ToastHooks
         relay     = $RelayHook
         lineage   = $LineageHook
-        handover  = $HandoverCommand
         backup    = $BackupTask
     }
     if ($Yes) {
@@ -744,11 +735,6 @@ $script:ExtraActions = @{
         Install = { & (Join-Path $extrasRoot 'hooks\Install-ClaudeHooks.ps1') -IncludeLineage -SkipToastHooks -LinksFile $lineageLinksFile }
         Remove  = { & (Join-Path $extrasRoot 'hooks\Uninstall-ClaudeHooks.ps1') -IncludeLineage -SkipToastHooks }
     }
-    handover  = @{
-        Blocked = { Get-HandoverSkillBlock }
-        Install = { & (Join-Path $extrasRoot 'hooks\Install-ClaudeHooks.ps1') -IncludeHandoverCommand -SkipToastHooks }
-        Remove  = { & (Join-Path $extrasRoot 'hooks\Uninstall-ClaudeHooks.ps1') -IncludeHandoverCommand -SkipToastHooks }
-    }
     backup    = @{
         Install = { & (Join-Path $extrasRoot 'hooks\ledgerScripts\Install-HistoryBackupTask.ps1') -TaskName $TaskName }
         Remove  = { & (Join-Path $extrasRoot 'hooks\ledgerScripts\Uninstall-HistoryBackupTask.ps1') -TaskName $TaskName }
@@ -757,18 +743,9 @@ $script:ExtraActions = @{
 
 function Invoke-ExtraStep {
     # Runs one extra's install, reinstall or removal and returns its final state word. A failure is
-    # reported and returned as 'failed', so the other extras still run. An extra with a Blocked check
-    # that names a reason is not installed: it says why and returns 'skipped'.
+    # reported and returned as 'failed', so the other extras still run.
     param([string]$Key, [ValidateSet('install', 'reinstall', 'remove')][string]$Action)
     $name = $script:ExtraNames[$Key]
-    if ($Action -ne 'remove' -and $script:ExtraActions[$Key].ContainsKey('Blocked')) {
-        $reason = & $script:ExtraActions[$Key].Blocked
-        if ($reason) {
-            Write-Host ''
-            Write-Host "Not installing ${name}: $reason"
-            return 'skipped'
-        }
-    }
     $progress = @{ install = 'Installing'; reinstall = 'Reinstalling'; remove = 'Removing' }[$Action]
     $done = @{ install = 'installed'; reinstall = 'reinstalled'; remove = 'removed' }[$Action]
     Write-Host ''

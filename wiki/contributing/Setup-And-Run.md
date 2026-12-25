@@ -3,7 +3,7 @@
 This page explains how to install, start and stop the Ledger, how its ports are chosen, and how to schedule the history backup. Two scripts at the repo root do the work. Remote mode is defined in the [Glossary](../Glossary.md#remote-mode).
 
 ```powershell
-.\Install-Ledger.ps1   # once, optional: the extras (widget shortcut, chime hooks, toast hooks, relay hook, lineage hook, /handover command, backup task)
+.\Install-Ledger.ps1   # once, optional: the extras (widget shortcut, chime hooks, toast hooks, relay hook, lineage hook, backup task)
 .\Start-Ledger.ps1     # every time: checks, repairs, starts and verifies
 ```
 
@@ -15,7 +15,7 @@ This page explains how to install, start and stop the Ledger, how its ports are 
 
 `Install-Ledger.ps1` shows one checklist of every extra, with what is already installed ticked. Move with the arrow keys, tick with space, apply with enter, cancel with escape. The highlighted row says what the extra does, what it changes on the machine and what leaving it out means. Ticking a missing extra installs it, leaving an installed one ticked reinstalls it, and unticking an installed one removes it after one confirmation. Installing or reinstalling the widget shortcut or the startup entry also installs the widget's packages up front. [Install and release](Install-And-Release.md#the-extras-checklist) has the details.
 
-Running it again updates what is installed in place and duplicates nothing. When a stable copy is installed, a run from a checkout hands the extras to the stable copy's installer (`app\current\Install-Ledger.ps1`), so the shortcut, the startup entry, the backup task, the relay hook and the lineage hook target the stable copy. The lineage hook records its links in the stable copy's history folder. They point through the `app\current` junction, so an upgrade or rollback needs no reinstall. The `/handover` command is one skill file copied into `%USERPROFILE%\.claude\skills`; it needs the Ledger's MCP server connected to Claude Code, and a re-run copies the current version. See [Hooks](services/Hooks.md) and [Widget](services/Widget.md) for the extras themselves.
+Running it again updates what is installed in place and duplicates nothing. When a stable copy is installed, a run from a checkout hands the extras to the stable copy's installer (`app\current\Install-Ledger.ps1`), so the shortcut, the startup entry, the backup task, the relay hook and the lineage hook target the stable copy. The lineage hook records its links in the stable copy's history folder. They point through the `app\current` junction, so an upgrade or rollback needs no reinstall. See [Hooks](services/Hooks.md) and [Widget](services/Widget.md) for the extras themselves.
 
 Each extra has its own switch, and each takes `ask`, `yes`, `no` or `remove`:
 
@@ -25,7 +25,6 @@ Each extra has its own switch, and each takes `ask`, `yes`, `no` or `remove`:
 - `-ToastHooks`
 - `-RelayHook`
 - `-LineageHook`
-- `-HandoverCommand`
 - `-BackupTask`
 
 `no` leaves the extra alone and `remove` removes it without asking. The checklist shows only while at least one extra is at `ask` and a console exists. `-Yes` answers yes to the rest and never removes anything. With no console, an extra at `ask` is left alone. When the package is the version already installed, the installer first asks whether to change the extras only (the default) or rebuild; `-ExtrasOnly` answers that.

@@ -25,15 +25,10 @@ Also remove the optional lineage hook: the SessionStart entry referencing Regist
 (other SessionStart hooks are left alone) and its installed script. The links file it wrote is left in
 place, because it is the dashboard's record of which session started which.
 
-.PARAMETER IncludeHandoverCommand
-Also remove the optional /handover command: %USERPROFILE%\.claude\skills\handover\SKILL.md, only when
-it is the Ledger's, and the folders that leaves empty. Other skills stay. Alone, with -SkipToastHooks,
-it does not touch settings.json.
-
 .PARAMETER SkipToastHooks
 Leave the toast hooks alone: don't touch the toast Notification/Stop hooks, the claudecode:// handler,
-or the toast scripts. Combine with -IncludeSessionControl, -IncludeChimes and/or -IncludeLineage and/or
--IncludeHandoverCommand to remove only those. Does nothing on its own.
+or the toast scripts. Combine with -IncludeSessionControl, -IncludeChimes and/or -IncludeLineage to
+remove only those hooks. Does nothing on its own.
 
 .PARAMETER Help
 Show this help and exit (-h works too).
@@ -58,7 +53,6 @@ param(
     [switch]$IncludeSessionControl,
     [switch]$IncludeChimes,
     [switch]$IncludeLineage,
-    [switch]$IncludeHandoverCommand,
     [switch]$SkipToastHooks,
     [switch]$Help
 )
@@ -70,29 +64,10 @@ if ($Help) {
     return
 }
 
-. (Join-Path (Split-Path $PSScriptRoot -Parent) 'scripts\Ledger-Common.ps1')
-
-$changesSettings = (-not $SkipToastHooks) -or $IncludeSessionControl -or $IncludeChimes -or $IncludeLineage
-if (-not $changesSettings -and -not $IncludeHandoverCommand) {
-    Write-Host 'Nothing to uninstall: -SkipToastHooks without -IncludeSessionControl, -IncludeChimes, -IncludeLineage or -IncludeHandoverCommand.'
+if ($SkipToastHooks -and -not $IncludeSessionControl -and -not $IncludeChimes -and -not $IncludeLineage) {
+    Write-Host 'Nothing to uninstall: -SkipToastHooks without -IncludeSessionControl, -IncludeChimes or -IncludeLineage.'
     return
 }
-
-if ($IncludeHandoverCommand) {
-    $skillPath = Get-HandoverSkillPath
-    if (Test-LedgerSkillFile -Path $skillPath) {
-        Remove-Item -LiteralPath $skillPath -Force
-        Write-Host "Removed the /handover command from $skillPath"
-        # The skill's own folder, then the skills folder, each only when nothing else is in it.
-        $skillDir = Split-Path $skillPath
-        foreach ($folder in $skillDir, (Split-Path $skillDir)) {
-            if (-not (Get-ChildItem -LiteralPath $folder -Force)) { Remove-Item -LiteralPath $folder -Force }
-        }
-    } else {
-        Write-Host "No /handover command of the Ledger's at $skillPath, skipping"
-    }
-}
-if (-not $changesSettings) { return }
 
 $hooksDir = Join-Path $env:USERPROFILE '.claude\hooks'
 $chimeScriptsDir = Join-Path $hooksDir 'chimeScripts'

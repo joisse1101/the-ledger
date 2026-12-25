@@ -117,7 +117,7 @@ With a console and no `-ImportDataFrom`, the installer asks for a checkout folde
 
 ## The extras checklist
 
-The installer shows one checklist of the eight extras: the widget shortcut, starting the widget at sign-in, the chime hooks, the toast hooks, the relay hook, the lineage hook, the [`/handover` command](services/Hooks.md#the-handover-command) and the daily history backup task. Rows start ticked for what is already installed, so the screen is the current state. Each row says `installed` or `not installed`. The relay hook row reads `installed (port N)` when its port matches the app, or `needs update (port N, app uses M)` when it does not, and a hook that needs an update starts ticked. The highlighted row says what the extra does, what it changes on the machine and what leaving it out means.
+The installer shows one checklist of the seven extras: the widget shortcut, starting the widget at sign-in, the chime hooks, the toast hooks, the relay hook, the lineage hook and the daily history backup task. Rows start ticked for what is already installed, so the screen is the current state. Each row says `installed` or `not installed`. The relay hook row reads `installed (port N)` when its port matches the app, or `needs update (port N, app uses M)` when it does not, and a hook that needs an update starts ticked. The highlighted row says what the extra does, what it changes on the machine and what leaving it out means.
 
 Up and Down move, Space ticks, Enter applies and Esc cancels with nothing changed. A summary line before anything runs says how many extras will be installed, reinstalled and removed, and how many stay as they are.
 
@@ -130,7 +130,7 @@ What each row does when applied:
 
 The relay hook has the backend port baked in. The checklist compares its port with the one the app uses now (a backend that already answers on its port wins). After a reinstall the installer reads the port back from the Claude Code settings file and fails the run if it is not the requested one. With the relay switch at `no`, an out-of-date hook is left alone and the installer warns that dashboard answers will not reach sessions until it is reinstalled.
 
-Each extra has a switch (`-Shortcut`, `-Autostart`, `-ChimeHooks`, `-ToastHooks`, `-RelayHook`, `-LineageHook`, `-HandoverCommand`, `-BackupTask`) that takes `ask`, `yes`, `no` or `remove`. `no` leaves the extra alone, and `remove` removes it with no question, because naming it on the command line is the confirmation. The checklist appears only when a console exists and at least one switch is at `ask`; with every switch answered the run is unattended. With no console, an extra at `ask` is left alone. `-Yes` turns each `ask` into `yes` and never removes anything. Uninstalling the stable copy itself is not part of this.
+Each extra has a switch (`-Shortcut`, `-Autostart`, `-ChimeHooks`, `-ToastHooks`, `-RelayHook`, `-LineageHook`, `-BackupTask`) that takes `ask`, `yes`, `no` or `remove`. `no` leaves the extra alone, and `remove` removes it with no question, because naming it on the command line is the confirmation. The checklist appears only when a console exists and at least one switch is at `ask`; with every switch answered the run is unattended. With no console, an extra at `ask` is left alone. `-Yes` turns each `ask` into `yes` and never removes anything. Uninstalling the stable copy itself is not part of this.
 
 Not verified: the checklist's redraw in place has been tested only with scripted keys, not on a real console.
 
