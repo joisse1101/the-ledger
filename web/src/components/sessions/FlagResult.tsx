@@ -2,6 +2,7 @@
 
 import { SAVED_NEXT, type FlagChoice } from "../../lib/flagDialog";
 import { issueNumber } from "../../lib/followUps";
+import { LINKED_NEXT, linkedLine } from "../../lib/linkedIssues";
 import type { GithubResult } from "../../api/types";
 import { ArrowIcon, WarningIcon } from "./dialogIcons";
 import styles from "./FlagDialog.module.css";
@@ -29,6 +30,8 @@ export function FailedStep({ reason }: { reason: string }) {
 export interface SavedStepProps {
   kind: FlagChoice;
   github: GithubResult | null;
+  /** How many existing issues were linked; a created issue is not counted. */
+  linked: number;
   /** What the follow-up is named by; null says "The follow-up". */
   name: string | null;
   /** The repo a GitHub issue was asked for in. */
@@ -37,10 +40,11 @@ export interface SavedStepProps {
   followUpLost?: boolean;
 }
 
-export function SavedStep({ kind, github, name, repo, followUpLost }: SavedStepProps) {
+export function SavedStep({ kind, github, linked, name, repo, followUpLost }: SavedStepProps) {
   const issueError = github && "error" in github ? github.error : null;
   const issueUrl = github && "url" in github ? github.url : null;
   const number = issueUrl ? issueNumber(issueUrl) : null;
+  const line = linkedLine(linked);
   if (followUpLost) {
     return (
       <div className={styles.form}>
@@ -53,11 +57,14 @@ export function SavedStep({ kind, github, name, repo, followUpLost }: SavedStepP
   }
   return (
     <div className={styles.form}>
-      {kind === "fix-later" && (
+      {kind === "fix-later" ? (
         <p>
           {name ? `“${name}” is Waiting.` : "The follow-up is Waiting."}
           {issueUrl && ` GitHub issue${number ? ` #${number}` : ""} was created in ${repo}.`}
+          {line && ` ${line}`}
         </p>
+      ) : (
+        line && <p>{line}</p>
       )}
       {issueError !== null ? (
         <p className={styles.alert} role="alert" data-step-focus>
@@ -69,7 +76,7 @@ export function SavedStep({ kind, github, name, repo, followUpLost }: SavedStepP
       ) : (
         <p className={styles.next} role="status">
           <ArrowIcon />
-          <span>{SAVED_NEXT[kind]}</span>
+          <span>{line ? LINKED_NEXT : SAVED_NEXT[kind]}</span>
         </p>
       )}
     </div>

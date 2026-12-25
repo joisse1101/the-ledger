@@ -38,7 +38,7 @@ The state (`issues`, `draft`, `reason`) lives in `FlagDialog`, so it survives a 
 
 ### D4. The repo of a new issue
 
-The first project of the list is no longer the fallback. Without a project of the session's name the choice starts at "Choose a repo", and pressing Save shows "Choose a repo." with the focus there. The button stays on, as drawn, because an off button could not say what is missing next to the field. The existing hint "Anyone who can see the repo can see the issue." stays, because the spec asks for it, although the design files leave it out.
+The first project of the list is no longer the fallback. Without a project of the session's name, or when that project is known to have no GitHub repo, the choice starts at "Choose a repo", and pressing Save shows "Choose a repo." with the focus there. The button stays on, as drawn, because an off button could not say what is missing next to the field. The existing hint "Anyone who can see the repo can see the issue." stays, because the spec asks for it, although the design files leave it out.
 
 ### D5. The saved step
 

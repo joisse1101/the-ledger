@@ -45,6 +45,9 @@ import type {
   DoneSeveral,
   UndoSeveral,
   IssueDraft,
+  IssueRepoResponse,
+  ReadIssuesRequest,
+  ReadIssuesResult,
   IssueWriteRequest,
   TimeRange,
   TranscriptQuery,
@@ -134,6 +137,7 @@ export const keys = {
   settings: ["settings"] as const,
   mcpKeys: ["mcp-keys"] as const,
   repoTargets: ["repo-targets"] as const,
+  issueRepo: (project: string) => ["issue-repo", project] as const,
   // Always starts ["session-messages"], so one invalidation covers every session's pages.
   messages: (id: string, startOffset: number) => ["session-messages", id, startOffset] as const,
   checkpointFlags: (id: string) => ["checkpoint-flags", id] as const,
@@ -357,6 +361,24 @@ export function useDraftIssue() {
   return useMutation({
     mutationFn: (request: { note: string; session_id?: string; message_index?: number; checkpoint_id?: number; started?: boolean }) =>
       apiFetch<IssueDraft>("/api/follow-ups/draft", { method: "POST", headers: JSON_HEADERS, body: JSON.stringify(request) }),
+  });
+}
+
+/** Reads typed text as issues to link, and saves nothing. Local requests only. */
+export function useReadIssueLinks() {
+  return useMutation({
+    mutationFn: (request: ReadIssuesRequest) =>
+      apiFetch<ReadIssuesResult>("/api/issue-links/read", { method: "POST", headers: JSON_HEADERS, body: JSON.stringify(request) }),
+  });
+}
+
+/** The repo a plain issue number means in `project`. Asked for only while the field is shown. */
+export function useIssueRepo(project: string, enabled: boolean) {
+  return useQuery({
+    queryKey: keys.issueRepo(project),
+    queryFn: () => apiFetch<IssueRepoResponse>(withQuery("/api/issue-repo", { project })),
+    enabled: enabled && project !== "",
+    retry: false,
   });
 }
 

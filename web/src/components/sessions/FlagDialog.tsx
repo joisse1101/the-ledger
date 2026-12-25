@@ -9,13 +9,15 @@ import {
   useFlagNote,
   useFlagSession,
   useHandoverRun,
+  useIssueRepo,
+  useReadIssueLinks,
   useRefreshAfterClaudeRun,
   useRepoTargets,
   useSessionOrigin,
   useStartClaudeRun,
   useWriteIssue,
 } from "../../api/queries";
-import type { ClaudeRun, FlagKind, GithubResult, HandoverPoint, IssueWriteRequest } from "../../api/types";
+import type { ClaudeRun, FlagKind, GithubResult, HandoverPoint, IssueWriteRequest, ReadIssue } from "../../api/types";
 import { claudeFailureReason } from "../../lib/claudeFailure";
 import {
   SAVED_TITLES,
@@ -29,6 +31,7 @@ import {
   type FlagSource,
 } from "../../lib/flagDialog";
 import { showFollowUpsSearch } from "../../lib/followUps";
+import { LINKS_LABEL, LINKS_UNREACHABLE, addedText, linkHint, removedText } from "../../lib/linkedIssues";
 import { groupByProject } from "../../lib/repoTargets";
 import { ConfirmDialog, type ConfirmDialogProps } from "../ConfirmDialog";
 import { HintTip } from "../HintTip";
@@ -37,6 +40,7 @@ import { TickIcon } from "./dialogIcons";
 import { FlagForm } from "./FlagForm";
 import { FlagIssueFields } from "./FlagIssueFields";
 import { FailedStep, RunningStep, SavedStep } from "./FlagResult";
+import { LinkIssuesField } from "./LinkIssuesField";
 import styles from "./FlagDialog.module.css";
 
 const CANCEL_TIP = "Closes this without changing anything.";
@@ -56,6 +60,8 @@ type Step =
       followUpId: number | null;
       title: string | null;
       github: GithubResult | null;
+      /** How many existing issues were linked. */
+      linked: number;
       /** What a save that worked on Try again names: the note, else the follow-up's title. */
       retried?: string;
       /** The handover was written, but its follow-up could not be made. */
@@ -70,6 +76,16 @@ function notSaved(error: unknown): string {
   const reason = error instanceof Error && error.message ? error.message : "Something went wrong.";
   return `${/[.!?]$/.test(reason) ? reason : `${reason}.`} Your note is kept.`;
 }
+
+/** The existing issues of the flag, and the text not yet added. */
+interface Links {
+  issues: ReadIssue[];
+  draft: string;
+  reason: string;
+  said: string;
+}
+
+const NO_LINKS: Links = { issues: [], draft: "", reason: "", said: "" };
 
 /** A 409 says why the server refuses (the status changed, the point is flagged); anything else did not reach Claude. */
 function estimateError(error: unknown): string {
@@ -125,6 +141,12 @@ export function FlagDialog(props: FlagDialogProps) {
   const [draftedNote, setDraftedNote] = useState<string | null>(null);
   const [repoPath, setRepoPath] = useState<string | null>(null);
   const [sentIssue, setSentIssue] = useState<{ request: IssueWriteRequest; repo: string } | null>(null);
+  const [links, setLinks] = useState(NO_LINKS);
+  const [repoMissing, setRepoMissing] = useState(false);
+  const [saveRunning, setSaveRunning] = useState(false);
+  const saveStarted = useRef(false);
+  const linkField = useRef<HTMLInputElement>(null);
+  const repoChoice = useRef<HTMLSelectElement>(null);
 
   const draft = useDraftIssue();
   const targets = useRepoTargets(wantsIssue);
@@ -133,6 +155,9 @@ export function FlagDialog(props: FlagDialogProps) {
   const flagCheckpoint = useFlagCheckpoint();
   const flagNote = useFlagNote();
   const writeIssue = useWriteIssue();
+  const readLinks = useReadIssueLinks();
+  const linksShown = choice === "fix-later" || choice === "bookmark";
+  const issueRepo = useIssueRepo(session?.project ?? "", linksShown);
   const estimate = useClaudeEstimate();
   const start = useStartClaudeRun();
   const refreshAfterRun = useRefreshAfterClaudeRun();
@@ -153,14 +178,17 @@ export function FlagDialog(props: FlagDialogProps) {
     }
     const made = ended.result?.follow_up;
     const followUp = made && "id" in made ? made : null;
-    setStep({ name: "saved", kind: "handover", followUpId: followUp?.id ?? null, title: null, github: null, followUpLost: !followUp });
+    setStep({ name: "saved", kind: "handover", followUpId: followUp?.id ?? null, title: null, github: null, linked: 0, followUpLost: !followUp });
   }
 
   const offersIssue = source.type !== "note" && choice === "fix-later";
   const withIssue = offersIssue && wantsIssue;
   const projects = groupByProject(targets.data?.targets ?? []);
-  const project =
-    projects.find((p) => p.path === repoPath) ?? projects.find((p) => p.label === session?.project) ?? projects[0];
+  // A new issue goes to GitHub, so a project known to have no GitHub repo is not chosen for the user, and no other
+  // project stands in for it.
+  const hasNoGithubRepo = issueRepo.data !== undefined && issueRepo.data.repo?.provider !== "github";
+  const ownProject = hasNoGithubRepo ? undefined : projects.find((p) => p.label === session?.project);
+  const project = repoPath === null ? ownProject : projects.find((p) => p.path === repoPath);
   const repo = project ? (project.main ?? project.worktrees[0]) : undefined;
   const title = typedTitle ?? draft.data?.title ?? "";
   const body = typedBody ?? draft.data?.issue_body ?? "";
@@ -185,13 +213,65 @@ export function FlagDialog(props: FlagDialogProps) {
     start.mutate({ sessionId, action: "handover", ...extras }, { onSuccess: () => setStep({ name: "running", startedAt: Date.now() }) });
   }
 
+  /** Adds the text left in the field. Null when any of it was refused, else every issue of the flag. */
+  async function addDraft(): Promise<ReadIssue[] | null> {
+    const text = links.draft;
+    if (!text.trim()) return links.issues;
+    try {
+      const read = await readLinks.mutateAsync({ text, project: session?.project ?? "", linked: links.issues.map((issue) => issue.url) });
+      setLinks((now) => {
+        const issues = [...now.issues, ...read.issues];
+        return { issues, draft: read.left.join(" "), reason: read.error ?? "", said: addedText(read.issues, issues.length) };
+      });
+      return read.left.length ? null : [...links.issues, ...read.issues];
+    } catch (error) {
+      const reason = error instanceof NetworkError ? LINKS_UNREACHABLE : (error as Error).message;
+      setLinks((now) => ({ ...now, reason, said: "" }));
+      return null;
+    }
+  }
+
+  function removeLink(index: number) {
+    setLinks((now) => ({
+      ...now,
+      issues: now.issues.filter((_, at) => at !== index),
+      reason: "",
+      said: removedText(now.issues[index]),
+    }));
+  }
+
+  /** Saves once, however often the button is pressed while the text in the field is still being read. */
   async function save(kind: FlagKind) {
+    if (saveStarted.current) return;
+    saveStarted.current = true;
+    setSaveRunning(true);
+    try {
+      await saveFlag(kind);
+    } finally {
+      saveStarted.current = false;
+      setSaveRunning(false);
+    }
+  }
+
+  async function saveFlag(kind: FlagKind) {
+    const missingRepo = withIssue && !repo;
+    setRepoMissing(missingRepo);
+    const linked = await addDraft();
+    if (linked === null) {
+      linkField.current?.focus();
+      return;
+    }
+    if (missingRepo) {
+      repoChoice.current?.focus();
+      return;
+    }
     const again = step.name === "choose" && step.error !== null;
     setStep({ name: "choose", error: null });
     const issue = withIssue && repo ? { target_id: repo.id, title: title.trim(), body } : undefined;
     setSentIssue(issue && project ? { request: issue, repo: project.label } : null);
     const typed = note.trim();
-    const asked = issue ? { github_issue: issue } : {};
+    const linking = linked.length ? { issue_links: linked.map((one) => one.url) } : {};
+    const asked = { ...(issue ? { github_issue: issue } : {}), ...linking };
     try {
       let made: { follow_up: { id: number; title: string }; github?: GithubResult | null };
       if (source.type === "session") {
@@ -202,11 +282,11 @@ export function FlagDialog(props: FlagDialogProps) {
         const row = source.checkpointId === null ? { started: true } : { checkpoint_id: source.checkpointId };
         made = await flagCheckpoint.mutateAsync({ sessionId: source.sessionId, ...row, kind, note: typed, ...asked });
       } else {
-        made = await flagNote.mutateAsync({ noteId: source.noteId, kind, note: typed });
+        made = await flagNote.mutateAsync({ noteId: source.noteId, kind, note: typed, ...linking });
       }
       const { id: followUpId, title: madeTitle } = made.follow_up;
       const retried = again ? typed || madeTitle : undefined;
-      setStep({ name: "saved", kind, followUpId, title: madeTitle, github: made.github ?? null, retried });
+      setStep({ name: "saved", kind, followUpId, title: madeTitle, github: made.github ?? null, linked: linked.length, retried });
     } catch (error) {
       failures.current += 1;
       setStep({ name: "choose", error: notSaved(error) });
@@ -250,17 +330,39 @@ export function FlagDialog(props: FlagDialogProps) {
           if (withIssue) requestDraft();
         }}
       >
+        {linksShown && (
+          <LinkIssuesField
+            label={LINKS_LABEL}
+            hint={linkHint(issueRepo.data?.repo?.label)}
+            issues={links.issues}
+            draft={links.draft}
+            reason={links.reason}
+            said={links.said}
+            busy={saving || readLinks.isPending}
+            inputRef={linkField}
+            onDraft={(draft) => setLinks((now) => ({ ...now, draft, reason: "" }))}
+            onAdd={() => void addDraft()}
+            onRemove={removeLink}
+          />
+        )}
         {offersIssue && (
           <FlagIssueFields
             wanted={wantsIssue}
             onWanted={(wanted) => {
               setWantsIssue(wanted);
+              setRepoMissing(false);
               if (wanted) requestDraft();
             }}
             saving={saving}
             projects={projects}
             repoPath={project?.path ?? ""}
-            onRepo={setRepoPath}
+            onRepo={(path) => {
+              setRepoPath(path);
+              setRepoMissing(false);
+            }}
+            ownRepo={ownProject !== undefined}
+            repoMissing={repoMissing}
+            repoRef={repoChoice}
             draftFailed={draft.isError}
             title={title}
             onTitle={setTypedTitle}
@@ -272,12 +374,12 @@ export function FlagDialog(props: FlagDialogProps) {
     );
   }
 
-  const saving = flagSession.isPending || flagMessage.isPending || flagCheckpoint.isPending || flagNote.isPending;
+  const saving = saveRunning || flagSession.isPending || flagMessage.isPending || flagCheckpoint.isPending || flagNote.isPending;
 
   function issueReason(): string | null {
     if (!withIssue) return null;
     if (targets.isPending) return "Loading the repos…";
-    if (!repo) return "No repos are available. Add a project first.";
+    if (!projects.length) return "No repos are available. Add a project first.";
     if (draft.isPending) return "Making the draft…";
     return title.trim() ? null : "A title is needed.";
   }
@@ -290,7 +392,7 @@ export function FlagDialog(props: FlagDialogProps) {
         children: chooseForm(step.error),
         step: step.error ? `not-saved-${failures.current}` : undefined,
         confirmLabel: step.error ? "Try again" : saveLabel(choice, options, withIssue),
-        confirmDisabled: reason !== null,
+        confirmDisabled: reason !== null || readLinks.isPending,
         cancelTip: CANCEL_TIP,
         confirmTip: reason !== null ? undefined : step.error ? "Saves again with the same choice and note." : saveTip(source, choice, withIssue),
         actionsNote: reason,
@@ -365,6 +467,7 @@ export function FlagDialog(props: FlagDialogProps) {
         <SavedStep
           kind={step.kind}
           github={step.github}
+          linked={step.linked}
           name={step.retried ?? (step.github ? step.title : null)}
           repo={sentIssue?.repo}
           followUpLost={step.followUpLost}

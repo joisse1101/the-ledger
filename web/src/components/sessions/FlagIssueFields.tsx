@@ -1,6 +1,7 @@
 // The flag dialog's GitHub issue: the checkbox that asks for one, then the repo and the draft.
 
-import { useId } from "react";
+import { useId, type RefObject } from "react";
+import { WarningIcon } from "./dialogIcons";
 type Project = { path: string; label: string };
 import styles from "./FlagDialog.module.css";
 
@@ -11,6 +12,11 @@ export interface FlagIssueFieldsProps {
   projects: Project[];
   repoPath: string;
   onRepo: (path: string) => void;
+  /** The session's project is chosen from the start; without that the choice starts at "Choose a repo". */
+  ownRepo: boolean;
+  /** Save was pressed with no repo chosen. */
+  repoMissing: boolean;
+  repoRef: RefObject<HTMLSelectElement | null>;
   draftFailed: boolean;
   title: string;
   onTitle: (title: string) => void;
@@ -18,7 +24,7 @@ export interface FlagIssueFieldsProps {
   onBody: (body: string) => void;
 }
 
-export function FlagIssueFields({ wanted, onWanted, saving, projects, repoPath, onRepo, draftFailed, title, onTitle, body, onBody }: FlagIssueFieldsProps) {
+export function FlagIssueFields({ wanted, onWanted, saving, projects, repoPath, onRepo, ownRepo, repoMissing, repoRef, draftFailed, title, onTitle, body, onBody }: FlagIssueFieldsProps) {
   const id = useId();
   return (
     <>
@@ -35,13 +41,28 @@ export function FlagIssueFields({ wanted, onWanted, saving, projects, repoPath, 
             <label className={styles.label} htmlFor={`${id}-repo`}>
               Repo
             </label>
-            <select id={`${id}-repo`} className="field" value={repoPath} onChange={(event) => onRepo(event.target.value)}>
+            <select
+              ref={repoRef}
+              id={`${id}-repo`}
+              className="field"
+              value={repoPath}
+              aria-invalid={repoMissing}
+              aria-describedby={repoMissing ? `${id}-repo-reason` : undefined}
+              onChange={(event) => onRepo(event.target.value)}
+            >
+              {!ownRepo && <option value="">Choose a repo</option>}
               {projects.map((p) => (
                 <option key={p.path} value={p.path}>
                   {p.label}
                 </option>
               ))}
             </select>
+            {repoMissing && (
+              <p id={`${id}-repo-reason`} className={styles.reason} role="alert">
+                <WarningIcon />
+                <span>Choose a repo.</span>
+              </p>
+            )}
             <span className={styles.hint}>Anyone who can see the repo can see the issue.</span>
           </div>
           {draftFailed && (

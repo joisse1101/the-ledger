@@ -42,6 +42,38 @@ interface Api {
   /** The session's handover run, as the run route reports it. */
   run?: Record<string, unknown> | null;
   estimate?: { status: number; body: unknown };
+  /** The session project's repo; null for a project with none. */
+  repo?: string | null;
+  repoProvider?: "github" | "gitlab";
+  readFails?: boolean;
+}
+
+const issue = (provider: "github" | "gitlab", host: string, repo: string, number: number) => ({
+  provider, host, repo, number, url: `https://${host}/${repo}/issues/${number}`,
+  label: `${provider === "gitlab" ? `${host}/` : ""}${repo} #${number}`,
+});
+const APP_12 = issue("github", "github.com", "alice/mock-app", 12);
+const API_45 = issue("gitlab", "gitlab.example.com", "bob/mock-api", 45);
+const KNOWN: Record<string, ReturnType<typeof issue>> = { [APP_12.url]: APP_12, [API_45.url]: API_45, "#12": APP_12 };
+const NOT_AN_ISSUE = "“mock-api/45” is not an issue link or number. Paste a GitHub or GitLab issue link, or a number such as #123.";
+
+/** Stands in for the server's reading of the text: only the entries in `KNOWN` are issues. */
+function readText(body: Record<string, unknown>) {
+  const taken = new Set(body.linked as string[]);
+  const issues: ReturnType<typeof issue>[] = [];
+  const left: string[] = [];
+  let error: string | null = null;
+  for (const entry of String(body.text).split(/[\s,]+/).filter(Boolean)) {
+    const found = KNOWN[entry];
+    if (found && !taken.has(found.url)) {
+      taken.add(found.url);
+      issues.push(found);
+    } else {
+      left.push(entry);
+      error ??= found ? `GitHub ${found.label} is already added.` : NOT_AN_ISSUE;
+    }
+  }
+  return { issues, left, error };
 }
 
 function stubApi(api: Api = {}) {
@@ -54,6 +86,13 @@ function stubApi(api: Api = {}) {
       calls.push({ url: input, method, body });
       const respond = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
       if (input === "/api/repo-targets") return respond(TARGETS);
+      if (input.startsWith("/api/issue-repo")) {
+        return respond({ repo: api.repo === null ? null : { provider: api.repoProvider ?? "github", label: api.repo ?? "alice/mock-app" } });
+      }
+      if (input === "/api/issue-links/read") {
+        if (api.readFails) throw new TypeError("offline");
+        return respond(readText(body!));
+      }
       if (input === "/api/follow-ups/draft") return respond({ title: "Retry hides the timeout", prompt: "p", issue_body: "## Body" });
       if (input.endsWith("/handover/estimate")) {
         return api.estimate ? respond(api.estimate.body, api.estimate.status) : respond({ model: "sonnet", input_tokens: 14200, reply_cap_tokens: 2000 });
@@ -531,5 +570,321 @@ describe("a save that fails twice", () => {
       await waitFor(() => expect(screen.getByRole("alert")).toHaveFocus());
       screen.getByRole("button", { name: "Cancel" }).focus();
     }
+  });
+});
+
+const LINKS = "Link existing issues (optional)";
+const linkInput = () => screen.getByRole("textbox", { name: LINKS });
+const typeLinks = (value: string) => fireEvent.change(linkInput(), { target: { value } });
+const linkGroup = () => screen.getByRole("group", { name: LINKS });
+const announced = () => within(linkGroup()).getByRole("status");
+const removes = () => screen.queryAllByRole("button", { name: /^Remove / });
+const flags = (calls: ReturnType<typeof stubApi>) => posts(calls).filter((c) => c.url !== "/api/issue-links/read");
+
+async function addLinks(value: string, count: number) {
+  typeLinks(value);
+  press("Add");
+  await waitFor(() => expect(removes()).toHaveLength(count));
+}
+
+describe("linking existing issues", () => {
+  it.each<[string, FlagSource]>([
+    ["a session", SESSION],
+    ["a message", MESSAGE],
+    ["a checkpoint", CHECKPOINT],
+    ["a note", NOTE],
+  ])("offers the field for %s, for Fix later and Bookmark", (_, source) => {
+    stubApi();
+    open(source);
+    expect(screen.queryByRole("group", { name: LINKS })).toBeNull();
+    for (const kind of [/Fix later/, /Bookmark/]) {
+      choose(kind);
+      expect(linkInput()).toBeInTheDocument();
+    }
+  });
+
+  it("sends the session's project and names its repo in the hint", async () => {
+    const calls = stubApi();
+    open(SESSION);
+    choose(/Fix later/);
+    await waitFor(() =>
+      expect(linkInput()).toHaveAccessibleDescription(
+        "A GitHub or GitLab issue link, or a number such as #123 for alice/mock-app. Status is checked later, only when you ask.",
+      ),
+    );
+    expect(calls.some((c) => c.url === "/api/issue-repo?project=alpha")).toBe(true);
+    await addLinks("#12", 1);
+    expect(posts(calls)[0].body).toEqual({ text: "#12", project: "alpha", linked: [] });
+  });
+
+  it("asks for full links for a note without a session, which has no project", async () => {
+    const calls = stubApi();
+    open(NOTE);
+    choose(/Bookmark/);
+    expect(linkInput()).toHaveAccessibleDescription("A full GitHub or GitLab issue link. Status is checked later, only when you ask.");
+    await addLinks(APP_12.url, 1);
+    expect(posts(calls)[0].body).toMatchObject({ project: "" });
+    expect(calls.some((c) => c.url.startsWith("/api/issue-repo"))).toBe(false);
+  });
+
+  it("is not offered for Hand over, and keeps its issues and text through a change of choice", async () => {
+    const calls = stubApi();
+    open(MESSAGE);
+    choose(/Fix later/);
+    await addLinks(APP_12.url, 1);
+    typeLinks("half typed");
+    choose(/Hand over/);
+    expect(screen.queryByRole("group", { name: LINKS })).toBeNull();
+    press("Review estimate…");
+    await waitFor(() => expect(screen.getByRole("dialog")).toHaveTextContent("14,200"));
+    expect(posts(calls).at(-1)?.body).toEqual({ point: { message_index: 7 } });
+    expect(posts(calls).filter((c) => c.url === "/api/issue-links/read")).toHaveLength(1);
+    cleanup();
+
+    open(MESSAGE);
+    choose(/Fix later/);
+    await addLinks(APP_12.url, 1);
+    typeLinks("half typed");
+    choose(/Hand over/);
+    choose(/Bookmark/);
+    expect(removes()).toHaveLength(1);
+    expect(linkInput()).toHaveValue("half typed");
+  });
+
+  it("adds several at once, announces them and empties the field", async () => {
+    stubApi();
+    open(SESSION);
+    choose(/Fix later/);
+    await addLinks(`${APP_12.url}, ${API_45.url}`, 2);
+    expect(linkInput()).toHaveValue("");
+    expect(linkGroup()).toHaveTextContent("GitHub · alice/mock-app #12");
+    expect(linkGroup()).toHaveTextContent("GitLab · gitlab.example.com/bob/mock-api #45");
+    expect(announced()).toHaveTextContent(
+      "Added GitHub alice/mock-app #12, GitLab gitlab.example.com/bob/mock-api #45. 2 linked.",
+    );
+  });
+
+  it("keeps a refused entry with its reason until the user types, and adds the valid ones", async () => {
+    stubApi();
+    open(SESSION);
+    choose(/Fix later/);
+    await addLinks(`mock-api/45 ${APP_12.url}`, 1);
+    expect(linkInput()).toHaveValue("mock-api/45");
+    expect(linkInput()).toHaveAttribute("aria-invalid", "true");
+    expect(within(linkGroup()).getByRole("alert")).toHaveTextContent(NOT_AN_ISSUE);
+    expect(linkInput().getAttribute("aria-describedby")?.split(" ")).toHaveLength(2);
+    expect(linkInput()).toHaveAccessibleDescription(expect.stringContaining(NOT_AN_ISSUE));
+    typeLinks("mock-api/4");
+    expect(within(linkGroup()).queryByRole("alert")).toBeNull();
+    expect(linkInput()).toHaveAttribute("aria-invalid", "false");
+  });
+
+  it("refuses an issue added already", async () => {
+    stubApi();
+    open(SESSION);
+    choose(/Fix later/);
+    await addLinks(APP_12.url, 1);
+    typeLinks("#12");
+    press("Add");
+    expect(await within(linkGroup()).findByRole("alert")).toHaveTextContent("GitHub alice/mock-app #12 is already added.");
+    expect(linkInput()).toHaveValue("#12");
+    expect(removes()).toHaveLength(1);
+  });
+
+  it("adds on Enter without saving", async () => {
+    const calls = stubApi();
+    open(SESSION);
+    choose(/Fix later/);
+    typeLinks(APP_12.url);
+    expect(fireEvent.keyDown(linkInput(), { key: "Enter" })).toBe(false);
+    await waitFor(() => expect(announced()).toHaveTextContent("Added GitHub alice/mock-app #12. 1 linked."));
+    expect(screen.getByRole("heading", { name: "Flag this session" })).toBeInTheDocument();
+    expect(flags(calls)).toHaveLength(0);
+  });
+
+  it("gives the focus to the next Remove, and to the field after the last one", async () => {
+    stubApi();
+    open(SESSION);
+    choose(/Fix later/);
+    await addLinks(`${APP_12.url} ${API_45.url}`, 2);
+    press("Remove GitHub issue alice/mock-app #12");
+    expect(announced()).toHaveTextContent("Removed GitHub alice/mock-app #12.");
+    const next = screen.getByRole("button", { name: "Remove GitLab issue gitlab.example.com/bob/mock-api #45" });
+    expect(next).toHaveFocus();
+    fireEvent.click(next);
+    expect(removes()).toHaveLength(0);
+    expect(linkInput()).toHaveFocus();
+  });
+
+  it("keeps the text and says the Ledger could not be reached", async () => {
+    stubApi({ readFails: true });
+    open(SESSION);
+    choose(/Fix later/);
+    typeLinks(APP_12.url);
+    press("Add");
+    expect(await within(linkGroup()).findByRole("alert")).toHaveTextContent("The Ledger could not be reached.");
+    expect(linkInput()).toHaveValue(APP_12.url);
+  });
+});
+
+describe("saving with linked issues", () => {
+  it.each<[FlagSource, string]>([
+    [SESSION, "/api/follow-ups"],
+    [MESSAGE, "/api/sessions/mock-1/message-flags"],
+    [CHECKPOINT, "/api/sessions/mock-1/checkpoint-flags"],
+    [NOTE, "/api/notes/5/flag"],
+  ])("sends the added issues and the text left in the field of %o", async (source, url) => {
+    const calls = stubApi();
+    open(source);
+    choose(/Fix later/);
+    await addLinks(APP_12.url, 1);
+    typeLinks(API_45.url);
+    press("Save for later");
+    await screen.findByRole("heading", { name: "Saved for later" });
+    expect(flags(calls).map((c) => c.url)).toEqual([url]);
+    expect(flags(calls)[0].body).toMatchObject({ issue_links: [APP_12.url, API_45.url] });
+  });
+
+  it("saves nothing when the text is refused, and puts the focus on the field", async () => {
+    const calls = stubApi();
+    open(SESSION);
+    choose(/Fix later/);
+    typeLinks("mock-api/45");
+    screen.getByRole("button", { name: "Save for later" }).focus();
+    press("Save for later");
+    await waitFor(() => expect(linkInput()).toHaveFocus());
+    expect(within(linkGroup()).getByRole("alert")).toHaveTextContent(NOT_AN_ISSUE);
+    expect(flags(calls)).toHaveLength(0);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Save for later" })).toBeEnabled());
+  });
+
+  it("keeps the issues after a failed save, and Try again sends the same ones", async () => {
+    const api: Api = { saveFails: null };
+    const calls = stubApi(api);
+    open(SESSION);
+    choose(/Fix later/);
+    await addLinks(APP_12.url, 1);
+    api.saveFails = "conflict";
+    press("Save for later");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Not saved.");
+    expect(removes()).toHaveLength(1);
+    api.saveFails = null;
+    press("Try again");
+    await screen.findByRole("heading", { name: "Saved for later" });
+    expect(flags(calls)).toHaveLength(2);
+    expect(flags(calls)[1].body).toEqual(flags(calls)[0].body);
+    expect(flags(calls)[1].body).toMatchObject({ issue_links: [APP_12.url] });
+  });
+
+  it("saves once on a double click", async () => {
+    const calls = stubApi();
+    open(SESSION);
+    choose(/Fix later/);
+    typeLinks(APP_12.url);
+    const save = screen.getByRole("button", { name: "Save for later" });
+    fireEvent.click(save);
+    fireEvent.click(save);
+    await screen.findByRole("heading", { name: "Saved for later" });
+    expect(posts(calls).map((c) => c.url)).toEqual(["/api/issue-links/read", "/api/follow-ups"]);
+  });
+});
+
+describe("the repo of a new issue", () => {
+  const OTHER: FlagSource = { ...SESSION, session: { ...session(), project: "gamma" } };
+  const wantIssue = async () => {
+    choose(/Fix later/);
+    fireEvent.click(screen.getByRole("checkbox", { name: /Also create a GitHub issue/ }));
+    await waitFor(() => expect(screen.getByLabelText("Title")).toHaveValue("Retry hides the timeout"));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Save and create GitHub issue" })).toBeEnabled());
+  };
+
+  it("starts at the project's own, with no placeholder", async () => {
+    stubApi();
+    open(SESSION);
+    await wantIssue();
+    expect(screen.getByLabelText("Repo")).toHaveValue("C:\\work\\alpha");
+    expect(screen.queryByRole("option", { name: "Choose a repo" })).toBeNull();
+  });
+
+  it.each([
+    ["no repo", { repo: null }],
+    ["a GitLab repo", { repo: "gitlab.example.com/bob/mock-api", repoProvider: "gitlab" as const }],
+  ])("is not chosen for a project with %s", async (_, api) => {
+    stubApi(api);
+    open(SESSION);
+    await wantIssue();
+    await waitFor(() => expect(screen.getByLabelText("Repo")).toHaveValue(""));
+  });
+
+  it("has to be chosen when the project has none, and nothing is saved until then", async () => {
+    const calls = stubApi({ repo: null });
+    open(OTHER);
+    await wantIssue();
+    const select = screen.getByLabelText("Repo");
+    expect(select).toHaveValue("");
+    expect(screen.getByRole("option", { name: "Choose a repo" })).toBeInTheDocument();
+    press("Save and create GitHub issue");
+    await waitFor(() => expect(select).toHaveFocus());
+    expect(screen.getByRole("alert")).toHaveTextContent("Choose a repo.");
+    expect(select).toHaveAccessibleDescription("Choose a repo.");
+    expect(flags(calls).filter((c) => c.url === "/api/follow-ups")).toHaveLength(0);
+
+    fireEvent.change(select, { target: { value: "C:\\work\\beta" } });
+    expect(screen.queryByRole("alert")).toBeNull();
+    press("Save and create GitHub issue");
+    await screen.findByRole("heading", { name: "Saved for later" });
+    expect(posts(calls).at(-1)?.body).toMatchObject({ github_issue: { target_id: "t-beta" } });
+  });
+});
+
+describe("the saved step with linked issues", () => {
+  const next = "Carry on with your work. Open the follow-up in Follow-ups when you want to check its issues.";
+
+  async function saveWith(links: string, kind: RegExp, button: string, count: number) {
+    open(SESSION);
+    choose(kind);
+    if (count) await addLinks(links, count);
+    press(button);
+    await screen.findByRole("heading", { name: /^(Saved for later|Bookmark saved)$/ });
+    return screen.getByRole("dialog");
+  }
+
+  it("says nothing about issues when none is linked", async () => {
+    stubApi();
+    const dialog = await saveWith("", /Fix later/, "Save for later", 0);
+    expect(dialog).not.toHaveTextContent("linked.");
+    expect(dialog).toHaveTextContent("press Continue.");
+  });
+
+  it.each<[string, number, string]>([
+    [APP_12.url, 1, "1 issue is linked."],
+    [`${APP_12.url} ${API_45.url}`, 2, "2 issues are linked."],
+  ])("counts %s", async (links, count, line) => {
+    stubApi();
+    const dialog = await saveWith(links, /Fix later/, "Save for later", count);
+    expect(dialog).toHaveTextContent(`The follow-up is Waiting. ${line}`);
+    expect(dialog).toHaveTextContent(next);
+  });
+
+  it("counts a bookmark's issues", async () => {
+    stubApi();
+    const dialog = await saveWith(APP_12.url, /Bookmark/, "Save bookmark", 1);
+    expect(dialog).toHaveTextContent("1 issue is linked.");
+    expect(dialog).toHaveTextContent(next);
+  });
+
+  it.each<[string, Api["github"], string]>([
+    ["created", { url: ISSUE_URL }, "GitHub issue #12 was created in alpha. 1 issue is linked."],
+    ["refused", { error: "GitHub did not accept the sign-in." }, "is Waiting. 1 issue is linked."],
+  ])("counts the linked issue beside a %s one", async (_, github, line) => {
+    stubApi({ github });
+    open(SESSION);
+    choose(/Fix later/);
+    await addLinks(APP_12.url, 1);
+    fireEvent.click(screen.getByRole("checkbox", { name: /Also create a GitHub issue/ }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Save and create GitHub issue" })).toBeEnabled());
+    press("Save and create GitHub issue");
+    await screen.findByRole("heading", { name: "Saved for later" });
+    expect(screen.getByRole("dialog")).toHaveTextContent(line);
   });
 });

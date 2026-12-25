@@ -29,7 +29,7 @@ For a session, message or checkpoint, Fix later SHALL offer to also create a Git
 - **THEN** the dialog says both, and Try again creates only the issue
 
 #### Scenario: Project without a repo
-- **WHEN** the flagged session's project has no repo of its own in the list and the user presses the save button without choosing one
+- **WHEN** the flagged session's project is not in the list or has no GitHub repo, and the user presses the save button without choosing one
 - **THEN** nothing is saved, "Choose a repo." is shown, and the focus is on the repo choice
 
 #### Scenario: Together with linked issues
