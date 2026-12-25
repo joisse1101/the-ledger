@@ -4,6 +4,8 @@ import sqlite3
 
 import pytest
 
+from app.core.linked_issue import IssueRef
+from app.repositories import linked_issue_store
 from app.repositories import note_store as notes
 from app.repositories import session_log_store as log_store
 from app.repositories.db import connection, paths
@@ -102,6 +104,19 @@ def test_undo_keeps_the_follow_up_when_another_note_is_on_it(isolated_db):
     notes.delete_note(saved["id"])
 
     assert log_store.get_follow_up(saved["flag_follow_up_id"]) is not None
+
+
+@pytest.mark.parametrize("removed_at", [None, LATER], ids=["linked", "removed"])
+def test_undo_keeps_the_follow_up_that_has_a_linked_issue(isolated_db, removed_at):
+    saved = _flagged()
+    follow_up_id = saved["flag_follow_up_id"]
+    linked_issue_store.add(follow_up_id, IssueRef("github", "github.com", "alice/mock-app", 1), LATER)
+    with connection.connect_history() as conn:
+        conn.execute("UPDATE follow_up_issues SET deleted_at = ?", (removed_at,))
+
+    assert notes.delete_note(saved["id"]) is True
+
+    assert log_store.get_follow_up(follow_up_id) is not None
 
 
 def test_undo_keeps_the_follow_up_once_something_happened_to_it(isolated_db):

@@ -5,7 +5,7 @@ import threading
 
 import pytest
 
-from app.repositories.db import connection, follow_up_upgrade as upgrade, paths
+from app.repositories.db import connection, follow_up_upgrade as upgrade, paths, store_copy
 
 T0, T1, T2, T3 = (f"2026-12-0{day}T10:00:00+00:00" for day in range(1, 5))
 
@@ -120,7 +120,7 @@ def test_each_issue_becomes_a_follow_up_with_its_number_kind_status_and_history(
     picked = old.issue()
     old.link(picked, "mock-s1")
     old.link(picked, "mock-s2", "working", T2)
-    filed = old.issue(status="written", url="https://example.com/issues/1")
+    filed = old.issue(status="written", url="https://github.com/alice/mock-app/issues/1")
     old.link(filed, "mock-s1")
     closed = old.issue(status="closed")  # resolved before events existed
     bookmark = old.issue(status="open", kind="bookmark")
@@ -144,7 +144,10 @@ def test_each_issue_becomes_a_follow_up_with_its_number_kind_status_and_history(
         closed: ("fix-later", "done"), bookmark: ("bookmark", "waiting"), reopened: ("fix-later", "waiting"),
         unknown: ("handover", "waiting"), no_event: ("handover", "done"),
     }
-    assert rows[filed]["issue_url"] == "https://example.com/issues/1" and rows[filed]["project"] == "alpha"
+    assert rows[filed]["project"] == "alpha"
+    assert [(i["follow_up_id"], i["repo_path"], i["issue_number"]) for i in _all("follow_up_issues")] == [
+        (filed, "alice/mock-app", 1),
+    ]
     assert _events(resumed) == [("handover_written", "ledger", "mock-s1"), ("picked_up", "prompt", "mock-s2")]
     assert _events(open_issue) == [("flagged", "you", "mock-s1")]
     assert _events(picked) == [("flagged", "you", "mock-s1"), ("linked", "hand", "mock-s2")]
@@ -369,6 +372,24 @@ def test_links_and_events_of_a_missing_issue_are_dropped_and_counted(isolated_db
     assert len(_follow_ups()) == 1
 
 
+def test_filed_links_go_straight_to_linked_issues_so_only_one_copy_is_saved(isolated_db, logged):
+    old = Older()
+    readable = old.issue(status="written", url="https://github.example.com/alice/mock-app/issues/2")
+    unreadable = old.issue(status="written", url="https://example.com/issues/1", description="what broke")
+    old.done()
+
+    _open()
+
+    assert [(i["follow_up_id"], i["host"], i["issue_number"]) for i in _all("follow_up_issues")] == [
+        (readable, "github.example.com", 2),
+    ]
+    assert _follow_ups()[unreadable]["note"] == "what broke\n\nGitHub issue: https://example.com/issues/1"
+    assert "issue_url" not in _follow_ups()[readable]
+    assert _copies() == [".before-follow-ups"]
+    warnings = [line["attributes"] for line in logged if line["severity_text"] == "WARNING"]
+    assert warnings == [{"event": "history.upgrade_links_unreadable", "links": 1}]
+
+
 def test_a_handover_issues_title_loses_resume_and_another_issues_does_not(isolated_db):
     old = Older()
     handover = old.issue("Resume: Fix the cache", "handed-over")
@@ -402,7 +423,7 @@ def test_a_copy_that_fails_stops_the_upgrade_and_is_logged(isolated_db, monkeypa
     def fail(source, target):
         raise OSError("disk full")
 
-    monkeypatch.setattr(upgrade.os, "replace", fail)
+    monkeypatch.setattr(store_copy.os, "replace", fail)
     with pytest.raises(OSError, match="disk full"):
         _open()
 

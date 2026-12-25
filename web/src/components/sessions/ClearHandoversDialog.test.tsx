@@ -15,7 +15,7 @@ const match = (id: number, title: string): FollowUpSuggestion => ({
 
 function handover(id: number, title: string, days: number, suggestion: FollowUpSuggestion | null): FollowUp {
   return {
-    id, kind: "handover", title, note: "", project: "alpha", status: "waiting", issue_url: "",
+    id, kind: "handover", title, note: "", project: "alpha", status: "waiting", issues: [],
     created_at: daysAgo(days), updated_at: daysAgo(days), waiting_since: daysAgo(days), flagged_in: null,
     current_session: null, steps: [], flags: [], notes: [], handover: null, suggestion,
   };

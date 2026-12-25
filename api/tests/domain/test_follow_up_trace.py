@@ -92,7 +92,7 @@ def test_only_the_newest_reopen_can_be_undone():
 
 def test_the_tool_text_names_the_follow_up_its_current_session_and_the_steps_in_utc():
     events = [_event("handover_written"), _event("picked_up", "mock-b", id=2, created_at="2026-12-15T05:00:00+02:00")]
-    follow_up = {"id": 7, "title": "Parser", "kind": "handover", "status": "done"}
+    follow_up = {"id": 7, "title": "Parser", "kind": "handover", "status": "done", "issues": []}
     current = trace.session_of(trace.continuing_event(events), {})
 
     text = trace.trace_text(follow_up, current, trace.steps(events, {}))
@@ -101,6 +101,26 @@ def test_the_tool_text_names_the_follow_up_its_current_session_and_the_steps_in_
         "follow-up: Parser (FU-7)", "kind: Handover", "status: Done", "current session: mock-b", "steps:",
         "- Handover written, session mock-a, 2026-12-15T03:12:00Z",
         "- Picked up, session mock-b, 2026-12-15T03:00:00Z",
+    ]
+
+
+def test_the_tool_text_has_one_line_per_linked_issue_and_no_title():
+    issues = [
+        {"label": "alice/mock-app #12", "url": "https://github.com/alice/mock-app/issues/12", "status": "open",
+         "title": "mock issue title"},
+        {"label": "gitlab.example.com/bob/mock-api #7",
+         "url": "https://gitlab.example.com/bob/mock-api/-/issues/7", "status": "not-checked", "title": ""},
+    ]
+    follow_up = {"id": 7, "title": "Parser", "kind": "fix-later", "status": "waiting", "issues": issues}
+
+    text = trace.trace_text(follow_up, None, [])
+
+    assert text.splitlines() == [
+        "follow-up: Parser (FU-7)", "kind: Fix later", "status: Waiting",
+        "linked issue: alice/mock-app #12, https://github.com/alice/mock-app/issues/12, Open",
+        "linked issue: gitlab.example.com/bob/mock-api #7, https://gitlab.example.com/bob/mock-api/-/issues/7,"
+        " Not checked",
+        "steps:",
     ]
 
 

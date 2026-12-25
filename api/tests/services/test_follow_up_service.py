@@ -8,9 +8,10 @@ import sqlite3
 import pytest
 
 from app import deps
+from app.core.linked_issue import IssueRef
 from app.domain.live_snapshot import LiveSnapshot
-from app.repositories import session_log_store as store
-from app.repositories.db import paths, snapshot
+from app.repositories import linked_issue_store, session_log_store as store
+from app.repositories.db import connection, paths, snapshot
 from app.services import follow_up_service as service, session_log_service
 from app.services.errors import Conflict, InvalidInput, NotFound
 from test_api_data import _add_session
@@ -385,6 +386,46 @@ def test_a_deleted_session_leaves_the_follow_up_readable(world):
     assert follow_up["flagged_in"]["deleted"] is True and follow_up["handover"] is None
 
 
+def _link_two_issues(follow_up_id):
+    for repo, number in (("alice/mock-app", 9), ("alice/mock-app", 2)):
+        linked_issue_store.add(follow_up_id, IssueRef("github", "github.com", repo, number), "2026-12-15T02:00:00+00:00")
+
+
+def test_every_view_lists_the_linked_issues_in_the_order_they_were_linked(world):
+    world("mock-a")
+    with_issues = _hand_over("mock-a")
+    without = service.flag_session("mock-a", "bookmark")["follow_up"]["id"]
+    _link_two_issues(with_issues)
+
+    listed = {f["id"]: f for f in service.list_follow_ups()}
+
+    assert listed[without]["issues"] == []
+    assert [issue["number"] for issue in listed[with_issues]["issues"]] == [9, 2]
+    first = service.get_follow_up(with_issues)["issues"][0]
+    assert first == {
+        "id": first["id"], "provider": "github", "host": "github.com", "repo": "alice/mock-app", "number": 9,
+        "url": "https://github.com/alice/mock-app/issues/9", "label": "alice/mock-app #9", "status": "not-checked",
+        "title": "", "error": "", "checked_at": None,
+    }
+    assert "issue_url" not in json.dumps(listed)
+
+
+def test_the_tool_trace_names_each_linked_issue_without_its_title(world):
+    world("mock-a")
+    follow_up_id = _hand_over("mock-a")
+    _link_two_issues(follow_up_id)
+    with connection.connect_history() as conn:
+        conn.execute("UPDATE follow_up_issues SET issue_title = 'mock issue title', issue_status = 'not-planned'")
+
+    body = service.trace(follow_up_id)
+
+    assert [issue["number"] for issue in body["follow_up"]["issues"]] == [9, 2]
+    assert all("title" not in issue for issue in body["follow_up"]["issues"])
+    assert "mock issue title" not in json.dumps(body) and "issue_url" not in json.dumps(body)
+    assert "linked issue: alice/mock-app #9, https://github.com/alice/mock-app/issues/9, Closed as not planned" in body["markdown"]
+    assert service.get_follow_up(follow_up_id)["issues"][0]["title"] == "mock issue title"
+
+
 def test_the_tool_trace_has_no_handover_text_and_its_text_matches_the_facts(world):
     world("mock-a", "mock-b")
     follow_up_id = _hand_over("mock-a")
@@ -394,7 +435,7 @@ def test_the_tool_trace_has_no_handover_text_and_its_text_matches_the_facts(worl
 
     assert body["follow_up"] == {
         "number": follow_up_id, "kind": "handover", "title": "build the parser", "status": "done",
-        "project": "alpha", "issue_url": "",
+        "project": "alpha", "issues": [],
     }
     assert body["current_session"]["session_id"] == "mock-b"
     assert [(e["kind"], e["handover_file"]) for e in body["events"]] == [

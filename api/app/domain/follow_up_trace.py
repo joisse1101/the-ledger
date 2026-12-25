@@ -34,6 +34,7 @@ UNDOABLE_KINDS = (PICKED_UP, LINKED, DISMISSED, DONE, REOPENED)
 
 KIND_LABELS = {FIX_LATER: "Fix later", BOOKMARK: "Bookmark", HANDOVER: "Handover"}
 STATUS_LABELS = {WAITING: "Waiting", PICKED_UP_STATUS: "Picked up", DONE_STATUS: "Done"}
+ISSUE_STATUS_LABELS = {"not-checked": "Not checked", "open": "Open", "closed": "Closed", "not-planned": "Closed as not planned"}
 
 TITLE_CHARS = 80  # a title made from a note or a text is its first line, cut here
 
@@ -208,6 +209,10 @@ def trace_text(
         f"kind: {KIND_LABELS[follow_up['kind']]}",
         f"status: {STATUS_LABELS[follow_up['status']]}",
     ]
+    lines.extend(
+        f"linked issue: {issue['label']}, {issue['url']}, {ISSUE_STATUS_LABELS[issue['status']]}"
+        for issue in follow_up["issues"]
+    )
     if current_session is not None:
         lines.append(f"current session: {current_session['session_id']}")
     lines.append("steps:")

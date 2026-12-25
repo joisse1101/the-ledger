@@ -20,7 +20,7 @@ function flagOf(id: number, checkpoint_id: number | null, over: Partial<Checkpoi
   return {
     id, session_id: "mock-1", checkpoint_id, row_kind: checkpoint_id === null ? "started" : "checkpoint", row_at: at(7, 50),
     excerpt: "2 web tests fail in the composer", note: "", flagged_at: at(8, 12), follow_up_id: 100 + id,
-    follow_up_title: "Composer tests fail", follow_up_kind: "fix-later", follow_up_status: "waiting", issue_url: "", ...over,
+    follow_up_title: "Composer tests fail", follow_up_kind: "fix-later", follow_up_status: "waiting", issues: [], ...over,
   };
 }
 

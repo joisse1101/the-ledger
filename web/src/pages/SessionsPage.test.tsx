@@ -10,7 +10,7 @@ const OPTIONS = { projects: ["alpha", "beta"], versions: [], branches: ["main"],
 
 function followUp(id: number, over: Record<string, unknown> = {}) {
   return {
-    id, kind: "fix-later", title: `Follow-up ${id}`, note: "", project: "alpha", status: "waiting", issue_url: "",
+    id, kind: "fix-later", title: `Follow-up ${id}`, note: "", project: "alpha", status: "waiting", issues: [],
     created_at: "2026-12-14T08:00:00Z", updated_at: "2026-12-14T08:00:00Z", flagged_in: null, current_session: null,
     steps: [], flags: [], notes: [], handover: null, ...over,
   };

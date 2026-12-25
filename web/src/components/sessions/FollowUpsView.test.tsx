@@ -25,7 +25,7 @@ function step(over: Partial<FollowUpStep> = {}): FollowUpStep {
 function followUp(over: Partial<FollowUp> = {}): FollowUp {
   return {
     id: 1, kind: "fix-later", title: "Focus ring missing", note: "Keyboard focus is invisible.", project: "alpha",
-    status: "waiting", issue_url: "", created_at: iso(15, 1, 10), updated_at: iso(15, 1, 10), flagged_in: ORIGIN,
+    status: "waiting", issues: [], created_at: iso(15, 1, 10), updated_at: iso(15, 1, 10), flagged_in: ORIGIN,
     current_session: null, steps: [], flags: [], notes: [], handover: null, ...over,
   };
 }

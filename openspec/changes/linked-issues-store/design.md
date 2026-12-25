@@ -46,11 +46,13 @@ The link itself is not stored, because it follows from the other columns: `https
 
 All columns are made now, although only later changes write some of them, because SQLite cannot change a `CHECK` without rebuilding the table.
 
+The schema review found no breach in this table. It named `follow_ups.status`, which is derived from the events. That column stays, for the reason given in D2 of `follow-ups-data-model`: the lists and counts read it, and each event write stores the replayed status in the same transaction.
+
 Alternative: a JSON list in `follow_ups`. Rejected, because the database could not refuse a duplicate or an unknown status.
 
 ### D2. `issue_url` is dropped, not kept beside the table
 
-Two places for one fact would drift apart. The new module `linked_issue_upgrade.py` runs in `ensure_log_schema` after `upgrade_if_older` and only while `follow_ups` has the column `issue_url`. It works as `follow_up_upgrade` does: commit, `BEGIN IMMEDIATE`, look again under the lock, save a copy of the store, make the new table, insert a row per link, `ALTER TABLE follow_ups DROP COLUMN issue_url`, `foreign_key_check`, commit. Dropping this column was tried on the real table definition with SQLite 3.50.4 and works; the feature needs SQLite 3.35.
+Two places for one fact would drift apart. The new module `linked_issue_upgrade.py` runs in `ensure_log_schema` after `upgrade_if_older` and only while `follow_ups` has the column `issue_url`. It works as `follow_up_upgrade` does: commit, `BEGIN IMMEDIATE`, look again under the lock, save a copy of the store, make the new table, insert a row per link, `ALTER TABLE follow_ups DROP COLUMN issue_url`, `foreign_key_check` of the new table, commit. Dropping this column was tried on the real table definition with SQLite 3.50.4 and works; the feature needs SQLite 3.35.
 
 `_save_copy` and `_copy_names` move to a small shared module `store_copy.py` that takes the suffix. The new copy is `history.db.before-linked-issues`, numbered as the older copies are.
 
@@ -58,7 +60,7 @@ Two places for one fact would drift apart. The new module `linked_issue_upgrade.
 
 ### D3. Reading an older link
 
-`api/app/domain/linked_issue.py` has a frozen `IssueRef(provider, host, repo_path, number)` with `url` and `label`, and `from_created_url(url)`, which accepts any https host for `/issues/<n>`. That is wider than what a user may paste (change 2), because these links came from `gh` itself. A link it cannot read goes to the end of the follow-up's note as `GitHub issue: <link>`, and one log record says how many, without the link.
+`api/app/core/linked_issue.py` has a frozen `IssueRef(provider, host, repo_path, number)` with `url` and `label`, and `from_created_url(url)`, which accepts any https host for `/issues/<n>`. That is wider than what a user may paste (change 2), because these links came from `gh` itself. A link it cannot read goes to the end of the follow-up's note as `GitHub issue: <link>`, and one log record says how many, without the link.
 
 `label` is `owner/repo #12`, with the server in front for any host other than github.com and gitlab.com, as the design files show it.
 

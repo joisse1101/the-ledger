@@ -5,7 +5,10 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from app import deps
-from app.repositories import checkpoint_flag_store as flags, message_flag_store, session_log_store as store
+from app.core.linked_issue import IssueRef
+from app.repositories import (
+    checkpoint_flag_store as flags, linked_issue_store, message_flag_store, session_log_store as store,
+)
 from app.repositories.db import paths, snapshot
 from app.services import checkpoint_flag_service, follow_up_service
 from app.services.errors import InvalidInput
@@ -136,6 +139,22 @@ def test_the_list_carries_each_flags_follow_up(world):
     follow_up_service.mark_done(first["follow_up_id"])
     listed = _client().get(f"/api/sessions/{SID}/checkpoint-flags").json()["flags"]
     assert [(f["follow_up_id"], f["follow_up_status"]) for f in listed] == [(first["follow_up_id"], "done")]
+
+
+def test_each_flag_carries_the_linked_issues_of_its_follow_up(world):
+    with_issues = _flag(_checkpoint()["id"]).json()["flag"]
+    assert with_issues["issues"] == []
+    _flag(started=True)
+    for number in (9, 2):
+        linked_issue_store.add(
+            with_issues["follow_up_id"], IssueRef("github", "github.com", "alice/mock-app", number), NOW
+        )
+
+    resp = _client().get(f"/api/sessions/{SID}/checkpoint-flags")
+
+    listed = {f["follow_up_id"]: [i["number"] for i in f["issues"]] for f in resp.json()["flags"]}
+    assert listed.pop(with_issues["follow_up_id"]) == [9, 2] and list(listed.values()) == [[]]
+    assert "issue_url" not in resp.text
 
 
 def test_the_checkpoints_route_is_unchanged_by_a_flag(world):

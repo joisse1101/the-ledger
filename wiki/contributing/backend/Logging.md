@@ -240,6 +240,16 @@ MCP keys log from `api/app/services/mcp_key_service.py` and the key file from `a
 
 A create refused for its name, a revoke of an unknown ID and the `resolve` that checks a presented key on each request log no key event. A call refused before it reaches a tool has no `mcp.tool_call` line; its access line carries the refusal `reason`.
 
+#### History store upgrades
+
+An upgrade of an older `history.db` logs from `api/app/repositories/db/follow_up_upgrade.py` and `api/app/repositories/db/linked_issue_upgrade.py` (see [History store](History-Store.md#the-upgrade-to-linked-issues)). No line carries an issue link or any stored text.
+
+| Event | Level | Attributes | When |
+|---|---|---|---|
+| `history.upgrade_failed` | ERROR | `error_type` | Either upgrade stopped and left the store as it was. Every later open tries again. |
+| `history.upgrade_links_unreadable` | WARNING | `links` (a count) | Once per upgrade that found issue links it could not read. They are kept at the end of their follow-ups' notes. |
+| `history.upgrade_orphans_dropped` | WARNING | `links`, `events` (counts) | The upgrade to follow-ups dropped links and events of issues that no longer exist. The copy of the store keeps them. |
+
 #### Settings and widget
 
 Saving settings logs from `api/app/services/settings_service.py`, reading the settings file logs from `api/app/repositories/settings_store.py`, and opening the widget's workouts folder logs from `api/app/services/widget_service.py`. A setting is named by the name it is stored under in `settings.json` (`worktree_folders`, `scratch_folders`, `widget_max_projects`, `widget_afk_minutes`, `widget_break_minutes`, `remote_mode_hours`). No event carries a setting's value, because a worktree folder can be a path in the user's own folders. A skipped stored value is reported by setting and reason only, so neither the bad value nor the folder entry reaches the log. The events replace the old `settings_unreadable`, `settings_save_refused`, `workouts_open_failed` and five separate `settings_*_skipped` messages (one for the folder list and one for each number); `settings.save` is new.

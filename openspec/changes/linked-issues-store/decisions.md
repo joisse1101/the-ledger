@@ -7,3 +7,5 @@
 - take-it-away: Issue titles in the MCP answer | include, leave out | leave out | other people write them, and a tool would hand that text to Claude
 - take-it-away: Columns for status and removal | add them when needed, add them now | add them now | SQLite cannot change a CHECK without rebuilding the table
 - take-it-away: Order of the seven changes | independent where possible, one chain | one chain | all of them change the same specs, and one branch must hold them
+- run: Where the type of a linked issue lives | domain with an exception in the layer test, core | core | storage may import only core, and the guard test should stay as strict as it is
+- run: How a moved link is dated | the time of the upgrade, the follow-up's last change | the follow-up's last change | the store kept no time of linking, and this is the closest known one

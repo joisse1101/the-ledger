@@ -219,7 +219,7 @@ export function FlagDialog(props: FlagDialogProps) {
     writeIssue.mutate(
       { id: step.followUpId, ...sentIssue.request },
       {
-        onSuccess: (answer) => setStep({ ...saved, github: { url: answer.follow_up.issue_url } }),
+        onSuccess: (answer) => setStep({ ...saved, github: { url: answer.url } }),
         onError: (error) => setStep({ ...saved, github: { error: error.message } }),
       },
     );

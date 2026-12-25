@@ -8,8 +8,9 @@ from datetime import datetime, timezone
 import pytest
 
 from app import deps
+from app.core.linked_issue import IssueRef
 from app.domain.live_snapshot import LiveSnapshot
-from app.repositories import session_log_store as store
+from app.repositories import linked_issue_store, session_log_store as store
 from app.repositories.claude_sessions import ClaudeSession
 from app.repositories.db import paths, snapshot
 from app.services import (
@@ -21,7 +22,7 @@ from test_api_data import TOKEN, _add_session, _client, _remote_client
 
 SID = "mock-a"
 STAMP = "2024-01-01T10:00:00Z"
-ISSUE = "https://example.com/acme/app/issues/12"
+ISSUES = ("https://github.com/alice/mock-app/issues/12", "https://github.com/alice/mock-app/issues/3")
 
 
 def _clock(value):
@@ -80,14 +81,22 @@ def test_a_fix_later_names_the_note_and_the_file_it_saves(world):
     assert _files(world) == [name]
 
 
-def test_a_fix_later_names_its_github_issue_in_the_prompt_and_the_file(world):
+@pytest.mark.parametrize(
+    "numbers, sentences",
+    [((), ""), ((12,), " GitHub issue #12."), ((12, 3), " GitHub issue #12. GitHub issue #3.")],
+)
+def test_a_fix_later_names_each_linked_issue_in_the_prompt_and_the_file(world, numbers, sentences):
     number = _flag()
-    store.update_follow_up(number, datetime.now(timezone.utc).isoformat(), issue_url=ISSUE)
+    for issue in numbers:
+        ref = IssueRef("github", "github.com", "alice/mock-app", issue)
+        linked_issue_store.add(number, ref, datetime.now(timezone.utc).isoformat())
 
     answer = _continue(number)
 
-    assert answer["prompt"].splitlines()[0] == "Fix: Fix the empty input case. GitHub issue #12."
-    assert f"GitHub issue: {ISSUE}" in (world.memory / answer["file"]).read_text(encoding="utf-8")
+    assert answer["prompt"].splitlines()[0] == f"Fix: Fix the empty input case.{sentences}"
+    body = (world.memory / answer["file"]).read_text(encoding="utf-8")
+    assert [line for line in body.splitlines() if line.startswith("GitHub issue: ")] == [
+        f"GitHub issue: {url}" for url in ISSUES[: len(numbers)]]
 
 
 def test_a_second_continue_rewrites_the_same_file_after_an_edit_and_leaves_the_index(world):

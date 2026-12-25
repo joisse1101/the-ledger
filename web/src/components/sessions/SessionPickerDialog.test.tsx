@@ -22,7 +22,7 @@ function followUp(kind: FollowUpKind, status: FollowUpStatus = "waiting"): Follo
     folder: "", folder_exists: true, how: "you" as const, at: iso(14, 9),
   };
   return {
-    id: 14, kind, title: "Backup task retries", note: "", project: "alpha", status, issue_url: "",
+    id: 14, kind, title: "Backup task retries", note: "", project: "alpha", status, issues: [],
     created_at: iso(14, 9), updated_at: iso(14, 9), flagged_in: flagged, current_session: null,
     steps: [], flags: [], notes: [], handover: null,
   };

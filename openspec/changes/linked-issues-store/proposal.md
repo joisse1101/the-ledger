@@ -29,7 +29,7 @@ None.
 ## Impact
 
 - Storage: `api/app/repositories/db/connection.py`, `follow_up_upgrade.py`, a new `linked_issue_upgrade.py`, a new `api/app/repositories/linked_issue_store.py`, `session_log_store.py`, `note_store.py`.
-- Rules: a new `api/app/domain/linked_issue.py`, `follow_up_service.py`, `issue_service.py`, `message_flag_service.py`, `checkpoint_flag_service.py`, `continue_service.py`, `handover_files.py`.
+- Rules: a new `api/app/core/linked_issue.py`, `follow_up_service.py`, `issue_service.py`, `message_flag_service.py`, `checkpoint_flag_service.py`, `continue_service.py`, `handover_files.py`.
 - Frontend: `web/src/api/types.ts`, `FlagDialog.tsx`, `FollowUpTrail.tsx` and the tests that build a follow-up.
 - MCP clients that read `issue_url` must read `issues`.
 - An older version of the Ledger cannot use the upgraded store; the saved copy is the way back.

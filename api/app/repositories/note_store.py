@@ -175,7 +175,8 @@ def update_note(note_id: int, changes: dict[str, Any], updated_at: str) -> Optio
 
 def delete_note(note_id: int) -> bool:
     """Undo: remove a note and its flag. The follow-up a flag made goes too while nothing else uses it: still
-    Waiting with only its `flagged` event, no GitHub issue, no other flag, note or handover. False when no note."""
+    Waiting with only its `flagged` event, no linked issue (a removed one counts), no other flag, note or handover.
+    False when no note."""
     with connection.connect_history() as conn:
         note = _get(conn, note_id)
         if note is None:
@@ -189,11 +190,11 @@ def delete_note(note_id: int) -> bool:
 
 
 def _is_untouched(conn: sqlite3.Connection, follow_up_id: int) -> bool:
-    for table in ("notes", "note_flags", "message_flags", "checkpoint_flags", "handovers"):
+    for table in ("notes", "note_flags", "message_flags", "checkpoint_flags", "handovers", "follow_up_issues"):
         if conn.execute(f"SELECT 1 FROM {table} WHERE follow_up_id = ? LIMIT 1", (follow_up_id,)).fetchone():
             return False
     kinds = [row["kind"] for row in conn.execute(
         "SELECT kind FROM follow_up_events WHERE follow_up_id = ?", (follow_up_id,)
     )]
-    follow_up = conn.execute("SELECT status, issue_url FROM follow_ups WHERE id = ?", (follow_up_id,)).fetchone()
-    return kinds == ["flagged"] and follow_up["status"] == "waiting" and not follow_up["issue_url"]
+    follow_up = conn.execute("SELECT status FROM follow_ups WHERE id = ?", (follow_up_id,)).fetchone()
+    return kinds == ["flagged"] and follow_up["status"] == "waiting"

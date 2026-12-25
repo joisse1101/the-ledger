@@ -161,7 +161,7 @@ class Continued:
     kind: str
     title: str
     note: str = ""
-    issue_url: str = ""
+    issue_urls: tuple[str, ...] = ()
     point: str = ""  # "message" or "checkpoint"; "" for a follow-up flagged on a session or a note
     flagged_text: str = ""
     session_title: str = ""
@@ -185,8 +185,6 @@ def _quote(text: str, limit: int) -> str:
 
 
 def _issue_sentence(issue_url: str) -> str:
-    if not issue_url:
-        return ""
     number = re.search(r"/(\d+)/?$", issue_url)
     return f" GitHub issue #{number.group(1)}." if number else f" GitHub issue {issue_url}."
 
@@ -210,7 +208,8 @@ def _render(facts: Continued, reference: str, limit: int) -> str:
     closing = " ".join(part for part in (read, _marker(facts.follow_up_id)) if part)
     if facts.kind == follow_up_trace.FIX_LATER:
         what = _quote(facts.note or facts.title, limit).rstrip(".")
-        return f"Fix: {what}.{_issue_sentence(facts.issue_url)}\n{closing}"
+        issues = "".join(map(_issue_sentence, facts.issue_urls))
+        return f"Fix: {what}.{issues}\n{closing}"
     if facts.point:
         noun = "message" if facts.point == "message" else "checkpoint"
         where = _quote(facts.session_title, _SESSION_TITLE_CHARS)
