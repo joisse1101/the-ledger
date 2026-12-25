@@ -8,9 +8,11 @@ import pytest
 
 from app import deps
 from app.core import headless
+from app.core.linked_issue import LINK_MAX, IssueRef
 from app.domain.live_snapshot import LiveSnapshot
-from app.repositories import claude_transcripts, session_log_store as store
+from app.repositories import claude_transcripts, linked_issue_store, session_log_store as store
 from app.repositories.db import paths, scanner, snapshot
+from app.schemas.follow_ups import NOTE_MAX
 from app.services import (
     checkpoint_flag_service, continue_service, follow_up_service as service, message_flag_service, note_service,
     session_log_service,
@@ -376,7 +378,7 @@ def test_the_follow_up_number_in_a_prompt_survives_the_scanners_normaliser():
 
 # --- the prompts Continue gives are picked up, read through the real scanner ----------------------------------
 
-_LONG_NOTE = "a very long note about the parser " * 600  # 20,000 characters and more
+_LONG_NOTE = ("a very long note about the parser " * 600)[:NOTE_MAX]  # the longest note a request takes
 _LONG_TITLE = "An exceedingly long title of a follow-up " * 7
 
 
@@ -384,6 +386,8 @@ def _continued(kind, world):
     """A follow-up of `kind` with the longest note and title it can carry."""
     if kind == "handover":
         return _hand_over()
+    if kind == "fix-later-short":  # short enough for two issues to stand before the number
+        return service.flag_session("mock-a", "fix-later", "Fix it.", "Parser")["follow_up"]["id"]
     if kind in ("fix-later", "bookmark"):
         return service.flag_session("mock-a", kind, _LONG_NOTE, _LONG_TITLE)["follow_up"]["id"]
     if kind.endswith("message"):
@@ -399,11 +403,19 @@ def _continued(kind, world):
 
 @pytest.mark.parametrize("kind", [
     "handover", "fix-later", "fix-later-on-message", "bookmark", "bookmark-on-message", "bookmark-on-checkpoint",
-    "bookmark-on-note",
+    "bookmark-on-note", "fix-later-short",
 ])
-def test_a_session_started_with_the_prompt_is_picked_up(world, kind):
+@pytest.mark.parametrize("issues", [0, 2, LINK_MAX])
+def test_a_session_started_with_the_prompt_is_picked_up(world, kind, issues):
     follow_up_id = _continued(kind, world)
+    for number in range(1, issues + 1):
+        provider, host, repo = (("github", "github.com", "alice/ui-library") if number % 2
+                                else ("gitlab", "gitlab.example.com", "bob/mock-api"))
+        linked_issue_store.add(follow_up_id, IssueRef(provider, host, repo, number), _later(0))
     prompt = continue_service.prompt_for(follow_up_id)["prompt"]
+    assert prompt.count("\n- Git") == issues
+    # What the scanner keeps of a first prompt still holds the number, not only a file name.
+    assert f"(Ledger follow-up FU-{follow_up_id})" in scanner._normalize_snippet(prompt)
 
     world.session("mock-new", prompt, _later(1), cwd="/h/beta")
 

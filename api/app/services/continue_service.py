@@ -1,7 +1,7 @@
 """Continue: the prompt that takes a follow-up up again, and the note file a Fix later or a Bookmark gets for it.
 
 The route checks locality. Nothing here calls Claude, and nothing is recorded on the follow-up: a pickup is
-found later, by the number the prompt ends with."""
+found later, by the number the prompt names."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from app import deps
-from app.core.linked_issue import PROVIDER_NAMES
+from app.core.linked_issue import IssueRef
 from app.domain import follow_up_trace
 from app.repositories import session_log_store as store
 from app.services import follow_up_service, handover_files, session_log_service
@@ -54,12 +54,19 @@ def _title_of_flag_session(follow_up: dict[str, Any], flag: dict[str, Any]) -> s
     return next(filter(None, named), flag["session_id"])
 
 
+def _issues(follow_up: dict[str, Any]) -> tuple[IssueRef, ...]:
+    """The linked issues without their titles and states, which no prompt or note file holds."""
+    return tuple(
+        IssueRef(issue["provider"], issue["host"], issue["repo"], issue["number"]) for issue in follow_up["issues"]
+    )
+
+
 def _facts(follow_up: dict[str, Any]) -> handover_files.Continued:
     flag = next(iter(follow_up["flags"]), None)
     facts = {
         "follow_up_id": follow_up["id"], "kind": follow_up["kind"], "title": follow_up["title"],
         "note": follow_up["note"],
-        "issue_urls": tuple(issue["url"] for issue in follow_up["issues"]),
+        "issues": _issues(follow_up),
     }
     if flag is not None:
         facts.update(
@@ -99,7 +106,8 @@ def _file_body(follow_up: dict[str, Any]) -> str:
     number = f"FU-{follow_up['id']}"
     label = follow_up_trace.KIND_LABELS[follow_up["kind"]]
     title = " ".join(follow_up["title"].split())
-    issues = "".join(f"{PROVIDER_NAMES[issue['provider']]} issue: {issue['url']}\n" for issue in follow_up["issues"])
+    block = handover_files.issue_block(_issues(follow_up))
+    issues = f"{block}\n" if block else ""
     flagged = "\n\n".join(_flagged_sections(follow_up)) or "None"
     return (
         f"---\nname: Follow-up {number}: {title}\n"
@@ -128,7 +136,7 @@ def _handover_prompt(follow_up: dict[str, Any], folder: str) -> tuple[Optional[s
         if path is None:
             return None, HANDOVER_FILE_GONE, ""
     reference = handover_files.file_reference(path, folder)
-    return handover_files.handover_prompt(reference, follow_up["id"]), "", reference
+    return handover_files.handover_prompt(reference, follow_up["id"], _issues(follow_up)), "", reference
 
 
 def _note_prompt(follow_up: dict[str, Any], folder: str) -> tuple[str, str, str]:
