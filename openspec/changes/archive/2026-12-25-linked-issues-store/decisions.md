@@ -9,3 +9,5 @@
 - take-it-away: Order of the seven changes | independent where possible, one chain | one chain | all of them change the same specs, and one branch must hold them
 - run: Where the type of a linked issue lives | domain with an exception in the layer test, core | core | storage may import only core, and the guard test should stay as strict as it is
 - run: How a moved link is dated | the time of the upgrade, the follow-up's last change | the follow-up's last change | the store kept no time of linking, and this is the closest known one
+- archive: Which change to archive | the active changes | linked-issues-store | named by the run
+- archive: Sync the delta specs into the main specs | sync, archive without syncing | sync | run mode syncs without asking

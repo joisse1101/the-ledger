@@ -81,7 +81,7 @@ The Ledger SHALL let the user flag a note once, from this PC only, as Fix later 
 - **THEN** the request is refused as invalid
 
 ### Requirement: A GitHub issue comes after the follow-up
-Creating a GitHub issue for a Fix later SHALL happen only when the user asks for it, after the follow-up is saved. When GitHub refuses, the follow-up SHALL stay without a link and the answer SHALL carry the reason. A follow-up that already has a link SHALL refuse a second issue.
+Creating a GitHub issue for a Fix later SHALL happen only when the user asks for it, after the follow-up is saved. The created issue SHALL join the follow-up's linked issues. When GitHub refuses, the follow-up SHALL stay without that issue and the answer SHALL carry the reason. A follow-up that already has linked issues SHALL accept another one.
 
 #### Scenario: GitHub refuses
 - **WHEN** a message is flagged with a GitHub issue and the GitHub CLI fails
@@ -92,5 +92,5 @@ Creating a GitHub issue for a Fix later SHALL happen only when the user asks for
 - **THEN** the same follow-up gets the link
 
 #### Scenario: Second issue
-- **WHEN** a follow-up with a link asks for another issue
-- **THEN** the request is refused as a conflict
+- **WHEN** a follow-up with a linked issue asks for a GitHub issue and GitHub accepts
+- **THEN** the follow-up has both issues
