@@ -10,3 +10,5 @@
 - run: What a failed `glab auth status` means | always not signed in, read its text | read its text | its exit code is the same without a sign-in and without a network
 - run: An issue that was moved to another repo | show the new one, not found | not found | the answer is about another issue than the one the user linked
 - run: The folder the tools run in | the temp folder, the root of the drive | the root of the drive | it always exists and no repo lies above it, so no repo's settings are used
+- archive: Which change to archive | the active changes | linked-issues-status-check | named by the run
+- archive: Sync the delta specs into the main specs | sync, archive without syncing | sync | run mode syncs without asking
