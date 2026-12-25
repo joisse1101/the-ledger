@@ -9,7 +9,8 @@ A [follow-up](../../Glossary.md#follow-up) is one such thing. A flag on a sessio
 | Read where one went | Select its title |
 | Carry on with it | Press **Continue** and copy the prompt or the command |
 | Flag something | Press **Flag** on a session or a note, or the flag on a message or checkpoint |
-| Link an existing issue | While flagging, paste it under **Link existing issues** |
+| Link an existing issue | While flagging, paste it under **Link existing issues**, or press **Link an issue** on a trail |
+| See whether its issues are closed | Press **Check status** on its trail |
 | Say which session did the work | Press **I continued this in…** |
 | Close it | Press **Mark done** |
 | Close many old handovers | Press **Review old handovers** |
@@ -24,7 +25,7 @@ In a narrow window, open Follow-ups from the **Follow-ups** row on the [Live ses
 A phone, tablet or second PC that opens the Ledger through [Remote access](Remote-Access.md) can read your follow-ups and change nothing. The width of the window makes no difference: the PC's own browser keeps every button when you narrow it.
 
 1. Read the line at the top: "Read only on this device. You can look here. To act, open the Ledger on the PC it runs on."
-2. Choose a **Status** and a **Kind**, and select a title to read its trail.
+2. Choose a **Status** and a **Kind**, and select a title to read its trail. Linked issues show there with their last known status and check time, and no button.
 3. For a handover, press **Read handover** to read the note, when it was written and its file name, then **Back to the trail**.
 4. In the list, **Continue**, **I continued this in…**, **Mark done** and **Reopen** are shown but off, with "Only on the PC the Ledger runs on." above them. A trail shows no action buttons, only a line that says only the PC can act on it.
 
@@ -165,18 +166,53 @@ For a Fix later or a Bookmark, pressing **Continue** saves a note file named `fo
 
 1. Select a follow-up's title.
 2. Read its steps: where it was flagged or handed over, where it was continued, and when it was done, each with the time and who did it. A step that has not happened reads "Not continued yet" or "Not done yet".
-3. Read the notes and the GitHub issue link under the title, when it has them. An older follow-up made from several flags lists each one with its own note.
+3. Read the notes and the [linked issues](#linked-issues-on-the-trail), when it has them. An older follow-up made from several flags lists each one with its own note.
 4. For a handover, press **Read handover** to see the note, when it was written and its file name. Press **Back to the trail** to return. A note goes away with its deleted session, and the trail says so.
 5. Select **Back to Follow-ups** to return to the list with the same status and kind.
 
 The address of a trail can be saved or shared, and it opens the same follow-up again. An older link to the Issues view opens Follow-ups.
 
+## Linked issues on the trail
+
+The trail of every follow-up lists the GitHub and GitLab issues linked to it under **Linked issues**. Each shows its server, repo and number as a link that opens in a new tab, its title once a check returned it, and its status.
+
+### Link and remove
+
+1. Press **Link an issue**, type or paste one or more links or numbers, and press **Add** or Enter. The line under the field names the repo a number stands for. An entry that was not taken stays in the field with the reason. **Cancel** closes the field.
+2. Press **Remove** to take an issue off. Nothing changes on GitHub or GitLab.
+3. Press **Undo** to put it back in its place. Another removal replaces this Undo, and leaving the trail drops it.
+
+### Check the status
+
+Only **Check status** asks GitHub or GitLab, for every issue of this follow-up. Opening or reloading the page asks nothing, and shows what the last check saved. The button reads "Checking…" until the answer is there.
+
+| Status | Meaning |
+|---|---|
+| Not checked | No check has asked about it yet |
+| Open | It is open |
+| Closed | It is closed |
+| Closed as not planned | It was closed without being done (GitHub only) |
+| Couldn't check | The last check of this issue failed, for the reason under it |
+
+| The reason | What to do |
+|---|---|
+| No access, or the issue was not found. | Check that it exists and that your account can see it |
+| The GitHub (or GitLab) command-line tool is not installed or not signed in. | Install `gh` or `glab` on the PC and sign in |
+| The server could not be reached. | Check the network, or that the server is up |
+| The check did not work. Try again later. | Press **Check status** again later |
+
+When no server could be reached, the section says "Couldn't reach GitHub or GitLab. The last known statuses are shown." and offers **Try again**. When the Ledger itself does not answer, it says that the Ledger could not be reached.
+
+### Mark done when every issue is closed
+
+Once every linked issue was checked and is closed, in either way, the section says so and offers **Mark done** and **Not now**, in place of the Mark done among the trail's buttons. Nothing is marked done until you press it. **Not now** hides the offer until the next check.
+
 ## Checked and unchecked
 
-- Checked: the steps above against `FollowUpsView.tsx`, `FollowUpRow.tsx`, `FollowUpTrail.tsx`, `FlagDialog.tsx`, `ContinueDialog.tsx`, `FollowUpSuggestion.tsx`, `SessionPickerDialog.tsx`, `OldHandoversBanner.tsx`, `ClearHandoversDialog.tsx` and their tests.
+- Checked: the steps above against `FollowUpsView.tsx`, `FollowUpRow.tsx`, `FollowUpTrail.tsx`, `FlagDialog.tsx`, `ContinueDialog.tsx`, `FollowUpSuggestion.tsx`, `LinkedIssues.tsx`, `SessionPickerDialog.tsx`, `OldHandoversBanner.tsx`, `ClearHandoversDialog.tsx` and their tests.
 - Unchecked: not clicked through in a running browser.
 
 ## More detail
 
 - [Frontend: follow-ups page](../../contributing/frontend/Follow-Ups-Page.md) explains how the view is built.
-- `openspec/specs/follow-ups/spec.md` holds the requirements.
+- `openspec/specs/follow-ups/spec.md` and `openspec/specs/follow-ups-view/spec.md` hold the requirements.

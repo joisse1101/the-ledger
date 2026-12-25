@@ -63,3 +63,14 @@ The section shows only when there is an issue, as drawn, and gets no handlers th
 
 - [A check takes long] → the button stays busy and the page can be used; the server bounds each request.
 - [The follow-up changes during a check] → the answer replaces the page's data, as with every action, and the server leaves removed issues alone.
+
+## Differences from the design files
+
+- Every button of the section has a tooltip, not only those of the offer (D4), because "Buttons say what they do" asks for it.
+- The state of the last check is kept per follow-up until the page is reloaded, so it is still there after a visit to the list. Otherwise "Not now" would end when the user leaves the trail.
+- "Not now" holds until the next check, also when an issue is removed. The files bring the offer back after a removal.
+- After Undo the focus is on Remove of the issue that came back, not on its row.
+- When the Ledger does not answer, or refuses a check, a removal or an Undo, its reason shows as a warning. The files draw none of these.
+- "Linked issues" is a heading of level 3, because the title of the trail is of level 2.
+- A check less than a minute ago reads "Checked just now".
+- A removal is announced as "Removed GitHub alice/mock-app #12.", because a line that appears together with its text is often not read out.

@@ -1,6 +1,8 @@
-// The words for the issues a follow-up links to. The server reads what is typed, so no rule for links is here.
+// The words and pure rules for the issues a follow-up links to. The server reads what is typed, so no rule for
+// links is here.
 
-import type { LinkedIssue } from "../api/types";
+import type { FollowUp, LinkedIssue } from "../api/types";
+import { ageText } from "./followUps";
 
 type Named = Pick<LinkedIssue, "provider" | "label">;
 
@@ -37,4 +39,100 @@ export function removeLabel(issue: Named): string {
 export function linkedLine(count: number): string | null {
   if (count === 0) return null;
   return count === 1 ? "1 issue is linked." : `${count} issues are linked.`;
+}
+
+// ---- the status of linked issues
+
+export type IssueState = LinkedIssue["status"] | "failed";
+
+export const STATE_WORDS: Record<IssueState, string> = {
+  "not-checked": "Not checked",
+  open: "Open",
+  closed: "Closed",
+  "not-planned": "Closed as not planned",
+  failed: "Couldn’t check",
+};
+
+export const NO_ISSUES = "No linked issues.";
+export const UNREACHED = "Couldn’t reach GitHub or GitLab. The last known statuses are shown.";
+
+/** A failed check outranks the status the issue had before it. */
+export function issueState(issue: Pick<LinkedIssue, "status" | "error">): IssueState {
+  return issue.error ? "failed" : issue.status;
+}
+
+/** Why the last check of an issue failed; empty when it did not. */
+export function reasonWords(issue: Pick<LinkedIssue, "provider" | "error">): string {
+  switch (issue.error) {
+    case "":
+      return "";
+    case "not-found":
+      return "No access, or the issue was not found.";
+    case "no-cli":
+      return `The ${PROVIDER_NAMES[issue.provider]} command-line tool is not installed or not signed in.`;
+    case "unreachable":
+      return "The server could not be reached.";
+    case "failed":
+      return "The check did not work. Try again later.";
+  }
+}
+
+function isClosed(issue: LinkedIssue): boolean {
+  const state = issueState(issue);
+  return issue.checked_at !== null && (state === "closed" || state === "not-planned");
+}
+
+export function closedCount(issues: LinkedIssue[]): number {
+  return issues.filter(isClosed).length;
+}
+
+/** There is at least one issue, and each was checked without a failure and is closed, in either way. */
+export function isAllClosed(issues: LinkedIssue[]): boolean {
+  return issues.length > 0 && issues.every(isClosed);
+}
+
+/** "1 of 2 closed.", only while every issue was checked without a failure and one of them is open. */
+export function closedLine(issues: LinkedIssue[]): string | null {
+  const checked = issues.every((issue) => issue.checked_at !== null && !issue.error);
+  const closed = closedCount(issues);
+  return checked && closed < issues.length ? `${closed} of ${issues.length} closed.` : null;
+}
+
+/** Whether to offer Mark done: everything is closed, it is not Done, and the page's last check gives no reason
+ *  to hold the offer back. */
+export function offersDone(
+  followUp: Pick<FollowUp, "status" | "issues">,
+  check: { busy: boolean; unreached: boolean; dismissed: boolean },
+): boolean {
+  return followUp.status !== "done" && !check.busy && !check.unreached && !check.dismissed && isAllClosed(followUp.issues);
+}
+
+export function allClosedText(count: number): string {
+  return count === 1 ? "The 1 issue is closed." : `All ${count} issues are closed.`;
+}
+
+/** When the issues were checked, by the newest check of any of them. */
+export function checkedLine(issues: LinkedIssue[], now: Date): string {
+  const times = issues.flatMap((issue) => (issue.checked_at ? [issue.checked_at] : []));
+  if (!times.length) return "Not checked yet";
+  const newest = times.reduce((a, b) => (Date.parse(b) > Date.parse(a) ? b : a));
+  return now.getTime() - Date.parse(newest) < 60_000 ? "Checked just now" : `Checked ${ageText(newest, now)} ago`;
+}
+
+/** Announced when the answer of a check is there. */
+export function checkedSaid(issues: LinkedIssue[]): string {
+  const failed = issues.filter((issue) => issue.error).length;
+  if (failed) return `Checked. ${failed} ${failed === 1 ? "issue" : "issues"} couldn’t be checked.`;
+  if (isAllClosed(issues)) return `Checked. ${allClosedText(issues.length)}`;
+  return `Checked. ${closedCount(issues)} of ${issues.length} closed.`;
+}
+
+/** The line in place of a removed issue, beside its Undo. */
+export function unlinkedText(issue: Named): string {
+  return `Removed the link to ${issue.label}. Nothing changed on ${PROVIDER_NAMES[issue.provider]}.`;
+}
+
+/** The hint under the trail's field, where a number is only read when the project has a repo. */
+export function numberHint(repo: string | undefined): string {
+  return repo ? `A number is read as an issue of ${repo}.` : "Paste a full GitHub or GitLab issue link.";
 }

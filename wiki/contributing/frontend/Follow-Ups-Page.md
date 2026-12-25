@@ -11,6 +11,9 @@ This page explains how the Follow-ups view of Manage Sessions is built (the list
 | `web/src/components/sessions/FollowUpsView.tsx` | Reads the URL and the data; draws the list, or the trail when a follow-up is named |
 | `web/src/components/sessions/FollowUpRow.tsx` | One row, plus the kind and status badges, the session name and the action buttons the trail also uses |
 | `web/src/components/sessions/FollowUpTrail.tsx` | The steps of one follow-up and its handover note |
+| `web/src/components/sessions/LinkedIssues.tsx` | The Linked issues section of the trail |
+| `web/src/components/sessions/useIssueCheck.ts` | What the status check of one follow-up's issues is doing and last did |
+| `web/src/lib/linkedIssues.ts` | The pure rules and words for linked issues |
 | `web/src/components/sessions/useFollowUpActions.tsx` | The requests, the message with Undo, the failure text, its focus, the Continue dialog and the session picker |
 | `web/src/components/sessions/FollowUpSuggestion.tsx` | "Continued in X?" on a row and on the trail |
 | `web/src/components/sessions/SessionPickerDialog.tsx` | "I continued this in…": picks any session to link |
@@ -50,6 +53,16 @@ Opening a trail moves the focus to its heading, and Back to Follow-ups returns i
 
 The note is read with `useHandover` from `GET /api/sessions/{id}/handover?file=`, only when Read handover is pressed. A deleted session takes its handover with it, so the trail then says the note is gone and offers no button. A read-only device can read the note too.
 
+## Linked issues
+
+The trail draws `LinkedIssues` between its note or quote and its steps, for every kind and status. The section adds, removes and restores with the issue routes and reuses `LinkIssuesField` for adding. Each answer carries the follow-up, which the hooks put in the query cache, so the list shows the same. The removed issue behind Undo is held by `FollowUpTrail`, so that reading a handover note keeps it.
+
+`useIssueCheck(followUpId)` holds whether a check runs, whether the last one reached no server, why the Ledger gave no answer, whether the offer was put off and what to announce. These are about this page only, so they live in the query client under `["issue-check", id]` and are gone after a reload. Living there, they survive leaving the trail and coming back, and a check still settles when its view is gone. The hook and `linkedIssues.ts` hold nothing of the trail, so another view can use them.
+
+Only a button calls the check. It stays enabled with `aria-disabled` while it runs, because a disabled button loses the focus.
+
+`offersDone` decides the offer. While it shows, the trail leaves `done` out of `FollowUpActions`, so there is one Mark done, and the offer's calls the same `onDone`, which links a suggested session too.
+
 ## Read only on another device
 
 `FollowUpsView` works `readOnly` out once from `useMeta().is_local`, never from the width, and passes it to the row and the trail. It is undefined until the answer arrives: then no action, reason or read-only line shows.
@@ -57,7 +70,7 @@ The note is read with `useHandover` from `GET /api/sessions/{id}/handover?file=`
 | `readOnly` | What shows |
 |---|---|
 | false (this PC, at any width) | Every action |
-| true | The line at the top in place of the lead. A row shows the reason with the buttons of `offActions` turned off; the trail shows no action, only Read handover and one line that only the PC can act. The empty list says flagging happens on the PC and has no button |
+| true | The line at the top in place of the lead. A row shows the reason with the buttons of `offActions` turned off; the trail shows no action, only Read handover and one line that only the PC can act, and its Linked issues section has no button and is left out without issues. The empty list says flagging happens on the PC and has no button |
 
 On a row, `offActions` keeps Continue, I continued this in…, Mark done and Reopen of what `actionsFor` allows; `FollowUpActions` draws them off when given `offReason`, the id of the `OffReason` line. Undo link and Undo are left out, as are the suggestion, the old-handovers banner, its checklist and a note's Flag button. The server refuses every write from another device regardless.
 

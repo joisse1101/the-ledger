@@ -5,3 +5,5 @@
 - take-it-away: Tooltips on the offer's buttons | none as drawn, tooltips | tooltips | an existing spec asks for one on every action, and Mark done may also link a session
 - take-it-away: The section on another device without linked issues | show "No linked issues.", leave it out | leave it out | the read-only design files leave it out
 - take-it-away: The hint when the project has no known repo | the drawn one with an empty name, ask for the full link | ask for the full link | the flag dialog's drawn hint says the same
+- run: When "Not now" ends | after a removal as drawn, at the next check | at the next check | the spec says so, and a removal says nothing new about the other issues
+- run: Where the last check's state is kept | in the open trail, per follow-up until a reload | per follow-up until a reload | "Not now" would otherwise end when the user leaves the trail

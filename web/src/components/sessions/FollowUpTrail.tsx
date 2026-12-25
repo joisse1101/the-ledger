@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation, useSearchParams, type To } from "react-router-dom";
 import { ApiError } from "../../api/client";
 import { useHandover } from "../../api/queries";
-import type { FollowUp, FollowUpHandover, Note } from "../../api/types";
+import type { FollowUp, FollowUpHandover, LinkedIssue, Note } from "../../api/types";
 import {
   FOLLOW_UP_STATUS_LABELS,
   actionsFor,
@@ -12,13 +12,16 @@ import {
   trailSteps,
   type TrailStep,
 } from "../../lib/followUps";
+import { offersDone } from "../../lib/linkedIssues";
 import { dateWithClock } from "../../lib/timeline";
 import { useViewportClass } from "../../hooks/useViewportClass";
 import { HintTip } from "../HintTip";
 import { FollowUpActions, FollowUpKindBadge, FollowUpStatusBadge, SessionName } from "./FollowUpRow";
 import { FollowUpSuggestion } from "./FollowUpSuggestion";
+import { LinkedIssues } from "./LinkedIssues";
 import { NoteCard } from "./NoteCard";
 import { useFollowUpActions } from "./useFollowUpActions";
+import { useIssueCheck } from "./useIssueCheck";
 import styles from "./FollowUpTrail.module.css";
 
 const STEP_PATHS: Record<TrailStep["stage"], string> = {
@@ -112,6 +115,12 @@ export function FollowUpTrail({ followUp, readOnly, back }: FollowUpTrailProps) 
   );
 
   // Why this match on a row lands on the reason.
+  const check = useIssueCheck(followUp.id);
+  const offer = canAct && offersDone(followUp, check);
+  const [removedIssue, setRemovedIssue] = useState<LinkedIssue | null>(null);
+  // While the offer shows, its Mark done is the only one on the page.
+  const offered = offer ? actionsFor(followUp).filter((action) => action !== "done") : undefined;
+
   const whyRef = useRef<HTMLDivElement>(null);
   const asked = (useLocation().state as { focusSuggestion?: boolean } | null)?.focusSuggestion === true;
   useEffect(() => {
@@ -190,16 +199,16 @@ export function FollowUpTrail({ followUp, readOnly, back }: FollowUpTrailProps) 
           <>
             {messages}
             {followUp.note && followUp.note.trim() !== followUp.title.trim() && <p className={styles.line}>{followUp.note}</p>}
-            {followUp.issues.map((issue) => (
-              <p key={issue.id} className={styles.meta}>
-                <a href={issue.url} target="_blank" rel="noreferrer">
-                  {issue.provider === "gitlab" ? "GitLab" : "GitHub"} issue #{issue.number}
-                </a>
-              </p>
-            ))}
             {quoted?.excerpt && <blockquote className={styles.quote}>“{quoted.excerpt}”</blockquote>}
             {removedLine(followUp.id, false)}
             {canAct && <FollowUpSuggestion followUp={followUp} busy={busy} handlers={handlers} why groupRef={whyRef} />}
+            <LinkedIssues
+              followUp={followUp}
+              now={now}
+              removed={removedIssue}
+              onRemoved={setRemovedIssue}
+              actions={canAct ? { check, offer, doneBusy: busy, onDone: () => handlers.onDone(followUp) } : undefined}
+            />
             <ol className={styles.trail} aria-label="Trail">
               {steps.map((step) => (
                 <StepItem key={step.key} step={step} />
@@ -219,7 +228,7 @@ export function FollowUpTrail({ followUp, readOnly, back }: FollowUpTrailProps) 
             followUp={followUp}
             busy={busy}
             handlers={handlers}
-            only={noteShown ? ["continue"] : undefined}
+            only={noteShown ? ["continue"] : offered}
             tipAlign="start"
           >
             {toggle}

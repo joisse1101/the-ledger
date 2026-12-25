@@ -41,6 +41,8 @@ import type {
   FollowUp,
   FollowUpAction,
   FollowUpRef,
+  AddIssuesResult,
+  CheckIssuesResult,
   DoneItem,
   DoneSeveral,
   UndoSeveral,
@@ -138,6 +140,8 @@ export const keys = {
   mcpKeys: ["mcp-keys"] as const,
   repoTargets: ["repo-targets"] as const,
   issueRepo: (project: string) => ["issue-repo", project] as const,
+  // Held by the page only, never asked for: what its last status check of a follow-up's issues did.
+  issueCheck: (followUpId: number) => ["issue-check", followUpId] as const,
   // Always starts ["session-messages"], so one invalidation covers every session's pages.
   messages: (id: string, startOffset: number) => ["session-messages", id, startOffset] as const,
   checkpointFlags: (id: string) => ["checkpoint-flags", id] as const,
@@ -500,6 +504,50 @@ function putFollowUp(client: ReturnType<typeof useQueryClient>, answer: { follow
   client.setQueryData<{ follow_ups: FollowUp[] }>(keys.followUps, (old) =>
     old && { follow_ups: old.follow_ups.map((followUp) => (followUp.id === answer.follow_up.id ? answer.follow_up : followUp)) },
   );
+}
+
+/** Links the issues of typed text to a follow-up; refused entries come back in the answer. Local requests only. */
+export function useAddIssues() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, text }: { id: number; text: string }) =>
+      apiFetch<AddIssuesResult>(`/api/follow-ups/${id}/issues`, { method: "POST", headers: JSON_HEADERS, body: JSON.stringify({ text }) }),
+    onSuccess: (answer) => putFollowUp(client, answer),
+    onSettled: () => refreshFollowUps(client),
+  });
+}
+
+/** Takes a linked issue off a follow-up; nothing changes on its server. Local requests only. */
+export function useRemoveIssue() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, issueId }: { id: number; issueId: number }) =>
+      apiFetch<{ follow_up: FollowUp }>(`/api/follow-ups/${id}/issues/${issueId}`, { method: "DELETE" }),
+    onSuccess: (answer) => putFollowUp(client, answer),
+    onSettled: () => refreshFollowUps(client),
+  });
+}
+
+/** Puts a removed issue back in its place; 409 when it was linked again. Local requests only. */
+export function useRestoreIssue() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, issueId }: { id: number; issueId: number }) =>
+      apiFetch<{ follow_up: FollowUp }>(`/api/follow-ups/${id}/issues/${issueId}/restore`, { method: "POST" }),
+    onSuccess: (answer) => putFollowUp(client, answer),
+    onSettled: () => refreshFollowUps(client),
+  });
+}
+
+/** Asks GitHub or GitLab for the status of every issue of a follow-up; 409 while a check of it runs. Local
+ *  requests only, and only from a button. */
+export function useCheckIssues() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => apiFetch<CheckIssuesResult>(`/api/follow-ups/${id}/check-issues`, { method: "POST" }),
+    onSuccess: (answer) => putFollowUp(client, answer),
+    onSettled: () => refreshFollowUps(client),
+  });
 }
 
 /** Closes a follow-up. The answer's `action_id` undoes it. */
