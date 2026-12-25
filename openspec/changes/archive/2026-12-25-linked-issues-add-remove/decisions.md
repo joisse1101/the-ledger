@@ -11,3 +11,5 @@
 - run: Two projects of one name, one of them on an unknown server | ignore the unknown one, refuse the number | refuse the number | the project then has no single known repo
 - run: Undo of a removal when 50 issues are linked | refuse, allow | allow | the spec names only two reasons to refuse it, and one issue more does no harm
 - run: A created GitHub issue on top of 50 linked ones | refuse it, allow it | allow it | the issue exists on GitHub by then, and one more does not make a check long
+- archive: Which change to archive | the active changes | linked-issues-add-remove | named by the run
+- archive: Sync the delta specs into the main specs | sync, archive without syncing | sync | run mode syncs without asking
