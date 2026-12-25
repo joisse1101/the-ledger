@@ -7,3 +7,5 @@
 - take-it-away: The hint when the project has no known repo | the drawn one with an empty name, ask for the full link | ask for the full link | the flag dialog's drawn hint says the same
 - run: When "Not now" ends | after a removal as drawn, at the next check | at the next check | the spec says so, and a removal says nothing new about the other issues
 - run: Where the last check's state is kept | in the open trail, per follow-up until a reload | per follow-up until a reload | "Not now" would otherwise end when the user leaves the trail
+- archive: Which change to archive | the active changes | linked-issues-trail | named by the run
+- archive: Sync the delta specs into the main specs | sync, archive without syncing | sync | run mode syncs without asking
