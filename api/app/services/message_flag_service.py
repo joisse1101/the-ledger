@@ -7,12 +7,12 @@ from __future__ import annotations
 
 import sqlite3
 from datetime import datetime, timezone
-from typing import Any, Optional
+from typing import Any, Optional, Sequence
 
 from app.domain import follow_up_trace
 from app.domain.transcript_messages import AnchoredMessage, excerpt_of
 from app.repositories import message_flag_store as flags, session_log_store as store
-from app.services import follow_up_service, issue_service, message_service
+from app.services import follow_up_service, issue_service, linked_issue_service, message_service
 from app.services.errors import Conflict, InvalidInput, NotFound
 
 DEFAULT_PAGE = 100
@@ -118,14 +118,17 @@ def new_flag_of(session_id: str, found: AnchoredMessage) -> flags.NewMessageFlag
 
 def flag_message(
     session_id: str, index: int, kind: str, note: str = "", github_issue: Optional[dict[str, str]] = None,
+    issue_links: Sequence[str] = (),
 ) -> dict[str, Any]:
     """Flag message `index` of the session as Fix later or Bookmark. With `github_issue` (`target_id`, `title`,
-    `body`; a Fix later only) the GitHub issue is asked for once the flag and its follow-up are saved.
+    `body`; a Fix later only) the GitHub issue is asked for once the flag and its follow-up are saved. The issues
+    of `issue_links` are saved with them.
 
     Returns `{"flag", "follow_up", "github"}`."""
     if kind not in follow_up_service.FLAG_KINDS:
         raise InvalidInput(f"kind must be one of {', '.join(follow_up_service.FLAG_KINDS)}")
     issue_service.require_issue_allowed(kind, github_issue)
+    issues = linked_issue_service.refs_for_flag(issue_links)
     found = flaggable(session_id, index)
     if already_flagged(session_id, found):
         raise Conflict("This message is already flagged")
@@ -133,7 +136,7 @@ def flag_message(
     note = note.strip()
     session_title, project = follow_up_service.session_facts_for_flag(session_id)
     title = issue_service.title_of(github_issue) or follow_up_trace.title_from(note, new_flag.excerpt, session_title)
-    new_follow_up = store.NewFollowUp(kind, title, note=note, project=project)
+    new_follow_up = store.NewFollowUp(kind, title, note=note, project=project, issues=issues)
     try:
         follow_up, saved = flags.create_flag(new_flag, new_follow_up, _stamp(), session_title)
     except sqlite3.IntegrityError as err:

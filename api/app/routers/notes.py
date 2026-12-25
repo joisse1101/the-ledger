@@ -58,7 +58,7 @@ def delete_note(note_id: int, request: Request) -> dict:
 @router.post("/api/notes/{note_id}/flag", status_code=201)
 def post_note_flag(note_id: int, body: NoteFlagBody, request: Request) -> dict:
     _local_only(request)
-    return service.flag_note(note_id, body.kind, body.note)
+    return service.flag_note(note_id, body.kind, body.note, issue_links=body.issue_links)
 
 
 @router.post("/api/notes/{note_id}/done")

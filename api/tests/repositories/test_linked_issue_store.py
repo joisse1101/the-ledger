@@ -99,3 +99,46 @@ def test_add_joins_the_callers_transaction(isolated_db):
         raise RuntimeError("the caller fails")
 
     assert issues.list_by_follow_ups([follow_up_id]) == {}
+
+
+def test_a_removed_issue_is_put_back_in_its_place_with_what_was_last_read(isolated_db):
+    follow_up_id = _follow_up()
+    first, second = issues.add(follow_up_id, _ref(1), NOW), issues.add(follow_up_id, _ref(2), NOW)
+    with connection.connect_history() as conn:
+        conn.execute(
+            "UPDATE follow_up_issues SET issue_status = 'open', issue_title = 'Cache', checked_at = ? WHERE id = ?",
+            (NOW, first["id"]),
+        )
+
+    assert issues.remove(follow_up_id, first["id"], NOW)
+    assert [r["id"] for r in issues.list_by_follow_ups([follow_up_id])[follow_up_id]] == [second["id"]]
+    assert not issues.remove(follow_up_id, first["id"], NOW)
+    assert issues.restore(follow_up_id, first["id"], NOW)
+
+    rows = issues.list_by_follow_ups([follow_up_id])[follow_up_id]
+    assert [r["id"] for r in rows] == [first["id"], second["id"]]
+    assert (rows[0]["issue_status"], rows[0]["issue_title"], rows[0]["checked_at"]) == ("open", "Cache", NOW)
+    assert not issues.restore(follow_up_id, first["id"], NOW)
+
+
+def test_restore_refuses_an_issue_that_was_linked_again(isolated_db):
+    follow_up_id = _follow_up()
+    removed = issues.add(follow_up_id, _ref(), NOW)
+    issues.remove(follow_up_id, removed["id"], NOW)
+    issues.add(follow_up_id, _ref(repo="Alice/Mock-App"), NOW)
+
+    with pytest.raises(sqlite3.IntegrityError):
+        issues.restore(follow_up_id, removed["id"], NOW)
+
+    assert len(issues.list_by_follow_ups([follow_up_id])[follow_up_id]) == 1
+
+
+def test_an_issue_is_found_removed_and_restored_only_through_its_own_follow_up(isolated_db):
+    owner, other = _follow_up(), _follow_up()
+    row_id = issues.add(owner, _ref(), NOW)["id"]
+
+    assert issues.find(owner, row_id)["id"] == row_id and issues.find(other, row_id) is None
+    assert not issues.remove(other, row_id, NOW)
+    issues.remove(owner, row_id, NOW)
+    assert not issues.restore(other, row_id, NOW)
+    assert issues.find(owner, row_id)["deleted_at"] == NOW

@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from app import deps
+from app.core.linked_issue import PROVIDER_NAMES
 from app.domain import follow_up_trace
 from app.repositories import session_log_store as store
 from app.services import follow_up_service, handover_files, session_log_service
@@ -98,7 +99,7 @@ def _file_body(follow_up: dict[str, Any]) -> str:
     number = f"FU-{follow_up['id']}"
     label = follow_up_trace.KIND_LABELS[follow_up["kind"]]
     title = " ".join(follow_up["title"].split())
-    issues = "".join(f"GitHub issue: {issue['url']}\n" for issue in follow_up["issues"])
+    issues = "".join(f"{PROVIDER_NAMES[issue['provider']]} issue: {issue['url']}\n" for issue in follow_up["issues"])
     flagged = "\n\n".join(_flagged_sections(follow_up)) or "None"
     return (
         f"---\nname: Follow-up {number}: {title}\n"

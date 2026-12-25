@@ -9,7 +9,7 @@ import logging
 import sqlite3
 from dataclasses import replace
 from datetime import datetime, timezone
-from typing import Any, Optional
+from typing import Any, Optional, Sequence
 
 from app.core.linked_issue import from_created_url
 from app.core.log_context import log_event
@@ -18,7 +18,7 @@ from app.domain.transcript_messages import excerpt_of
 from app.infra.repo_cli import RepoCli
 from app.repositories import claude_transcripts, linked_issue_store, session_log_store as store
 from app.services import (
-    checkpoint_service, follow_up_service, message_service, repo_target_service,
+    checkpoint_service, follow_up_service, linked_issue_service, message_service, repo_target_service,
 )
 from app.services.errors import Conflict, InvalidInput, NotFound, ServiceError
 
@@ -166,10 +166,13 @@ def ask_github(follow_up_id: int, github_issue: Optional[dict[str, str]]) -> Opt
 
 def flag_session(
     session_id: str, kind: str, note: str = "", title: str = "", github_issue: Optional[dict[str, str]] = None,
+    issue_links: Sequence[str] = (),
 ) -> dict[str, Any]:
-    """Flag a session itself and then ask for its GitHub issue. Returns `{"follow_up", "action_id", "github"}`."""
+    """Flag a session itself, linked to the issues of `issue_links`, and then ask for its GitHub issue. Returns
+    `{"follow_up", "action_id", "github"}`."""
     require_issue_allowed(kind, github_issue)
-    saved = follow_up_service.flag_session(session_id, kind, note, title or title_of(github_issue))
+    issues = linked_issue_service.refs_for_flag(issue_links)
+    saved = follow_up_service.flag_session(session_id, kind, note, title or title_of(github_issue), issues)
     follow_up_id = saved["follow_up"]["id"]
     github = ask_github(follow_up_id, github_issue)
     if github is not None:

@@ -180,15 +180,17 @@ def retry_handover_follow_up(session_id: str) -> dict[str, Any]:
     return result
 
 
-def flag_session(session_id: str, kind: str, note: str = "", title: str = "") -> dict[str, Any]:
-    """Flag a session itself as Fix later or Bookmark. Returns `{"follow_up", "action_id"}`."""
+def flag_session(
+    session_id: str, kind: str, note: str = "", title: str = "", issues: tuple[IssueRef, ...] = (),
+) -> dict[str, Any]:
+    """Flag a session itself as Fix later or Bookmark, linked to `issues`. Returns `{"follow_up", "action_id"}`."""
     if kind not in FLAG_KINDS:
         raise InvalidInput(f"kind must be one of {', '.join(FLAG_KINDS)}")
     session_log_service.require_session(session_id)
     session_title, project = session_facts_for_flag(session_id)
     action_id = store.new_action_id()
     new = store.NewFollowUp(
-        kind, trace_rules.title_from(title, note, session_title), note=note.strip(), project=project
+        kind, trace_rules.title_from(title, note, session_title), note=note.strip(), project=project, issues=issues
     )
     event = store.NewEvent(trace_rules.FLAGGED, "you", session_id, session_title)
     saved = store.create_follow_up(new, event, _stamp(), action_id)

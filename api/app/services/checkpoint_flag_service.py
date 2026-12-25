@@ -8,11 +8,11 @@ from __future__ import annotations
 
 import sqlite3
 from datetime import datetime, timezone
-from typing import Any, Optional
+from typing import Any, Optional, Sequence
 
 from app.domain import follow_up_trace
 from app.repositories import checkpoint_flag_store as flags, session_log_store as store
-from app.services import checkpoint_service, follow_up_service, issue_service
+from app.services import checkpoint_service, follow_up_service, issue_service, linked_issue_service
 from app.services.errors import Conflict, InvalidInput, NotFound
 
 EXCERPT_CHARS = 280  # what a flag keeps of a row, so the evidence still reads once the session is gone
@@ -65,10 +65,11 @@ def new_flag_of(session_id: str, checkpoint_id: Optional[int]) -> flags.NewCheck
 
 def flag_row(
     session_id: str, checkpoint_id: Optional[int], started: bool, kind: str, note: str = "",
-    github_issue: Optional[dict[str, str]] = None,
+    github_issue: Optional[dict[str, str]] = None, issue_links: Sequence[str] = (),
 ) -> dict[str, Any]:
     """Flag a checkpoint (or a note the session wrote), or the Started row, as Fix later or Bookmark, with an
-    optional note. With `github_issue` (a Fix later only) the GitHub issue is asked for once the flag is saved.
+    optional note. The issues of `issue_links` are saved with it. With `github_issue` (a Fix later only) the GitHub
+    issue is asked for once the flag is saved.
 
     Returns `{"flag", "follow_up", "github"}`."""
     if started == (checkpoint_id is not None):
@@ -76,13 +77,14 @@ def flag_row(
     if kind not in follow_up_service.FLAG_KINDS:
         raise InvalidInput(f"kind must be one of {', '.join(follow_up_service.FLAG_KINDS)}")
     issue_service.require_issue_allowed(kind, github_issue)
+    issues = linked_issue_service.refs_for_flag(issue_links)
     note = note.strip()
     new_flag = new_flag_of(session_id, checkpoint_id)
     if flags.get_for_row(session_id, checkpoint_id) is not None:
         raise Conflict("This row is already flagged")
     session_title, project = follow_up_service.session_facts_for_flag(session_id)
     title = issue_service.title_of(github_issue) or follow_up_trace.title_from(note, new_flag.excerpt, session_title)
-    new_follow_up = store.NewFollowUp(kind, title, note=note, project=project)
+    new_follow_up = store.NewFollowUp(kind, title, note=note, project=project, issues=issues)
     try:
         follow_up, saved = flags.create_flag(new_flag, new_follow_up, _stamp(), session_title)
     except sqlite3.IntegrityError as err:

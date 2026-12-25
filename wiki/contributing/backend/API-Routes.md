@@ -221,7 +221,7 @@ The old `POST .../checkpoints/retry` and `POST .../handover/retry` routes are go
 
 #### Follow-ups
 
-The code is `api/app/routers/follow_ups.py`, `api/app/schemas/follow_ups.py`, `api/app/services/follow_up_service.py`, `api/app/services/continue_service.py` (the prompt route) and `api/app/services/issue_service.py` (drafts and GitHub issues); the tables are in [History store](History-Store.md#follow-ups-and-their-events). A [follow-up](../../Glossary.md#follow-up) has a kind (`fix-later`, `bookmark` or `handover`) and a status (`waiting`, `picked-up` or `done`).
+The code is `api/app/routers/follow_ups.py`, `api/app/schemas/follow_ups.py`, `api/app/services/follow_up_service.py`, `api/app/services/continue_service.py` (the prompt route) `api/app/services/issue_service.py` (drafts and GitHub issues) and `api/app/services/linked_issue_service.py` ([linking existing issues](#linking-existing-issues)); the tables are in [History store](History-Store.md#follow-ups-and-their-events). A [follow-up](../../Glossary.md#follow-up) has a kind (`fix-later`, `bookmark` or `handover`) and a status (`waiting`, `picked-up` or `done`).
 
 A follow-up is `{id, kind, title, note, project, status, issues, created_at, updated_at, flagged_in, current_session, steps, flags, notes, handover, suggestion, waiting_since}`. `waiting_since` is the time (ISO, UTC) of the newest handover note of a Waiting handover, and null on every other follow-up; a reopen does not change it. [`suggestion`](#the-suggestion) is the likely continuation of a Waiting handover, or null. `flagged_in` (where it came from) and `current_session` (the session that continues it) are `{session_id, title, deleted, status, status_label, folder, folder_exists, how, at}` or null. `steps` are the events that are not undone, oldest first, each `{id, action_id, kind, how, at, session_id, session_title, session_deleted, session_status, session_status_label, pointer, undoable}`. `flags` are the message and checkpoint flags it came from, oldest first. `issues` are its [linked issues](#linked-issues), in the order they were linked. `handover` is null except on a handover, where it carries the writing session, its folder and the resume prompt.
 
@@ -230,7 +230,7 @@ A follow-up is `{id, kind, title, note, project, status, issues, created_at, upd
 | `GET /api/follow-ups?status=&kind=&session_id=` | | `{follow_ups}`, newest first; 422 for an unknown status or kind |
 | `GET /api/follow-ups/{id}` | | `{follow_up}`; 404 |
 | `GET /api/follow-ups/{id}/trace` | | `{follow_up, current_session, suggestion, events, markdown}` with no handover text and no issue title; `markdown` is the UTC text the MCP tool `get_follow_up_trace` returns |
-| `POST /api/follow-ups` | `{session_id, kind, note, title, github_issue}` | 201 `{follow_up, action_id, github}`: flags a session as Fix later or Bookmark, as often as wanted; 404 for an unknown session |
+| `POST /api/follow-ups` | `{session_id, kind, note, title, github_issue, issue_links}` | 201 `{follow_up, action_id, github}`: flags a session as Fix later or Bookmark, as often as wanted; 404 for an unknown session |
 | `POST /api/follow-ups/done` | `{items: [{id, link_session_id?}]}`, 1 to 500 | `{follow_ups, action_id}`: [several handovers at once](#several-handovers-at-once) |
 | `POST /api/follow-ups/undo` | `{action_id}` | `{follow_ups, skipped, action_id}`: undo of an action over [several](#several-handovers-at-once) |
 | `POST /api/follow-ups/{id}/prompt` | | the prompt to continue it (below); 404, 409 when Done |
@@ -242,6 +242,11 @@ A follow-up is `{id, kind, title, note, project, status, issues, created_at, upd
 | `POST /api/follow-ups/{id}/restore` | `{action_id}` | `{follow_up}`: puts back an undone link, pickup or declined suggestion, with the Mark done the same undo took; 409 once any other step was recorded or undone on the follow-up, or when the action is not an undone link, pickup or declined suggestion |
 | `POST /api/follow-ups/{id}/github-issue` | `{target_id, title, body}` | `{follow_up, url}`, where `url` is the new issue's link |
 | `POST /api/follow-ups/draft` | `{note, session_id, message_index, checkpoint_id, started}` | `{title, prompt, issue_body}` |
+| `GET /api/issue-repo?project=` | | `{repo}`: `{provider, label}`, or null |
+| `POST /api/issue-links/read` | `{text, project, linked}` | `{issues, left, error}`; saves nothing |
+| `POST /api/follow-ups/{id}/issues` | `{text}` | `{follow_up, added, left, error}`; 404 |
+| `DELETE /api/follow-ups/{id}/issues/{issue_id}` | | `{follow_up}`; 404 when the follow-up has no such issue linked |
+| `POST /api/follow-ups/{id}/issues/{issue_id}/restore` | | `{follow_up}`; 404, 409 when the issue was linked again or is not removed |
 
 Every POST here is a local request: 403 for another device even with a valid token. Reads never write. A pickup is noticed with no request, by the backend's pickup loop (see [Live sessions and prompts](Live-Sessions-And-Prompts.md#handover-writer)).
 
@@ -255,6 +260,22 @@ A linked issue is `{id, provider, host, repo, number, url, label, status, title,
 
 The trace leaves `title` out, because other people write an issue's title and the MCP tool would hand it to Claude.
 
+##### Linking existing issues
+
+Of the five routes for issues, every one but `GET /api/issue-repo` is for this PC only. None of them asks GitHub, GitLab or any other server, so they work offline, and whether an issue exists is not checked. The only command run is `git remote get-url origin`. An added issue is `not-checked`. Adding, removing and restoring work on a follow-up of any kind and status, write no event and leave the status as it is.
+
+`text` is at most 4,000 characters (422 beyond that). It is split on spaces, commas and line breaks, and `parse` in `api/app/core/linked_issue.py` reads each entry as one of these:
+
+- A github.com link of the form `owner/repo/issues/<n>`.
+- A GitLab link ending in `/-/issues/<n>` or `/-/work_items/<n>` on any server, and without the `/-/` part on a server with `gitlab` in its name.
+- A number, with or without `#`, in the repo of the follow-up's project.
+
+A query or an anchor is ignored. Everything else is refused, such as a pull request, another GitHub server or a link with a user name. A refused entry is not a 4xx: the valid entries are linked, `left` holds the refused ones as typed, and `error` is the reason of the first one (null when none). An issue already linked is refused, as is one past 50 linked issues on a follow-up. `added` holds the new ids.
+
+A project's repo is the one `origin` of the known projects with its name, when it is on github.com or on a server with `gitlab` in its name. Without one, or with projects of that name that have different repos, `repo` is null and a number is refused. `label` is the repo as an issue's `label` names it, without the number.
+
+`/api/issue-links/read` serves a dialog that has no follow-up yet. `linked` is the links it holds already, at most 50, and each must be one issue link (422 otherwise). Its `issues` are `{provider, host, repo, number, url, label}`.
+
 ##### The suggestion
 
 `suggestion` is `{session_id, title, started_at, shared_file, shared_count}` or null, on every follow-up answer: the list, one, the trace and the answers of writes (so the MCP tool `get_follow_up_trace` carries it too). Only a Waiting handover has one. It is a session of the same project that started after the newest handover and edited a file that the handed-over session edited: the one sharing the most files, then the one started first. `shared_file` is the name, without folders, of the shared file the suggested session edited last. The project is that of the handed-over session's row, so a worktree of the repo is the same project.
@@ -262,6 +283,14 @@ The trace leaves `title` out, because other people write an issue's title and th
 Never suggested: the handed-over session, child sessions, the Ledger's own headless runs, a session with no transcript row, a session the user said no to (until that no is undone), and a session the Ledger found and the user undid. A session linked by hand and then undone is suggested again.
 
 It is worked out when the follow-ups are read and is not stored, with a fixed number of queries for a list of any length. `api/app/domain/continuation.py` is the match and `api/app/services/suggestion_service.py` gathers its input. `dismiss` and `done` with `link_session_id` work it out again inside their write.
+
+##### Existing issues saved with a flag
+
+`POST /api/follow-ups`, `POST /api/sessions/{id}/message-flags`, `POST /api/sessions/{id}/checkpoint-flags` and `POST /api/notes/{id}/flag` take an optional `issue_links`, at most 50 full issue links, for a Fix later or a Bookmark. The server parses each link again, so a number is not accepted here. The issues are saved in the same transaction as the flag and its follow-up, in the order sent.
+
+The whole request is 422, with nothing saved, when an entry is not one issue link or names an issue already in the list, in any form or letter case. `detail` says which of the two it was.
+
+A new GitHub issue asked for in the same request comes after them. When GitHub does not create it, the follow-up is still saved with the linked issues.
 
 ##### A GitHub issue asked for with a flag
 
@@ -291,7 +320,7 @@ Every quoted text in a prompt is cut to its first line, so that the whole prompt
 The code is `api/app/routers/message_flags.py`, `api/app/services/message_flag_service.py` and `api/app/repositories/message_flag_store.py`; the table is in [History store](History-Store.md#the-session-log).
 
 - `GET /api/sessions/{id}/messages?offset&limit` returns `{messages, offset, next_offset, has_more}`, a page of the transcript's text and tool-result messages (tool calls are left out). `offset` and `limit` (default 100, at most 200) count every message with tool activity included, so a message's `index` is the same in any page and `next_offset` is where the next page starts. Each message has `index`, `entry_uuid`, `block_position`, `role`, `kind`, `time`, `text`, `truncated` and `flag` (`{id, session_id, message_index, flagged_at, note, follow_up_id, follow_up_title, follow_up_kind, follow_up_status, issues}` or null). 404 when the transcript is gone or the session unknown. It follows the usual access rules (see [Security](Security.md#message-text-and-flag-writes)).
-- `POST /api/sessions/{id}/message-flags` takes `{index, kind, note, github_issue}` and answers 201 with `{flag, follow_up, github}`. `kind` is `fix-later` or `bookmark`, and `note` is at most 20,000 characters. For `github_issue` and `github` see [A GitHub issue asked for with a flag](#a-github-issue-asked-for-with-a-flag). The server reads the message itself and keeps a 400-character excerpt; a body with an `excerpt` is 422. 404 for an unknown message, 422 for a tool call or a `github_issue` on a bookmark, 409 when the message is already flagged.
+- `POST /api/sessions/{id}/message-flags` takes `{index, kind, note, github_issue, issue_links}` and answers 201 with `{flag, follow_up, github}`. `kind` is `fix-later` or `bookmark`, and `note` is at most 20,000 characters. For `github_issue` and `github` see [A GitHub issue asked for with a flag](#a-github-issue-asked-for-with-a-flag), and for `issue_links` [Existing issues saved with a flag](#existing-issues-saved-with-a-flag). The server reads the message itself and keeps a 400-character excerpt; a body with an `excerpt` is 422. 404 for an unknown message, 422 for a tool call or a `github_issue` on a bookmark, 409 when the message is already flagged.
 
 A flag cannot be removed. The user marks its follow-up done instead.
 
@@ -300,7 +329,7 @@ A flag cannot be removed. The user marks its follow-up done instead.
 The code is `api/app/routers/checkpoint_flags.py`, `api/app/services/checkpoint_flag_service.py` and `api/app/repositories/checkpoint_flag_store.py`; the table is in [History store](History-Store.md#the-session-log). A checkpoint flag marks one row of a session's checkpoint history: a checkpoint, a note the session wrote itself (a checkpoint with source `session`) or the Started row. `GET /api/sessions/{id}/checkpoints` is unchanged.
 
 - `GET /api/sessions/{id}/checkpoint-flags` returns `{flags}`, each `{id, session_id, checkpoint_id, row_kind, row_at, excerpt, note, flagged_at, follow_up_id, follow_up_title, follow_up_kind, follow_up_status, issues}`. It follows the usual access rules and answers an empty list for a session with no flags, deleted or not.
-- `POST /api/sessions/{id}/checkpoint-flags` takes `{checkpoint_id | started: true, kind, note, github_issue}` and answers 201 with `{flag, follow_up, github}`. `kind` is `fix-later` or `bookmark`, and is required. The server reads the row itself and keeps a 280-character excerpt (a checkpoint's summary, or the transcript's first prompt for the Started row); a body with an `excerpt` is 422. 422 for a note over 20,000 characters, when both or neither row is named, for a `github_issue` on a bookmark, or when the checkpoint has no summary (a failed one). 404 for an unknown checkpoint (or one of another session) or an unknown session. 409 when the row is already flagged.
+- `POST /api/sessions/{id}/checkpoint-flags` takes `{checkpoint_id | started: true, kind, note, github_issue, issue_links}` and answers 201 with `{flag, follow_up, github}`. `kind` is `fix-later` or `bookmark`, and is required. The server reads the row itself and keeps a 280-character excerpt (a checkpoint's summary, or the transcript's first prompt for the Started row); a body with an `excerpt` is 422. 422 for a note over 20,000 characters, when both or neither row is named, for a `github_issue` on a bookmark, or when the checkpoint has no summary (a failed one). 404 for an unknown checkpoint (or one of another session) or an unknown session. 409 when the row is already flagged.
 - `PATCH /api/checkpoint-flags/{id}` takes `{note}` (at most 20,000 characters, else 422) and edits the note. 404 if unknown.
 
 Every write here is a local request: 403 for another device even with a valid token. A checkpoint flag counts once in `flag_count` while it exists, like a message flag.
@@ -309,7 +338,7 @@ Every write here is a local request: 403 for another device even with a valid to
 
 The code is `api/app/routers/notes.py`, `api/app/services/note_service.py` and `api/app/repositories/note_store.py`; the table is in [History store](History-Store.md#the-session-log). A note is text the user wrote by hand, of type Log or Thought. The Ledger never summarises or changes it.
 
-- `POST /api/notes/{id}/flag` takes `{kind, note}` and answers 201 with `{note, follow_up}`: it flags a note once as Fix later or Bookmark. The follow-up is titled by the first line of the typed `note`, else of the note's text, and holds that text; the note stays as it is. 422 for `handover` or another kind, 404 for an unknown note, 409 when it is already flagged. Every note row carries `flag_follow_up`, null or `{id, kind, status, title}`.
+- `POST /api/notes/{id}/flag` takes `{kind, note, issue_links}` and answers 201 with `{note, follow_up}`: it flags a note once as Fix later or Bookmark. The follow-up is titled by the first line of the typed `note`, else of the note's text, and holds that text; the note stays as it is. 422 for `handover` or another kind, 404 for an unknown note, 409 when it is already flagged. Every note row carries `flag_follow_up`, null or `{id, kind, status, title}`.
 - `POST /api/notes` takes `{text, kind, session_id, next_action, remind_on}` and answers 201 with `{note}`. Only `text` is required, and `kind` is `log` or `thought` (the default). `remind_on` is a day, `YYYY-MM-DD`, stored as `remind_at` at 08:00 local time of that day, converted to UTC. 422 for blank text, another `kind`, a bad day, or a day before today (today is allowed). 404 for an unknown session (a live or a stored one passes).
 - `PATCH /api/notes/{id}` edits a saved note (Add details) and answers `{note}`. It takes any of `text`, `session_id`, `next_action` and `remind_on`; only the fields sent change and `null` clears a session or the reminder. The rules are those of `POST`: 422 for blank text or a past day, 404 for an unknown note or session. The type never changes.
 - `DELETE /api/notes/{id}` is Undo: it removes the note. A note the upgrade turned into a Fix later takes that follow-up with it while nothing else uses it. 404 if unknown.

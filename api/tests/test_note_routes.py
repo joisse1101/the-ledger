@@ -128,3 +128,27 @@ def test_a_note_is_edited_in_place_and_a_remote_device_cannot(world):
     assert _client().patch(f"/api/notes/{note['id']}", json={"text": " "}).status_code == 422
     assert _remote_client().patch(f"/api/notes/{note['id']}", json={"text": "hack"}).status_code == 403
     assert _client().get("/api/notes").json()["notes"][0]["text"] == "second"
+
+
+def test_a_flagged_note_saves_the_linked_issues_of_both_hosts(world):
+    note = _post(text="Retry the upload").json()["note"]
+    links = ["https://github.com/alice/mock-app/issues/3", "https://gitlab.example.com/alice/mock-app/-/issues/4"]
+
+    resp = _client().post(f"/api/notes/{note['id']}/flag", json={"kind": "fix-later", "issue_links": links})
+
+    assert resp.status_code == 201
+    assert [issue["url"] for issue in resp.json()["follow_up"]["issues"]] == links
+
+
+@pytest.mark.parametrize("links", [
+    ["https://github.com/alice/mock-app/pull/5"],
+    ["https://github.com/alice/mock-app/issues/3", "https://github.com/alice/mock-app/issues/3"],
+])
+def test_a_note_flag_with_a_bad_or_doubled_link_saves_no_flag_and_no_follow_up(world, links):
+    note = _post(text="Retry the upload").json()["note"]
+
+    resp = _client().post(f"/api/notes/{note['id']}/flag", json={"kind": "bookmark", "issue_links": links})
+
+    assert resp.status_code == 422 and resp.json()["detail"]
+    assert store.list_follow_ups() == []
+    assert _client().get("/api/notes").json()["notes"][0]["flag_follow_up"] is None

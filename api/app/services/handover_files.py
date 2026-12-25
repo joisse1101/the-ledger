@@ -15,6 +15,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
+from app.core.linked_issue import PROVIDER_NAMES
 from app.core.log_context import log_event
 from app.domain import follow_up_trace
 from app.repositories.db import paths
@@ -186,7 +187,8 @@ def _quote(text: str, limit: int) -> str:
 
 def _issue_sentence(issue_url: str) -> str:
     number = re.search(r"/(\d+)/?$", issue_url)
-    return f" GitHub issue #{number.group(1)}." if number else f" GitHub issue {issue_url}."
+    name = PROVIDER_NAMES["gitlab" if "/-/issues/" in issue_url else "github"]  # only a GitLab address has `/-/`
+    return f" {name} issue #{number.group(1)}." if number else f" {name} issue {issue_url}."
 
 
 def _inline(facts: Continued, limit: int) -> str:

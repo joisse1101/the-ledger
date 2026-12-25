@@ -382,3 +382,23 @@ def test_messages_page_reports_every_flag_of_the_session_not_only_the_page(world
     assert body["has_more"] is True
     assert [m["index"] for m in body["messages"] if m["flag"]] == [0]
     assert body["flagged_total"] == 2
+
+
+def test_a_message_flag_saves_the_linked_issues_in_its_flag_and_follow_up(world):
+    links = ["https://github.com/alice/mock-app/issues/3", "https://gitlab.example.com/alice/mock-app/-/issues/4"]
+
+    resp = _flag(issue_links=links)
+
+    assert resp.status_code == 201
+    assert _links(resp.json()["flag"]) == links and _links(resp.json()["follow_up"]) == links
+
+
+@pytest.mark.parametrize("links", [
+    ["https://github.com/alice/mock-app/pull/5"],
+    ["https://github.com/alice/mock-app/issues/3", "https://github.com/alice/mock-app/issues/3"],
+])
+def test_a_message_flag_with_a_bad_or_doubled_link_saves_nothing(world, links):
+    resp = _flag(issue_links=links)
+
+    assert resp.status_code == 422 and resp.json()["detail"]
+    assert _rows() == ([], [])

@@ -32,4 +32,6 @@ async def get_messages(
 async def post_message_flag(session_id: SessionId, body: MessageFlagBody, request: Request) -> dict:
     _local_only(request)
     github_issue = body.github_issue.model_dump() if body.github_issue is not None else None
-    return await run_in_threadpool(service.flag_message, session_id, body.index, body.kind, body.note, github_issue)
+    return await run_in_threadpool(
+        service.flag_message, session_id, body.index, body.kind, body.note, github_issue, body.issue_links
+    )

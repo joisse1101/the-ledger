@@ -7,7 +7,7 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.schemas.follow_ups import NOTE_MAX, FlagKind, GithubIssueBody, HandoverPoint
+from app.schemas.follow_ups import NOTE_MAX, FlagKind, GithubIssueBody, HandoverPoint, IssueLinks
 
 
 class CheckpointBody(BaseModel):
@@ -32,6 +32,7 @@ class MessageFlagBody(BaseModel):
     kind: FlagKind
     note: str = Field(default="", max_length=NOTE_MAX)
     github_issue: Optional[GithubIssueBody] = None
+    issue_links: IssueLinks = Field(default_factory=list)
 
 
 class CheckpointFlagBody(BaseModel):
@@ -45,6 +46,7 @@ class CheckpointFlagBody(BaseModel):
     kind: FlagKind
     note: str = Field(default="", max_length=NOTE_MAX)
     github_issue: Optional[GithubIssueBody] = None
+    issue_links: IssueLinks = Field(default_factory=list)
 
 
 class CheckpointFlagNoteBody(BaseModel):

@@ -266,6 +266,10 @@ _WRITES = {
     ("POST", "/api/follow-ups/{follow_up_id}/undo"): {"action_id": "x"},
     ("POST", "/api/follow-ups/{follow_up_id}/restore"): {"action_id": "x"},
     ("POST", "/api/follow-ups/{follow_up_id}/github-issue"): {"target_id": "x", "title": "T"},
+    ("POST", "/api/issue-links/read"): {"text": "#1"},
+    ("POST", "/api/follow-ups/{follow_up_id}/issues"): {"text": "https://github.com/alice/mock-app/issues/1"},
+    ("DELETE", "/api/follow-ups/{follow_up_id}/issues/{issue_id}"): None,
+    ("POST", "/api/follow-ups/{follow_up_id}/issues/{issue_id}/restore"): None,
     ("POST", "/api/sessions/{session_id}/handover"): {"text": "x"},
     ("POST", "/api/sessions/{session_id}/handover/follow-up"): None,
     ("POST", "/api/sessions/{session_id}/handover/estimate"): None,
@@ -293,11 +297,11 @@ def test_every_write_is_refused_from_another_device_and_stores_nothing(world, mo
         checkpoint_flag_store.NewCheckpointFlag("mock-a", None, None, "x"),
         store.NewFollowUp("fix-later", "x"), "2024-01-01T10:00:00+00:00",
     )
-    ids = {"follow_up_id": world, "session_id": "mock-a", "flag_id": flag["id"], "note_id": note["id"]}
+    ids = {"follow_up_id": world, "session_id": "mock-a", "flag_id": flag["id"], "note_id": note["id"], "issue_id": 1}
     routes = {
         (method, context.path)
         for context in iter_route_contexts(app.routes)
-        if any(word in (context.path or "") for word in ("follow-up", "flags", "notes", "handover"))
+        if any(word in (context.path or "") for word in ("follow-up", "flags", "notes", "handover", "issue-links"))
         for method in context.methods - {"GET", "HEAD", "OPTIONS"}
     }
     assert routes == set(_WRITES)
