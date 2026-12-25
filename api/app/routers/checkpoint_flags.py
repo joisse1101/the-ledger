@@ -27,7 +27,9 @@ def get_checkpoint_flags(session_id: SessionId) -> dict:
 def post_checkpoint_flag(session_id: SessionId, body: CheckpointFlagBody, request: Request) -> dict:
     _local_only(request)
     github_issue = body.github_issue.model_dump() if body.github_issue is not None else None
-    return service.flag_row(session_id, body.checkpoint_id, body.started, body.kind, body.note, github_issue)
+    return service.flag_row(
+        session_id, body.checkpoint_id, body.started, body.kind, body.note, github_issue, body.issue_links
+    )
 
 
 @router.patch("/api/checkpoint-flags/{flag_id}")

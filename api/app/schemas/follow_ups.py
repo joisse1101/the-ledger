@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from typing import Literal, Optional
+from typing import Annotated, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.core.linked_issue import LINK_MAX, TEXT_MAX
 from app.schemas.common import SESSION_ID_PATTERN
 
 # The kinds the user can flag with. A handover's follow-up comes only from a handover.
@@ -13,6 +14,9 @@ FlagKind = Literal["fix-later", "bookmark"]
 
 # The longest note a flag or a handover takes.
 NOTE_MAX = 20_000
+
+# Full issue links a page sends back.
+IssueLinks = Annotated[list[Annotated[str, Field(max_length=TEXT_MAX)]], Field(max_length=LINK_MAX)]
 
 
 class GithubIssueBody(BaseModel):
@@ -35,6 +39,7 @@ class FlagSessionBody(BaseModel):
     note: str = Field(default="", max_length=NOTE_MAX)
     title: str = Field(default="", max_length=300)
     github_issue: Optional[GithubIssueBody] = None
+    issue_links: IssueLinks = Field(default_factory=list)
 
 
 class NoteFlagBody(BaseModel):
@@ -44,6 +49,7 @@ class NoteFlagBody(BaseModel):
 
     kind: FlagKind
     note: str = Field(default="", max_length=NOTE_MAX)
+    issue_links: IssueLinks = Field(default_factory=list)
 
 
 class HandoverPoint(BaseModel):
@@ -117,3 +123,21 @@ class DraftBody(BaseModel):
     message_index: Optional[int] = Field(default=None, ge=0)
     checkpoint_id: Optional[int] = Field(default=None, ge=1)
     started: bool = False
+
+
+class IssueTextBody(BaseModel):
+    """Pasted issue links and numbers to add to a follow-up."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    text: str = Field(max_length=TEXT_MAX)
+
+
+class ReadIssuesBody(BaseModel):
+    """Pasted text to read for a project, where there is no follow-up yet."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    text: str = Field(max_length=TEXT_MAX)
+    project: str = Field(default="", max_length=300)
+    linked: IssueLinks = Field(default_factory=list)

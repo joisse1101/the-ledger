@@ -38,6 +38,7 @@ These routes call it and refuse a non-local request with 403, regardless of any 
 - the message flag write: `POST /api/sessions/{id}/message-flags`
 - every checkpoint flag write: `POST /api/sessions/{id}/checkpoint-flags` and `PATCH /api/checkpoint-flags/{id}`
 - every follow-up write: `POST /api/follow-ups`, `POST /api/follow-ups/draft`, and the `link`, `done`, `reopen`, `undo`, `restore` and `github-issue` routes under `/api/follow-ups/{id}`
+- the linked issue writes: `POST /api/issue-links/read`, `POST /api/follow-ups/{id}/issues`, `DELETE /api/follow-ups/{id}/issues/{issue_id}` and `POST /api/follow-ups/{id}/issues/{issue_id}/restore`
 - the handover writes: `POST /api/sessions/{id}/handover` and `POST /api/sessions/{id}/handover/follow-up`
 - every note write: `POST /api/notes`, `PATCH` or `DELETE /api/notes/{id}`, and `POST /api/notes/{id}/done` and `/snooze`
 - every estimate and run route of a Claude action: the `estimate` and `summarise` routes under `/api/sessions/{id}/checkpoints`, the `estimate` and `write` routes under `/api/sessions/{id}/handover`, and `/api/progress-report/summarise-missing` with its `/estimate`. They answer 403 "Only on the PC the Ledger runs on." and start nothing, because a run spends the user's Claude plan
@@ -122,4 +123,8 @@ A non-local request needs the access token and nothing else: there is no second 
 
 ## Follow-ups change only on this PC
 
-The routes that make or change a follow-up check `is_local` in the route and answer 403 to another device even with a valid token; the reads follow the usual access rules and write nothing. Creating a GitHub issue uses the PC's signed-in `gh`, so it is never remote. The folder always comes from a repo target id the server offered, never from the request body (`extra="forbid"` refuses a `path`). See [API routes](API-Routes.md#follow-ups). `api/tests/test_follow_up_routes.py` walks every follow-up, flag, note and handover write route and checks that each refuses a remote caller.
+The routes that make or change a follow-up check `is_local` in the route and answer 403 to another device even with a valid token; the reads follow the usual access rules and write nothing. Creating a GitHub issue uses the PC's signed-in `gh`, so it is never remote. The folder always comes from a repo target id the server offered, never from the request body (`extra="forbid"` refuses a `path`). See [API routes](API-Routes.md#follow-ups). `api/tests/test_follow_up_routes.py` walks every follow-up, flag, note, handover and issue link write route and checks that each refuses a remote caller.
+
+## How a pasted link is checked
+
+A linked issue's server and repo end up in an address the page shows and may later be handed to a command-line tool, so a link is taken apart and each part checked (`parse` in `api/app/core/linked_issue.py`). It must be `http` or `https` with no user name or password. The server is ASCII letters, digits, dots and hyphens with an optional port, and each part of the path is ASCII letters, digits, `.`, `_` and `-`. No part may start with `-` or be `.` or `..`, so none can pass for a command-line option or a step up a path. The number is ASCII digits from 1 to 2^31 - 1. The repo read from a project's `origin` passes the same checks.

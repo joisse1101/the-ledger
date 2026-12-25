@@ -11,7 +11,8 @@ import uuid
 from dataclasses import dataclass
 from typing import Any, Callable, Optional
 
-from app.repositories.db import connection
+from app.core.linked_issue import IssueRef
+from app.repositories.db import connection, linked_issue_rows
 
 CHECKPOINT_SOURCES = ("ledger", "session")
 CHECKPOINT_STATES = ("ok", "failed")
@@ -235,6 +236,7 @@ class NewFollowUp:
     title: str
     note: str = ""
     project: str = ""
+    issues: tuple[IssueRef, ...] = ()  # existing issues linked from the start, in order
 
 
 @dataclass(frozen=True)
@@ -280,12 +282,14 @@ def insert_follow_up(
     conn: sqlite3.Connection, follow_up: NewFollowUp, event: NewEvent, created_at: str,
     action_id: Optional[str] = None,
 ) -> dict[str, Any]:
-    """A new Waiting follow-up and its first event, inside the caller's transaction. The flag stores use this
-    to save a flag with its follow-up, all or nothing."""
+    """A new Waiting follow-up, its linked issues and its first event, inside the caller's transaction. The flag
+    stores use this to save a flag with its follow-up, all or nothing."""
     follow_up_id = conn.execute(
         "INSERT INTO follow_ups (kind, title, note, project, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
         (follow_up.kind, follow_up.title, follow_up.note, follow_up.project, created_at, created_at),
     ).lastrowid
+    for ref in follow_up.issues:
+        linked_issue_rows.insert(conn, follow_up_id, ref, created_at)
     _insert_event(conn, follow_up_id, action_id or new_action_id(), event, created_at)
     return _get_follow_up(conn, follow_up_id)
 

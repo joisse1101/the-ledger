@@ -223,3 +223,24 @@ def test_the_flag_of_a_deleted_session_keeps_its_text_and_is_marked_deleted(worl
     assert item["session_deleted"] is True and item["excerpt"].startswith("why does the parser")
     assert item["row_kind"] == "started"
     assert len(message_flag_store.list_flags(SID)) == 0 and len(flags.list_flags(SID)) == 1
+
+
+def test_a_checkpoint_flag_saves_the_linked_issues_in_its_flag_and_follow_up(world):
+    links = ["https://github.com/alice/mock-app/issues/3", "https://gitlab.example.com/alice/mock-app/-/issues/4"]
+
+    resp = _flag(_checkpoint()["id"], issue_links=links)
+
+    assert resp.status_code == 201
+    for carrier in (resp.json()["flag"], resp.json()["follow_up"]):
+        assert [issue["url"] for issue in carrier["issues"]] == links
+
+
+@pytest.mark.parametrize("links", [
+    ["https://github.com/alice/mock-app/pull/5"],
+    ["https://github.com/alice/mock-app/issues/3", "https://github.com/alice/mock-app/issues/3"],
+])
+def test_a_checkpoint_flag_with_a_bad_or_doubled_link_saves_nothing(world, links):
+    resp = _flag(_checkpoint()["id"], issue_links=links)
+
+    assert resp.status_code == 422 and resp.json()["detail"]
+    assert flags.list_flags(SID) == [] and store.list_follow_ups() == []

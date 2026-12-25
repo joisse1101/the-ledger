@@ -305,6 +305,9 @@ Deleting a session and opening its repo window log from `api/app/services/sessio
 | `snapshot.refresh_failed` | ERROR | `error_type`, plus the exception | A timed rescan raised. The traceback is attached and the timer carries on with the next tick. A failed manual rescan is a 5xx and is recorded by the generic `request.service_error` or `request.exception` line. |
 | `follow_up.pickup_failed` | ERROR | `error_type`, plus the exception | A pass of the follow-ups' pickup loop raised. The loop carries on with the next one. |
 | `handover.saved_by_session` | INFO | `follow_up` | After a session saved its own handover with `save_handover`. No file name, note or text. |
+| `follow_up.issues_linked` | INFO | `follow_up`, `added`, `refused` (counts) | After pasted issues were linked to a follow-up. No link, title, server or repo. |
+| `follow_up.issue_removed` | INFO | `follow_up` | After a linked issue was removed. |
+| `follow_up.issue_restored` | INFO | `follow_up` | After a removed issue was put back. |
 | `context.breakdown_failed` | WARNING | `session`, `error_type`, plus the exception | A session's context breakdown could not be built from its transcript, so the session detail is shown without it. The text of the transcript is not logged. |
 | `repo_cli.unreadable_output` | WARNING | `command`, `name` | `gh` printed something that is not a list of issues or pull requests, so the counts show `--`. |
 | `repo_cli.failed` | WARNING | `command`, `name`, `error_type` | `git` or `gh` could not be run (not installed) or timed out. |

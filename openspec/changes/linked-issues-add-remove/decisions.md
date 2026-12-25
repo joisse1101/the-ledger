@@ -8,3 +8,6 @@
 - take-it-away: How Remove is stored | delete the row, mark it removed | mark it removed | Undo must bring back the last known status and the place in the list
 - take-it-away: Do adding and removing show in the follow-up's history | yes, no | no | the history says where the work went, and the design files show no such step
 - take-it-away: Limits | none, some | 50 issues per follow-up and 4,000 characters per request | one check asks for every issue, so its length needs a bound
+- run: Two projects of one name, one of them on an unknown server | ignore the unknown one, refuse the number | refuse the number | the project then has no single known repo
+- run: Undo of a removal when 50 issues are linked | refuse, allow | allow | the spec names only two reasons to refuse it, and one issue more does no harm
+- run: A created GitHub issue on top of 50 linked ones | refuse it, allow it | allow it | the issue exists on GitHub by then, and one more does not make a check long

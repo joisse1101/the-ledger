@@ -7,6 +7,7 @@ import pytest
 
 from app import deps
 from app.domain.live_snapshot import LiveSnapshot
+from app.core.linked_issue import IssueRef
 from app.domain.repo_targets import RepoTarget
 from app.repositories import checkpoint_flag_store, note_store, session_log_store as store
 from app.repositories.claude_sessions import ClaudeSession
@@ -18,6 +19,9 @@ from test_api_data import TOKEN, _add_session, _client, _remote_client
 SID = "mock-a"
 URL = "https://github.com/alice/mock-app/issues/12"
 SECOND = "https://github.com/alice/mock-app/issues/13"
+GITHUB_LINK = "https://github.com/alice/mock-app/issues/3"
+GITLAB_LINK = "https://gitlab.example.com/alice/mock-app/-/issues/4"
+PULL_LINK = "https://github.com/alice/mock-app/pull/5"
 
 
 class FakeGh:
@@ -218,6 +222,73 @@ def test_a_session_takes_a_long_note(world):
     resp = _client().post("/api/follow-ups", json={"session_id": SID, "kind": "bookmark", "note": "x" * 20_000})
     assert resp.status_code == 201 and resp.json()["follow_up"]["note"] == "x" * 20_000
     assert resp.json()["github"] is None
+
+
+# --- existing issues linked with a flag ---------------------------------------------------------------
+
+@pytest.mark.parametrize("path, extra", _SOURCES)
+def test_each_source_saves_the_linked_issues_of_both_hosts_with_a_bookmark(world, path, extra):
+    resp = _client().post(path, json={"kind": "bookmark", "issue_links": [GITHUB_LINK, GITLAB_LINK], **extra})
+
+    assert resp.status_code == 201
+    assert _links(resp.json()["follow_up"]) == [GITHUB_LINK, GITLAB_LINK]
+
+
+@pytest.mark.parametrize("path, extra", _SOURCES)
+@pytest.mark.parametrize("links, reason", [
+    ([GITHUB_LINK, PULL_LINK], "An issue link is not valid."),
+    (["#3"], "An issue link is not valid."),
+    ([f"{GITHUB_LINK} {GITLAB_LINK}"], "An issue link is not valid."),
+    ([GITHUB_LINK, GITLAB_LINK, "http://GitHub.com/Alice/Mock-App/issues/3/"],
+     "GitHub Alice/Mock-App #3 is already added."),
+])
+def test_each_source_refuses_a_bad_or_doubled_link_and_saves_nothing(world, path, extra, links, reason):
+    gh, _, target = world
+
+    resp = _flag_with_issue(path, target.id, issue_links=links, **extra)
+
+    assert resp.status_code == 422 and resp.json()["detail"] == reason
+    assert gh.calls == [] and store.list_follow_ups() == []
+    assert checkpoint_flag_store.list_flags(SID) == []
+
+
+@pytest.mark.parametrize("path, extra", _SOURCES)
+def test_each_source_puts_the_created_issue_after_the_linked_one(world, path, extra):
+    _, _, target = world
+
+    resp = _flag_with_issue(path, target.id, issue_links=[GITLAB_LINK], **extra)
+
+    assert resp.status_code == 201 and resp.json()["github"] == {"url": URL}
+    assert _links(resp.json()["follow_up"]) == [GITLAB_LINK, URL]
+
+
+@pytest.mark.parametrize("path, extra", _SOURCES)
+def test_each_source_keeps_the_linked_issue_when_github_refuses_the_new_one(world, path, extra):
+    gh, _, target = world
+    gh.url = None
+
+    resp = _flag_with_issue(path, target.id, issue_links=[GITLAB_LINK], **extra)
+
+    assert resp.status_code == 201 and "GitHub CLI" in resp.json()["github"]["error"]
+    assert _links(resp.json()["follow_up"]) == [GITLAB_LINK]
+
+
+def test_a_flag_takes_at_most_fifty_links(world):
+    links = [f"https://github.com/alice/mock-app/issues/{n}" for n in range(1, 52)]
+
+    resp = _client().post("/api/follow-ups", json={"session_id": SID, "kind": "bookmark", "issue_links": links})
+
+    assert resp.status_code == 422 and store.list_follow_ups() == []
+
+
+def test_a_follow_up_whose_issues_cannot_be_written_is_not_saved(world):
+    ref = IssueRef("github", "github.com", "alice/mock-app", 3)
+    new = store.NewFollowUp("bookmark", "x", issues=(ref, ref))
+
+    with pytest.raises(sqlite3.IntegrityError):
+        store.create_follow_up(new, store.NewEvent("flagged", "you", SID), "2024-01-01T10:00:00+00:00")
+
+    assert store.list_follow_ups() == []
 
 
 # --- flagging a note ---------------------------------------------------------------------------------

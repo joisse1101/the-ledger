@@ -99,6 +99,17 @@ def test_a_fix_later_names_each_linked_issue_in_the_prompt_and_the_file(world, n
         f"GitHub issue: {url}" for url in ISSUES[: len(numbers)]]
 
 
+def test_a_gitlab_issue_is_named_as_gitlab_in_the_prompt_and_the_file(world):
+    number = _flag()
+    ref = IssueRef("gitlab", "gitlab.example.com", "bob/mock-api", 7)
+    linked_issue_store.add(number, ref, datetime.now(timezone.utc).isoformat())
+
+    answer = _continue(number)
+
+    assert answer["prompt"].splitlines()[0] == "Fix: Fix the empty input case. GitLab issue #7."
+    assert f"GitLab issue: {ref.url}" in (world.memory / answer["file"]).read_text(encoding="utf-8").splitlines()
+
+
 def test_a_second_continue_rewrites_the_same_file_after_an_edit_and_leaves_the_index(world):
     world.memory.mkdir(parents=True)
     (world.memory / "MEMORY.md").write_text("- [Other](other.md) - keep me\n", encoding="utf-8")

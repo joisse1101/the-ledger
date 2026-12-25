@@ -8,12 +8,12 @@ from __future__ import annotations
 import logging
 import sqlite3
 from datetime import date, datetime, time, timedelta, timezone
-from typing import Any, Optional
+from typing import Any, Optional, Sequence
 
 from app.core.log_context import log_event
 from app.domain import follow_up_trace
 from app.repositories import note_store as notes, session_log_store as store
-from app.services import follow_up_service, session_log_service
+from app.services import follow_up_service, linked_issue_service, session_log_service
 from app.services.errors import Conflict, InvalidInput, NotFound
 
 logger = logging.getLogger(__name__)
@@ -90,19 +90,23 @@ def update_note(note_id: int, changes: dict[str, Any], now: Optional[datetime] =
         raise InvalidInput("The note could not be saved") from err
 
 
-def flag_note(note_id: int, kind: str, note: str = "", now: Optional[datetime] = None) -> dict[str, Any]:
+def flag_note(
+    note_id: int, kind: str, note: str = "", now: Optional[datetime] = None, issue_links: Sequence[str] = (),
+) -> dict[str, Any]:
     """Flag a note as Fix later or Bookmark, once. The note stays as it is; the follow-up holds the typed note,
-    else the note's text. Returns `{"note", "follow_up"}`."""
+    else the note's text, and is linked to the issues of `issue_links`. Returns `{"note", "follow_up"}`."""
     if kind not in follow_up_service.FLAG_KINDS:
         raise InvalidInput(f"kind must be one of {', '.join(follow_up_service.FLAG_KINDS)}")
     row = _require_note(note_id)
     if row["flag_follow_up_id"] is not None:
         raise Conflict("This note is already flagged")
+    issues = linked_issue_service.refs_for_flag(issue_links)
     typed = note.strip()
     session_id = row["session_id"]
     session_title, project = follow_up_service.session_facts_for_flag(session_id) if session_id else ("", "")
     new_follow_up = store.NewFollowUp(
-        kind, follow_up_trace.title_from(typed, row["text"]), note=typed or row["text"], project=project
+        kind, follow_up_trace.title_from(typed, row["text"]), note=typed or row["text"], project=project,
+        issues=issues,
     )
     try:
         saved = notes.flag_note(note_id, new_follow_up, (now or _now()).isoformat(), session_title)

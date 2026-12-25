@@ -25,6 +25,36 @@ def add(
     return dict(conn.execute("SELECT * FROM follow_up_issues WHERE id = ?", (row_id,)).fetchone())
 
 
+def find(follow_up_id: int, issue_id: int) -> Optional[dict[str, Any]]:
+    """The row of one issue of this follow-up, removed or not; None when the follow-up has none with that id."""
+    with connection.connect_history() as conn:
+        row = conn.execute(
+            "SELECT * FROM follow_up_issues WHERE id = ? AND follow_up_id = ?", (issue_id, follow_up_id)
+        ).fetchone()
+    return None if row is None else dict(row)
+
+
+def remove(follow_up_id: int, issue_id: int, removed_at: str) -> bool:
+    """Mark a linked issue removed. False when this follow-up has no such issue linked."""
+    with connection.connect_history() as conn:
+        return conn.execute(
+            "UPDATE follow_up_issues SET deleted_at = ?, updated_at = ?"
+            " WHERE id = ? AND follow_up_id = ? AND deleted_at IS NULL",
+            (removed_at, removed_at, issue_id, follow_up_id),
+        ).rowcount == 1
+
+
+def restore(follow_up_id: int, issue_id: int, restored_at: str) -> bool:
+    """Put a removed issue back, in its place and as it was last checked. False when this follow-up has no such
+    removed issue. The same issue linked again meanwhile raises `sqlite3.IntegrityError`."""
+    with connection.connect_history() as conn:
+        return conn.execute(
+            "UPDATE follow_up_issues SET deleted_at = NULL, updated_at = ?"
+            " WHERE id = ? AND follow_up_id = ? AND deleted_at IS NOT NULL",
+            (restored_at, issue_id, follow_up_id),
+        ).rowcount == 1
+
+
 def list_by_follow_ups(follow_up_ids: list[int]) -> dict[int, list[dict[str, Any]]]:
     """The linked issues of each follow-up id that has any, in the order they were linked."""
     if not follow_up_ids:

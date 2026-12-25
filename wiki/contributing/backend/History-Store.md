@@ -90,6 +90,8 @@ Restore puts an undone link, pickup or `dismissed` back, with the `done` the sam
 
 The link is not stored, because it follows from `provider`, `host`, `repo_path` and `issue_number` (`IssueRef` in `api/app/core/linked_issue.py`). The store is `api/app/repositories/linked_issue_store.py`, which lists a follow-up's issues in the order they were linked. Undo of a note keeps a follow-up that has any row here, a removed one included.
 
+Remove sets `deleted_at` and its Undo clears it, so the row keeps its id, and with it its place in the list and what was last read about the issue. Removed rows stay in the store. The unique index leaves them out, so the same issue can be linked again, and Undo of the older removal is then refused. Neither writes an event, because a follow-up's history says where the work went and a link does not change that.
+
 ### Flags and notes
 
 Every flag is saved with its follow-up and first event in one transaction, and the user's note goes on the follow-up.
