@@ -52,6 +52,7 @@ function stubWorld(over: Partial<World> = {}): World {
       const method = init?.method ?? "GET";
       const body = init?.body ? JSON.parse(String(init.body)) : undefined;
       world.calls.push({ url: input, method, body });
+      if (input === "/api/meta") return json({ is_local: true, remote_mode: { state: "off" } });
       if (input === "/api/sessions/mock-1/checkpoints") return json({ checkpoints });
       if (input === "/api/sessions/mock-1/checkpoint-flags" && method === "GET") return json({ flags: world.flags });
       if (input === "/api/follow-ups") return json({ follow_ups: [] });

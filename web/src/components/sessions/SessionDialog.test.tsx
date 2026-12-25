@@ -477,10 +477,9 @@ describe("the card's follow-up lines and actions", () => {
     expect(screen.getByRole("button", { name: "Hand over…" })).toBeEnabled();
   });
 
-  it("keeps Hand over off with its reason, and no resume command, while the session is working", () => {
+  it("keeps Hand over on, and offers no resume command, while the session is working", () => {
     onThisPc(() => open(false, "Fix rounding", { recap: recapOf({}), live: true, status: "working", status_label: "Working" }));
-    expect(screen.getByRole("button", { name: "Hand over…" })).toBeDisabled();
-    expect(screen.getByText("A turn is running. Wait until it ends.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Hand over…" })).toBeEnabled();
     expect(screen.getByText("No resume command while this session is working. It shows once the turn ends.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Copy resume command" })).toBeNull();
   });

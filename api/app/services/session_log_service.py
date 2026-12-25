@@ -119,12 +119,12 @@ def list_checkpoints(session_id: str) -> list[dict[str, Any]]:
 
 
 def save_handover(
-    session_id: str, text: str, pointer: str = "", message_count: Optional[int] = None
+    session_id: str, text: str, pointer: str = "", message_count: Optional[int] = None, source: str = "ledger"
 ) -> dict[str, Any]:
     _require_session(session_id)
     if not text.strip():
         raise InvalidInput("A handover needs text")
-    return store.add_handover(session_id, _stamp(), pointer, text.strip(), message_count)
+    return store.add_handover(session_id, _stamp(), pointer, text.strip(), message_count, source)
 
 
 def _follow_up_of(handover: dict[str, Any]) -> Optional[dict[str, Any]]:

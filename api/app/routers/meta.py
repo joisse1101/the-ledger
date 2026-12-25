@@ -8,7 +8,14 @@ from app.core import instance
 from app.core.security import is_local
 from app.schemas.common import iso
 from app.schemas.meta import InstanceInfo
-from app.services import project_init_service, project_repo_service, prompt_service, remote_service, snapshot_service
+from app.services import (
+    handover_service,
+    project_init_service,
+    project_repo_service,
+    prompt_service,
+    remote_service,
+    snapshot_service,
+)
 
 router = APIRouter()
 
@@ -27,6 +34,8 @@ async def get_meta(request: Request) -> dict:
         "is_local": is_local(request),
         "remote_mode": remote_service.remote_mode_status(),
         "relay_hook_seen": prompt_service.auto_approve_available(),
+        # Only the page on this PC offers the command; another device learns nothing about this PC's files.
+        "handover_command_installed": is_local(request) and handover_service.command_installed(),
     }
 
 

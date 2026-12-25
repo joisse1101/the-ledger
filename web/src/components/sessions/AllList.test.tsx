@@ -411,7 +411,6 @@ describe("a row's menu", () => {
   });
 
   it.each([
-    ["working", "Hand over…", "A turn is running. Wait until it ends."],
     ["working", "Copy resume command", "No resume command while this session is working."],
     ["needs-you", "Hand over…", "Answer the question first."],
   ] as const)("on a %s row keeps %s off with its reason", async (status, label, reason) => {

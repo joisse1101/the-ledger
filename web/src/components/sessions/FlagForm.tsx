@@ -3,17 +3,21 @@
 import { useId, type ReactNode } from "react";
 import {
   NOTE_NO_HANDOVER,
+  isTurnRunning,
+  lostPointLine,
   separateRunLine,
   wholeSessionLine,
   type ChoiceOption,
   type FlagChoice,
   type FlagSessionInfo,
   type FlagSource,
+  type HandoverWay,
 } from "../../lib/flagDialog";
 import type { HandoverPoint } from "../../api/types";
 import { NOTE_KIND_LABELS } from "../../lib/notes";
 import { clock, clockWithDay } from "../../lib/timeline";
 import { NoticeIcon, WarningIcon } from "./dialogIcons";
+import { CommandNotInstalled, CommandPreview } from "./HandoverCommand";
 import styles from "./FlagDialog.module.css";
 
 const EXCERPT_SHOWN = 400;
@@ -49,15 +53,25 @@ export interface FlagFormProps {
   choice: FlagChoice | null;
   onChoice: (choice: FlagChoice) => void;
   note: string;
+  /** How a chosen Hand over would get the note written. */
+  way: HandoverWay;
+  /** How many times the browser refused to copy the command. */
+  refusals: number;
   onNote: (note: string) => void;
   onNoteBlur: () => void;
   /** The GitHub issue controls, under the note. */
   children: ReactNode;
 }
 
-export function FlagForm({ source, point, session, error, saving, options, choice, onChoice, note, onNote, onNoteBlur, children }: FlagFormProps) {
+export function FlagForm({ source, point, session, error, saving, options, choice, onChoice, note, way, refusals, onNote, onNoteBlur, children }: FlagFormProps) {
   const id = useId();
-  const whole = wholeSessionLine(source, point);
+  const handingOver = choice === "handover";
+  const byCommand = handingOver && way === "command";
+  const running = source.type !== "note" && isTurnRunning(source.session.status);
+  // Nothing can be copied or run, so there is nothing to type a note for.
+  const stuck = handingOver && way === "install" && running;
+  const whole = byCommand ? null : wholeSessionLine(source, point);
+  const lost = byCommand ? lostPointLine(source, point) : null;
   return (
     <div className={styles.form}>
       {session && (
@@ -97,7 +111,16 @@ export function FlagForm({ source, point, session, error, saving, options, choic
           </label>
         ))}
       </fieldset>
-      {choice === "handover" && whole && (
+      {byCommand && (
+        <p className={styles.line}>
+          {running
+            ? "This session is Working. Copy the command and paste it now; it runs after this turn. No separate Claude run."
+            : "This session is still open, so it can write its own note. No separate Claude run."}
+        </p>
+      )}
+      {lost && <p className={styles.hint}>{lost}</p>}
+      {handingOver && way === "install" && <CommandNotInstalled running={running} />}
+      {handingOver && whole && !running && (
         <p className={styles.alert}>
           <NoticeIcon />
           <span>
@@ -106,22 +129,25 @@ export function FlagForm({ source, point, session, error, saving, options, choic
           </span>
         </p>
       )}
-      <div className={styles.field}>
-        <label className={styles.label} htmlFor={`${id}-note`}>
-          Note (optional)
-        </label>
-        <textarea
-          id={`${id}-note`}
-          className="field"
-          rows={2}
-          value={note}
-          disabled={saving}
-          onChange={(event) => onNote(event.target.value)}
-          onBlur={onNoteBlur}
-        />
-      </div>
+      {!stuck && (
+        <div className={styles.field}>
+          <label className={styles.label} htmlFor={`${id}-note`}>
+            Note (optional)
+          </label>
+          <textarea
+            id={`${id}-note`}
+            className="field"
+            rows={2}
+            value={note}
+            disabled={saving}
+            onChange={(event) => onNote(event.target.value)}
+            onBlur={onNoteBlur}
+          />
+        </div>
+      )}
       {children}
-      {choice === "handover" && <p className={styles.hint}>{separateRunLine(source)}</p>}
+      {byCommand && <CommandPreview note={note} refusals={refusals} />}
+      {handingOver && way !== "command" && !running && <p className={styles.hint}>{separateRunLine(source)}</p>}
       {source.type === "note" && <p className={styles.hint}>{NOTE_NO_HANDOVER}</p>}
     </div>
   );

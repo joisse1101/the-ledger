@@ -66,6 +66,9 @@ _LOG_SCHEMA = (
         error TEXT NOT NULL DEFAULT ''
     )""",
     "CREATE INDEX IF NOT EXISTS checkpoints_by_session ON checkpoints (session_id, created_at)",
+    # message_count is point in time, null when unknown. source says who wrote it: the Ledger's Claude run, or the
+    # session itself (its count is filled after its turn). No comment in the SQL after follow_up_id: SQLite cannot
+    # drop a column that follows one.
     """CREATE TABLE IF NOT EXISTS handovers (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         session_id TEXT NOT NULL,
@@ -74,7 +77,8 @@ _LOG_SCHEMA = (
         text TEXT NOT NULL,
         -- null: the follow-up could not be made, or a later handover of the session replaced it before the upgrade
         follow_up_id INTEGER REFERENCES follow_ups (id) ON DELETE RESTRICT,
-        message_count INTEGER                                               -- point in time; null: unknown
+        message_count INTEGER,
+        source TEXT NOT NULL DEFAULT 'ledger' CHECK (source IN ('ledger', 'session'))
     ) STRICT""",
     "CREATE INDEX IF NOT EXISTS handovers_by_session ON handovers (session_id, created_at)",
     "CREATE INDEX IF NOT EXISTS handovers_by_follow_up ON handovers (follow_up_id)",
@@ -237,13 +241,23 @@ def ensure_log_schema(conn: sqlite3.Connection) -> None:
     """
     follow_up_upgrade.upgrade_if_older(conn, _create_log_tables)
     _create_log_tables(conn)
-    # history.db is never recreated, so a store made before Restore lacks the column. Its undone events keep the
-    # default 0: they cannot be restored.
+    # history.db is never recreated, so a store made before a column was added lacks it. An older event keeps the
+    # default 0 (it cannot be restored), an older handover the default 'ledger'.
+    _add_column(
+        conn, "follow_up_events",
+        "is_restorable INTEGER NOT NULL DEFAULT 0 CHECK (is_restorable IN (0, 1))",
+    )
+    _add_column(
+        conn, "handovers",
+        "source TEXT NOT NULL DEFAULT 'ledger' CHECK (source IN ('ledger', 'session'))",
+    )
+
+
+def _add_column(conn: sqlite3.Connection, table: str, definition: str) -> None:
+    """Add a column to a table made before it. `table` and `definition` are constants of this module. Safe when
+    two connections open the store at once."""
     try:
-        conn.execute(
-            "ALTER TABLE follow_up_events ADD COLUMN"
-            " is_restorable INTEGER NOT NULL DEFAULT 0 CHECK (is_restorable IN (0, 1))"
-        )
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN {definition}")
     except sqlite3.OperationalError as err:
         # Only "already there" is expected; a locked or damaged database must not be hidden.
         if "duplicate column name" not in str(err):

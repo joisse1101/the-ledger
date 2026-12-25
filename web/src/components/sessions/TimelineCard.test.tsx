@@ -102,8 +102,6 @@ describe("the buttons and menu of a card", () => {
   });
 
   it.each<[LiveStatus, string]>([
-    ["working", "A turn is running. Wait until it ends."],
-    ["working-in-background", "A turn is running. Wait until it ends."],
     ["needs-you", "Answer the question first."],
   ])("turns Hand over… and Summarise off with the server's reason on %s", async (status, reason) => {
     const claude: CardClaude = { summarise: { enabled: false, reason }, write_handover: { enabled: false, reason, again: false }, run: null };
@@ -114,7 +112,17 @@ describe("the buttons and menu of a card", () => {
     openMenu();
     expect(item("Summarise")).toHaveAttribute("aria-disabled", "true");
     expect(item("Summarise")).toHaveTextContent(reason);
-    if (status !== "needs-you") expect(item("Copy resume command")).toHaveTextContent("No resume command while this session is working.");
+  });
+
+  it.each(["working", "working-in-background"] as const)("keeps Hand over… on, and Summarise off, on %s", async (status) => {
+    const reason = "A turn is running. Wait until it ends.";
+    const claude: CardClaude = { summarise: { enabled: false, reason }, write_handover: { enabled: false, reason, again: false }, run: null };
+    await show({ status, claude });
+
+    expect(screen.getByRole("button", { name: "Hand over…" })).toBeEnabled();
+    openMenu();
+    expect(item("Summarise")).toHaveTextContent(reason);
+    expect(item("Copy resume command")).toHaveTextContent("No resume command while this session is working.");
   });
 
   it("asks for the Summarise confirmation from the menu", async () => {

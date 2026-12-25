@@ -9,6 +9,7 @@ A [follow-up](../../Glossary.md#follow-up) is one such thing. A flag on a sessio
 | Read where one went | Select its title |
 | Carry on with it | Press **Continue** and copy the prompt or the command |
 | Flag something | Press **Flag** on a session or a note, or the flag on a message or checkpoint |
+| Hand over a session that is still open | [Type `/handover` in it](#hand-over-with-handover) |
 | Say which session did the work | Press **I continued this in…** |
 | Close it | Press **Mark done** |
 | Close many old handovers | Press **Review old handovers** |
@@ -34,15 +35,44 @@ There is no **Undo link**, suggestion, count of old handovers or checklist there
 **Flag** on a session or a note, and the flag on a message or a checkpoint, all open the same dialog. Only a browser on the PC that runs the Ledger shows them.
 
 1. Read what is named at the top: the thing you flag, and its session, project and status.
-2. Choose **Fix later**, **Bookmark** or **Hand over**. A note and a session that is already Handed over are not offered **Hand over**. It is off, with the reason, while the session is Working or needs an answer.
+2. Choose **Fix later**, **Bookmark** or **Hand over**. A note and a session that is already Handed over are not offered **Hand over**. It is off, with the reason, while the session needs an answer. A session that is Working can be handed over only with [`/handover`](#hand-over-with-handover).
 3. Write a note if you like. It can be any length.
 4. For a Fix later you can tick **Also create a GitHub issue**, choose the repo and check the title and body. Anyone who can see the repo can see the issue.
 5. Press the button, which names what it does. Nothing is saved before this click, and **Cancel** or Esc keeps nothing.
 6. Read what was saved, then press **Close** or **View in Follow-ups**.
 
-**Hand over** shows about how many tokens the run sends first. Claude runs only after you press **Write handover**. You can close the dialog or leave the page while it writes. From a message or a checkpoint it hands over the whole session and records that point as where you stopped. "Not written." gives the reason and offers **Try again**.
+For a session that has Ended, **Hand over** shows about how many tokens the run sends first. Claude runs only after you press **Write handover**. You can close the dialog or leave the page while it writes. From a message or a checkpoint it hands over the whole session and records that point as where you stopped. "Not written." gives the reason and offers **Try again**.
 
 If saving fails, the dialog stays open with your choice and note and says "Not saved." If GitHub refuses, the follow-up is still saved, and **Try again** creates only the issue.
+
+## Hand over with /handover
+
+`/handover` is an optional command for Claude Code. It makes a session that is still open write its own handover note and save it to Follow-ups, so no separate Claude run is needed. It runs only when you type it: Claude never runs it by itself.
+
+### Before you begin
+
+1. Run `.\Install-Ledger.ps1` and tick the **/handover command**. See [Install the optional extras](../Getting-Started.md#install-the-optional-extras-once). A `handover` skill of your own is left as it is.
+2. Connect Claude Code to the Ledger's [MCP server](../additional-services/MCP-Server.md), which saves the note.
+
+### Run it
+
+1. In the session, type `/handover`, with a note after it if you like: `/handover Check the week numbers around New Year`.
+2. If the session is Working, type it anyway. It runs after the turn.
+3. Read the reply. It names the follow-up's number and title. You can then close the session, and press **Continue** in Follow-ups to carry on.
+
+You can also copy the command from the Ledger. Press **Hand over…** on a session that is open in a terminal, write your note, and press **Copy /handover**. Then paste it into that session and press Enter. Copying saves nothing: the follow-up appears after the command has run. The command carries only your note, so a message or checkpoint you started from is not noted as where you stopped. A Your turn session also offers **Review estimate…**, for a separate Claude run that does record that point. An Ended session offers only the run. When the command is not installed, the dialog says how to install it.
+
+When no follow-up is Waiting and the command is installed, the empty list names it too. Another device never shows it.
+
+### If the reply says it was not added
+
+The note is already kept in the file that the reply names. Do what the reply says, then type `/handover` again: it saves that file and writes no second one, unless the work moved on.
+
+| The reply says | What to do |
+|---|---|
+| The Ledger is not running | Run `Start-Ledger.ps1` from its folder |
+| This session is not connected to the Ledger's MCP server | Follow [MCP server](../additional-services/MCP-Server.md), then reconnect with `/mcp` |
+| Another reason | Do what that reason asks |
 
 ## Kinds and statuses
 
@@ -161,8 +191,8 @@ The address of a trail can be saved or shared, and it opens the same follow-up a
 
 ## Checked and unchecked
 
-- Checked: the steps above against `FollowUpsView.tsx`, `FollowUpRow.tsx`, `FollowUpTrail.tsx`, `FlagDialog.tsx`, `ContinueDialog.tsx`, `FollowUpSuggestion.tsx`, `SessionPickerDialog.tsx`, `OldHandoversBanner.tsx`, `ClearHandoversDialog.tsx` and their tests.
-- Unchecked: not clicked through in a running browser.
+- Checked: the steps above against `FollowUpsView.tsx`, `FollowUpRow.tsx`, `FollowUpTrail.tsx`, `FlagDialog.tsx`, `ContinueDialog.tsx`, `FollowUpSuggestion.tsx`, `SessionPickerDialog.tsx`, `OldHandoversBanner.tsx`, `ClearHandoversDialog.tsx`, `HandoverCommand.tsx` and their tests, and the `/handover` replies against `hooks/ledgerSkills/handover/SKILL.md`.
+- Unchecked: not clicked through in a running browser, and `/handover` was not run in a Claude Code session.
 
 ## More detail
 

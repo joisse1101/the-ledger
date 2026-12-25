@@ -74,7 +74,7 @@ To summarise, open the **…** menu on a Timeline card and choose **Summarise**.
 2. Press **Summarise**, or **Cancel** to run nothing.
 3. Read the card. It shows that the run is going, and you can leave the page. It then shows the result, or a failure with **Retry**.
 
-To hand over, press **Hand over…**. It opens the [flag dialog](Follow-Ups.md#flag-something) with Hand over chosen. If a handover could not be written, the card says why and offers **Try again**, which opens the dialog with your note filled in. After the Ledger restarts, the note is empty and the whole session is chosen.
+To hand over, press **Hand over…**. It opens the [flag dialog](Follow-Ups.md#flag-something) with Hand over chosen. A session that is still open can write its own note with [`/handover`](Follow-Ups.md#hand-over-with-handover). If a handover could not be written, the card says why and offers **Try again**, which opens the dialog with your note filled in. After the Ledger restarts, the note is empty and the whole session is chosen.
 
 ## Follow-ups
 

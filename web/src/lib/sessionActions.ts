@@ -3,6 +3,7 @@
 // (`claude` on a card); without it they mirror the backend's status rule.
 
 import type { CardClaude, HandoverView, LiveStatus } from "../api/types";
+import { isTurnRunning } from "./flagDialog";
 import { claudeCallBlockReason } from "./sessionStatus";
 
 export const PC_ONLY_TEXT = "Only on the PC the Ledger runs on.";
@@ -72,8 +73,10 @@ function followUpOff(handover: HandoverView | null | undefined): string | undefi
   return handover.follow_up.status === "done" ? FOLLOW_UP_DONE : undefined;
 }
 
-/** Why Hand over cannot be used, or undefined when it can. */
+/** Why Hand over cannot be used, or undefined when it can. A running turn does not stop it, although no
+ *  Claude run can start then: the dialog offers `/handover`, or says how to install it. */
 function handOverOff(facts: SessionFacts): string | undefined {
+  if (isTurnRunning(facts.status)) return undefined;
   const server = facts.claude?.write_handover;
   if (server) return server.enabled ? undefined : server.reason;
   return claudeCallBlockReason(facts.status) ?? undefined;

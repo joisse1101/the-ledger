@@ -17,11 +17,13 @@ from typing import Any, Optional
 
 from app import deps
 from app.core.log_context import log_event
+from app.domain.context import tail
 from app.domain.session_status import claude_call_block_reason
 from app.infra.claude_cli import ClaudeCli, ClaudeRunFailed
 from app.repositories import claude_transcripts, session_log_store as store
+from app.repositories.db import paths
 from app.services import checkpoint_service, follow_up_service, handover_files, handover_point, session_log_service
-from app.services.errors import Conflict, EstimateFailed, NotFound
+from app.services.errors import Conflict, EstimateFailed, InvalidInput, NotFound
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +45,10 @@ _INSTRUCTIONS = (
 
 # Two runs must not write one handover twice at once.
 _lock = threading.Lock()
+# Two saves of one session must not make two follow-ups. Not `_lock`, which is held for a whole Claude run.
+_session_lock = threading.Lock()
+# The line that marks the installed skill file as the Ledger's (`hooks/ledgerSkills/handover/SKILL.md`).
+SKILL_MARKER = "<!-- ledger-skill: handover -->"
 
 
 def _now() -> datetime:
@@ -163,6 +169,45 @@ def _write(
     store.clear_handover_failure(session_id)
     log_event(logger, logging.INFO, "handover.written", "A handover was written", saved_to_memory=bool(pointer))
     return saved
+
+
+def save_from_session(
+    session_id: str, file_name: str, note: str, local: bool, claimed_session: Optional[str] = None
+) -> dict[str, Any]:
+    """Save the handover file a live session wrote in its own project memory, with no Claude run, and make or
+    update its follow-up with the user's `note`. The caller checks are those of a session's checkpoint. The
+    file and the memory index are only read and left alone. Returns `{number, title, session_id, file_name}`."""
+    checkpoint_service.require_own_live_session(session_id, local, claimed_session, "save a handover")
+    transcript = tail.transcript_path(session_id, deps.live.cwd_for(session_id) or "")
+    if transcript is None:
+        raise InvalidInput("This session has no transcript yet, so its memory folder is not known")
+    text = handover_files.read_session_file(transcript.parent, file_name, MAX_HANDOVER_CHARS)
+    body = handover_files.without_frontmatter(text)
+    if not body:
+        raise InvalidInput(f"{file_name} is empty")
+    with _session_lock:
+        # No message count yet: the turn that is saving still runs (see `follow_up_service.reconcile`).
+        saved = session_log_service.save_handover(session_id, body, file_name, source="session")
+        store.clear_handover_failure(session_id)
+        follow_up = after_handover_saved(session_id, saved, note=note.strip())
+    if "error" in follow_up:
+        raise Conflict(follow_up["error"])
+    log_event(logger, logging.INFO, "handover.saved_by_session", "A session saved its own handover",
+              follow_up=follow_up["id"])
+    return {
+        "number": follow_up["id"], "title": follow_up["title"], "session_id": session_id, "file_name": file_name,
+    }
+
+
+def command_installed() -> bool:
+    """Whether the Ledger's `/handover` skill is installed: its file holds the marker line. False for no file,
+    an unreadable one, or a skill of the user's own."""
+    skill = paths.claude_dir() / "skills" / "handover" / "SKILL.md"
+    try:
+        text = skill.read_text(encoding="utf-8-sig")
+    except (OSError, UnicodeDecodeError):
+        return False
+    return any(line.strip() == SKILL_MARKER for line in text.splitlines())
 
 
 def _live_item(session_id: str) -> Optional[dict[str, Any]]:

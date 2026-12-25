@@ -1,7 +1,7 @@
 # Guide: MCP server
 
 Let Claude Code ask the Ledger about your sessions, projects, costs and conversations, on this PC or from another device.
-MCP (Model Context Protocol) is the standard way Claude Code connects to a tool server. The Ledger is one. It only reads: it cannot delete, change settings or answer a prompt.
+MCP (Model Context Protocol) is the standard way Claude Code connects to a tool server. The Ledger is one. It reads, with two exceptions that let a session add to its own record (see [What can be written](#what-can-be-written)). It cannot delete, change settings or answer a prompt.
 
 ## Before you begin
 
@@ -36,7 +36,7 @@ Each copy answers only from its own data, so the stable copy and a dev copy can 
 
 1. In Claude Code, type `/mcp`.
 2. Find `ledger` (or `ledger-dev`) in the list. It should say connected.
-3. Open it to see its tools: `list_projects`, `list_sessions`, `get_session`, `read_messages`, `get_overview`, `list_live_sessions` and `get_follow_up_trace`.
+3. Open it to see its tools: `list_projects`, `list_sessions`, `get_session`, `read_messages`, `get_overview`, `list_live_sessions`, `get_progress_report`, `get_follow_up_trace`, `log_checkpoint` and `save_handover`.
 4. If it says failed, see [Troubleshooting](#troubleshooting).
 
 ## Connect Claude Code on another device
@@ -101,6 +101,13 @@ You do not call the tools yourself. Ask in plain words and Claude Code picks the
 - "Where did follow-up FU-3 go?" uses `get_follow_up_trace`. It returns the follow-up's status, the session that continues it and its steps, without the handover text.
 
 The tool `get_follow_up_trace` replaces `get_issue_trace`, and the old name no longer works. If you have a script, prompt or permission rule that calls `get_issue_trace`, change it to the new name and pass `number` instead of `issue_id`.
+
+## What can be written
+
+Two tools add something to the Ledger. Both work only for a Claude Code session on this PC that is running now, and only for that session itself. A request from another device, even with a key, is refused. If a request names its session in the `X-Ledger-Session` header, it cannot write for another one.
+
+- `log_checkpoint` adds a short note about the session's progress to its Timeline card.
+- `save_handover` saves a handover file the session wrote in its project's memory folder, and makes a follow-up for it, or updates the one still Waiting. The file's name starts with `handover-` and ends with `.md`, and it holds at most 8,000 characters. No separate Claude run starts.
 
 Long lists and long conversations come in pages of up to 200. Ask for "the next page" and Claude Code asks for the next offset.
 

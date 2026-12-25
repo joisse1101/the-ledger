@@ -41,8 +41,8 @@ describe("an All sessions row", () => {
   });
 
   it.each<[LiveStatus, string | undefined]>([
-    ["working", "A turn is running. Wait until it ends."],
-    ["working-in-background", "A turn is running. Wait until it ends."],
+    ["working", undefined],
+    ["working-in-background", undefined],
     ["needs-you", "Answer the question first."],
     ["your-turn", undefined],
     ["ended", undefined],
@@ -110,7 +110,8 @@ describe("a Timeline card", () => {
       write_handover: { enabled: false, reason: running, again: false },
     });
     const { main, menu } = sessionActions(facts({ status: "working", claude: server }), "card");
-    expect(main.find((a) => a.id === "hand-over")?.off).toBe(running);
+    // Hand over stays on: the dialog offers /handover in place of a run.
+    expect(main.find((a) => a.id === "hand-over")?.off).toBeUndefined();
     expect(menu.find((a) => a.id === "summarise")?.off).toBe(running);
     expect(menu.find((a) => a.id === "copy-resume")?.off).toBe("No resume command while this session is working.");
   });

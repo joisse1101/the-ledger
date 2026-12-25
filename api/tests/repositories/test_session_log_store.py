@@ -403,3 +403,56 @@ def test_purge_session_removes_its_log_rows_and_keeps_follow_ups_and_flags(isola
 
 def test_purge_session_with_no_rows_is_a_no_op(isolated_db):
     assert store.purge_session("mock-none") == {"checkpoints": 0, "handovers": 0, "handover_failures": 0}
+
+
+def _drop_source_column():
+    """Leaves the store as the change before a session's own handover made it, with one handover in it."""
+    store.add_handover("mock-s1", "2024-01-01T10:00:00+00:00", "handover-mock.md", "kept text", 3)
+    conn = sqlite3.connect(paths.history_db_path())
+    with conn:
+        conn.execute("ALTER TABLE handovers DROP COLUMN source")
+    conn.close()
+
+
+def test_an_older_store_keeps_its_handovers_with_source_ledger_and_a_second_start_changes_nothing(isolated_db):
+    _drop_source_column()
+
+    first = store.latest_handover("mock-s1")
+    second = store.latest_handover("mock-s1")
+
+    assert (first["source"], first["text"], first["message_count"]) == ("ledger", "kept text", 3)
+    assert second == first
+
+
+def test_a_handover_source_outside_the_two_is_refused(isolated_db):
+    with pytest.raises(sqlite3.IntegrityError):
+        store.add_handover("mock-s1", "2024-01-01T10:00:00+00:00", "", "text", source="mock-other")
+
+
+def test_two_connections_can_add_the_source_column_at_once(isolated_db):
+    _drop_source_column()
+    start, failures = threading.Barrier(2), []
+
+    def open_store():
+        start.wait()
+        try:
+            store.latest_handover("mock-s1")
+        except sqlite3.Error as err:
+            failures.append(err)
+
+    threads = [threading.Thread(target=open_store) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert failures == [] and store.latest_handover("mock-s1")["source"] == "ledger"
+
+
+def test_a_message_count_is_set_only_while_it_is_unknown(isolated_db):
+    handover = store.add_handover("mock-s1", "2024-01-01T10:00:00+00:00", "", "text", source="session")
+
+    store.set_handover_message_count(handover["id"], 4)
+    store.set_handover_message_count(handover["id"], 9)
+
+    assert store.latest_handover("mock-s1")["message_count"] == 4
