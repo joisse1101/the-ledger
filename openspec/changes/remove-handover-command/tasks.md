@@ -27,7 +27,7 @@ Satisfies: handover-command (every requirement, removed), installer (The /handov
 ## 4. Integration checks
 
 - [x] 4.1 Search for leftovers. `git grep -nE "HandoverCommand|handover_command|HandoverSkill|LedgerSkill|ledgerSkills|ledger-skill|SKILL_MARKER|handover-command" -- ":!openspec"` finds only the test of task 2.1 that the field is gone. `git grep -nE "[/]handover\b" -- ":!openspec"` finds only the `/api/sessions/{id}/handover` routes and handover file names such as `memory/handover-x.md`. Verify by reading every line that is found.
-- [ ] 4.2 Hand the test task to the `test-runner` agent with the files this change touched, each suite in full: `cd api; pytest` (default temp folder), `cd api; pytest ../scripts/tests`, `cd web; npm test`, `cd web; npm run build`. Verify every command it reports has exit code 0.
+- [x] 4.2 Hand the test task to the `test-runner` agent with the files this change touched, each suite in full: `cd api; pytest` (default temp folder), `cd api; pytest ../scripts/tests`, `cd web; npm test`, `cd web; npm run build`. Verify every command it reports has exit code 0.
 
 ## Workflow follow-up
 
