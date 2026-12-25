@@ -323,13 +323,14 @@ A new GitHub issue asked for in the same request comes after them. When GitHub d
 `POST /api/follow-ups/{id}/prompt` takes no body and is a POST because it writes a file. It answers `{prompt, reason, file, folder, folder_exists, same_session}`:
 
 - `prompt` is the text for a new session, or null with a `reason` (a handover whose file was not saved or can no longer be found). It names the follow-up as `(Ledger follow-up FU-<n>)`, which is how the pickup is found. The wording is in `api/app/services/handover_files.py`.
+- A prompt of any kind lists every linked issue under a line `Linked issues:`, one `- GitHub <repo> #<n>: <link>` or `- GitLab <server>/<repo> #<n>: <link>` each, never shortened and without titles or statuses, because other people write the titles. In a Fix later and a Bookmark the list stands before the line that names the file; when the whole would pass the limit below, and in a handover, it comes after the last line. A Bookmark with a flagged point and linked issues has `from <session>, <time>.` on a line of its own. Without linked issues the prompt says nothing about issues, and the resume prompt of a session card never lists them.
 - `file` is what the prompt names: the file name alone when `folder` exists and its project memory holds the file, else the full path. It is "" when none could be saved, and the prompt then holds the note and the flagged text.
 - `folder` is where to start the new session ("" when no session says).
 - `same_session` is `{session_id, title, folder, state}` or null, for the session that continues the follow-up, else the one it was flagged in or handed over from. `state` is `available`, `open` (its process runs now), `deleted` or `folder-gone`.
 
-A Fix later or a Bookmark gets a note file, `followup-<title>-fu<n>.md`, in the project memory folder of `folder`, with the title, note, flagged text, where it was flagged and the GitHub link. A later call rewrites the same file under its first name. It is never listed in `MEMORY.md`, and flagging alone writes none.
+A Fix later or a Bookmark gets a note file, `followup-<title>-fu<n>.md`, in the project memory folder of `folder`, with the title, note, flagged text, where it was flagged and every linked issue, listed as in the prompt. A later call rewrites the same file under its first name. It is never listed in `MEMORY.md`, and flagging alone writes none.
 
-Every quoted text in a prompt is cut to its first line, so that the whole prompt stays within 560 characters. The scanner keeps 600 characters of a session's first prompt, and the number must be inside them.
+Every quoted text in a prompt is cut to its first line, so that the prompt without its list of issues stays within 560 characters. The scanner keeps 600 characters of a session's first prompt, and the number must be inside them, so a list that does not fit goes after it. The list itself is never cut: a follow-up holds at most 50 issues.
 
 #### Messages and message flags
 

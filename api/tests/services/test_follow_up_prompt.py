@@ -22,7 +22,14 @@ from test_api_data import TOKEN, _add_session, _client, _remote_client
 
 SID = "mock-a"
 STAMP = "2024-01-01T10:00:00Z"
-ISSUES = ("https://github.com/alice/mock-app/issues/12", "https://github.com/alice/mock-app/issues/3")
+GITHUB = IssueRef("github", "github.com", "alice/ui-library", 12)
+GITLAB = IssueRef("gitlab", "gitlab.example.com", "bob/mock-api", 7)
+BLOCK = (
+    "Linked issues:\n"
+    "- GitHub alice/ui-library #12: https://github.com/alice/ui-library/issues/12\n"
+    "- GitLab gitlab.example.com/bob/mock-api #7: https://gitlab.example.com/bob/mock-api/-/issues/7"
+)
+ONE = BLOCK.rsplit("\n", 1)[0]
 
 
 def _clock(value):
@@ -81,33 +88,124 @@ def test_a_fix_later_names_the_note_and_the_file_it_saves(world):
     assert _files(world) == [name]
 
 
-@pytest.mark.parametrize(
-    "numbers, sentences",
-    [((), ""), ((12,), " GitHub issue #12."), ((12, 3), " GitHub issue #12. GitHub issue #3.")],
-)
-def test_a_fix_later_names_each_linked_issue_in_the_prompt_and_the_file(world, numbers, sentences):
-    number = _flag()
-    for issue in numbers:
-        ref = IssueRef("github", "github.com", "alice/mock-app", issue)
-        linked_issue_store.add(number, ref, datetime.now(timezone.utc).isoformat())
+def _link(follow_up_id, *refs):
+    for ref in refs:
+        linked_issue_store.add(follow_up_id, ref, datetime.now(timezone.utc).isoformat())
+
+
+def _kind_with_issues(kind, refs):
+    """A follow-up of `kind` linked to `refs`, and the lines its prompt has around them as `(before, after)`,
+    with `{file}` and `{n}` to fill in."""
+    closing = "Read {file} first. (Ledger follow-up FU-{n})"
+    if kind == "handover":
+        handover = session_log_service.save_handover(SID, "## Goal\nx", "handover-x-mock-a.md", message_count=1)
+        number = follow_up_service.create_for_handover(SID, handover)["id"]
+        lines = ["Continue the work in {file}.", "Read that note first. (Ledger follow-up FU-{n})"], []
+    elif kind == "fix-later":
+        number = _flag()
+        lines = ["Fix: Fix the empty input case."], [closing]
+    elif kind == "bookmark-on-message":
+        number = message_flag_service.flag_message(SID, 0, "bookmark", "for later")["follow_up"]["id"]
+        lines = ['Look at the bookmarked message "build the parser"', f"from build the parser, {_clock(STAMP)}."], [
+            closing]
+    else:
+        number = _flag("bookmark", note="", title="The parser")
+        lines = ["Look at The parser"], [closing]
+    _link(number, *refs)
+    return number, lines
+
+
+@pytest.mark.parametrize("refs, block", [((), ""), ((GITHUB,), ONE), ((GITHUB, GITLAB), BLOCK)])
+@pytest.mark.parametrize("kind", ["handover", "fix-later", "bookmark-on-message", "bookmark"])
+def test_the_prompt_of_each_kind_lists_each_linked_issue(world, kind, refs, block):
+    number, (before, after) = _kind_with_issues(kind, refs)
 
     answer = _continue(number)
 
-    assert answer["prompt"].splitlines()[0] == f"Fix: Fix the empty input case.{sentences}"
+    lines = [*before, *([block] if block else []), *after]
+    if kind == "bookmark-on-message" and not block:  # without issues the source and the file share a line
+        lines = [before[0], f"{before[1]} {after[0]}"]
+    assert answer["prompt"] == "\n".join(lines).format(file=answer["file"], n=number)
+
+
+@pytest.mark.parametrize("refs, block", [((), ""), ((GITHUB,), ONE), ((GITHUB, GITLAB), BLOCK)])
+def test_the_note_file_holds_the_same_list(world, refs, block):
+    number = _flag()
+    _link(number, *refs)
+
+    body = (world.memory / _continue(number)["file"]).read_text(encoding="utf-8")
+
+    listed = f"{block}\n" if block else ""
+    assert f"Ledger follow-up FU-{number}, Fix later.\n{listed}\n## Note\n" in body
+    assert ("Linked issues" in body) == bool(refs) and "GitHub issue" not in body
+
+
+def _many(count):
+    return [IssueRef("github", "github.com", "alice/ui-library", number) for number in range(1, count + 1)]
+
+
+def test_a_long_note_is_cut_and_ten_issues_are_all_listed_after_the_last_line(world):
+    note = "word " * 4_000
+    number = _flag(note=note)
+    without = _continue(number)["prompt"]
+    _link(number, *_many(10))
+
+    prompt = _continue(number)["prompt"]
+
+    assert without.startswith("Fix: word") and "\u2026." in without and len(without) <= handover_files.PROMPT_CHARS
+    assert prompt == f"{without}\n{handover_files.issue_block(tuple(_many(10)))}"
+    assert prompt.count("\n- GitHub ") == 10 and len(prompt) > handover_files.PROMPT_CHARS
+
+
+@pytest.mark.parametrize("over, last", [(0, "(Ledger follow-up FU-"), (1, "- GitHub alice/ui-library #12: ")])
+def test_the_list_stands_before_the_last_line_only_while_the_whole_prompt_fits(world, monkeypatch, over, last):
+    number = _flag()
+    _link(number, GITHUB)
+    fits = len(_continue(number)["prompt"])
+    monkeypatch.setattr(handover_files, "PROMPT_CHARS", fits - over)
+
+    prompt = _continue(number)["prompt"]
+
+    assert prompt.splitlines()[-1].split(". ", 1)[-1].startswith(last) and ONE in prompt
+
+
+def test_a_saved_issue_title_and_state_are_in_neither_the_prompt_nor_the_file(world):
+    number = _flag()
+    _link(number, GITHUB)
+    row = linked_issue_store.list_by_follow_ups([number])[number][0]
+    linked_issue_store.save_results(
+        [linked_issue_store.CheckResult(row["id"], "closed", "Mock title nobody may quote", None)],
+        datetime.now(timezone.utc).isoformat(),
+    )
+
+    answer = _continue(number)
+
     body = (world.memory / answer["file"]).read_text(encoding="utf-8")
-    assert [line for line in body.splitlines() if line.startswith("GitHub issue: ")] == [
-        f"GitHub issue: {url}" for url in ISSUES[: len(numbers)]]
+    assert follow_up_service.get_follow_up(number)["issues"][0]["title"] == "Mock title nobody may quote"
+    assert "Mock title" not in answer["prompt"] + body and "closed" not in (answer["prompt"] + body).lower()
 
 
-def test_a_gitlab_issue_is_named_as_gitlab_in_the_prompt_and_the_file(world):
+def test_an_issue_linked_later_is_added_to_the_same_file(world):
     number = _flag()
-    ref = IssueRef("gitlab", "gitlab.example.com", "bob/mock-api", 7)
-    linked_issue_store.add(number, ref, datetime.now(timezone.utc).isoformat())
+    _link(number, GITHUB)
+    first = _continue(number)["file"]
+    _link(number, GITLAB)
 
-    answer = _continue(number)
+    second = _continue(number)["file"]
 
-    assert answer["prompt"].splitlines()[0] == "Fix: Fix the empty input case. GitLab issue #7."
-    assert f"GitLab issue: {ref.url}" in (world.memory / answer["file"]).read_text(encoding="utf-8").splitlines()
+    assert second == first and _files(world) == [first]
+    assert BLOCK in (world.memory / first).read_text(encoding="utf-8")
+
+
+def test_without_a_note_file_the_list_stands_before_the_line_that_names_the_follow_up(world):
+    number = _flag()
+    _link(number, GITHUB)
+    world.memory.parent.mkdir(parents=True, exist_ok=True)
+    world.memory.write_text("a file where the folder should be", encoding="utf-8")
+
+    assert _continue(number)["prompt"] == (
+        f"Fix: Fix the empty input case.\n{ONE}\n"
+        f"Note: Fix the empty input case. (Ledger follow-up FU-{number})")
 
 
 def test_a_second_continue_rewrites_the_same_file_after_an_edit_and_leaves_the_index(world):

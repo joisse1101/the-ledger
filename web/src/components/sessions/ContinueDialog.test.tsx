@@ -129,6 +129,23 @@ describe("copying", () => {
     expect(writeText).toHaveBeenLastCalledWith(COMMAND);
   });
 
+  it("shows and copies a prompt with linked issues whole, line breaks and links included", async () => {
+    const prompt = [
+      "Fix: Keyboard focus is invisible on dark surfaces.",
+      "Linked issues:",
+      "- GitHub alice/ui-library #12: https://github.com/alice/ui-library/issues/12",
+      "- GitLab gitlab.example.com/bob/mock-api #7: https://gitlab.example.com/bob/mock-api/-/issues/7",
+      "Read followup-mock-fu14.md first. (Ledger follow-up FU-14)",
+    ].join("\n");
+    stubApi({ prompt, file: "followup-mock-fu14.md" });
+    const { dialog } = await open("fix-later");
+    expect(dialog.querySelector("pre")!.textContent).toBe(prompt);
+    press("Copy prompt");
+    await screen.findByRole("button", { name: "Copy again" });
+    expect(writeText).toHaveBeenCalledWith(prompt);
+    expect(dialog.querySelector("pre")!.textContent).toBe(prompt);
+  });
+
   it("can copy again, and Back to Follow-ups returns the focus", async () => {
     stubApi();
     const { opener, dialog } = await open();

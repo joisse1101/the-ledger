@@ -163,6 +163,8 @@ What happens next depends on the kind:
 
 For a Fix later or a Bookmark, pressing **Continue** saves a note file named `followup-...` in the project's Claude Code memory folder, and the prompt tells the new session to read it. If it cannot be saved, the dialog says so and the prompt holds the note itself.
 
+The prompt of every kind lists each [linked issue](#linked-issues-on-the-trail) with GitHub or GitLab, the repo, the number and the full link, and so does the note file. Issue titles are left out, because other people write them.
+
 | The dialog says | It means |
 |---|---|
 | Off: the original session was deleted | Only a new session is possible |

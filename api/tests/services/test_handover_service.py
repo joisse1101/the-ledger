@@ -8,9 +8,10 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from app import deps
+from app.core.linked_issue import IssueRef
 from app.domain.live_snapshot import LiveSnapshot
 from app.infra.claude_cli import ClaudeRunFailed
-from app.repositories import checkpoint_flag_store, message_flag_store, session_log_store as store
+from app.repositories import checkpoint_flag_store, linked_issue_store, message_flag_store, session_log_store as store
 from app.repositories.claude_sessions import ClaudeSession
 from app.repositories.db import paths, snapshot
 from app.services import follow_up_service, handover_point, handover_service, message_flag_service
@@ -276,6 +277,20 @@ def test_the_resume_prompt_names_the_file_alone_when_the_folder_exists(isolated_
     text, reason = handover_files.resume_prompt(str(folder), {"pointer": "h.md", "follow_up_id": 14}, str(folder))
 
     assert text == "Continue the work in h.md.\nRead that note first. (Ledger follow-up FU-14)" and reason == ""
+
+
+def test_linked_issues_leave_the_session_cards_resume_prompt_as_it_is(world):
+    from app.services import session_log_service
+    _, use, add, _ = world
+    add("mock-a")
+    use()
+    handover_service.run("mock-a")
+    view = session_log_service.get_handover("mock-a")
+    ref = IssueRef("github", "github.com", "alice/ui-library", 12)
+    linked_issue_store.add(view["follow_up"]["id"], ref, datetime.now(timezone.utc).isoformat())
+
+    assert session_log_service.get_handover("mock-a")["resume_prompt"] == view["resume_prompt"]
+    assert "Linked issues" not in view["resume_prompt"]
 
 
 def test_no_resume_prompt_without_a_saved_file_or_once_the_follow_up_is_done(world):

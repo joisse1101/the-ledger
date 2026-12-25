@@ -39,7 +39,7 @@ When the user asks for the prompt of a Fix later or a Bookmark, the Ledger SHALL
 ## ADDED Requirements
 
 ### Requirement: The Continue prompt names every linked issue
-The Continue prompt of a Fix later, a Bookmark and a Handover SHALL list every linked issue, each on its own line with GitHub or GitLab, the repo with the number, and the full link. The list SHALL never be shortened. It SHALL NOT hold issue titles, because other people write them. Without linked issues the prompt SHALL hold nothing about issues.
+The Continue prompt of a Fix later, a Bookmark and a Handover SHALL list every linked issue, each on its own line with GitHub or GitLab, the repo with the number, and the full link. The list SHALL never be shortened. It SHALL NOT hold issue titles, because other people write them. Without linked issues the prompt SHALL hold nothing about issues. However many issues are linked, a session started with the prompt SHALL be found as the one that continues the follow-up.
 
 #### Scenario: Handover with two issues
 - **WHEN** the prompt of a handover with a GitHub and a self-hosted GitLab issue is asked for
@@ -54,5 +54,5 @@ The Continue prompt of a Fix later, a Bookmark and a Handover SHALL list every l
 - **THEN** the prompt does not hold that title
 
 #### Scenario: Picked up
-- **WHEN** a new session starts with a prompt that lists issues
+- **WHEN** a new session starts with a prompt that lists two issues, or fifty
 - **THEN** the follow-up is found and picked up as before

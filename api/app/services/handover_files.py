@@ -15,7 +15,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
-from app.core.linked_issue import PROVIDER_NAMES
+from app.core.linked_issue import PROVIDER_NAMES, IssueRef
 from app.core.log_context import log_event
 from app.domain import follow_up_trace
 from app.repositories.db import paths
@@ -27,7 +27,8 @@ MEMORY_INDEX = "MEMORY.md"
 NO_FILE_REASON = "No handover file was saved"
 
 # The scanner stores only the start of a session's first prompt (600 characters), and a pickup needs the
-# follow-up's number, which ends the prompt. A prompt stays within this, and quotes are cut to fit.
+# follow-up's number to stand in that start. Without its list of linked issues a prompt stays within this, and
+# quotes are cut to fit. The list is never cut: it goes before the number only while the whole still fits.
 PROMPT_CHARS = 560
 # The lengths tried for a quoted text, longest first.
 _QUOTE_CHARS = (200, 100, 40)
@@ -133,11 +134,20 @@ def _marker(follow_up_id: int) -> str:
     return f"(Ledger follow-up FU-{follow_up_id})"
 
 
-def handover_prompt(reference: str, follow_up_id: Optional[int]) -> str:
+def issue_block(issues: tuple[IssueRef, ...]) -> str:
+    """The list of linked issues, as a prompt and a note file carry it; "" when there is none. It holds no title,
+    because other people write those."""
+    if not issues:
+        return ""
+    lines = (f"- {PROVIDER_NAMES[ref.provider]} {ref.label}: {ref.url}" for ref in issues)
+    return "\n".join(("Linked issues:", *lines))
+
+
+def handover_prompt(reference: str, follow_up_id: Optional[int], issues: tuple[IssueRef, ...] = ()) -> str:
     closing = "Read that note first."
     if follow_up_id:
         closing = f"{closing} {_marker(follow_up_id)}"
-    return f"Continue the work in {reference}.\n{closing}"
+    return "\n".join(filter(None, (f"Continue the work in {reference}.", closing, issue_block(issues))))
 
 
 def resume_prompt(cwd: str, handover: dict, folder: str) -> tuple[Optional[str], str]:
@@ -162,7 +172,7 @@ class Continued:
     kind: str
     title: str
     note: str = ""
-    issue_urls: tuple[str, ...] = ()
+    issues: tuple[IssueRef, ...] = ()
     point: str = ""  # "message" or "checkpoint"; "" for a follow-up flagged on a session or a note
     flagged_text: str = ""
     session_title: str = ""
@@ -185,12 +195,6 @@ def _quote(text: str, limit: int) -> str:
     return first if len(first) <= limit else first[: limit - 1].rstrip() + "…"
 
 
-def _issue_sentence(issue_url: str) -> str:
-    number = re.search(r"/(\d+)/?$", issue_url)
-    name = PROVIDER_NAMES["gitlab" if "/-/issues/" in issue_url else "github"]  # only a GitLab address has `/-/`
-    return f" {name} issue #{number.group(1)}." if number else f" {name} issue {issue_url}."
-
-
 def _inline(facts: Continued, limit: int) -> str:
     """The note and the flagged text themselves, for when no file holds them."""
     parts = []
@@ -205,30 +209,36 @@ def _inline(facts: Continued, limit: int) -> str:
     return " ".join(parts)
 
 
-def _render(facts: Continued, reference: str, limit: int) -> str:
+def _parts(facts: Continued, reference: str, limit: int) -> tuple[str, str, str]:
+    """`(first line, where the bookmarked point is from or "", last line)` of the prompt without its issues."""
     read = f"Read {reference} first." if reference else _inline(facts, limit)
     closing = " ".join(part for part in (read, _marker(facts.follow_up_id)) if part)
     if facts.kind == follow_up_trace.FIX_LATER:
         what = _quote(facts.note or facts.title, limit).rstrip(".")
-        issues = "".join(map(_issue_sentence, facts.issue_urls))
-        return f"Fix: {what}.{issues}\n{closing}"
+        return f"Fix: {what}.", "", closing
     if facts.point:
         noun = "message" if facts.point == "message" else "checkpoint"
         where = _quote(facts.session_title, _SESSION_TITLE_CHARS)
         at = local_time(facts.flagged_at, "%H:%M")
         source = f"from {where}, {at}." if at else f"from {where}."
-        return f'Look at the bookmarked {noun} "{_quote(facts.flagged_text, limit)}"\n{source} {closing}'
-    return f"Look at {_quote(facts.title, limit)}\n{closing}"
+        return f'Look at the bookmarked {noun} "{_quote(facts.flagged_text, limit)}"', source, closing
+    return f"Look at {_quote(facts.title, limit)}", "", closing
 
 
 def continue_prompt(facts: Continued, reference: str) -> str:
-    """The two-line prompt of a Fix later or a Bookmark. `reference` names the note file; "" when none could be
-    saved, and the note and flagged text then stand in its place. Quotes are cut until the prompt fits."""
+    """The prompt of a Fix later or a Bookmark. `reference` names the note file; "" when none could be saved, and
+    the note and flagged text then stand in its place. Quotes are cut until the prompt without its issues fits.
+    The list of issues then stands before the last line, or after it when the whole would be too long."""
     for limit in _QUOTE_CHARS:
-        prompt = _render(facts, reference, limit)
-        if len(prompt) <= PROMPT_CHARS:
+        first, source, closing = _parts(facts, reference, limit)
+        plain = f"{first}\n{' '.join(filter(None, (source, closing)))}"
+        if len(plain) <= PROMPT_CHARS:
             break
-    return prompt
+    block = issue_block(facts.issues)
+    if not block:
+        return plain
+    listed = "\n".join(filter(None, (first, source, block, closing)))
+    return listed if len(listed) <= PROMPT_CHARS else f"{plain}\n{block}"
 
 
 def write_note_file(cwd: str, follow_up_id: int, title: str, body: str) -> Optional[Path]:
