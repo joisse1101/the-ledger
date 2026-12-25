@@ -9,6 +9,7 @@ A [follow-up](../../Glossary.md#follow-up) is one such thing. A flag on a sessio
 | Read where one went | Select its title |
 | Carry on with it | Press **Continue** and copy the prompt or the command |
 | Flag something | Press **Flag** on a session or a note, or the flag on a message or checkpoint |
+| Link an existing issue | While flagging, paste it under **Link existing issues** |
 | Say which session did the work | Press **I continued this in…** |
 | Close it | Press **Mark done** |
 | Close many old handovers | Press **Review old handovers** |
@@ -36,13 +37,24 @@ There is no **Undo link**, suggestion, count of old handovers or checklist there
 1. Read what is named at the top: the thing you flag, and its session, project and status.
 2. Choose **Fix later**, **Bookmark** or **Hand over**. A note and a session that is already Handed over are not offered **Hand over**. It is off, with the reason, while the session is Working or needs an answer.
 3. Write a note if you like. It can be any length.
-4. For a Fix later you can tick **Also create a GitHub issue**, choose the repo and check the title and body. Anyone who can see the repo can see the issue.
-5. Press the button, which names what it does. Nothing is saved before this click, and **Cancel** or Esc keeps nothing.
-6. Read what was saved, then press **Close** or **View in Follow-ups**.
+4. For a Fix later or a Bookmark you can link issues that exist. See [Link issues while flagging](#link-issues-while-flagging).
+5. For a Fix later you can tick **Also create a GitHub issue**, choose the repo and check the title and body. Anyone who can see the repo can see the issue. The repo starts as the project's own; when the project has none, choose one.
+6. Press the button, which names what it does. Nothing is saved before this click, and **Cancel** or Esc keeps nothing.
+7. Read what was saved, then press **Close** or **View in Follow-ups**.
 
 **Hand over** shows about how many tokens the run sends first. Claude runs only after you press **Write handover**. You can close the dialog or leave the page while it writes. From a message or a checkpoint it hands over the whole session and records that point as where you stopped. "Not written." gives the reason and offers **Try again**.
 
-If saving fails, the dialog stays open with your choice and note and says "Not saved." If GitHub refuses, the follow-up is still saved, and **Try again** creates only the issue.
+If saving fails, the dialog stays open with your choice, note and added issues and says "Not saved." If GitHub refuses, the follow-up is still saved, and **Try again** creates only the issue.
+
+## Link issues while flagging
+
+A Fix later or a Bookmark can point at GitHub or GitLab issues that already exist. Hand over cannot.
+
+1. Under **Link existing issues (optional)**, type or paste an issue link. A number such as `#123` also works when the line under the field names a repo. Several entries can be separated by spaces or commas.
+2. Press **Add** or Enter. Each issue is listed with a **Remove**.
+3. Save the flag as usual. Text still in the field is added first.
+
+An entry that is not an issue, or is listed already, stays in the field with the reason, and nothing is saved until you fix or delete it. The status of an issue is checked later, only when you ask.
 
 ## Kinds and statuses
 

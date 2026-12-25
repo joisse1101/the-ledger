@@ -108,7 +108,7 @@ A link reads "linked when you marked it done" on the trail when it shares its `a
 
 ## Flag dialog
 
-`FlagDialog` takes a `FlagSource` (session, message, checkpoint row or note) and reads it once, so nothing the page does later can move the flag. Its step is one value: choose, estimate, running, saved or failed. `choicesFor` decides which of Fix later, Bookmark and Hand over are offered and why Hand over is off. `FlagDialog.tsx` holds the state and the calls; `FlagForm.tsx` draws the first step, `FlagIssueFields.tsx` the GitHub issue and `FlagResult.tsx` the running, failed and saved steps. `dialogIcons.tsx` has the alert and status icons of this dialog and Continue.
+`FlagDialog` takes a `FlagSource` (session, message, checkpoint row or note) and reads it once, so nothing the page does later can move the flag. Its step is one value: choose, estimate, running, saved or failed. `choicesFor` decides which of Fix later, Bookmark and Hand over are offered and why Hand over is off. `FlagDialog.tsx` holds the state and the calls; `FlagForm.tsx` draws the first step, `LinkIssuesField.tsx` the existing issues, `FlagIssueFields.tsx` the GitHub issue and `FlagResult.tsx` the running, failed and saved steps. `dialogIcons.tsx` has the alert and status icons of this dialog and Continue.
 
 | Source | Save route |
 |---|---|
@@ -116,6 +116,12 @@ A link reads "linked when you marked it done" on the trail when it shares its `a
 | Message | `POST /api/sessions/{id}/message-flags` |
 | Checkpoint row | `POST /api/sessions/{id}/checkpoint-flags` |
 | Note | `POST /api/notes/{id}/flag` |
+
+For Fix later and Bookmark, existing issues are linked with `LinkIssuesField`. It is a controlled component that reads nothing: it takes the draft, the reason, the announcement and the handlers, and moves the focus after a Remove. `FlagDialog` holds the issues, the draft and the reason, so they survive a change of choice and a failed save. The server alone reads the text (`POST /api/issue-links/read`), with the session's project, and `GET /api/issue-repo` names the repo for the hint. The words are in `web/src/lib/linkedIssues.ts`.
+
+A save first reads the text left in the field. Anything refused stops it with the focus on the field, and the save button stays off while this runs. The issues then go as `issue_links`, in the same request as the flag.
+
+A new GitHub issue starts in the session's own project. When that project is not in the list, or has no GitHub repo, the choice starts at "Choose a repo", and saving without one saves nothing.
 
 A GitHub issue goes in the same request as `github_issue`, drafted by `POST /api/follow-ups/draft`. A title or body the user typed over is never replaced. After a refusal, Try again calls `POST /api/follow-ups/{id}/github-issue`.
 

@@ -981,6 +981,28 @@ export interface LinkedIssue {
   checked_at: string | null;
 }
 
+/** An issue read from typed text, not yet linked to any follow-up. */
+export type ReadIssue = Pick<LinkedIssue, "provider" | "host" | "repo" | "number" | "url" | "label">;
+
+/** What `POST /api/issue-links/read` takes: `linked` are the links read already. */
+export interface ReadIssuesRequest {
+  text: string;
+  project: string;
+  linked: string[];
+}
+
+/** The read issues, the refused entries as typed, and why the first of them was refused. */
+export interface ReadIssuesResult {
+  issues: ReadIssue[];
+  left: string[];
+  error: string | null;
+}
+
+/** The answer of `GET /api/issue-repo`: the repo a plain issue number means in a project. */
+export interface IssueRepoResponse {
+  repo: { provider: LinkedIssue["provider"]; label: string } | null;
+}
+
 export interface FollowUp {
   id: number;
   kind: FollowUpKind;
@@ -1097,6 +1119,8 @@ export interface CheckpointFlagRequest {
   kind: FlagKind;
   note: string;
   github_issue?: IssueWriteRequest;
+  /** Existing issues to link, as full links. */
+  issue_links?: string[];
 }
 
 /** The flag on one message. */
@@ -1138,6 +1162,7 @@ export interface MessageFlagRequest {
   note?: string;
   /** Fix later only: the GitHub issue is created after the follow-up is saved. */
   github_issue?: IssueWriteRequest;
+  issue_links?: string[];
 }
 
 /** What became of an asked-for GitHub issue: its link, or why it was not created. Null when none was asked. */
@@ -1159,6 +1184,7 @@ export interface CheckpointFlagResult {
 export interface NoteFlagRequest {
   kind: FlagKind;
   note?: string;
+  issue_links?: string[];
 }
 
 export interface NoteFlagResult {
@@ -1188,6 +1214,7 @@ export interface FlagSessionRequest {
   note?: string;
   title?: string;
   github_issue?: IssueWriteRequest;
+  issue_links?: string[];
 }
 
 export interface IssueWriteRequest {
