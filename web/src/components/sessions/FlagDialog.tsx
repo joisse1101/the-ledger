@@ -9,7 +9,6 @@ import {
   useFlagNote,
   useFlagSession,
   useHandoverRun,
-  useMeta,
   useRefreshAfterClaudeRun,
   useRepoTargets,
   useSessionOrigin,
@@ -23,10 +22,7 @@ import {
   choicesFor,
   chooseReason,
   dialogTitle,
-  handoverCommand,
   handoverPoint,
-  handoverWay,
-  isTurnRunning,
   saveLabel,
   saveTip,
   type FlagChoice,
@@ -38,7 +34,6 @@ import { ConfirmDialog, type ConfirmDialogProps } from "../ConfirmDialog";
 import { HintTip } from "../HintTip";
 import { ClaudeEstimateText, ESTIMATE_FAILED_TEXT, claudeModelName } from "./ClaudeRunDialog";
 import { TickIcon } from "./dialogIcons";
-import { COMMAND_TIPS, CommandCopied } from "./HandoverCommand";
 import { FlagForm } from "./FlagForm";
 import { FlagIssueFields } from "./FlagIssueFields";
 import { FailedStep, RunningStep, SavedStep } from "./FlagResult";
@@ -53,7 +48,6 @@ const NOTHING_TO_HAND_OVER = "There is nothing in this session to write a handov
 /** Where the dialog is. One value, so two steps can never show together. */
 type Step =
   | { name: "choose"; error: string | null }
-  | { name: "copied" }
   | { name: "estimate" }
   | { name: "running"; startedAt: number }
   | {
@@ -96,8 +90,7 @@ export interface FlagDialogProps {
 }
 
 /** The one dialog of Flag, for a session, a message, a checkpoint row or a note. Nothing is saved or run before
- *  its primary button, and a handover runs Claude only after its estimate is confirmed. For an open session
- *  the primary button copies `/handover` instead, which saves nothing. */
+ *  its primary button, and a handover runs Claude only after its estimate is confirmed. */
 export function FlagDialog(props: FlagDialogProps) {
   const [source] = useState(props.source);
   const { onClose } = props;
@@ -143,23 +136,6 @@ export function FlagDialog(props: FlagDialogProps) {
   const estimate = useClaudeEstimate();
   const start = useStartClaudeRun();
   const refreshAfterRun = useRefreshAfterClaudeRun();
-
-  const meta = useMeta();
-  const way = handoverWay(source, meta.isPending ? undefined : meta.data?.handover_command_installed === true);
-  const turnRunning = source.type !== "note" && isTurnRunning(source.session.status);
-  // How many times the clipboard said no: a second refusal brings the warning into view again.
-  const [refusals, setRefusals] = useState(0);
-
-  async function copyCommand() {
-    // `navigator.clipboard` is missing on a plain-http page, so a throw here is an expected failure.
-    try {
-      await navigator.clipboard.writeText(handoverCommand(note));
-      setRefusals(0);
-      setStep({ name: "copied" });
-    } catch {
-      setRefusals((count) => count + 1);
-    }
-  }
 
   const running = step.name === "running" ? step.startedAt : null;
   const followed = useHandoverRun(sessionId, running).data;
@@ -267,13 +243,8 @@ export function FlagDialog(props: FlagDialogProps) {
         saving={saving}
         options={options}
         choice={choice}
-        onChoice={(next) => {
-          setChoice(next);
-          setRefusals(0);
-        }}
+        onChoice={setChoice}
         note={note}
-        way={way}
-        refusals={refusals}
         onNote={setNote}
         onNoteBlur={() => {
           if (withIssue) requestDraft();
@@ -314,32 +285,6 @@ export function FlagDialog(props: FlagDialogProps) {
   function content(): Omit<ConfirmDialogProps, "open" | "onCancel"> {
     if (step.name === "choose") {
       const reason = choice ? issueReason() : chooseReason(options);
-      const form = {
-        title: dialogTitle(source),
-        children: chooseForm(step.error),
-        cancelTip: CANCEL_TIP,
-      };
-      if (choice === "handover" && way === "command") {
-        return {
-          ...form,
-          confirmLabel: "Copy /handover",
-          confirmTip: COMMAND_TIPS.copy,
-          confirmTipHidden: refusals > 0,
-          // The other way, where a Claude run can start now.
-          extraActions: !turnRunning && (
-            <HintTip text={COMMAND_TIPS.estimate}>
-              {(tipId) => (
-                <button type="button" className="button" aria-describedby={tipId} onClick={openEstimate}>
-                  Review estimate…
-                </button>
-              )}
-            </HintTip>
-          ),
-          onConfirm: () => void copyCommand(),
-        };
-      }
-      // No Claude run can start during a turn, and there is nothing to copy yet.
-      if (choice === "handover" && turnRunning) return { ...form, confirmLabel: null, onConfirm: () => {} };
       return {
         title: dialogTitle(source),
         children: chooseForm(step.error),
@@ -354,21 +299,6 @@ export function FlagDialog(props: FlagDialogProps) {
           if (choice === "handover") openEstimate();
           else if (choice) void save(choice);
         },
-      };
-    }
-    if (step.name === "copied") {
-      return {
-        title: (
-          <>
-            <TickIcon /> Command copied
-          </>
-        ),
-        children: <CommandCopied sessionTitle={session?.title} turnRunning={turnRunning} />,
-        step: "copied",
-        cancelLabel: "Close",
-        cancelTip: turnRunning ? COMMAND_TIPS.closeRunning : COMMAND_TIPS.close,
-        confirmLabel: null,
-        onConfirm: () => {},
       };
     }
     if (step.name === "estimate") {
