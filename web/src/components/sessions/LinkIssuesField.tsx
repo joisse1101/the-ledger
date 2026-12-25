@@ -4,6 +4,7 @@
 import { useEffect, useId, useRef, type ReactNode, type RefObject } from "react";
 import type { ReadIssue } from "../../api/types";
 import { PROVIDER_NAMES, removeLabel } from "../../lib/linkedIssues";
+import { HintTip } from "../HintTip";
 import { WarningIcon } from "./dialogIcons";
 import styles from "./LinkIssuesField.module.css";
 
@@ -20,6 +21,8 @@ export interface LinkIssuesFieldProps {
   /** The text is being read or saved: nothing can be changed. */
   busy?: boolean;
   inputRef?: RefObject<HTMLInputElement | null>;
+  /** The tooltip of Add, where every button of the view has one. */
+  addTip?: string;
   /** More buttons, after Add. */
   actions?: ReactNode;
   onDraft: (draft: string) => void;
@@ -27,7 +30,7 @@ export interface LinkIssuesFieldProps {
   onRemove?: (index: number) => void;
 }
 
-export function LinkIssuesField({ label, hint, issues = [], draft, reason, said, busy = false, inputRef, actions, onDraft, onAdd, onRemove }: LinkIssuesFieldProps) {
+export function LinkIssuesField({ label, hint, issues = [], draft, reason, said, busy = false, inputRef, addTip, actions, onDraft, onAdd, onRemove }: LinkIssuesFieldProps) {
   const id = useId();
   const ownRef = useRef<HTMLInputElement>(null);
   const field = inputRef ?? ownRef;
@@ -41,6 +44,12 @@ export function LinkIssuesField({ label, hint, issues = [], draft, reason, said,
     removedAt.current = null;
     (list.current?.querySelectorAll("button")[index] ?? field.current)?.focus();
   }, [issues, field]);
+
+  const addButton = (describedBy?: string) => (
+    <button type="button" className="button" aria-describedby={describedBy} disabled={busy} onClick={onAdd}>
+      Add
+    </button>
+  );
 
   return (
     <div className={styles.links} role="group" aria-labelledby={`${id}-label`}>
@@ -89,9 +98,11 @@ export function LinkIssuesField({ label, hint, issues = [], draft, reason, said,
               if (!busy) onAdd();
             }}
           />
-          <button type="button" className="button" disabled={busy} onClick={onAdd}>
-            Add
-          </button>
+          {addTip ? (
+            <HintTip text={addTip}>{(tipId) => addButton(tipId)}</HintTip>
+          ) : (
+            addButton()
+          )}
           {actions}
         </div>
       </div>

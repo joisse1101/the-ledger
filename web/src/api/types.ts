@@ -998,6 +998,21 @@ export interface ReadIssuesResult {
   error: string | null;
 }
 
+/** The answer of adding issues to a follow-up: the new ids, the refused entries as typed, and why the first of them
+ *  was refused. */
+export interface AddIssuesResult {
+  follow_up: FollowUp;
+  added: number[];
+  left: string[];
+  error: string | null;
+}
+
+/** The answer of a status check; `reached` is false, and nothing changed, when no server could be reached. */
+export interface CheckIssuesResult {
+  follow_up: FollowUp;
+  reached: boolean;
+}
+
 /** The answer of `GET /api/issue-repo`: the repo a plain issue number means in a project. */
 export interface IssueRepoResponse {
   repo: { provider: LinkedIssue["provider"]; label: string } | null;
