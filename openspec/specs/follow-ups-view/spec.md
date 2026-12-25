@@ -118,7 +118,7 @@ Flag on a session, a message, a checkpoint or a note SHALL open the same dialog,
 - **THEN** nothing is saved and focus returns to the button that opened the dialog
 
 ### Requirement: Hand over is offered only where it can work
-The dialog SHALL NOT offer Hand over for a note or for a session that is already Handed over. For a session that needs an answer it SHALL show Hand over as off with the reason as text. For a Working session it SHALL offer only the `/handover` command, never a separate Claude run.
+The dialog SHALL NOT offer Hand over for a note or for a session that is already Handed over. For a session that needs an answer, or whose turn is running, it SHALL show Hand over as off with the reason as text. For a session in Your turn and for an Ended one, Hand over SHALL lead to the token estimate.
 
 #### Scenario: Note
 - **WHEN** the dialog opens from a note
@@ -129,8 +129,12 @@ The dialog SHALL NOT offer Hand over for a note or for a session that is already
 - **THEN** Hand over is off with "Answer the question first."
 
 #### Scenario: Working session
-- **WHEN** a turn is running
-- **THEN** Hand over can be chosen and no estimate is offered
+- **WHEN** the session is Working or Working in background
+- **THEN** Hand over is off with "A turn is running. Wait until it ends."
+
+#### Scenario: Your turn
+- **WHEN** the user chooses Hand over on a session in Your turn
+- **THEN** the button is "Review estimate…" and nothing else is offered to copy or install
 
 ### Requirement: The dialog says what was saved and what comes next
 After saving, the dialog SHALL say what was saved, what to do next, and offer View in Follow-ups and Close. When saving fails it SHALL stay open with the choice and the note kept, say why, and offer Try again.
@@ -320,36 +324,3 @@ On another device a title SHALL open its trail, and a handover's trail SHALL off
 #### Scenario: Read the note
 - **WHEN** a phone opens a handover's trail and presses Read handover
 - **THEN** the note shows, and nothing changes
-
-### Requirement: The flag dialog offers /handover for an open session
-For Hand over on a session that is open in a terminal, the dialog SHALL offer Copy /handover, with the user's note filled in after the command, and SHALL say that no separate Claude run is needed and to paste it into that session. For a Working session it SHALL say that the command runs after the turn. When the command is not installed, the dialog SHALL say so and offer the estimate instead where the session's status allows it.
-
-#### Scenario: Your turn
-- **WHEN** the user chooses Hand over on an open session and types a note
-- **THEN** the dialog shows `/handover` with the note, and Copy /handover copies it
-
-#### Scenario: Working
-- **WHEN** the session is Working
-- **THEN** Hand over can be chosen, and the dialog says the command runs after this turn
-
-#### Scenario: Ended
-- **WHEN** the session has Ended
-- **THEN** the dialog offers the estimate, not the command
-
-#### Scenario: Not installed
-- **WHEN** the command is not installed and the session is Working
-- **THEN** the dialog says how to install it, and nothing can be copied
-
-### Requirement: Copying the command saves nothing
-Copying the command SHALL make no follow-up. The dialog SHALL say that the follow-up appears after the command has run.
-
-#### Scenario: Copied
-- **WHEN** the user presses Copy /handover
-- **THEN** "Command copied" shows with the next step, and Follow-ups is unchanged
-
-### Requirement: The empty list names the command
-When the command is installed, the empty Follow-ups list SHALL also say that `/handover` can be typed in an open session.
-
-#### Scenario: Installed
-- **WHEN** no follow-up is Waiting and the command is installed
-- **THEN** the empty list names `/handover`

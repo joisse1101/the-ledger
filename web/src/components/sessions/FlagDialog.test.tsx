@@ -37,8 +37,6 @@ interface Api {
   /** The session's handover run, as the run route reports it. */
   run?: Record<string, unknown> | null;
   estimate?: { status: number; body: unknown };
-  /** Whether the Ledger's /handover command is installed. */
-  installed?: boolean;
 }
 
 function stubApi(api: Api = {}) {
@@ -50,7 +48,6 @@ function stubApi(api: Api = {}) {
       const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : undefined;
       calls.push({ url: input, method, body });
       const respond = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
-      if (input === "/api/meta") return respond({ is_local: true, remote_mode: { state: "off" }, handover_command_installed: api.installed ?? false });
       if (input === "/api/repo-targets") return respond(TARGETS);
       if (input === "/api/follow-ups/draft") return respond({ title: "Retry hides the timeout", prompt: "p", issue_body: "## Body" });
       if (input.endsWith("/handover/estimate")) {
@@ -139,6 +136,7 @@ describe("what the dialog names", () => {
   });
 
   it.each<[LiveStatus, string]>([
+    ["working", "A turn is running. Wait until it ends."],
     ["needs-you", "Answer the question first."],
   ])("shows Hand over as off for a %s session", (status, reason) => {
     stubApi();
@@ -146,6 +144,15 @@ describe("what the dialog names", () => {
     const radio = screen.getByRole("radio", { name: /Hand over/ });
     expect(radio).toBeDisabled();
     expect(radio.closest("label")).toHaveTextContent(reason);
+  });
+
+  it("sends a Your turn session from Hand over straight to the token estimate", async () => {
+    const calls = stubApi();
+    const { dialog } = open({ ...SESSION, session: session("your-turn") });
+    choose(/Hand over/);
+    press("Review estimate…");
+    await waitFor(() => expect(dialog).toHaveTextContent("14,200"));
+    expect(posts(calls)).toHaveLength(1);
   });
 
   it("offers no Hand over to a Handed over session", () => {
@@ -519,120 +526,5 @@ describe("a save that fails twice", () => {
       await waitFor(() => expect(screen.getByRole("alert")).toHaveFocus());
       screen.getByRole("button", { name: "Cancel" }).focus();
     }
-  });
-});
-
-describe("/handover for an open session", () => {
-  const writeText = vi.fn();
-  beforeEach(() => {
-    writeText.mockReset().mockResolvedValue(undefined);
-    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
-  });
-
-  async function chooseHandOver(source: FlagSource, api: Api = { installed: true }) {
-    const calls = stubApi(api);
-    const shown = open(source);
-    choose(/Hand over/);
-    await screen.findByText(api.installed ? /No separate Claude run/ : /is not installed/);
-    return { ...shown, calls };
-  }
-
-  const of = (status: LiveStatus): FlagSource => ({ ...SESSION, session: session(status) });
-
-  it("shows the command with the note as it is typed, on one line, and copies it", async () => {
-    const { dialog } = await chooseHandOver(of("your-turn"));
-
-    typeNote("  Check the week numbers\naround New Year ");
-
-    expect(dialog).toHaveTextContent("This session is still open, so it can write its own note. No separate Claude run.");
-    expect(dialog).toHaveTextContent("Next: paste it into the session.");
-    expect(dialog.querySelector("pre")).toHaveTextContent("/handover Check the week numbers around New Year");
-    press("Copy /handover");
-    expect(await screen.findByRole("heading", { name: "Command copied" })).toBeInTheDocument();
-    expect(writeText).toHaveBeenCalledWith("/handover Check the week numbers around New Year");
-    expect(dialog).toHaveTextContent("Paste it into Flaky widget test and press Enter. The Ledger adds the follow-up when the note is saved.");
-  });
-
-  it("copies the command alone without a note, and saves nothing", async () => {
-    const { calls } = await chooseHandOver(of("your-turn"));
-
-    press("Copy /handover");
-
-    await screen.findByRole("heading", { name: "Command copied" });
-    expect(writeText).toHaveBeenCalledWith("/handover");
-    expect(posts(calls)).toEqual([]);
-    expect(screen.queryByRole("button", { name: "Copy /handover" })).toBeNull();
-    press("Close");
-    expect(screen.queryByRole("dialog")).toBeNull();
-  });
-
-  it("keeps the estimate as the other way for a Your turn session", async () => {
-    const { calls } = await chooseHandOver(of("your-turn"));
-
-    press("Review estimate…");
-
-    await waitFor(() => expect(screen.getByRole("dialog")).toHaveTextContent("14,200"));
-    expect(posts(calls)).toHaveLength(1);
-  });
-
-  it.each<LiveStatus>(["working", "working-in-background"])("says a %s session runs it after the turn, with no estimate", async (status) => {
-    const { dialog } = await chooseHandOver(of(status));
-
-    expect(dialog).toHaveTextContent("it runs after this turn");
-    expect(screen.queryByRole("button", { name: "Review estimate…" })).toBeNull();
-    press("Copy /handover");
-    await screen.findByRole("heading", { name: "Command copied" });
-    expect(dialog).toHaveTextContent("It runs after this turn, and the follow-up appears when Claude replies.");
-  });
-
-  it("says a message is not noted as where you stopped", async () => {
-    const { dialog } = await chooseHandOver({ ...MESSAGE, session: session("your-turn") });
-
-    expect(dialog).toHaveTextContent("The command carries only your note, so this message is not noted as where you stopped.");
-    expect(dialog).not.toHaveTextContent("Hands over the whole session");
-  });
-
-  it("shows the text to select when the clipboard is refused", async () => {
-    writeText.mockRejectedValue(new Error("refused"));
-    const { dialog } = await chooseHandOver(of("your-turn"));
-
-    press("Copy /handover");
-
-    expect(await screen.findByRole("alert")).toHaveTextContent("The browser refused the clipboard. Select the text and copy it by hand.");
-    expect(screen.getByRole("alert")).toHaveFocus();
-    expect(dialog.querySelector("pre")).toHaveTextContent("/handover");
-  });
-
-  it("offers only the estimate to an Ended session", async () => {
-    stubApi({ installed: true });
-    const { dialog } = open(SESSION);
-
-    choose(/Hand over/);
-
-    expect(screen.getByRole("button", { name: "Review estimate…" })).toBeEnabled();
-    expect(dialog).toHaveTextContent("This session has Ended");
-    expect(dialog).not.toHaveTextContent("/handover");
-  });
-
-  it("offers no Hand over to a session that needs an answer", () => {
-    stubApi({ installed: true });
-    open(of("needs-you"));
-
-    expect(screen.getByRole("radio", { name: /Hand over/ })).toBeDisabled();
-  });
-
-  it("says how to install it to a Working session, with nothing to copy or run", async () => {
-    const { dialog } = await chooseHandOver(of("working"), { installed: false });
-    expect(screen.queryByLabelText("Note (optional)")).toBeNull();
-
-    expect(dialog).toHaveTextContent(".\\Install-Ledger.ps1");
-    expect(dialog.querySelector("pre")).toBeNull();
-    expect(screen.queryByRole("button", { name: /Copy|Review estimate|Save/ })).toBeNull();
-  });
-
-  it("says how to install it to a Your turn session and offers the estimate", async () => {
-    await chooseHandOver(of("your-turn"), { installed: false });
-
-    expect(screen.getByRole("button", { name: "Review estimate…" })).toBeEnabled();
   });
 });

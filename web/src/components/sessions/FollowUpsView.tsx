@@ -43,8 +43,7 @@ export function FollowUpsView() {
   const query = useFollowUps();
   // Whether this device only reads: the server's answer about it, never the width. Undefined until known,
   // and no action shows until then.
-  const meta = useMeta().data;
-  const isLocal = meta?.is_local;
+  const isLocal = useMeta().data?.is_local;
   const readOnly = isLocal === undefined ? undefined : !isLocal;
   const canAct = readOnly === false;
   const narrow = useViewportClass() === "narrow";
@@ -194,11 +193,6 @@ export function FollowUpsView() {
         <div className={styles.empty}>
           <h3>No follow-ups waiting</h3>
           <p>Press Flag on a session, message or checkpoint to save it for later, bookmark it or hand it over.</p>
-          {canAct && meta?.handover_command_installed && (
-            <p>
-              In an open session you can also type <code>/handover</code>.
-            </p>
-          )}
           {readOnly && <p className={styles.hint}>Flagging happens on the PC the Ledger runs on.</p>}
           {canAct && narrow && <p className={styles.hint}>To flag something, widen this window and open Timeline.</p>}
           {canAct && !narrow && (

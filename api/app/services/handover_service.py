@@ -21,7 +21,6 @@ from app.domain.context import tail
 from app.domain.session_status import claude_call_block_reason
 from app.infra.claude_cli import ClaudeCli, ClaudeRunFailed
 from app.repositories import claude_transcripts, session_log_store as store
-from app.repositories.db import paths
 from app.services import checkpoint_service, follow_up_service, handover_files, handover_point, session_log_service
 from app.services.errors import Conflict, EstimateFailed, InvalidInput, NotFound
 
@@ -47,8 +46,6 @@ _INSTRUCTIONS = (
 _lock = threading.Lock()
 # Two saves of one session must not make two follow-ups. Not `_lock`, which is held for a whole Claude run.
 _session_lock = threading.Lock()
-# The line that marks the installed skill file as the Ledger's (`hooks/ledgerSkills/handover/SKILL.md`).
-SKILL_MARKER = "<!-- ledger-skill: handover -->"
 
 
 def _now() -> datetime:
@@ -197,17 +194,6 @@ def save_from_session(
     return {
         "number": follow_up["id"], "title": follow_up["title"], "session_id": session_id, "file_name": file_name,
     }
-
-
-def command_installed() -> bool:
-    """Whether the Ledger's `/handover` skill is installed: its file holds the marker line. False for no file,
-    an unreadable one, or a skill of the user's own."""
-    skill = paths.claude_dir() / "skills" / "handover" / "SKILL.md"
-    try:
-        text = skill.read_text(encoding="utf-8-sig")
-    except (OSError, UnicodeDecodeError):
-        return False
-    return any(line.strip() == SKILL_MARKER for line in text.splitlines())
 
 
 def _live_item(session_id: str) -> Optional[dict[str, Any]]:

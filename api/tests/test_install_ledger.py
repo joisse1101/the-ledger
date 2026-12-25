@@ -36,7 +36,7 @@ pytestmark = pytest.mark.skipif(
 
 NOTHING = (
     "-Shortcut", "no", "-ChimeHooks", "no", "-ToastHooks", "no", "-RelayHook", "no", "-LineageHook", "no",
-    "-HandoverCommand", "no", "-BackupTask", "no",
+    "-BackupTask", "no",
 )
 LINEAGE_SCRIPT = "Register-SessionLineage.ps1"
 # What a stable copy needs for the extras: its installer, the helpers it dot-sources and the hook scripts.
@@ -61,11 +61,10 @@ function Read-ExtraSelection {{
 }}
 """
 # Row order on the checklist, as the number of Down presses from the first row.
-ROW = {"shortcut": 0, "autostart": 1, "chime": 2, "toast": 3, "relay": 4, "lineage": 5, "handover": 6, "backup": 7}
+ROW = {"shortcut": 0, "autostart": 1, "chime": 2, "toast": 3, "relay": 4, "lineage": 5, "backup": 6}
 SWITCH_OF = {
     "shortcut": "-Shortcut", "autostart": "-Autostart", "chime": "-ChimeHooks", "toast": "-ToastHooks",
-    "relay": "-RelayHook", "lineage": "-LineageHook",
-    "handover": "-HandoverCommand", "backup": "-BackupTask",
+    "relay": "-RelayHook", "lineage": "-LineageHook", "backup": "-BackupTask",
 }
 
 
@@ -146,7 +145,7 @@ def test_declining_everything_installs_nothing(sandbox):
     assert list(sandbox.startup.iterdir()) == []
     assert not sandbox.settings_path.exists()
     assert sandbox.task_count() == 0
-    assert output.count("skipped") == 8
+    assert output.count("skipped") == 7
 
 
 def test_accepting_some_extras_installs_only_those(sandbox):
@@ -365,7 +364,7 @@ def lineage_commands(sandbox):
 
 def test_accepting_only_the_lineage_hook_adds_one_session_start_entry_and_nothing_else(sandbox, monkeypatch):
     monkeypatch.delenv("LEDGER_DATA_DIR", raising=False)
-    output = sandbox.run(*no_except("lineage"), "-LineageHook", "yes")
+    output = sandbox.run(*NOTHING[:-4], "-LineageHook", "yes", "-BackupTask", "no")
 
     hooks = json.loads(sandbox.settings_path.read_text(encoding="utf-8-sig"))["hooks"]
     assert list(hooks) == ["SessionStart"]
@@ -387,7 +386,7 @@ def test_declining_the_lineage_hook_leaves_settings_alone(sandbox):
 
 
 def test_a_second_lineage_run_changes_nothing(sandbox):
-    accept = (*no_except("lineage"), "-LineageHook", "yes")
+    accept = (*NOTHING[:-4], "-LineageHook", "yes", "-BackupTask", "no")
     sandbox.run(*accept)
     first_settings = sandbox.settings_path.read_text(encoding="utf-8-sig")
 
@@ -403,7 +402,7 @@ def test_with_a_stable_copy_the_lineage_hook_records_links_in_the_stable_copys_h
     monkeypatch.delenv("LEDGER_DATA_DIR", raising=False)
     make_release(stable_home, STABLE_COPY_FILES)
 
-    output = sandbox.run(*no_except("lineage"), "-LineageHook", "yes")
+    output = sandbox.run(*NOTHING[:-4], "-LineageHook", "yes", "-BackupTask", "no")
 
     assert "its installer sets up the extras for it" in output  # the checkout handed over to the stable copy
     (command,) = lineage_commands(sandbox)
@@ -519,40 +518,3 @@ def test_installing_or_reinstalling_the_sign_in_shortcut_checks_the_widget_depen
     assert "Checking dependencies (api, widget)" in output
     assert "sign-in autostart    reinstalled" in output
 
-
-
-def handover_skill(sandbox) -> Path:
-    return sandbox.home / ".claude" / "skills" / "handover" / "SKILL.md"
-
-
-def test_the_handover_command_is_installed_reinstalled_and_removed_from_the_checklist(sandbox):
-    keys = [*toggle("handover"), "Enter"]
-    installed = sandbox.run(*sandbox.checklist(*keys), *no_except("handover"))
-    assert handover_skill(sandbox).is_file()
-
-    reinstalled = sandbox.run(*no_except("handover"), "-HandoverCommand", "yes")
-    removed = sandbox.run(*sandbox.checklist(*keys), *no_except("handover"))
-
-    assert "/handover command    installed" in installed
-    assert "/handover command    reinstalled" in reinstalled
-    assert "  - /handover command" in removed and "/handover command    removed" in removed
-    assert not (sandbox.home / ".claude" / "skills").exists()
-    assert not sandbox.settings_path.exists()
-
-
-def test_the_users_own_handover_skill_is_left_alone_and_the_installer_says_why(sandbox):
-    handover_skill(sandbox).parent.mkdir(parents=True)
-    handover_skill(sandbox).write_text("my own skill", encoding="utf-8")
-
-    output = sandbox.run(*no_except("handover"), "-HandoverCommand", "yes")
-
-    assert "the Ledger did not install" in output
-    assert "/handover command    skipped" in output
-    assert handover_skill(sandbox).read_text(encoding="utf-8") == "my own skill"
-
-
-def test_yes_installs_the_handover_command(sandbox):
-    sandbox.run("-Yes", "-Shortcut", "no", "-Autostart", "no", "-ChimeHooks", "no", "-ToastHooks", "no",
-                "-RelayHook", "no", "-LineageHook", "no", "-BackupTask", "no")
-
-    assert handover_skill(sandbox).is_file()

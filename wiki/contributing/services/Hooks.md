@@ -1,6 +1,6 @@
 # Hooks
 
-This page explains the PowerShell scripts under `hooks/`: Windows toast notifications, the optional relay hook, the optional lineage hook, the chime script, the `/handover` command and the history backup task scripts. Read it to learn what each script does and how it is installed.
+This page explains the PowerShell scripts under `hooks/`: Windows toast notifications, the optional relay hook, the optional lineage hook, the chime script and the history backup task scripts. Read it to learn what each script does and how it is installed.
 
 > Requirements live in `openspec/specs/toast-context-line/spec.md`, `openspec/specs/remote-session-control/spec.md`. This page describes how the code meets them, not what it must do.
 
@@ -137,26 +137,6 @@ Add `-SkipToastHooks` for chimes alone: no toast script, no BurntToast, no `clau
 ### Unchecked by ear
 
 Tests cover the decisions, not the sound. Unchecked: that the two sounds differ and are audible. A person must listen on a real machine to check this.
-
-## The `/handover` command
-
-### What it is
-
-`hooks/ledgerSkills/handover/SKILL.md` is a Claude Code skill, not a hook. Typing `/handover`, with an optional note, in an open session makes that session write its own handover file in its project's memory folder and add its line to `MEMORY.md`. It then calls the Ledger's `save_handover` MCP tool with the session id, the file's name and the note. No second Claude run starts. Claude cannot start it by itself (`disable-model-invocation: true`).
-
-The command needs the Ledger's [MCP server](../backend/MCP-Server.md) connected to Claude Code. Without it, or with the Ledger stopped, the file is still written and the reply says what to do. Typing `/handover` again saves that file.
-
-The file has the same five sections and the same length limit as the Ledger's own handovers. `api/tests/test_handover_skill.py` holds the two together.
-
-### The marker
-
-The line `<!-- ledger-skill: handover -->`, alone on its line, marks the installed file as the Ledger's. A `skills\handover\SKILL.md` without it is the user's: it is not overwritten or removed, and the extra does not count as installed. Keep the line when you edit the skill.
-
-### Installing it
-
-`Install-Ledger.ps1 -HandoverCommand ask|yes|no|remove` offers it, and it is a row on the checklist. `Install-ClaudeHooks.ps1 -IncludeHandoverCommand -SkipToastHooks` copies the file to `%USERPROFILE%\.claude\skills\handover\SKILL.md` and does not touch `settings.json`. A re-run replaces the file with the current version. `Uninstall-ClaudeHooks.ps1 -IncludeHandoverCommand -SkipToastHooks` removes it, then the `handover` and `skills` folders when they are empty. Other skills stay.
-
-The copy follows `%USERPROFILE%\.claude`, so it does not follow `CLAUDE_CONFIG_DIR`. An upgrade of the app does not update the installed file until the installer runs again.
 
 ## History backup task scripts
 

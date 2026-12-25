@@ -54,11 +54,9 @@ There is no `CORSMiddleware` at all. The frontend only ever calls relative `/api
 
 #### `GET /api/meta`
 
-Returns `{refreshed_at, is_local, remote_mode: {enabled, expires_at, state, step, reason}, relay_hook_seen, handover_command_installed}`. `state` is `off`, `starting`, `ready` or `failed`.
+Returns `{refreshed_at, is_local, remote_mode: {enabled, expires_at, state, step, reason}, relay_hook_seen}`. `state` is `off`, `starting`, `ready` or `failed`.
 
 `relay_hook_seen` is true once any prompt has been registered since the backend started. Auto-approve controls wait for `relay_hook_seen`.
-
-`handover_command_installed` is true when `<Claude home>/skills/handover/SKILL.md` holds the line `<!-- ledger-skill: handover -->`, which marks the Ledger's `/handover` skill. It is false for a missing or unreadable file, for the user's own skill and for every request from another device.
 
 `is_local` is `security.is_local(request)` for this request. So the frontend can hide controls a remote device cannot use.
 
