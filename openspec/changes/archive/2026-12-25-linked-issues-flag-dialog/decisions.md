@@ -8,3 +8,5 @@
 - run: Words when the Ledger does not answer | the browser's error, own words | "The Ledger could not be reached. Check that it is running, then try again." | the design files have no words for it
 - run: Hint while the project's repo is not known yet | wait, ask for full links | ask for full links | a number is offered only when it will work
 - run: The repo choice for a project that has no GitHub repo | keep the project chosen, start empty | start empty | the design files draw it empty, and creating a GitHub issue there would fail
+- archive: Which change to archive | the active changes | linked-issues-flag-dialog | named by the run
+- archive: Sync the delta specs into the main specs | sync, archive without syncing | sync | run mode syncs without asking
