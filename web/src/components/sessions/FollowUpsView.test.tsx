@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createQueryClient } from "../../api/queryClient";
-import type { FollowUp, FollowUpKind, FollowUpStep } from "../../api/types";
+import type { FollowUp, FollowUpKind, FollowUpStep, LinkedIssue } from "../../api/types";
 import { FollowUpsView } from "./FollowUpsView";
 
 const iso = (day: number, h: number, m = 0) => new Date(2026, 11, day, h, m).toISOString();
@@ -42,7 +42,15 @@ interface Api {
   saveFails?: boolean;
   /** Every write is refused: the suggestion changed. */
   conflict?: boolean;
+  /** What a check does to a follow-up's issues; `reached: false` changes nothing. */
+  check?: (id: number) => CheckAnswer | Promise<CheckAnswer>;
+  /** Every check is refused with this reason. */
+  checkRefused?: string;
+  /** Whether this device may act is never answered. */
+  metaHangs?: boolean;
 }
+
+type CheckAnswer = { issues?: LinkedIssue[]; reached?: boolean };
 
 /** A small server: an action changes the follow-up it names, so the list that is asked again agrees. */
 function stubApi(api: Api) {
@@ -61,6 +69,7 @@ function stubApi(api: Api) {
       calls.push({ url: input, method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
       const respond = (data: unknown, status = 200) =>
         new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
+      if (input === "/api/meta" && api.metaHangs) return new Promise<Response>(() => {});
       if (input === "/api/meta") return respond({ refreshed_at: null, is_local: api.isLocal ?? true, remote_mode: { enabled: false } });
       if (input.startsWith("/api/transcripts")) {
         return respond({ items: [{ session_id: "mock-c", title: "Live one", project: "alpha", updated_at: iso(15, 8, 25) }], total: 1 });
@@ -72,6 +81,14 @@ function stubApi(api: Api) {
         if (api.saveFails) throw new TypeError("offline");
         const [, id, action] = /follow-ups\/(\d+)\/(\w+)$/.exec(input) ?? [];
         if (api.conflict) return respond({ detail: "The suggestion is no longer this session." }, 409);
+        if (input.endsWith("/check-issues")) {
+          if (api.checkRefused) return respond({ detail: api.checkRefused }, 409);
+          const checkedId = Number(/follow-ups\/(\d+)/.exec(input)?.[1]);
+          const answer = (await api.check?.(checkedId)) ?? {};
+          const reached = answer.reached !== false;
+          const over = reached && answer.issues ? { issues: answer.issues } : {};
+          return respond({ follow_up: change(checkedId, over), reached });
+        }
         if (action === "done") {
           const linked = init?.body ? { current_session: { ...CONTINUING, title: "Day two", how: "hand" as const }, steps: [step()], suggestion: null } : {};
           return respond({ follow_up: change(Number(id), { status: "done", ...linked }), action_id: "a-done" });
@@ -754,5 +771,299 @@ describe("the focus between the list and a trail", () => {
       expect(/\boff\b|_off_/.test(bar.className)).toBe(!isLocal);
       cleanup();
     }
+  });
+});
+
+// ---- the linked issues of a row
+
+function issue(id: number, over: Partial<LinkedIssue> = {}): LinkedIssue {
+  return {
+    id, provider: "github", host: "github.com", repo: "alice/mock-app", number: id,
+    url: `https://example.com/alice/mock-app/issues/${id}`, label: `alice/mock-app #${id}`, title: "",
+    status: "not-checked", error: "", checked_at: null, ...over,
+  };
+}
+
+/** An issue as a check two hours before the test's "now" left it. */
+const checked = (id: number, status: LinkedIssue["status"], over: Partial<LinkedIssue> = {}) =>
+  issue(id, { status, checked_at: iso(15, 6, 10), ...over });
+
+const TITLE = "Focus ring missing";
+const UNREACHED = "Couldn’t reach GitHub or GitLab. The last known statuses are shown.";
+const names = (item: HTMLElement) => within(item).queryAllByRole("button").map((b) => b.textContent);
+const checkButton = (item: HTMLElement, title = TITLE) => within(item).findByRole("button", { name: `Check status of ${title}` });
+const checks = (calls: { url: string }[]) => calls.filter((c) => c.url.endsWith("/check-issues")).map((c) => c.url);
+const markDone = (item: HTMLElement) => within(item).queryAllByRole("button", { name: /^Mark done/ });
+
+/** A check that answers only when the test says so, one per follow-up. */
+function heldCheck() {
+  const answers = new Map<number, (answer: CheckAnswer) => void>();
+  return {
+    check: (id: number) => new Promise<CheckAnswer>((resolve) => answers.set(id, resolve)),
+    answer: (id: number, answer: CheckAnswer) => answers.get(id)?.(answer),
+  };
+}
+
+describe("a row's line about linked issues", () => {
+  it.each([
+    ["mixed", [checked(1, "open"), checked(2, "closed")], "2 issues: 1 open, 1 closed · checked 2 h ago"],
+    ["never checked", [issue(1)], "1 issue · not checked yet"],
+    ["one added since", [checked(1, "closed"), issue(2)], "2 issues: 1 closed, 1 not checked · checked 2 h ago"],
+    ["all closed", [checked(1, "closed"), checked(2, "not-planned")], "2 issues: 2 closed · checked 2 h ago"],
+    ["one failed", [checked(1, "closed"), checked(2, "open", { error: "not-found" })], "2 issues: 1 closed, 1 couldn’t check · checked 2 h ago"],
+  ])("counts the issues: %s", async (_name, issues, line) => {
+    stubApi({ followUps: [followUp({ issues })] });
+    renderView();
+
+    const item = await row();
+
+    expect(within(item).getByText(line)).toBeInTheDocument();
+  });
+
+  it("is not there without linked issues, nor is Check status", async () => {
+    stubApi({ followUps: [followUp()] });
+    renderView();
+
+    const item = await row();
+    await within(item).findByRole("button", { name: "Mark done" });
+
+    expect(item).not.toHaveTextContent(/issue|checked/);
+    expect(names(item)).toEqual(["Continue", "I continued this in…", "Mark done"]);
+  });
+
+  it("links to the trail only after a failure", async () => {
+    stubApi({ followUps: [followUp({ issues: [checked(1, "open", { error: "no-cli" })] }), followUp({ id: 2, title: "Fine", issues: [checked(2, "open")] })] });
+    renderView();
+    const item = await row();
+    expect(within(await row("Fine")).queryByRole("link", { name: "See why on the trail" })).toBeNull();
+
+    fireEvent.click(within(item).getByRole("link", { name: "See why on the trail" }));
+
+    expect(search()).toBe("?view=followups&followup=1");
+    expect(await screen.findByRole("article", { name: TITLE })).toBeInTheDocument();
+  });
+
+  it("on another device shows the counts, the time and the link, and no button about issues", async () => {
+    const issues = [checked(1, "closed"), checked(2, "closed")];
+    const failed = [checked(3, "open", { error: "unreachable" })];
+    stubApi({ followUps: [followUp({ issues }), followUp({ id: 2, title: "Failed", issues: failed })], isLocal: false });
+    renderView();
+
+    await screen.findByText(/^Read only on this device/);
+    const item = await row();
+
+    expect(item).toHaveTextContent("2 issues: 2 closed · checked 2 h ago");
+    expect(item).not.toHaveTextContent("All 2 issues are closed.");
+    expect(names(item)).toEqual(["Continue", "I continued this in…", "Mark done"]);
+    expect(within(await row("Failed")).getByRole("link", { name: "See why on the trail" })).toBeInTheDocument();
+  });
+
+  it("shows no button while it is not known whether the device may act", async () => {
+    stubApi({ followUps: [followUp({ issues: [checked(1, "closed")] })], metaHangs: true });
+    renderView();
+
+    const item = await row();
+
+    expect(item).toHaveTextContent("1 issue: 1 closed · checked 2 h ago");
+    expect(names(item)).toEqual([]);
+  });
+});
+
+describe("checking the issues from a row", () => {
+  const three = () => [
+    followUp({ issues: [issue(1)] }),
+    followUp({ id: 2, title: "Second", issues: [issue(2)] }),
+    followUp({ id: 3, title: "Third", issues: [issue(3)] }),
+  ];
+
+  it("checks only the pressed row, keeps the focus and announces the result", async () => {
+    const calls = stubApi({ followUps: three(), check: () => ({ issues: [checked(1, "closed"), checked(4, "open")] }) });
+    renderView();
+    const item = await row();
+    const button = await checkButton(item);
+    const said = within(item).getByRole("status");
+    expect(said).toBeEmptyDOMElement();
+    expect(button).toHaveAccessibleDescription("Asks GitHub or GitLab for the status of every linked issue. Nothing changes there.");
+    button.focus();
+
+    fireEvent.click(button);
+
+    await waitFor(() => expect(said).toHaveTextContent("Checked. 1 of 2 closed."));
+    expect(item).toHaveTextContent("2 issues: 1 open, 1 closed · checked 2 h ago");
+    expect(await row("Second")).toHaveTextContent("1 issue · not checked yet");
+    expect(await row("Third")).toHaveTextContent("1 issue · not checked yet");
+    expect(button).toHaveFocus();
+    expect(checks(calls)).toEqual(["/api/follow-ups/1/check-issues"]);
+  });
+
+  it("is busy while it runs, keeps the last counts and ignores a second press, with two rows at once", async () => {
+    const held = heldCheck();
+    const calls = stubApi({ followUps: [followUp({ issues: [checked(1, "open")] }), followUp({ id: 2, title: "Second", issues: [issue(2)] })], check: held.check });
+    renderView();
+    const first = await checkButton(await row());
+    const second = await checkButton(await row("Second"), "Second");
+
+    fireEvent.click(first);
+    fireEvent.click(second);
+    await waitFor(() => expect(checks(calls)).toHaveLength(2));
+    fireEvent.click(first);
+
+    expect(first).toHaveTextContent("Checking…");
+    expect(first).toHaveAccessibleName(`Checking status of ${TITLE}`);
+    expect(first).toHaveAttribute("aria-disabled", "true");
+    expect(first).toBeEnabled();
+    expect(await row()).toHaveTextContent("1 issue: 1 open · checked 2 h ago");
+    expect(second).toHaveTextContent("Checking…");
+    held.answer(1, { issues: [checked(1, "closed")] });
+    await waitFor(() => expect(first).toHaveTextContent("Check status"));
+    expect(second).toHaveTextContent("Checking…");
+    held.answer(2, { issues: [checked(2, "open")] });
+    await waitFor(() => expect(second).toHaveTextContent("Check status"));
+    expect(checks(calls)).toHaveLength(2);
+  });
+
+  it("counts what could not be checked and links to the trail", async () => {
+    stubApi({ followUps: [followUp({ issues: [issue(1), issue(2)] })], check: () => ({ issues: [checked(1, "closed"), checked(2, "not-checked", { error: "not-found" })] }) });
+    renderView();
+    const item = await row();
+
+    fireEvent.click(await checkButton(item));
+
+    expect(await within(item).findByRole("link", { name: "See why on the trail" })).toBeInTheDocument();
+    expect(item).toHaveTextContent("2 issues: 1 closed, 1 couldn’t check");
+    expect(within(item).getByRole("status")).toHaveTextContent("Checked. 1 issue couldn’t be checked.");
+  });
+
+  it("when no server is reached, keeps the counts and time and offers Try again, which gives the focus back", async () => {
+    let reached = false;
+    const calls = stubApi({ followUps: [followUp({ issues: [checked(1, "open")] })], check: () => ({ reached }) });
+    renderView();
+    const item = await row();
+
+    fireEvent.click(await checkButton(item));
+
+    expect(await within(item).findByRole("alert")).toHaveTextContent(UNREACHED);
+    expect(item).toHaveTextContent("1 issue: 1 open · checked 2 h ago");
+    reached = true;
+    const again = within(item).getByRole("button", { name: `Try again: check status of ${TITLE}` });
+    expect(again).toHaveTextContent("Try again");
+    fireEvent.click(again);
+    await waitFor(() => expect(within(item).queryByRole("alert")).toBeNull());
+    await waitFor(async () => expect(await checkButton(item)).toHaveFocus());
+    expect(checks(calls)).toHaveLength(2);
+  });
+
+  it.each([
+    ["the Ledger does not answer", { saveFails: true }, "The Ledger could not be reached. Check that it is running, then try again."],
+    ["the Ledger refuses", { checkRefused: "The issues of this follow-up are being checked already." }, "The issues of this follow-up are being checked already."],
+  ])("says the reason in the row when %s", async (_name, api, reason) => {
+    stubApi({ followUps: [followUp({ issues: [issue(1)] })], ...api });
+    renderView();
+    const item = await row();
+
+    fireEvent.click(await checkButton(item));
+
+    expect(await within(item).findByRole("alert")).toHaveTextContent(reason);
+    expect(within(item).queryByRole("button", { name: /^Try again/ })).toBeNull();
+  });
+
+  it("asks for no check on opening, filtering, refreshing or focusing the window", async () => {
+    const calls = stubApi({ followUps: three() });
+    const client = createQueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={["/sessions?view=followups"]}>
+          <FollowUpsView />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    await checkButton(await row());
+
+    fireEvent.click(chip(/^Done/));
+    fireEvent.click(chip(/^Waiting/));
+    fireEvent.click(chip(/^Fix later$/));
+    await client.invalidateQueries();
+    fireEvent(window, new Event("focus"));
+    await row();
+
+    expect(checks(calls)).toEqual([]);
+  });
+});
+
+describe("Mark done offered on a row", () => {
+  const closed = () => [checked(1, "closed"), checked(2, "not-planned")];
+  const waiting = (over: Partial<FollowUp> = {}) => followUp({ kind: "handover", handover: HANDOVER, issues: closed(), ...over });
+
+  it("appears after a check finds everything closed, with the only Mark done and no move of the focus", async () => {
+    stubApi({ followUps: [waiting({ issues: [issue(1), issue(2)] })], check: () => ({ issues: closed() }) });
+    renderView();
+    const item = await row();
+    const button = await checkButton(item);
+    button.focus();
+
+    fireEvent.click(button);
+
+    expect(await within(item).findByText("All 2 issues are closed.")).toBeInTheDocument();
+    expect(within(item).getByRole("status")).toHaveTextContent("Checked. All 2 issues are closed.");
+    expect(button).toHaveFocus();
+    expect(markDone(item)).toHaveLength(1);
+    expect(markDone(item)[0]).toHaveAccessibleName(`Mark done: ${TITLE}`);
+    expect(markDone(item)[0]).toHaveAccessibleDescription("Moves this to Done now. You can undo it.");
+  });
+
+  it("moves the row to Done with the usual message, the suggested session and Undo", async () => {
+    const calls = stubApi({ followUps: [waiting({ suggestion: SUGGESTION })] });
+    renderView();
+    const item = await row();
+    await within(item).findByText("All 2 issues are closed.");
+    expect(markDone(item)[0]).toHaveAccessibleDescription("Moves this to Done now. Also links Day two. You can undo it.");
+
+    fireEvent.click(markDone(item)[0]);
+
+    const text = `Marked done. ${TITLE} is under Done, and no session or note was deleted. Linked to Day two.`;
+    const line = (await screen.findByText(text)).closest('[role="status"]');
+    await waitFor(() => expect(line).toHaveFocus());
+    expect(screen.queryByRole("listitem", { name: TITLE })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(await row()).toBeInTheDocument();
+    expect(writes(calls)).toEqual([
+      ["/api/follow-ups/1/done", { link_session_id: "mock-b" }],
+      ["/api/follow-ups/1/undo", { action_id: "a-done" }],
+    ]);
+  });
+
+  it("goes on Not now, which brings the usual Mark done back and gives Check status the focus", async () => {
+    stubApi({ followUps: [waiting()] });
+    renderView();
+    const item = await row();
+
+    fireEvent.click(await within(item).findByRole("button", { name: `Not now: ${TITLE}` }));
+
+    await waitFor(() => expect(item).not.toHaveTextContent("All 2 issues are closed."));
+    expect(names(item)).toEqual(["Check status", "Continue", "I continued this in…", "Mark done"]);
+    expect(await checkButton(item)).toHaveFocus();
+  });
+
+  it("stays put off on the trail too after Not now on the row", async () => {
+    stubApi({ followUps: [waiting()] });
+    renderView();
+    const item = await row();
+    fireEvent.click(await within(item).findByRole("button", { name: `Not now: ${TITLE}` }));
+
+    fireEvent.click(within(item).getByRole("link", { name: TITLE }));
+
+    const card = await screen.findByRole("article", { name: TITLE });
+    expect(await within(card).findByRole("button", { name: "Check status" })).toBeInTheDocument();
+    expect(card).not.toHaveTextContent("All 2 issues are closed.");
+  });
+
+  it("is not there under Done", async () => {
+    stubApi({ followUps: [waiting({ status: "done" })] });
+    renderView("/sessions?view=followups&status=done");
+    const item = await row();
+    await checkButton(item);
+
+    expect(item).not.toHaveTextContent("All 2 issues are closed.");
+    expect(markDone(item)).toHaveLength(0);
   });
 });

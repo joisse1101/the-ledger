@@ -1,0 +1,8 @@
+.issues { position: relative; /* anchors the visually hidden announcement */ display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; }
+.head { display: flex; flex-wrap: wrap; align-items: center; gap: 0 0.5rem; }
+.meta { margin: 0; font-size: var(--font-sm); color: var(--text-muted); line-height: 1.5; overflow-wrap: anywhere; }
+.issues button[aria-disabled="true"] { opacity: 0.6; cursor: default; }
+
+@media (--narrow) {
+  .meta a { display: inline-flex; align-items: center; min-height: var(--tap); }
+}

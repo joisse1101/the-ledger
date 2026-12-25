@@ -15,9 +15,12 @@ import {
   originSearch,
   type FollowUpActionId,
 } from "../../lib/followUps";
+import { offersDone } from "../../lib/linkedIssues";
 import { useViewportClass } from "../../hooks/useViewportClass";
 import { HintTip } from "../HintTip";
 import { FollowUpSuggestion } from "./FollowUpSuggestion";
+import { IssueLine } from "./IssueLine";
+import { useIssueCheck } from "./useIssueCheck";
 import styles from "./FollowUpRow.module.css";
 
 const KIND_PATHS: Record<FollowUpKind, string> = {
@@ -183,6 +186,11 @@ export function FollowUpRow({ followUp, now, readOnly, busy, handlers, removed }
   const place = origin.lead !== "handed over" && target && target.type !== "session" ? `a ${target.type} in ` : "";
   const continuation = continuationOf(followUp);
   const hint = canAct ? hintText(followUp) : "";
+  const trail = { search: followUpSearch(params, followUp.id).toString() };
+  const check = useIssueCheck(followUp.id);
+  const offer = canAct && offersDone(followUp, check);
+  // While the offer shows, its Mark done is the only one on the row.
+  const offered = offer ? actionsFor(followUp).filter((action) => action !== "done") : undefined;
   return (
     <li className={styles.row} data-item={followUp.id} tabIndex={-1} aria-label={followUp.title}>
       <div className={styles.tags}>
@@ -192,7 +200,7 @@ export function FollowUpRow({ followUp, now, readOnly, busy, handlers, removed }
         <span className={styles.meta}>{ageText(followUp.created_at, now)} old</span>
       </div>
       <h3 className={styles.title}>
-        <Link to={{ search: followUpSearch(params, followUp.id).toString() }}>
+        <Link to={trail}>
           {followUp.title}
         </Link>
       </h3>
@@ -224,6 +232,12 @@ export function FollowUpRow({ followUp, now, readOnly, busy, handlers, removed }
       </p>
       {/* A title is often the note's own words: they are shown once. */}
       {followUp.note && followUp.note.trim() !== followUp.title.trim() && <p className={styles.note}>{followUp.note}</p>}
+      <IssueLine
+        followUp={followUp}
+        now={now}
+        trail={trail}
+        actions={canAct ? { check, offer, doneBusy: busy, onDone: () => handlers.onDone(followUp) } : undefined}
+      />
       {continuation && (
         <p className={styles.meta}>
           {continuation.lead}{" "}
@@ -244,7 +258,7 @@ export function FollowUpRow({ followUp, now, readOnly, busy, handlers, removed }
       )}
       {hint && <p className={styles.meta}>{hint}</p>}
       {off && <OffReason id={reasonId} />}
-      {(canAct || off) && <FollowUpActions followUp={followUp} busy={busy} handlers={handlers} offReason={off ? reasonId : undefined} />}
+      {(canAct || off) && <FollowUpActions followUp={followUp} busy={busy} handlers={handlers} only={offered} offReason={off ? reasonId : undefined} />}
     </li>
   );
 }

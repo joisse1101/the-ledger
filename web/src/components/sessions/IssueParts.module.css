@@ -1,0 +1,12 @@
+/* What the trail's Linked issues section and a row's line about issues draw the same way. */
+.line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 0.75rem; padding: 0.625rem 0.75rem; border-radius: var(--radius-md); background: var(--brand-border-muted); line-height: 1.45; }
+.line > span { min-width: 0; overflow-wrap: anywhere; }
+.alert { display: flex; align-items: flex-start; gap: 0.5rem; margin: 0; padding: 0.625rem 0.75rem; border: 1px solid var(--color-warning); border-radius: var(--radius-md); font-size: var(--font-sm); line-height: 1.45; }
+.alert:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }
+.alert svg { flex: none; margin-top: 0.2rem; color: var(--color-warning); }
+.alert > span { min-width: 0; overflow-wrap: anywhere; }
+.retry { display: flex; flex-direction: column; align-items: flex-start; gap: 0.5rem; }
+.buttons { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.quiet:global(.button) { border-color: transparent; background: transparent; color: var(--brand-text); font-weight: 600; }
+.line .quiet:global(.button) { color: var(--brand-text-hover); } /* enough contrast on the line's tinted background */
+.said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

@@ -36,3 +36,10 @@ A check leaves the focus on its button. Try again and Not now go away with their
 
 - [A list with many rows, each with a hook] → the hook holds a few values and asks for nothing by itself.
 - [The list is loaded again after a check, and the rows are drawn anew] → rows are keyed by number, so the state and the focus stay.
+
+## Differences from the design files
+
+- Check status, Try again and Not now have tooltips, as on the trail.
+- For a screen reader the buttons of the offer name the follow-up too, because several rows can show one.
+- Issues that were linked after the last check are counted as "n not checked". The files have no such row.
+- `IssueParts.tsx` holds what the row and the trail draw the same way: the check button, the messages of a failed check, the offer and the announcement.
