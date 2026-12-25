@@ -10,7 +10,7 @@ A [follow-up](../../Glossary.md#follow-up) is one such thing. A flag on a sessio
 | Carry on with it | Press **Continue** and copy the prompt or the command |
 | Flag something | Press **Flag** on a session or a note, or the flag on a message or checkpoint |
 | Link an existing issue | While flagging, paste it under **Link existing issues**, or press **Link an issue** on a trail |
-| See whether its issues are closed | Press **Check status** on its trail |
+| See whether its issues are closed | Press **Check status** on its row or trail |
 | Say which session did the work | Press **I continued this in…** |
 | Close it | Press **Mark done** |
 | Close many old handovers | Press **Review old handovers** |
@@ -25,7 +25,7 @@ In a narrow window, open Follow-ups from the **Follow-ups** row on the [Live ses
 A phone, tablet or second PC that opens the Ledger through [Remote access](Remote-Access.md) can read your follow-ups and change nothing. The width of the window makes no difference: the PC's own browser keeps every button when you narrow it.
 
 1. Read the line at the top: "Read only on this device. You can look here. To act, open the Ledger on the PC it runs on."
-2. Choose a **Status** and a **Kind**, and select a title to read its trail. Linked issues show there with their last known status and check time, and no button.
+2. Choose a **Status** and a **Kind**, and select a title to read its trail. Linked issues show there with their last known status and check time, and no button. A row in the list shows their counts and check time, also without a button.
 3. For a handover, press **Read handover** to read the note, when it was written and its file name, then **Back to the trail**.
 4. In the list, **Continue**, **I continued this in…**, **Mark done** and **Reopen** are shown but off, with "Only on the PC the Ledger runs on." above them. A trail shows no action buttons, only a line that says only the PC can act on it.
 
@@ -85,6 +85,14 @@ The number on the **Follow-ups** tab counts the Waiting ones.
 6. Read "Continued in" or "Linked to" for the session that carries it on, and whether the Ledger or you linked it.
 
 "Nothing matches" means other follow-ups exist, so choose another kind or status. "No follow-ups waiting" offers **Open Timeline**, where you can flag a session. A narrow window says to widen it first, and another device says that flagging happens on the PC.
+
+## Linked issues on the list
+
+A row with linked issues says how many there are, what the last check found and when, such as "2 issues: 1 open, 1 closed · checked 2 h ago". Closed as not planned counts as closed, and an issue linked after the last check counts as not checked. Before any check it says "not checked yet". A row without linked issues says nothing about them.
+
+**Check status** on the row asks about the issues of that follow-up only, and the row keeps its last counts until the answer is there. Opening, filtering or reloading the list asks nothing, and there is no button that checks several follow-ups at once. When an issue could not be checked, **See why on the trail** opens the trail with the reason. When no server could be reached, the row says so and offers **Try again**.
+
+Once every issue is closed and the follow-up is not Done, the row says so and offers **Mark done** and **Not now**, in place of its usual **Mark done**, as [the trail does](#mark-done-when-every-issue-is-closed). Another device sees the counts, the time and the link to the trail, and none of these buttons.
 
 ## Act on a follow-up
 
@@ -209,7 +217,7 @@ Once every linked issue was checked and is closed, in either way, the section sa
 
 ## Checked and unchecked
 
-- Checked: the steps above against `FollowUpsView.tsx`, `FollowUpRow.tsx`, `FollowUpTrail.tsx`, `FlagDialog.tsx`, `ContinueDialog.tsx`, `FollowUpSuggestion.tsx`, `LinkedIssues.tsx`, `SessionPickerDialog.tsx`, `OldHandoversBanner.tsx`, `ClearHandoversDialog.tsx` and their tests.
+- Checked: the steps above against `FollowUpsView.tsx`, `FollowUpRow.tsx`, `FollowUpTrail.tsx`, `FlagDialog.tsx`, `ContinueDialog.tsx`, `FollowUpSuggestion.tsx`, `LinkedIssues.tsx`, `IssueLine.tsx`, `IssueParts.tsx`, `SessionPickerDialog.tsx`, `OldHandoversBanner.tsx`, `ClearHandoversDialog.tsx` and their tests.
 - Unchecked: not clicked through in a running browser.
 
 ## More detail

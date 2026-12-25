@@ -1,17 +1,14 @@
 // The Linked issues section of a follow-up's trail: the issues with their last known status, adding and removing
 // them, the status check and the offer to mark it done. Titles come from the issue's server: they are text only.
 
-import { useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useAddIssues, useIssueRepo, useRemoveIssue, useRestoreIssue } from "../../api/queries";
 import type { FollowUp, LinkedIssue } from "../../api/types";
-import { actionTooltip } from "../../lib/followUps";
 import {
   NO_ISSUES,
   PROVIDER_NAMES,
   STATE_WORDS,
-  UNREACHED,
   addedText,
-  allClosedText,
   checkedLine,
   closedLine,
   issueState,
@@ -22,10 +19,12 @@ import {
   unlinkedText,
   type IssueState,
 } from "../../lib/linkedIssues";
-import { HintTip, focusWithoutTip } from "../HintTip";
+import { focusWithoutTip } from "../HintTip";
 import { WarningIcon } from "./dialogIcons";
+import { AllClosedOffer, CheckAlerts, CheckButton, Said, Tipped, type IssueActions } from "./IssueParts";
 import { LinkIssuesField } from "./LinkIssuesField";
-import { linkFailure, type IssueCheck } from "./useIssueCheck";
+import { linkFailure } from "./useIssueCheck";
+import parts from "./IssueParts.module.css";
 import styles from "./LinkedIssues.module.css";
 
 const CIRCLE = "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z";
@@ -58,24 +57,6 @@ function IssueText({ issue }: { issue: LinkedIssue }) {
   );
 }
 
-/** A button of the section with the tooltip every button of the view has. */
-function Tipped({ tip, align, className = "", children, ...button }: {
-  tip: string;
-  align?: "start" | "end";
-  className?: string;
-  children: ReactNode;
-} & Omit<ButtonHTMLAttributes<HTMLButtonElement>, "className" | "type">) {
-  return (
-    <HintTip text={tip} align={align}>
-      {(tipId) => (
-        <button type="button" className={`button ${className}`.trim()} aria-describedby={tipId} {...button}>
-          {children}
-        </button>
-      )}
-    </HintTip>
-  );
-}
-
 export interface LinkedIssuesProps {
   followUp: FollowUp;
   now: Date;
@@ -83,13 +64,7 @@ export interface LinkedIssuesProps {
   removed: LinkedIssue | null;
   onRemoved: (issue: LinkedIssue | null) => void;
   /** Left out on a device that only reads: no button shows then. */
-  actions?: {
-    check: IssueCheck;
-    /** Every issue is closed, and Mark done is offered here and not among the trail's buttons. */
-    offer: boolean;
-    doneBusy: boolean;
-    onDone: () => void;
-  };
+  actions?: IssueActions;
 }
 
 export function LinkedIssues({ followUp, now, removed, onRemoved, actions }: LinkedIssuesProps) {
@@ -191,11 +166,6 @@ export function LinkedIssues({ followUp, now, removed, onRemoved, actions }: Lin
     );
   }
 
-  async function checkAgain() {
-    await check?.check();
-    focusWithoutTip(checkButton.current);
-  }
-
   // As drawn, a device that only reads gets the statuses without the count.
   const some = !check || check.unreached ? null : closedLine(issues);
 
@@ -215,7 +185,7 @@ export function LinkedIssues({ followUp, now, removed, onRemoved, actions }: Lin
                 <Tipped
                   tip={`Takes this issue off the follow-up. Nothing changes on ${PROVIDER_NAMES[issue.provider]}, and you can undo it.`}
                   align="end"
-                  className={styles.quiet}
+                  className={parts.quiet}
                   aria-label={removeLabel(issue)}
                   disabled={changing}
                   onClick={() => removeIssue(issue)}
@@ -228,7 +198,7 @@ export function LinkedIssues({ followUp, now, removed, onRemoved, actions }: Lin
         </ul>
       )}
       {actions && removed && (
-        <div className={styles.line}>
+        <div className={parts.line}>
           <span>{unlinkedText(removed)}</span>
           <Tipped tip="Puts the issue back in its place." align="end" data-undo disabled={changing} onClick={() => undoRemoval(removed)}>
             Undo
@@ -236,49 +206,13 @@ export function LinkedIssues({ followUp, now, removed, onRemoved, actions }: Lin
         </div>
       )}
       {failure && (
-        <p className={styles.alert} role="alert" tabIndex={-1} data-failure>
+        <p className={parts.alert} role="alert" tabIndex={-1} data-failure>
           <WarningIcon />
           <span>{failure}</span>
         </p>
       )}
-      {check?.failure && (
-        <p className={styles.alert} role="alert">
-          <WarningIcon />
-          <span>{check.failure}</span>
-        </p>
-      )}
-      {check?.unreached && !check.failure && issues.length > 0 && (
-        <div className={styles.alert} role="alert">
-          <WarningIcon />
-          <span className={styles.retry}>
-            <span>{UNREACHED}</span>
-            <Tipped tip="Checks the issues again. Nothing changes on GitHub or GitLab." aria-disabled={check.busy} onClick={checkAgain}>
-              Try again
-            </Tipped>
-          </span>
-        </div>
-      )}
-      {actions?.offer && (
-        <div className={styles.line}>
-          <span>{allClosedText(issues.length)}</span>
-          <span className={styles.buttons}>
-            <Tipped tip={actionTooltip("done", followUp.suggestion?.title, followUp.kind)} disabled={actions.doneBusy} onClick={actions.onDone}>
-              Mark done
-            </Tipped>
-            <Tipped
-              tip="Hides this offer until the next check. Nothing changes."
-              align="end"
-              className={styles.quiet}
-              onClick={() => {
-                actions.check.dismiss();
-                focusWithoutTip(checkButton.current);
-              }}
-            >
-              Not now
-            </Tipped>
-          </span>
-        </div>
-      )}
+      {check && <CheckAlerts check={check} hasIssues={issues.length > 0} buttonRef={checkButton} />}
+      {actions?.offer && <AllClosedOffer followUp={followUp} actions={actions} buttonRef={checkButton} />}
       {some && <p className={styles.meta}>{some}</p>}
       {actions && open && (
         <LinkIssuesField
@@ -293,7 +227,7 @@ export function LinkedIssues({ followUp, now, removed, onRemoved, actions }: Lin
           onDraft={setDraft}
           onAdd={addDraft}
           actions={
-            <Tipped tip="Closes the field without linking anything." align="end" className={styles.quiet} disabled={add.isPending} onClick={() => closeField("[data-link]")}>
+            <Tipped tip="Closes the field without linking anything." align="end" className={parts.quiet} disabled={add.isPending} onClick={() => closeField("[data-link]")}>
               Cancel
             </Tipped>
           }
@@ -301,20 +235,12 @@ export function LinkedIssues({ followUp, now, removed, onRemoved, actions }: Lin
       )}
       {check && (
         <>
-          <div className={styles.buttons}>
-            {issues.length > 0 && (
-              <HintTip text="Asks GitHub or GitLab for the status of every linked issue. Nothing changes there.">
-                {(tipId) => (
-                  <button ref={checkButton} type="button" className="button" aria-describedby={tipId} aria-disabled={check.busy} aria-busy={check.busy} onClick={() => void check.check()}>
-                    {check.busy ? "Checking…" : "Check status"}
-                  </button>
-                )}
-              </HintTip>
-            )}
+          <div className={parts.buttons}>
+            {issues.length > 0 && <CheckButton check={check} buttonRef={checkButton} />}
             {!open && (
               <Tipped
                 tip="Opens a field for issue links or numbers. Nothing is linked until you press Add."
-                className={styles.quiet}
+                className={parts.quiet}
                 data-link
                 onClick={() => {
                   setOpen(true);
@@ -325,9 +251,7 @@ export function LinkedIssues({ followUp, now, removed, onRemoved, actions }: Lin
               </Tipped>
             )}
           </div>
-          <p className={styles.said} role="status">
-            {check.said}
-          </p>
+          <Said text={check.said} />
         </>
       )}
     </div>

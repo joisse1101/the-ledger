@@ -19,7 +19,7 @@
   /* The actions sit beside the text, centred on the row. */
   .row { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 1.5rem; row-gap: 0.25rem; }
   .row > * { grid-column: 1; }
-  .row > .actions { grid-column: 2; grid-row: 1 / span 6; align-self: center; justify-content: flex-end; max-width: 24rem; padding: 0; border: 0; }
+  .row > .actions { grid-column: 2; grid-row: 1 / span 7; align-self: center; justify-content: flex-end; max-width: 24rem; padding: 0; border: 0; }
 }
 
 /* One column: the main action takes a row, the others sit two by two, and a lone last one takes a row. */

@@ -119,6 +119,24 @@ export function checkedLine(issues: LinkedIssue[], now: Date): string {
   return now.getTime() - Date.parse(newest) < 60_000 ? "Checked just now" : `Checked ${ageText(newest, now)} ago`;
 }
 
+/** The line of a follow-up's row: how many issues are linked, what the last check found and when it was.
+ *  Takes at least one issue. */
+export function issueLine(issues: LinkedIssue[], now: Date): string {
+  const count = issues.length === 1 ? "1 issue" : `${issues.length} issues`;
+  if (issues.every((issue) => !issue.checked_at)) return `${count} · not checked yet`;
+  const states = issues.map(issueState);
+  const tally = (...wanted: IssueState[]) => states.filter((state) => wanted.includes(state)).length;
+  const parts = [
+    [tally("open"), "open"],
+    [tally("closed", "not-planned"), "closed"],
+    [tally("failed"), "couldn’t check"],
+    [tally("not-checked"), "not checked"],
+  ]
+    .filter(([found]) => found)
+    .map(([found, words]) => `${found} ${words}`);
+  return `${count}: ${parts.join(", ")} · ${checkedLine(issues, now).toLowerCase()}`;
+}
+
 /** Announced when the answer of a check is there. */
 export function checkedSaid(issues: LinkedIssue[]): string {
   const failed = issues.filter((issue) => issue.error).length;

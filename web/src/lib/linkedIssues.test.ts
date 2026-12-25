@@ -9,6 +9,7 @@ import {
   closedCount,
   closedLine,
   isAllClosed,
+  issueLine,
   issueState,
   linkHint,
   linkedLine,
@@ -101,6 +102,29 @@ describe("the status of linked issues", () => {
     expect(checkedLine([unchecked], now)).toBe("Not checked yet");
     expect(checkedLine([issue("open", "", at(3)), unchecked, issue("open", "", at(6))], now)).toBe("Checked 2 h ago");
     expect(checkedLine([issue("open", "", at(8))], now)).toBe("Checked just now");
+  });
+
+  it("counts one and several issues on a row's line", () => {
+    const now = new Date(2026, 11, 15, 8, 0);
+    expect(issueLine([issue("open")], now)).toBe("1 issue: 1 open · checked 2 h ago");
+    expect(issueLine([issue("open"), issue("closed")], now)).toBe("2 issues: 1 open, 1 closed · checked 2 h ago");
+    expect(issueLine([issue("closed", "", at(8))], now)).toBe("1 issue: 1 closed · checked just now");
+  });
+
+  it("counts closed as not planned as closed, and names failed and unchecked ones, on a row's line", () => {
+    const now = new Date(2026, 11, 15, 8, 0);
+    expect(issueLine([issue("closed"), issue("not-planned")], now)).toBe("2 issues: 2 closed · checked 2 h ago");
+    expect(issueLine([issue("closed"), issue("open", "not-found")], now)).toBe("2 issues: 1 closed, 1 couldn’t check · checked 2 h ago");
+    expect(issueLine([issue("closed"), unchecked], now)).toBe("2 issues: 1 closed, 1 not checked · checked 2 h ago");
+    expect(issueLine([issue("open"), issue("not-planned"), issue("closed", "no-cli"), unchecked], now)).toBe(
+      "4 issues: 1 open, 1 closed, 1 couldn’t check, 1 not checked · checked 2 h ago",
+    );
+  });
+
+  it("says on a row's line that nothing was checked yet", () => {
+    const now = new Date(2026, 11, 15, 8, 0);
+    expect(issueLine([unchecked], now)).toBe("1 issue · not checked yet");
+    expect(issueLine([unchecked, unchecked], now)).toBe("2 issues · not checked yet");
   });
 
   it("announces what a check found", () => {
