@@ -16,6 +16,8 @@ It is the single SQLite-backed store that `claude_projects.py` and `claude_trans
 
 All of the disk-reading lives here: `~/.claude.json` and `~/.claude/projects/*/*.jsonl` parsing, the `_MODEL_PRICING` table, `sanitize_project_path()` and so on.
 
+`_MODEL_PRICING` holds each model's input, output and cache-read price in dollars per million tokens. Cache writes have no price of their own there: they use multiples of the input price that all models share. A new model needs all three prices.
+
 ### Its files
 
 - `paths.py` holds where files live.

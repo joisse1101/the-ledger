@@ -9,7 +9,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Callable, Optional
+from typing import Any, Callable, NamedTuple, Optional
 
 import json
 
@@ -65,29 +65,37 @@ def scan_projects() -> list[dict[str, Any]]:
     return rows
 
 
-# model id -> (input $/1M tokens, output $/1M tokens)
-_MODEL_PRICING: dict[str, tuple[float, float]] = {
-    "claude-fable-5-2": (8.00, 40.00),
-    "claude-fable-5-1": (10.00, 50.00),
-    "claude-mythos-5-1": (10.00, 50.00),
-    "claude-fable-5": (10.00, 50.00),
-    "claude-opus-5-5": (4.00, 20.00),
-    "claude-opus-5": (5.00, 25.00),
-    "claude-opus-4-8": (5.00, 25.00),
-    "claude-opus-4-7": (5.00, 25.00),
-    "claude-opus-4-6": (5.00, 25.00),
-    "claude-sonnet-5-5": (2.00, 10.00),
-    "claude-sonnet-5": (2.00, 10.00),
-    "claude-sonnet-4-6": (3.00, 15.00),
-    "claude-haiku-4-5": (1.00, 5.00),
+class _ModelPrice(NamedTuple):
+    """Dollars per 1M tokens."""
+
+    input: float
+    output: float
+    cache_read: float
+
+
+_MODEL_PRICING: dict[str, _ModelPrice] = {
+    "claude-fable-5-2": _ModelPrice(8.00, 40.00, 0.20),
+    "claude-fable-5-1": _ModelPrice(10.00, 50.00, 0.25),
+    "claude-mythos-5-1": _ModelPrice(10.00, 50.00, 0.25),
+    "claude-fable-5": _ModelPrice(10.00, 50.00, 1.00),
+    "claude-opus-5-6": _ModelPrice(4.00, 20.00, 0.20),
+    "claude-opus-5-5": _ModelPrice(4.00, 20.00, 0.20),
+    "claude-opus-5": _ModelPrice(5.00, 25.00, 0.50),
+    "claude-opus-4-8": _ModelPrice(5.00, 25.00, 0.50),
+    "claude-opus-4-7": _ModelPrice(5.00, 25.00, 0.50),
+    "claude-opus-4-6": _ModelPrice(5.00, 25.00, 0.50),
+    "claude-sonnet-5-6": _ModelPrice(2.00, 10.00, 0.10),
+    "claude-sonnet-5-5": _ModelPrice(2.00, 10.00, 0.10),
+    "claude-sonnet-5": _ModelPrice(2.00, 10.00, 0.20),
+    "claude-sonnet-4-6": _ModelPrice(3.00, 15.00, 0.30),
+    "claude-haiku-4-5": _ModelPrice(1.00, 5.00, 0.10),
     # Prompts over 100K tokens cost $0.50 / $2.50 on this model; that tier is not modelled.
-    "claude-haiku-5-5": (0.10, 0.50),
+    "claude-haiku-5-5": _ModelPrice(0.10, 0.50, 0.01),
 }
 
-# Prompt-cache multipliers, applied to a model's input price.
+# Prompt-cache write multipliers, applied to a model's input price.
 _CACHE_WRITE_5M_MULTIPLIER = 1.25
 _CACHE_WRITE_1H_MULTIPLIER = 2.0
-_CACHE_READ_MULTIPLIER = 0.1
 
 
 # Claude Code writes this model name on a response it produced locally (an API-error
@@ -105,7 +113,6 @@ def _message_cost(model: str, usage: dict[str, Any]) -> Optional[float]:
     pricing = _MODEL_PRICING.get(model)
     if pricing is None:
         return None
-    input_price, output_price = pricing
 
     cache_creation = usage.get("cache_creation") or {}
     write_5m = cache_creation.get("ephemeral_5m_input_tokens")
@@ -116,11 +123,11 @@ def _message_cost(model: str, usage: dict[str, Any]) -> Optional[float]:
         write_1h = 0
 
     return (
-        (usage.get("input_tokens", 0) or 0) * input_price
-        + (usage.get("output_tokens", 0) or 0) * output_price
-        + (usage.get("cache_read_input_tokens", 0) or 0) * input_price * _CACHE_READ_MULTIPLIER
-        + (write_5m or 0) * input_price * _CACHE_WRITE_5M_MULTIPLIER
-        + (write_1h or 0) * input_price * _CACHE_WRITE_1H_MULTIPLIER
+        (usage.get("input_tokens", 0) or 0) * pricing.input
+        + (usage.get("output_tokens", 0) or 0) * pricing.output
+        + (usage.get("cache_read_input_tokens", 0) or 0) * pricing.cache_read
+        + (write_5m or 0) * pricing.input * _CACHE_WRITE_5M_MULTIPLIER
+        + (write_1h or 0) * pricing.input * _CACHE_WRITE_1H_MULTIPLIER
     ) / 1_000_000
 
 

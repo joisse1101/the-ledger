@@ -1106,6 +1106,38 @@ def test_scan_transcript_file_prices_turns_on_haiku_5_5_and_fable_5_2(tmp_path, 
         assert row["unpriced_models"] == []
 
 
+@pytest.mark.parametrize(
+    ("model", "expected"), [("claude-opus-5-6", 24.00), ("claude-sonnet-5-6", 12.00)]
+)
+def test_scan_transcript_file_prices_input_and_output_on_5_6_models(
+    tmp_path, write_transcript, model, expected
+):
+    path = tmp_path / "projects" / "f" / "abc.jsonl"
+    turn = _assistant("m1", new=1_000_000, model=model)
+    turn["message"]["usage"]["output_tokens"] = 1_000_000
+    write_transcript(path, [turn])
+
+    row = scanner._scan_transcript_file(path, project_by_folder={})
+
+    assert row["cost"] == pytest.approx(expected)
+    assert row["unpriced_models"] == []
+
+
+@pytest.mark.parametrize(
+    ("model", "expected"),
+    [
+        ("claude-opus-5-6", 0.20),
+        ("claude-sonnet-5-6", 0.10),
+        ("claude-fable-5-2", 0.20),
+        ("claude-fable-5-1", 0.25),
+        ("claude-opus-5", 0.50),
+    ],
+)
+def test_message_cost_prices_cache_reads_per_model(model, expected):
+    cost = scanner._message_cost(model, {"cache_read_input_tokens": 1_000_000})
+    assert cost == pytest.approx(expected)
+
+
 # --- subagents -----------------------------------------------------------------------------
 
 
@@ -1193,6 +1225,18 @@ def test_scan_subagents_names_unpriced_model(isolated_db, write_transcript):
 
     assert agent["unpriced_models"] == ["mock-model-x"]
     assert agent["cost"] == 0.0
+
+
+def test_scan_subagents_prices_cache_reads_on_sonnet_5_6(isolated_db, write_transcript):
+    session_dir = _session_with_main(paths.projects_dir(), write_transcript)
+    turn = _assistant("a1", read=1_000_000, model="claude-sonnet-5-6")
+    turn["message"]["usage"]["output_tokens"] = 0
+    _write_subagent(write_transcript, session_dir, "mock-agent-a", [turn])
+
+    (agent,) = _subagents_of()
+
+    assert agent["cost"] == pytest.approx(0.10)
+    assert agent["unpriced_models"] == []
 
 
 def test_scan_subagents_synthetic_response_is_not_an_unpriced_model(isolated_db, write_transcript):
