@@ -20,3 +20,4 @@ widget/workouts/mine/
 
 # Release builds (scripts/build_release.py --out default)
 release/
+/designs.json
